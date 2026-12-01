@@ -78,6 +78,12 @@ export function trendState(values, hasRecords) {
   return { mode, lastDay, total, ys };
 }
 
+/** 走势图空状态文字：future＝未来月份而且这一类有记录（日期还没到，线画不出来）。 */
+export function trendEmptyText(kind, future) {
+  if (future) return '还没到这个月';
+  return kind === 'income' ? '这个月还没有收入记录' : '这个月还没有支出记录';
+}
+
 /** 标签 / aria-valuetext：「11月18日 累计 RM 528.00」。 */
 export function trendLabel(month, day, minor) {
   return `${Number(month.slice(5, 7))}月${day}日 累计 ${formatRM(minor, { sign: 'none' })}`;

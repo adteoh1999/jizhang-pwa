@@ -2,7 +2,7 @@
 // 图表本身是一个滑杆（role=slider）：左右键 / VoiceOver 上下滑逐日移动；手指水平拖动逐日吸附。
 // 效能：资料变动时才重画曲线；拖动只改标记（竖线 + 圆点）与黑色标签的属性。
 import { h } from './dom.js';
-import { CHART, dayX, monotonePath, snapDay, trendLabel, trendState, revealPercent } from '../chart.js';
+import { CHART, dayX, monotonePath, snapDay, trendLabel, trendState, revealPercent, trendEmptyText } from '../chart.js';
 import { formatRM } from '../money.js';
 import { animate, fade, cancelAnims, reducedMotion, DUR, EASE_DRAW } from './motion.js';
 
@@ -132,6 +132,7 @@ export function mountTrendChart(container, { onChangeText } = {}) {
 
     // hasRecords（这个月这一类有没有记录）由呼叫端提供；只有未来日期的记录 → 贴底平线
     const hasRecords = next.hasRecords ?? values.some((v) => v > 0);
+    const { future = false } = next;   // v3.8：未来月份（统计页 › 可到有记录的最晚月份）
     const st = trendState(values, hasRecords);
     const isEmpty = st.mode === 'empty';
     box.hidden = isEmpty;
@@ -139,7 +140,7 @@ export function mountTrendChart(container, { onChangeText } = {}) {
     empty.hidden = !isEmpty;
     totalEl.hidden = isEmpty;
     if (isEmpty) {
-      empty.textContent = kind === 'income' ? '这个月还没有收入记录' : '这个月还没有支出记录';
+      empty.textContent = trendEmptyText(kind, future && hasRecords);
       lastDay = 0;
       pts = [];
       sel = 0;

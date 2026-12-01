@@ -10,6 +10,7 @@ import { onDepthChange, depth, canPop, popLayer } from './ui/nav.js';
 import { maybeShowInstallHint } from './ui/install-hint.js';
 import { mountHome } from './ui/home.js';
 import { mountStats } from './ui/stats-view.js';
+import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
 import { onLedgerResetElsewhere, onPulledElsewhere, announcePulled } from './ledger-channel.js';
 import { mountLogin, askReset } from './ui/login.js';
@@ -149,8 +150,9 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   });
 
   const home = screens.get('home');
+  const viewMonth = createViewMonth();   // 首页与统计页共用的「正在看的月份」（v3.8）
   mountHome(home.querySelector('.screen-content'), store, { monthEl: home.querySelector('.large-title-aside') });
-  const stats = mountStats(screens.get('stats').querySelector('.screen-content'), store);
+  const stats = mountStats(screens.get('stats').querySelector('.screen-content'), store, { viewMonth });
   // Realtime 门铃（2e-3）：服务器上自己的资料有改动 → 跑一轮同步。同步引擎在这些状态时不连
   const realtime = createRealtime({
     userId: session.user_id,

@@ -1,25 +1,25 @@
 // 统计页：月份切换器（后面挂淡蓝光晕）、摘要玻璃卡（一行三格）、黑色胶囊支出/收入切换、累计走势图、
 // 分类占比抽屉（两行：名称＋金额、渐层比例条＋百分比胶囊）。
-// 选中的月份与类型只存在记忆体（切换分页时保留）。
+// 选中的类型只存在记忆体（切换分页时保留）；月份用与首页共用的 viewMonth（v3.8，用户 2026-12-01 选 A：两页连动）。
 import { h } from './dom.js';
 import { icon, rowIconAttr } from './icons.js';
 import { kindSegmented } from './components.js';
 import { mountTrendChart } from './trend-chart.js';
 import { summarizeMonth, byCategory, formatPercent, cumulativeByDay, summaryIsLong } from '../stats.js';
 import { formatRM, rmParts } from '../money.js';
-import { todayLocal, monthOf, shiftMonth } from '../dates.js';
+import { todayLocal, shiftMonth } from '../dates.js';
 import { animate, fade, cancelAnims, reducedMotion, slideX, barWidth, DUR } from './motion.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 
-export function mountStats(root, store) {
-  let curMonth = monthOf(todayLocal()); // 上次渲染时的「本月」
-  let month = curMonth;
+export function mountStats(root, store, { viewMonth }) {
   let kind = 'expense';
+  let lastMonth = null;   // 上次画的月份（进入统计页时判断要不要先重画）
 
   // ---------- 月份切换器（v3.8 起与首页共用 month-switch.js） ----------
   const switcher = mountMonthSwitch({
     onPrev: () => goMonth(-1),
-    onNext: () => { if (month < curMonth) goMonth(1); },
+    // 在点击当下用最新的上限判断（连点不会冲过头，审核 I-4）
+    onNext: () => { const { month, max } = viewMonth.resolve(store.transactions()); if (month < max) goMonth(1); },
   });
 
   // ---------- 摘要：晨雾玻璃卡，一行三格（金额上万或窄屏改三行） ----------
@@ -63,16 +63,13 @@ export function mountStats(root, store) {
 
   function render() {
     const today = todayLocal();
-    const now = monthOf(today);
-    if (now !== curMonth) {
-      if (month === curMonth) month = now; // 原本看着「本月」→ 跟到新的本月
-      curMonth = now;
-    }
-    if (month > curMonth) month = curMonth;
-    const titleText = setTitle();
+    const all = store.transactions();
+    // 跨月：原本看着本月 → 跟到新的本月；超过上限（本月与最晚记录月份取大）→ 拉回
+    const { month, cur, max } = viewMonth.resolve(all);
+    lastMonth = month;
+    const titleText = switcher.set(month, month >= max);
     summary.setAttribute('aria-label', `收支摘要，${titleText}`);
 
-    const all = store.transactions();
     const s = summarizeMonth(all, month);
     setMoney(incomeEl, incomeSr, s.income, 'none');
     setMoney(expenseEl, expenseSr, s.expense, 'none');
@@ -85,7 +82,7 @@ export function mountStats(root, store) {
     // 没有 → 空状态文字只在走势图卡里显示，分类抽屉整个隐藏（不重复）；
     // 有（即使只有今天之后的日期）→ 走势图照画（到今天为 0 时是贴底的平线）。
     const rows = byCategory(all, month, kind);
-    chart.update({ values: cumulativeByDay(all, month, kind, today), month, kind, hasRecords: rows.length > 0 });
+    chart.update({ values: cumulativeByDay(all, month, kind, today), month, kind, hasRecords: rows.length > 0, future: month > cur });
     drawer.hidden = rows.length === 0;
     drawerTotal.textContent = `共 ${formatRM(rows.reduce((sum, r) => sum + r.total, 0), { sign: 'none' })}`;
     list.replaceChildren(...rows.map((r) => {
@@ -113,26 +110,26 @@ export function mountStats(root, store) {
   }
 
   store.subscribe(render);
+  viewMonth.subscribe((m, src) => { if (src !== 'stats') render(); });   // 首页改了月份 → 背景照新月份重画（不播动画）
   const onWake = () => { if (document.visibilityState === 'visible') render(); };
   document.addEventListener('visibilitychange', onWake);
   window.addEventListener('pageshow', onWake);
 
   render();
 
-  function setTitle() {
-    return switcher.set(month, month === curMonth);
-  }
-
   // 换月份：标题立刻变；内容滑走、换资料、再滑进（动画在 month-switch.js）
   const slide = createMonthSlide(body, render);
   function goMonth(delta) {
-    month = shiftMonth(month, delta);
-    setTitle();
+    viewMonth.set(shiftMonth(viewMonth.get(), delta), 'stats');
+    const { month, max } = viewMonth.resolve(store.transactions());
+    switcher.set(month, month >= max);
     slide(delta);
   }
 
   // 进入统计页（app.js 切分页时呼叫）：走势线画出、分类条依序滑入。资料更新、换月份时不播
+  // 月份过期（例如 App 开着跨过午夜、首页已跟到新月份）就先重画（审核 Minor 1）
   function enter() {
+    if (viewMonth.resolve(store.transactions()).month !== lastMonth) render();
     chart.playReveal();
     list.querySelectorAll('.stats-bar-fill').forEach((bar, i) => {
       cancelAnims(bar);
