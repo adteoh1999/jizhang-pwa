@@ -505,13 +505,21 @@ test('svc_auto_sample：keep_samples 真而且邮箱现在就在 private.owner_e
 
 // ---------- 第 3 段：登记、记账 ----------
 // 锁里复查 Telegram 连接（record 与 claim 共用同一句）；去重登记（同一句，window 用参数、不写死）
+// 每个 gone 都带原因 why：no_tg（连接没了）／no_key（钥匙作废）／paused（暂停中），Edge 照原因记 event
 const LINK_CHECK = 'if not exists (select 1 from private.telegram_links l where l.telegram_id = p_telegram_id and l.user_id = p_user) '
-  + "then return jsonb_build_object('status', 'gone'); end if;";
+  + "then return jsonb_build_object('status', 'gone', 'why', 'no_tg'); end if;";
 const RECENT_CLAIM = 'insert into private.auto_recent as r (user_id, hash) values (p_user, p_hash) '
   + 'on conflict (user_id, hash) do update set at = now() where r.at < now() - make_interval(secs => p_window_sec);';
-// 锁里复查钥匙：还在而且没暂停（设计 §5.3「暂停中 → 不处理」；AI 那几秒里用户按了暂停／作废，之后不能再记账或发问句）
-const KEY_CHECK = 'if not exists (select 1 from private.auto_keys k where k.user_id = p_user and k.paused is null) '
-  + "then return jsonb_build_object('status', 'gone'); end if;";
+// 锁里复查钥匙：还在而且没暂停（设计 §5.3「暂停中 → 不处理」；AI 那几秒里用户按了暂停／作废，之后不能再记账或发问句）。
+// 先读这一列，分得出「没有钥匙」与「暂停中」两种原因
+const KEY_CHECK = 'select k.paused into v_paused from private.auto_keys k where k.user_id = p_user; '
+  + "if not found then return jsonb_build_object('status', 'gone', 'why', 'no_key'); end if; "
+  + "if v_paused is not null then return jsonb_build_object('status', 'gone', 'why', 'paused'); end if;";
+// 函数体里的 gone 一律带原因：刚好 3 个（no_tg、no_key、paused），没有不带原因的
+const goneReasons = (body) => {
+  assert.equal(count(body, "'status', 'gone')"), 0, '有不带原因的 gone');
+  assert.deepEqual([...body.matchAll(/'status', 'gone', 'why', '(\w+)'\)/g)].map((m) => m[1]), ['no_tg', 'no_key', 'paused']);
+};
 
 test('svc_auto_claim：hash 必填、window 只准 30／172800；按人上锁 → 锁里复查连接与钥匙（不在、暂停中 → gone、不登记）→ 照 auto_recent 规则登记 → 重复写 dup event、回 dup；第一次回 new', () => {
   const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_claim(');
@@ -521,6 +529,10 @@ test('svc_auto_claim：hash 必填、window 只准 30／172800；按人上锁 �
     'perform private.bot_lock_user(p_user);',
     LINK_CHECK,
     KEY_CHECK,
+    RECENT_CLAIM,
+  ]);
+  goneReasons(body);
+  inOrder(body, [
     RECENT_CLAIM,
     "if not found then insert into private.auto_events (user_id, kind) values (p_user, 'dup'); return jsonb_build_object('status', 'dup'); end if;",
     "return jsonb_build_object('status', 'new');",
@@ -551,6 +563,10 @@ test('svc_auto_record：按人上锁 → 锁里复查连接与钥匙（作废、
     'perform private.bot_lock_user(p_user);',
     LINK_CHECK,
     KEY_CHECK,
+    `if p_hash is not null then ${RECENT_CLAIM}`,
+  ]);
+  goneReasons(body);
+  inOrder(body, [
     `if p_hash is not null then ${RECENT_CLAIM}`,
     "if not found then insert into private.auto_events (user_id, src, kind) values (p_user, p_src, 'dup'); "
       + "return jsonb_build_object('status', 'dup'); end if; end if;",
@@ -675,15 +691,37 @@ test('verify-auto.sql：B11、B7d 预期会报错的呼叫一律比对 sqlstate 
   assert.equal(count(b7d, EXPECT_ERR('p_from')), 1);
 });
 
-test('verify-auto.sql：B13 钥匙用户自己暂停、bot 被封锁、作废之后，record 与 claim 都要测', () => {
+// verify 里期待的 gone（含原因）
+const GONE = (why) => `is distinct from '{"status": "gone", "why": "${why}"}'::jsonb`;
+
+test('verify-auto.sql：B13 钥匙用户自己暂停、bot 被封锁、作废之后，record 与 claim 都要测；每段的呼叫次数与期待的 gone 原因逐段算准', () => {
   const b13 = verifyItem(verify(), 'B13');
-  inOrder(b13, [
+  const cut = [
     "update private.auto_keys set paused = 'user' where user_id = ue;",
     "update private.auto_keys set paused = 'tg_blocked' where user_id = ue;",
     'update private.auto_keys set paused = null where user_id = ue;',
     'svc.svc_auto_key_revoke(ue)',
-  ]);
-  assert.ok(count(b13, 'svc.svc_auto_record(ue, te, ') >= 4 && count(b13, 'svc.svc_auto_claim(ue, te, ') >= 3, 'record／claim 次数太少');
+  ];
+  inOrder(b13, cut);
+  const at = [...cut.map((c) => b13.indexOf(c)), b13.length];
+  // [段名, record 次数, claim 次数, 期待的原因（每个呼叫一个）]
+  const want = [['自己暂停', 2, 1, 'paused'], ['bot 被封锁', 2, 1, 'paused'], ['解除暂停（对照）', 1, 0, null], ['作废', 2, 1, 'no_key']];
+  want.forEach(([name, rec, clm, why], i) => {
+    const seg = b13.slice(at[i], at[i + 1]);
+    assert.equal(count(seg, 'svc.svc_auto_record(ue, te, '), rec, `${name}：record 次数`);
+    assert.equal(count(seg, 'svc.svc_auto_claim(ue, te, '), clm, `${name}：claim 次数`);
+    for (const w of ['no_tg', 'no_key', 'paused']) {
+      assert.equal(count(seg, GONE(w)), w === why ? rec + clm : 0, `${name}：期待 gone ${w} 的次数`);
+    }
+  });
+});
+
+test('verify-auto.sql：B12（连接被解除、telegram_id 是别人的）5 个呼叫都期待 gone 原因 no_tg；整份 verify 没有不带原因的 gone', () => {
+  const s = verify();
+  const b12 = verifyItem(s, 'B12');
+  assert.equal(count(b12, GONE('no_tg')), 5);
+  assert.equal(count(b12, 'svc.svc_auto_record(uf, ') + count(b12, 'svc.svc_auto_claim(uf, '), 5);
+  assert.equal(count(s, '{"status": "gone"}'), 0, 'verify 里还有不带原因的 gone');
 });
 
 test('verify-auto.sql：B0 的 fns 清单刚好是 04-auto.sql 的每个 svc_auto 函数（参数型别逐字），而且每个函数在检查里真的被叫过', () => {

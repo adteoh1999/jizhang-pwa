@@ -517,13 +517,16 @@ grant execute on function svc.svc_auto_sample(uuid, text, text, timestamptz, tex
 --   靠主键冲突判断，不是「先查再写」；去重登记跟记账在同一个交易（记账出错会一起撤回，这则通知不会永远被当成重复）。
 -- 锁里一律重新确认 Telegram 连接还是 (p_telegram_id, p_user)，而且钥匙还在、没暂停（设计 §5.3「暂停中 → 不处理」）：
 -- begin 之后（「认不出 → claim → AI 最多 8 秒 → record」那几秒里）连接可能刚被解除、用户可能刚按暂停或作废，
--- 那就什么都不写（不写账、不建问句、不登记）、回 gone。
+-- 那就什么都不写（不写账、不建问句、不登记）、回 gone，并带原因 why（Edge Function 照原因记 event）：
+--   'no_tg'：Telegram 连接不在了｜'no_key'：钥匙已作废（没有那一列）｜'paused'：暂停中（'user' 或 'tg_blocked'）
 
 -- 只登记、不记账（「认不出」那条路先登记；之后背景 AI 认出、要建问句时，record 传 p_hash null，不再登记）。回传：
 --   {"status":"new"} 第一次｜{"status":"dup"} 重复（另写一笔 kind 'dup' 的 event；这里没有来源参数，src 留 null）｜
---   {"status":"gone"} Telegram 连接不在了、钥匙已作废、或暂停中（什么都不写）
+--   {"status":"gone","why":"no_tg"|"no_key"|"paused"} 连接不在了、钥匙已作废、或暂停中（什么都不写）
 create or replace function svc.svc_auto_claim(p_user uuid, p_telegram_id bigint, p_hash text, p_window_sec integer) returns jsonb
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+declare
+  v_paused text;
 begin
   if p_user is null or p_telegram_id is null or p_telegram_id <= 0 then
     raise exception '参数不合格';
@@ -534,10 +537,14 @@ begin
   end if;
   perform private.bot_lock_user(p_user);
   if not exists (select 1 from private.telegram_links l where l.telegram_id = p_telegram_id and l.user_id = p_user) then
-    return jsonb_build_object('status', 'gone');
+    return jsonb_build_object('status', 'gone', 'why', 'no_tg');
   end if;
-  if not exists (select 1 from private.auto_keys k where k.user_id = p_user and k.paused is null) then
-    return jsonb_build_object('status', 'gone');
+  select k.paused into v_paused from private.auto_keys k where k.user_id = p_user;
+  if not found then
+    return jsonb_build_object('status', 'gone', 'why', 'no_key');
+  end if;
+  if v_paused is not null then
+    return jsonb_build_object('status', 'gone', 'why', 'paused');
   end if;
   insert into private.auto_recent as r (user_id, hash) values (p_user, p_hash)
     on conflict (user_id, hash) do update set at = now() where r.at < now() - make_interval(secs => p_window_sec);
@@ -550,7 +557,8 @@ end;
 $$;
 
 -- 记一笔自动记账（一个交易：锁人 → 复查连接与钥匙 → 去重登记 → 先问或直接记）。回传：
---   {"status":"gone"}：Telegram 连接不在了、钥匙已作废、或暂停中（'user'／'tg_blocked'）（不写账、不建问句、不登记）
+--   {"status":"gone","why":"no_tg"|"no_key"|"paused"}：Telegram 连接不在了、钥匙已作废、或暂停中（'user'／'tg_blocked'）
+--                                                    （不写账、不建问句、不登记）
 --   {"status":"dup"}：重复（另写一笔 kind 'dup' 的 event）。p_hash 是 null ＝ 呼叫者已经 claim 过：不再登记、不查重（p_window_sec 不看）
 --   {"status":"recorded","tx":{…},"event_id":n}：已记。source 'bot'、via＝来源、created_at = updated_at = now()
 --                                               （AI 改分类靠这两个时间相等认出「还没被改过」）
@@ -572,6 +580,7 @@ declare
   v_pend    boolean := false;
   v_reason  text;
   v_event   bigint;
+  v_paused  text;
 begin
   if p_user is null or p_telegram_id is null or p_telegram_id <= 0 then
     raise exception '参数不合格';
@@ -597,10 +606,14 @@ begin
   end if;
   perform private.bot_lock_user(p_user);
   if not exists (select 1 from private.telegram_links l where l.telegram_id = p_telegram_id and l.user_id = p_user) then
-    return jsonb_build_object('status', 'gone');
+    return jsonb_build_object('status', 'gone', 'why', 'no_tg');
   end if;
-  if not exists (select 1 from private.auto_keys k where k.user_id = p_user and k.paused is null) then
-    return jsonb_build_object('status', 'gone');
+  select k.paused into v_paused from private.auto_keys k where k.user_id = p_user;
+  if not found then
+    return jsonb_build_object('status', 'gone', 'why', 'no_key');
+  end if;
+  if v_paused is not null then
+    return jsonb_build_object('status', 'gone', 'why', 'paused');
   end if;
   if p_hash is not null then
     insert into private.auto_recent as r (user_id, hash) values (p_user, p_hash)

@@ -794,6 +794,9 @@ begin
 
   -- ======================= B5–B13：记账、AI 改分类、AI 次数、登记、暂停／作废 =======================
   -- 主角 ua 连着 Telegram ta；金额一律 70000 仙起（同一天同金额才会互相影响）。
+  -- 注意前后依赖：record／claim 要「连着 Telegram、有钥匙、没暂停」才会做事。
+  --   ua 的钥匙是 B1 建的（连接在开头插入）；ud 的钥匙是 S1 建的、连接是 S2 插的（S2 还把他设成暂停，S3、B11 会先解除）。
+  --   B1 或 S1（S2）失败的话，这一段用到 ua／ud 的项目会跟着一连串失败（多半回 gone）——先修好 B1、S1、S2 再看后面。
 
   -- B5. 去重（先后两次）：window 172800 同 hash 两次 → 第二次刚好回 {"status":"dup"}、账只有 1 笔；
   --     登记时间改成 1 小时前也还是 dup（48 小时内）；每次 dup 都写一笔 src 'tng' 的 dup event；
@@ -1176,8 +1179,8 @@ begin
   exception when others then fails := array_append(fails, ('B11:' || sqlerrm));
   end;
 
-  -- B12. begin 之后 Telegram 连接被解除 → record（auto、ask）与 claim 都刚好回 {"status":"gone"}；
-  --      telegram_id 对、但属于别人（ua 的 ta）→ 也是 gone；这个人没有新账、没有问句、没有登记、没有 key 以外的 event
+  -- B12. begin 之后 Telegram 连接被解除 → record（auto、ask）与 claim 都刚好回 {"status":"gone","why":"no_tg"}；
+  --      telegram_id 对、但属于别人（ua 的 ta）→ 也是 gone、no_tg；这个人没有新账、没有问句、没有登记、没有 key 以外的 event
   total := total + 1;
   begin
     v := '';
@@ -1189,13 +1192,13 @@ begin
     end if;
     delete from private.telegram_links where telegram_id = tf;
     h1 := md5('auto-b12') || md5('auto-b12b');
-    if svc.svc_auto_record(uf, tf, 'tng', h1, 172800, 'auto', 'expense', 71201, 'other', d, '假店B12', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_record(uf, tf, 'tng', null, null, 'ask', 'income', 71202, 'other_income', d, '假人B12', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_claim(uf, tf, h1, 172800) is distinct from '{"status": "gone"}'::jsonb then
+    if svc.svc_auto_record(uf, tf, 'tng', h1, 172800, 'auto', 'expense', 71201, 'other', d, '假店B12', 100000) is distinct from '{"status": "gone", "why": "no_tg"}'::jsonb
+       or svc.svc_auto_record(uf, tf, 'tng', null, null, 'ask', 'income', 71202, 'other_income', d, '假人B12', 100000) is distinct from '{"status": "gone", "why": "no_tg"}'::jsonb
+       or svc.svc_auto_claim(uf, tf, h1, 172800) is distinct from '{"status": "gone", "why": "no_tg"}'::jsonb then
       v := v || '解除后不是gone ';
     end if;
-    if svc.svc_auto_record(uf, ta, 'tng', h1, 172800, 'auto', 'expense', 71203, 'other', d, '假店B12', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_claim(uf, ta, h1, 172800) is distinct from '{"status": "gone"}'::jsonb then
+    if svc.svc_auto_record(uf, ta, 'tng', h1, 172800, 'auto', 'expense', 71203, 'other', d, '假店B12', 100000) is distinct from '{"status": "gone", "why": "no_tg"}'::jsonb
+       or svc.svc_auto_claim(uf, ta, h1, 172800) is distinct from '{"status": "gone", "why": "no_tg"}'::jsonb then
       v := v || '别人的tg不是gone ';
     end if;
     if exists (select 1 from public.transactions t where t.user_id = uf)
@@ -1211,8 +1214,8 @@ begin
   exception when others then fails := array_append(fails, ('B12:' || sqlerrm));
   end;
 
-  -- B13. 钥匙暂停或作废之后（连接都还在）→ record（auto、ask）与 claim 都刚好回 {"status":"gone"}，什么都不写：
-  --      用户自己暂停（'user'）、bot 被封锁（'tg_blocked'）、作废钥匙；
+  -- B13. 钥匙暂停或作废之后（连接都还在）→ record（auto、ask）与 claim 都刚好回 gone 而且原因对，什么都不写：
+  --      用户自己暂停（'user'）→ why 'paused'、bot 被封锁（'tg_blocked'）→ why 'paused'、作废钥匙 → why 'no_key'；
   --      中间解除暂停时 record 能记（对照：证明 gone 是钥匙造成的，不是连接）。
   --      最后检查：ue 只有那一笔对照账，没有问句、auto_asks、登记，recorded 以外没有新的 asked／dup event
   total := total + 1;
@@ -1225,15 +1228,15 @@ begin
     select count(*) into n from private.auto_events e where e.user_id = ue and e.kind in ('recorded', 'asked', 'dup');
     h1 := md5('auto-b13') || md5('auto-b13b');
     update private.auto_keys set paused = 'user' where user_id = ue;
-    if svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone"}'::jsonb then
+    if svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone", "why": "paused"}'::jsonb
+       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone", "why": "paused"}'::jsonb
+       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone", "why": "paused"}'::jsonb then
       v := v || '自己暂停 ';
     end if;
     update private.auto_keys set paused = 'tg_blocked' where user_id = ue;
-    if svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone"}'::jsonb then
+    if svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone", "why": "paused"}'::jsonb
+       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone", "why": "paused"}'::jsonb
+       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone", "why": "paused"}'::jsonb then
       v := v || 'bot被封锁 ';
     end if;
     update private.auto_keys set paused = null where user_id = ue;
@@ -1243,9 +1246,9 @@ begin
     end if;
     b := svc.svc_auto_key_revoke(ue);
     if not b
-       or svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone"}'::jsonb
-       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone"}'::jsonb then
+       or svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone", "why": "no_key"}'::jsonb
+       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone", "why": "no_key"}'::jsonb
+       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone", "why": "no_key"}'::jsonb then
       v := v || '作废 ';
     end if;
     select count(*) into n2 from private.auto_events e where e.user_id = ue and e.kind in ('recorded', 'asked', 'dup');
