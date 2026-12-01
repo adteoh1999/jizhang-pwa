@@ -453,3 +453,28 @@ test('效能：500 字的乱数／刁难输入，每则 < 50 ms', () => {
     assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
   }
 });
+
+// ================= 审核修正第 2 轮：付款失败照样丢掉（设计 §5.3 第 8 步「付款失败 → 不记、不回」） =================
+test('付款失败：中文「失败」→ 照丢（不走像付款那条）', () => {
+  assert.deepEqual(tngParse('您已支付失败 RM5.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('支付失败 RM5'), { type: 'drop' });
+});
+
+test('付款失败：马来文 gagal、英文 failed／unsuccessful → 照丢', () => {
+  assert.deepEqual(tngParse('Pembayaran gagal RM5'), { type: 'drop' });
+  assert.deepEqual(tngParse('Payment failed RM5.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('You paid RM5.00 but it FAILED'), { type: 'drop' });
+  assert.deepEqual(tngParse('Pembayaran RM5.00 unsuccessful'), { type: 'drop' });
+});
+
+test('付款失败：开头是「您已经支付了」但有失败字眼 → 照丢', () => {
+  assert.deepEqual(tngParse('您已经支付了 FAKE 失败'), { type: 'drop' });
+});
+
+test('付款失败：失败字眼也要整个词（GAGALI 不算 gagal）→ 仍是像付款、不丢', () => {
+  assert.deepEqual(tngParse('You have paid RM10.00 to FAKE GAGALI POINT'), unknown(1000, true));
+});
+
+test('付款失败：没有失败字眼的像付款句照旧不丢', () => {
+  assert.deepEqual(tngParse('提醒：您已支付了RM10.00给 FAKE POINT。'), unknown(1000, true));
+});

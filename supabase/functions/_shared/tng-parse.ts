@@ -39,9 +39,11 @@ const TNG_RM_SRC = String.raw`(?<![A-Za-z])RM\s?` + TNG_AMT + String.raw`(?!\d|[
 const TNG_RM_ANY = new RegExp(TNG_RM_SRC, 'gi');
 const TNG_RM_ONE = new RegExp(TNG_RM_SRC, 'i');   // 只问「有没有」（不带 g，test 不会留 lastIndex）
 
-// 像付款的：开头是付款句，或有「RM＋数字」又有这几个付款字眼 → 不看丢掉字眼（不能默默丢掉付款，走 unknown 先问）
+// 像付款的：开头是付款句，或有「RM＋数字」又有这几个付款字眼 → 不看丢掉字眼（不能默默丢掉付款，走 unknown 先问）。
+// 但有失败字眼就不算（设计 §5.3 第 8 步：付款失败 → 不记、不回），照样丢掉。英文照丢掉字眼的字边界规则。
 const TNG_PAYLIKE_START = /^您(?:已经|已)支付了/;
 const TNG_PAYLIKE_WORDS: readonly string[] = ['支付', 'paid', 'bayar', 'pembayaran'];
+const TNG_FAIL_WORDS: readonly string[] = ['失败', 'failed', 'unsuccessful', 'gagal'];
 
 // 看不见的字元：零宽、方向控制、BOM、软连字号（保留 U+200D：表情符号组合要用）
 const TNG_INVISIBLE = /[\u00AD\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
@@ -133,7 +135,8 @@ export function tngParse(text: string): TngResult {
   if (whole) return whole;
   if (TNG_OTP_WORD_FIRST.test(t) || TNG_OTP_DIGITS_FIRST.test(t)) return { type: 'otp' };
   const lower = t.toLowerCase();
-  const payLike = TNG_PAYLIKE_START.test(t) || (TNG_RM_ONE.test(t) && TNG_PAYLIKE_WORDS.some((w) => lower.includes(w)));
+  const failed = TNG_FAIL_WORDS.some((w) => tngHasWord(lower, w));
+  const payLike = !failed && (TNG_PAYLIKE_START.test(t) || (TNG_RM_ONE.test(t) && TNG_PAYLIKE_WORDS.some((w) => lower.includes(w))));
   if (!payLike && TNG_DROP_WORDS.some((w) => tngHasWord(lower, w))) return { type: 'drop' };
   return {
     type: 'unknown',
