@@ -1,7 +1,7 @@
 -- 记账 App · 04 自动记账的检查
 --   A 组：via 栏、auto_asks、auto_mark 触发器
 --   B 组：钥匙建立、开始（认人＋限流）、试用期样本、作废；K 组：钥匙管理；S 组：状态页；E 组：事件；C 组：清旧资料
---   B5–B12：去重、记账（先问／直接记）、AI 改分类、AI 次数、问句按［要记］、登记（claim）、连接被解除
+--   B5–B13：去重、记账（先问／直接记）、AI 改分类、AI 次数、问句按［要记］、登记（claim）、连接被解除、钥匙暂停／作废
 --   G 闸门：样本表有几列、有没有 keep_samples 为真的钥匙（不算 PASS／失败，只在最后列出数字；开放给朋友前要是「0 列、false」）
 -- 用法：先跑过 04-auto.sql，再 supabase db query --remote -f supabase/sql/verify-auto.sql --yes（或贴到 SQL Editor 按 Run）。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY auto: 通过数 / 总数 PASS。失败: …。G 闸门…：样本 N 列、有 keep_samples 为真的钥匙 true／false。
@@ -58,7 +58,7 @@ declare
   ts  timestamptz;
   g_samples bigint;
   g_keep    boolean;
-  -- 以下 B2b、B5–B12、K4、S3 用
+  -- 以下 B2b、B5–B13、K4、S3 用
   ue  uuid := '00000000-0000-4000-8000-000000000a07';  -- B2b 限流提醒（一开始没连 Telegram）
   uf  uuid := '00000000-0000-4000-8000-000000000a08';  -- B12 连接被解除
   ug  uuid := '00000000-0000-4000-8000-000000000a09';  -- B8 AI 次数
@@ -666,9 +666,11 @@ begin
   --     超过 2 分钟还是 null → 状态页 unnotified 多 1；svc_auto_notified(true) → 减回去；别人（ua）改不到；
   --     另一笔 notified(false) → 马上算进去；别种类（dup）的 event 改不到（notified 仍是 null）
   --     注意：马来西亚 00:00–00:05 之间跑，3 分钟前的测试列会落在昨天而误报，换个时间再跑。
+  --     （S2 把 ud 设成 'tg_blocked'；暂停中 record 会回 gone，所以先解除暂停）
   total := total + 1;
   begin
     v := '';
+    update private.auto_keys set paused = null where user_id = ud;
     n := ((svc.svc_auto_key_status(ud))->'today'->>'unnotified')::int;
     j := svc.svc_auto_record(ud, td, 'tng', null, null, 'auto', 'expense', 70301, 'other', d, '假店S3', 100000);
     eid := (j->>'event_id')::bigint;
@@ -790,7 +792,7 @@ begin
   exception when others then fails := array_append(fails, ('C1:' || sqlerrm));
   end;
 
-  -- ======================= B5–B12：记账、AI 改分类、AI 次数、登记 =======================
+  -- ======================= B5–B13：记账、AI 改分类、AI 次数、登记、暂停／作废 =======================
   -- 主角 ua 连着 Telegram ta；金额一律 70000 仙起（同一天同金额才会互相影响）。
 
   -- B5. 去重（先后两次）：window 172800 同 hash 两次 → 第二次刚好回 {"status":"dup"}、账只有 1 笔；
@@ -983,6 +985,29 @@ begin
   exception when others then fails := array_append(fails, ('B7c:' || sqlerrm));
   end;
 
+  -- B7d. p_from = p_to → 一定是 raise exception（sqlstate P0001、讯息有 'p_from'），那笔账完全不动（updated_at 仍 = created_at）
+  total := total + 1;
+  begin
+    v := '';
+    j := svc.svc_auto_record(ua, ta, 'tng', null, null, 'auto', 'expense', 70708, 'other', d, '假店B7', 100000);
+    u := (j->'tx'->>'id')::uuid;
+    begin
+      perform svc.svc_auto_set_ai_category(ua, u, 'other', 'other');
+      v := v || '相同没挡 ';
+    exception when others then if sqlstate <> 'P0001' or strpos(sqlerrm, 'p_from') = 0 then
+      v := v || '相同错误不对:' || sqlerrm || ' ';
+    end if;
+    end;
+    if j->>'status' is distinct from 'recorded'
+       or not exists (select 1 from public.transactions t where t.user_id = ua and t.id = u
+                        and t.category_id = 'other' and t.updated_at = t.created_at) then
+      v := v || '账被动了=' || coalesce(j::text, 'null') || ' ';
+    end if;
+    ok := v = '';
+    if ok then pass := pass + 1; else fails := array_append(fails, ('B7d 分类相同不对:' || v)); end if;
+  exception when others then fails := array_append(fails, ('B7d:' || sqlerrm));
+  end;
+
   -- B8. AI 次数（ug）：第一次 → ok、两边各一笔（auto_ai_uses 带来源 'tng'、bot_ai_uses）；
   --     refund：别人（ub）退 → 不删；本人退 → 两边都删；6 分钟前的 → 不删；
   --     这个来源 24 小时满 10 笔 → 刚好回 {"ok":false,"why":"src"}、不多写；别的来源（'applepay'）不受影响；
@@ -1074,12 +1099,16 @@ begin
   end;
 
   -- B11. claim：同 hash 两次 → 刚好回 {"status":"new"}、{"status":"dup"}，dup 写一笔 src 是 null 的 dup event；
+  --      window 172800：登记时间改成 1 小时前 → 仍是 dup（48 小时内）；
   --      别人（ud，连着 td）同 hash → new；claim 的 window 30：31 秒后再来 → new；
   --      record 带 p_hash null → 不查重、不登记（同内容连记两次都成功）；
-  --      参数不合格 → 错误（claim／record 的 window 60、来源大写、mode 不认识、'auto' 没有 big_minor）
+  --      参数不合格 → 一定是 raise exception（sqlstate P0001），而且讯息里有对应的字：
+  --      claim／record 的 window 60 → 'window'、来源大写 → 'src'、mode 不认识 → 'mode'、'auto' 没有 big_minor → 'big_minor'
+  --      （别的错误混过去会记成失败）
   total := total + 1;
   begin
     v := '';
+    update private.auto_keys set paused = null where user_id = ud;  -- S2 把 ud 设成 'tg_blocked'（暂停中 claim 会回 gone）
     h1 := md5('auto-b11') || md5('auto-b11b');
     select count(*) into n from private.auto_events e where e.user_id = ua and e.kind = 'dup' and e.src is null;
     j := svc.svc_auto_claim(ua, ta, h1, 172800);
@@ -1087,6 +1116,10 @@ begin
     select count(*) into n2 from private.auto_events e where e.user_id = ua and e.kind = 'dup' and e.src is null;
     if j is distinct from '{"status": "new"}'::jsonb or j2 is distinct from '{"status": "dup"}'::jsonb or n2 <> n + 1 then
       v := v || format('两次=%s,%s dup事件=%s→%s ', coalesce(j::text, 'null'), coalesce(j2::text, 'null'), n, n2);
+    end if;
+    update private.auto_recent set at = now() - interval '1 hour' where user_id = ua and hash = h1;
+    if svc.svc_auto_claim(ua, ta, h1, 172800) is distinct from '{"status": "dup"}'::jsonb then
+      v := v || '48小时一小时前 ';
     end if;
     if svc.svc_auto_claim(ud, td, h1, 30) is distinct from '{"status": "new"}'::jsonb then
       v := v || '别人同hash ';
@@ -1106,27 +1139,37 @@ begin
     begin
       perform svc.svc_auto_claim(ua, ta, md5('auto-b11-w') || md5('auto-b11-w2'), 60);
       v := v || 'claim window60没挡 ';
-    exception when others then null;
+    exception when others then if sqlstate <> 'P0001' or strpos(sqlerrm, 'window') = 0 then
+      v := v || 'claim window60错误不对:' || sqlerrm || ' ';
+    end if;
     end;
     begin
       perform svc.svc_auto_record(ua, ta, 'tng', md5('auto-b11-w') || md5('auto-b11-w2'), 60, 'auto', 'expense', 71102, 'other', d, '假店B11', 100000);
       v := v || 'record window60没挡 ';
-    exception when others then null;
+    exception when others then if sqlstate <> 'P0001' or strpos(sqlerrm, 'window') = 0 then
+      v := v || 'record window60错误不对:' || sqlerrm || ' ';
+    end if;
     end;
     begin
       perform svc.svc_auto_record(ua, ta, 'TNG', null, null, 'auto', 'expense', 71102, 'other', d, '假店B11', 100000);
       v := v || '来源大写没挡 ';
-    exception when others then null;
+    exception when others then if sqlstate <> 'P0001' or strpos(sqlerrm, 'src') = 0 then
+      v := v || '来源大写错误不对:' || sqlerrm || ' ';
+    end if;
     end;
     begin
       perform svc.svc_auto_record(ua, ta, 'tng', null, null, 'maybe', 'expense', 71102, 'other', d, '假店B11', 100000);
       v := v || 'mode没挡 ';
-    exception when others then null;
+    exception when others then if sqlstate <> 'P0001' or strpos(sqlerrm, 'mode') = 0 then
+      v := v || 'mode错误不对:' || sqlerrm || ' ';
+    end if;
     end;
     begin
       perform svc.svc_auto_record(ua, ta, 'tng', null, null, 'auto', 'expense', 71102, 'other', d, '假店B11', null);
       v := v || 'auto没big没挡 ';
-    exception when others then null;
+    exception when others then if sqlstate <> 'P0001' or strpos(sqlerrm, 'big_minor') = 0 then
+      v := v || 'auto没big错误不对:' || sqlerrm || ' ';
+    end if;
     end;
     ok := v = '';
     if ok then pass := pass + 1; else fails := array_append(fails, ('B11 登记／不查重不对:' || v)); end if;
@@ -1166,6 +1209,57 @@ begin
     ok := v = '';
     if ok then pass := pass + 1; else fails := array_append(fails, ('B12 连接被解除不对:' || v)); end if;
   exception when others then fails := array_append(fails, ('B12:' || sqlerrm));
+  end;
+
+  -- B13. 钥匙暂停或作废之后（连接都还在）→ record（auto、ask）与 claim 都刚好回 {"status":"gone"}，什么都不写：
+  --      用户自己暂停（'user'）、bot 被封锁（'tg_blocked'）、作废钥匙；
+  --      中间解除暂停时 record 能记（对照：证明 gone 是钥匙造成的，不是连接）。
+  --      最后检查：ue 只有那一笔对照账，没有问句、auto_asks、登记，recorded 以外没有新的 asked／dup event
+  total := total + 1;
+  begin
+    v := '';
+    insert into private.telegram_links (telegram_id, user_id, kind) values (te, ue, 'email') on conflict do nothing;
+    if not exists (select 1 from private.auto_keys k where k.user_id = ue) then
+      v2 := svc.svc_auto_key_set(ue, he, false, 'create');
+    end if;
+    select count(*) into n from private.auto_events e where e.user_id = ue and e.kind in ('recorded', 'asked', 'dup');
+    h1 := md5('auto-b13') || md5('auto-b13b');
+    update private.auto_keys set paused = 'user' where user_id = ue;
+    if svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone"}'::jsonb
+       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone"}'::jsonb
+       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone"}'::jsonb then
+      v := v || '自己暂停 ';
+    end if;
+    update private.auto_keys set paused = 'tg_blocked' where user_id = ue;
+    if svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone"}'::jsonb
+       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone"}'::jsonb
+       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone"}'::jsonb then
+      v := v || 'bot被封锁 ';
+    end if;
+    update private.auto_keys set paused = null where user_id = ue;
+    j := svc.svc_auto_record(ue, te, 'tng', null, null, 'auto', 'expense', 71303, 'other', d, '假店B13对照', 100000);
+    if j->>'status' is distinct from 'recorded' then
+      v := v || '对照=' || coalesce(j::text, 'null') || ' ';
+    end if;
+    b := svc.svc_auto_key_revoke(ue);
+    if not b
+       or svc.svc_auto_record(ue, te, 'tng', h1, 172800, 'auto', 'expense', 71301, 'other', d, '假店B13', 100000) is distinct from '{"status": "gone"}'::jsonb
+       or svc.svc_auto_record(ue, te, 'tng', null, null, 'ask', 'income', 71302, 'other_income', d, '假人B13', 100000) is distinct from '{"status": "gone"}'::jsonb
+       or svc.svc_auto_claim(ue, te, h1, 172800) is distinct from '{"status": "gone"}'::jsonb then
+      v := v || '作废 ';
+    end if;
+    select count(*) into n2 from private.auto_events e where e.user_id = ue and e.kind in ('recorded', 'asked', 'dup');
+    select count(*) into n3 from public.transactions t where t.user_id = ue;
+    if n3 <> 1 or n2 <> n + 1
+       or exists (select 1 from public.transactions t where t.user_id = ue and t.amount_minor in (71301, 71302))
+       or exists (select 1 from private.bot_pending bp where bp.user_id = ue)
+       or exists (select 1 from private.auto_asks a where a.user_id = ue)
+       or exists (select 1 from private.auto_recent r where r.user_id = ue) then
+      v := v || format('有写东西:账=%s event=%s→%s ', n3, n, n2);
+    end if;
+    ok := v = '';
+    if ok then pass := pass + 1; else fails := array_append(fails, ('B13 暂停／作废后不对:' || v)); end if;
+  exception when others then fails := array_append(fails, ('B13:' || sqlerrm));
   end;
 
   -- ======================= 结尾（之后的检查加在这一段前面） =======================

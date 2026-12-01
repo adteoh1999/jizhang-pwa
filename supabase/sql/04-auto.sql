@@ -515,11 +515,13 @@ grant execute on function svc.svc_auto_sample(uuid, text, text, timestamptz, tex
 --   第一次 → 登记；之后 p_window_sec 秒内再来 → 重复（dup）；超过 → 当新的、登记时间改成现在。
 --   p_window_sec 只能 30（通知没带到秒的时间）或 172800（48 小时：通知带了到秒的时间）。
 --   靠主键冲突判断，不是「先查再写」；去重登记跟记账在同一个交易（记账出错会一起撤回，这则通知不会永远被当成重复）。
--- 锁里一律重新确认 Telegram 连接还是 (p_telegram_id, p_user)：begin 之后连接可能刚被解除，那就什么都不写、回 gone。
+-- 锁里一律重新确认 Telegram 连接还是 (p_telegram_id, p_user)，而且钥匙还在、没暂停（设计 §5.3「暂停中 → 不处理」）：
+-- begin 之后（「认不出 → claim → AI 最多 8 秒 → record」那几秒里）连接可能刚被解除、用户可能刚按暂停或作废，
+-- 那就什么都不写（不写账、不建问句、不登记）、回 gone。
 
 -- 只登记、不记账（「认不出」那条路先登记；之后背景 AI 认出、要建问句时，record 传 p_hash null，不再登记）。回传：
 --   {"status":"new"} 第一次｜{"status":"dup"} 重复（另写一笔 kind 'dup' 的 event；这里没有来源参数，src 留 null）｜
---   {"status":"gone"} Telegram 连接不在了（什么都不写）
+--   {"status":"gone"} Telegram 连接不在了、钥匙已作废、或暂停中（什么都不写）
 create or replace function svc.svc_auto_claim(p_user uuid, p_telegram_id bigint, p_hash text, p_window_sec integer) returns jsonb
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
 begin
@@ -534,6 +536,9 @@ begin
   if not exists (select 1 from private.telegram_links l where l.telegram_id = p_telegram_id and l.user_id = p_user) then
     return jsonb_build_object('status', 'gone');
   end if;
+  if not exists (select 1 from private.auto_keys k where k.user_id = p_user and k.paused is null) then
+    return jsonb_build_object('status', 'gone');
+  end if;
   insert into private.auto_recent as r (user_id, hash) values (p_user, p_hash)
     on conflict (user_id, hash) do update set at = now() where r.at < now() - make_interval(secs => p_window_sec);
   if not found then
@@ -544,8 +549,8 @@ begin
 end;
 $$;
 
--- 记一笔自动记账（一个交易：锁人 → 复查连接 → 去重登记 → 先问或直接记）。回传：
---   {"status":"gone"}：Telegram 连接不在了（不写账、不建问句、不登记）
+-- 记一笔自动记账（一个交易：锁人 → 复查连接与钥匙 → 去重登记 → 先问或直接记）。回传：
+--   {"status":"gone"}：Telegram 连接不在了、钥匙已作废、或暂停中（'user'／'tg_blocked'）（不写账、不建问句、不登记）
 --   {"status":"dup"}：重复（另写一笔 kind 'dup' 的 event）。p_hash 是 null ＝ 呼叫者已经 claim 过：不再登记、不查重（p_window_sec 不看）
 --   {"status":"recorded","tx":{…},"event_id":n}：已记。source 'bot'、via＝来源、created_at = updated_at = now()
 --                                               （AI 改分类靠这两个时间相等认出「还没被改过」）
@@ -592,6 +597,9 @@ begin
   end if;
   perform private.bot_lock_user(p_user);
   if not exists (select 1 from private.telegram_links l where l.telegram_id = p_telegram_id and l.user_id = p_user) then
+    return jsonb_build_object('status', 'gone');
+  end if;
+  if not exists (select 1 from private.auto_keys k where k.user_id = p_user and k.paused is null) then
     return jsonb_build_object('status', 'gone');
   end if;
   if p_hash is not null then
@@ -653,6 +661,10 @@ begin
      or p_from is null or char_length(p_from) not between 1 and 64
      or p_to is null or char_length(p_to) not between 1 and 64 then
     raise exception '参数不合格';
+  end if;
+  -- 分类没变就不该改：不然只是白白把 updated_at 往后推（App 会当成这笔被改过）
+  if p_from = p_to then
+    raise exception 'p_from 与 p_to 相同';
   end if;
   update public.transactions
      set category_id = p_to, updated_at = greatest(updated_at + interval '1 millisecond', now())
