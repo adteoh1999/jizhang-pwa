@@ -160,3 +160,56 @@ test('CSS：空白提示（日历图示框同分类图示淡框；标题 headlin
     assert.ok(!/animation|transition|backdrop-filter|will-change/.test(rule(sel)), `${sel} 不加动画／模糊`);
   }
 });
+
+// ---------- Task 4：存好一笔／撤销删除后跳到它的月份（用户 2026-12-01；审核 I-1、I-3） ----------
+import { markSaved, peekSaved, takeSavedForList } from '../js/ui/motion.js';
+import { jumpTarget } from '../js/ui/home.js';
+
+test('peekSaved：看「本机刚存」的 id（依标记顺序）但不清掉；takeSavedForList 之后就空了', () => {
+  takeSavedForList();
+  markSaved('a', true);
+  markSaved('b', false);
+  assert.deepEqual(peekSaved(), ['a', 'b']);
+  assert.deepEqual(peekSaved(), ['a', 'b'], '看两次一样');
+  takeSavedForList();
+  assert.deepEqual(peekSaved(), [], '取走后同一标记不会再让它跳');
+});
+
+test('jumpTarget：最后一个找得到的那笔不在正在看的月份 → 回它的月份；否则 null', () => {
+  const txs = [{ id: 'x', occurred_on: '2026-12-01' }, { id: 'y', occurred_on: '2026-10-05' }];
+  assert.equal(jumpTarget(['x'], txs, '2026-11'), '2026-12');
+  assert.equal(jumpTarget(['x'], txs, '2026-12'), null, '同月不跳（例如在 11 月改 11 月的旧账）');
+  assert.equal(jumpTarget(['zzz'], txs, '2026-11'), null, '找不到（还没存进去、已删除）');
+  assert.equal(jumpTarget([], txs, '2026-11'), null);
+  assert.equal(jumpTarget(['y', 'x'], txs, '2026-11'), '2026-12', '看最后一个');
+  assert.equal(jumpTarget(['x', 'zzz'], txs, '2026-11'), '2026-12', '最后一个找不到就往前找');
+});
+
+test('render：跳月在 updateCard 之前、takeSavedForList 之前（同一次同步执行，不会重复跳）', () => {
+  const render = slice(js, 'function render(', 'function setOffset(');
+  const iJump = render.indexOf('const undoHit = jumpToSaved(reason);');
+  const iCard = render.indexOf('updateCard(reason)');
+  const iTake = render.indexOf('takeSavedForList()');
+  assert.ok(iJump >= 0 && iCard > iJump && iTake > iCard, '跳月 → 画卡片 → 取标记');
+  assert.match(render, /if \(undoHit && monthChanged\) local\.add\(undoHit\);/);
+  assert.ok(render.indexOf('local.add(undoHit)') < render.indexOf('listAnim('), '撤销那笔要算进进场');
+  const j = slice(js, 'function jumpToSaved(reason) {', '\n  }\n');
+  assert.match(j, /if \(reason !== 'data'\) return null;/);
+  assert.match(j, /const target = jumpTarget\(pendingJumpIds\(\), all, viewMonth\.resolve\(all\)\.month\);/);
+  assert.match(j, /if \(target\) viewMonth\.set\(target, 'home'\);/);
+  assert.match(js, /const pendingJumpIds = \(\) => \(undoJumpId \? \[\.\.\.peekSaved\(\), undoJumpId\] : peekSaved\(\)\);/);
+});
+
+test('卡片先画：有待跳的月份就不先画（标题、卡片、列表一起换，审核 I-1）', () => {
+  const rr = slice(js, 'function requestRender(', 'function flushRender(');
+  assert.match(rr, /!isIdle\(\) && paintCardEarly\(\{ depth: depth\(\), pendingReason \}\) && !jumpPending\(\)/);
+  const cb = slice(js, 'onDepthChange((d) => {', '\n  });');
+  assert.match(cb, /paintCardEarly\(\{ depth: d, pendingReason \}\) && !jumpPending\(\)/);
+});
+
+test('撤销删除：先记下要跳的 id 再还原；还原失败就清掉', () => {
+  const del = slice(js, 'function deleteRow(rec) {', '\n  // ---------- 左滑手势');
+  const act = slice(del, 'onAction: () => {', '\n        },');
+  assert.ok(act.indexOf('undoJumpId = id;') >= 0 && act.indexOf('undoJumpId = id;') < act.indexOf('store.restoreTransaction(id)'));
+  assert.match(act, /\.catch\(\(e\) => \{\s*if \(undoJumpId === id\) undoJumpId = null;/);
+});

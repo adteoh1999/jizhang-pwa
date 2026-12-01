@@ -131,6 +131,8 @@ export function takeFloats() {
   for (const [id, v] of saved) if (v.isNew && !v.floated) { v.floated = true; out.push(id); }
   return out;
 }
+/** 看「本机刚存」的 id（依标记顺序），不清掉（首页判断要不要跳月用，v3.8）。 */
+export function peekSaved() { return [...saved.keys()]; }
 export function takeSavedForList() {
   const ids = new Set(saved.keys());
   saved.clear();
