@@ -368,21 +368,6 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   padding: 8px 0 8px;   /* 紧贴状态栏下方：安全区域（.shell 的 padding-top）＋ 8px */
   text-align: left;
 }
-/* 首页：大标题左、当月右 */
-.large-title-row {
-  display: flex;
-  flex-wrap: wrap;               /* 大字级放不下时月份换到下一行，不挤压大标题 */
-  align-items: baseline;
-  justify-content: space-between;
-  column-gap: 12px;
-}
-.large-title-aside {
-  flex: none;
-  font: var(--font-subhead);
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
 /* ---------- 5. Tab Bar：T1 墨绿小岛（B 改版 2026-11-27） ----------
    置中的深墨绿玻璃岛，浅深色同一个岛；选中＝薄荷胶囊、深色字形与字。
@@ -1064,6 +1049,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 }
 
 /* 卡后光晕：一团很淡的深绿，相对卡片定位（卡片高度随机型变），只往下、不往上伸，静态 */
+/* 月份切换器以下整块（v3.8）：换月份时一起滑动；照 .stats-body 撑满，抽屉才撑得到底（审核 I-2） */
+.home-body { display: flex; flex-direction: column; flex: 1 0 auto; }
 .home-card-wrap { position: relative; margin-top: 14px; }
 .home-card-wrap::before {
   content: "";
@@ -1306,12 +1293,28 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   white-space: nowrap;
 }
 
-.home-empty {
-  padding: 48px 16px;
+/* 空月份提示（v3.8）：日历线条图示（同分类图示的淡框）＋标题＋说明；静态，无动画 */
+.home-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  font: var(--font-subhead);
-  color: var(--secondary-label);
+  gap: 4px;
+  padding: 36px 24px 44px;
 }
+.home-empty-icon {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  color: var(--icon-ink);
+  box-shadow: inset 0 0 0 1px var(--icon-line);
+}
+.home-empty-title { font: var(--font-headline); color: var(--ink); }
+.home-empty-sub { font: var(--font-subhead); color: var(--secondary-label); max-width: 22em; text-wrap: balance; }
 
 /* 日期组 */
 .home-day-header {

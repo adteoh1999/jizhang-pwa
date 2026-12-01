@@ -1,4 +1,5 @@
-// 首页：本月结余卡（晨雾玻璃 + 眼睛隐藏金额 + 比例线）、黑色「记一笔」、账单抽屉（按日期分组，左滑删除 + 撤销）。
+// 首页：月份切换「‹ 2026 年 12 月 ›」、该月结余卡（眼睛隐藏金额 + 比例线）、「记一笔」、该月账单抽屉（按日期分组，左滑删除 + 撤销）。
+// v3.8（用户 2026-12-01）：只显示「正在看的月份」，月份与统计页共用（viewMonth）；打开 App 默认本月。
 // 注意：entry-sheet.js 必须静态导入，openEntrySheet 必须在点击事件里同步呼叫（不能先 await），
 // iOS 才会在金额框 focus() 时弹出键盘。
 //
@@ -18,7 +19,8 @@ import {
 } from './motion.js';
 import { summarizeMonth, groupByDate, spendMeter } from '../stats.js';
 import { formatRM } from '../money.js';
-import { todayLocal, monthOf, formatDayHeader, formatMonthTitle } from '../dates.js';
+import { todayLocal, monthOf, shiftMonth, formatDayHeader } from '../dates.js';
+import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const ACTION_W = 80;         // 「删除」按钮宽度
@@ -76,7 +78,7 @@ function defaultStorage() {
  *   noteShown 文字是否显示在卡片上（B 改版：只有超支时显示「支出已超过收入」，用户 2026-11-27）、
  *   over 比例线是否换超支色（v3.4.1 起；v3.7 是玫瑰红；永远等于 noteShown：超支色出现时一定有文字；隐藏金额时一律 false）。
  */
-export function cardView(s, hidden) {
+export function cardView(s, hidden, word = '本月') {
   if (hidden) {
     const flow = { text: `RM ${MASK}`, sr: '已隐藏', cls: '' };
     return {
@@ -85,7 +87,7 @@ export function cardView(s, hidden) {
     };
   }
   const m = spendMeter(s.income, s.expense);
-  const text = meterText(m);
+  const text = meterText(m, word);
   const bp = balanceParts(s.balance);
   const flow = (v) => {
     const text = formatRM(v, { sign: 'none' });
@@ -190,21 +192,55 @@ export function eyeButtonState(hidden) {
   return hidden ? { label: '显示金额', icon: 'eye-off' } : { label: '隐藏金额', icon: 'eye' };
 }
 
-/** 比例线文案（输入 spendMeter 的结果）。 */
-export function meterText(m) {
-  if (m.state === 'none') return '本月还没有收入';
+/** 比例线文案（输入 spendMeter 的结果）。word：「本月」或「11 月」（v3.8：读屏在别的月份不再念「本月」）。 */
+export function meterText(m, word = '本月') {
+  if (m.state === 'none') return `${word}还没有收入`;
   if (m.state === 'over') return '支出已超过收入';
   return `已花掉收入的 ${m.pct}%`;
 }
 
-/** 抽屉标题右侧：全部记录数。 */
+/** 抽屉标题右侧：这个月的记录数。 */
 export function countText(n) {
   return `共 ${n} 笔`;
 }
 
+const monthNum = (month) => Number(month.slice(5));
 
-export function mountHome(root, store, { monthEl = null, storage = defaultStorage() } = {}) {
+/** 结余卡标题：本月「本月结余」，其他月「11 月结余」（年份在切换器上）。 */
+export function cardLabelText(month, cur) {
+  return month === cur ? '本月结余' : `${monthNum(month)} 月结余`;
+}
+
+/** 卡片里「还没有收入」那句用的字：本月「本月」、其他月「11 月」。 */
+function cardWordOf(month, cur) {
+  return month === cur ? '本月' : `${monthNum(month)} 月`;
+}
+
+/** 空月份提示：本月叫人开始记；以前的月份教怎么补记；未来的月份只说没有记录。 */
+export function emptyText(month, cur) {
+  const m = monthNum(month);
+  if (month === cur) return { title: `${m} 月还没有记账`, sub: '点上面的「记一笔」开始记账' };
+  return { title: `${m} 月没有记录`, sub: month < cur ? `要补记的话，记一笔时把日期选到 ${m} 月` : '' };
+}
+
+/**
+ * 列表重画的动画（纯函数）：'flip' 量位置补位、'enter' 只让本机刚存的那笔进场、'none' 不动。
+ * 月份变了（自己按、另一页通知、跳月、被上限拉回）一律不补位：旧月份的位置没有意义（审核 I-5）。
+ */
+export function listAnim({ reason, first, localSize, monthChanged }) {
+  if (first) return 'none';
+  if (monthChanged) return localSize > 0 ? 'enter' : 'none';
+  if (!flipEnterable(reason, first)) return 'none';
+  return localSize > 0 ? 'enter' : 'flip';
+}
+
+
+export function mountHome(root, store, { viewMonth, storage = defaultStorage() } = {}) {
   let today = todayLocal();
+  let view = viewMonth.resolve(store.transactions());   // { month 正在看的月份, cur 本月, max › 的上限 }
+  let lastMonth = null;   // 列表上次画的月份（判断月份变了没）
+  let cardMonth = null;   // 卡片上次画的月份（月份变了数字不滚）
+  let cardWord = '本月';  // 卡片「还没有收入」那句用的字
   let shown = PAGE;
   let openRow = null;          // 目前滑开的列 record
   // 这次按下是用来关闭滑开的列 → 接着的 click 不打开 sheet。
@@ -251,8 +287,9 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
     type: 'button', class: 'home-eye pressable',
     on: { click: () => setHidden(!hidden) },
   });
+  const cardLabel = h('h2', { class: 'home-card-label', id: 'home-card-label' }, '本月结余');
   const summary = h('section', { class: 'home-card', 'aria-labelledby': 'home-card-label' },
-    h('h2', { class: 'home-card-label', id: 'home-card-label' }, '本月结余'),
+    cardLabel,
     eyeBtn,
     balanceEl,
     h('div', { class: 'home-flow' },
@@ -279,7 +316,32 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
     list, moreBtn);
 
   const cardWrap = h('div', { class: 'home-card-wrap' }, summary);
-  root.replaceChildren(cardWrap, addBtn, drawer);
+  // 月份切换器（与统计页同一个元件）；切换器以下整块包起来：换月份时一起滑动
+  const switcher = mountMonthSwitch({
+    onPrev: () => goMonth(-1),
+    // 在点击当下用最新的上限判断（连点不会冲过头，审核 I-4）
+    onNext: () => { const { month, max } = viewMonth.resolve(store.transactions()); if (month < max) goMonth(1); },
+  });
+  const body = h('div', { class: 'home-body' }, cardWrap, addBtn, drawer);
+  root.replaceChildren(switcher.element, body);
+
+  // 换月份：先关上滑开的列；改共用月份（统计页在背景跟着重画）、标题马上变；内容滑走 → 排队重画 → 滑进
+  const slide = createMonthSlide(body, () => requestRender('month'));
+  function goMonth(delta) {
+    closeOpenRow();
+    viewMonth.set(shiftMonth(viewMonth.get(), delta), 'home');
+    const { month, max } = viewMonth.resolve(store.transactions());
+    switcher.set(month, month >= max);
+    slide(delta);
+  }
+
+  function emptyState() {
+    const t = emptyText(view.month, view.cur);
+    return h('div', { class: 'home-empty-state' },
+      h('span', { class: 'home-empty-icon', 'aria-hidden': 'true' }, icon('calendar', 26)),
+      h('p', { class: 'home-empty-title' }, t.title),
+      t.sub ? h('p', { class: 'home-empty-sub' }, t.sub) : null);
+  }
 
   // ---------- 列 ----------
   function rowSig(tx, cat) {
@@ -381,18 +443,24 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
   // ---------- 结余卡（切换眼睛只重画这一块，不重排账单列表） ----------
   let lastRatio = null;   // 比例线上一次的比例（滑入动画的起点）
   let painted = false;    // 第一次画卡片不动画
-  // 重新算本月摘要并画卡片；资料变动时滚数字、飘字（本机刚新增的那笔）。不动 pendingReason（列表可能还没画）。
+  // 重新算「正在看的月份」摘要并画卡片；资料变动时滚数字、飘字（本机刚新增的那笔）。不动 pendingReason（列表可能还没画）。
   // 列表画时会再呼叫一次：rollTo 字串相同直接返回、比例没变不取消，不会重播。回传全部交易给 render 用。
+  // 月份来自共用 viewMonth（跨月跟到新本月、超过上限拉回）；卡片的月份变了，数字直接换、不滚。
   function updateCard(reason) {
     today = todayLocal();
     const all = store.transactions();
-    const month = monthOf(today);
-    lastSummary = summarizeMonth(all, month);
-    if (monthEl) monthEl.textContent = formatMonthTitle(month);
+    view = viewMonth.resolve(all);
+    const { month } = view;
+    lastSummary = summarizeMonth(all, view.month);
+    cardLabel.textContent = cardLabelText(view.month, view.cur);
+    cardWord = cardWordOf(view.month, view.cur);
+    switcher.set(view.month, view.month >= view.max);
+    const cardMoved = cardMonth !== null && cardMonth !== view.month;
+    cardMonth = view.month;
     const first = !painted;
     const anim = shouldAnimateCard({ first, hidden, reason });
     painted = true;
-    paintCard(anim);
+    paintCard(anim && !cardMoved);
     // 资料变动就取走飘字标记（隐藏金额时也取走，免得之后显示金额再有变动时飘出旧的一笔）；只有 anim 才真的飘
     const floats = !first && reason === 'data' ? takeFloats() : [];
     if (anim) for (const id of floats) {
@@ -408,7 +476,7 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
       eyeBtn.replaceChildren(icon(eye.icon, 22));
     }
     if (!lastSummary) return;
-    const v = cardView(lastSummary, hidden);
+    const v = cardView(lastSummary, hidden, cardWord);
     balSign.textContent = v.sign;
     balSign.hidden = !v.sign;
     // 数字滚轮：只有变的位数滚动（隐藏时 anim 一定是 false，直接显示 ••••）
@@ -472,25 +540,30 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
     const all = updateCard(reason);
     // 本机刚存的 id：一律在这里取走（含空列表提前 return 的情况），有就走「不补位、只让新的一笔进场」
     const local = takeSavedForList();
-    countEl.textContent = countText(all.length);
+    const monthTx = all.filter((t) => monthOf(t.occurred_on) === view.month);
+    const monthChanged = lastMonth !== null && lastMonth !== view.month;
+    lastMonth = view.month;
+    if (monthChanged) shown = PAGE;   // 换月份回到 200 笔
+    countEl.textContent = monthTx.length ? countText(monthTx.length) : '';
 
     const scrollY = window.scrollY;
     const hadFocus = list.contains(document.activeElement) ? document.activeElement : null;
     const focusRow = hadFocus && hadFocus.closest('.home-row');
     const focusIdx = focusRow ? order.indexOf(focusRow.dataset.id) : -1;
 
-    if (all.length === 0) {
+    if (monthTx.length === 0) {
       rows.clear();
       order = [];
       openRow = null;
       lastDays = new Set();
       dayRecs.clear();
-      list.replaceChildren(h('p', { class: 'home-empty' }, '还没有记录，点上面的按钮记第一笔'));
+      list.replaceChildren(emptyState());
       moreBtn.hidden = true;
+      if (monthChanged && !list.closest('[hidden]')) window.scrollTo(0, 0);
       return;
     }
 
-    const groups = groupByDate(all);
+    const groups = groupByDate(monthTx);
     const seen = new Set();
     const added = [];   // 这次新出现的列
     order = [];
@@ -499,7 +572,8 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
     // 首页不在画面上（切到别的分页）时不做：量到的位置都是 0
     // 本机刚存（v2.3.1）：不量位置、不补位，只让新的一笔进场。列表这一帧落在数字滚动中段（遮罩 0.2 秒放行），
     // 所以要尽量轻：不量位置、节点重用（只插入一列）
-    const before = !local.size && flipEnterable(reason, first) && !list.closest('[hidden]') ? snapshotTops(list) : null;
+    const mode = listAnim({ reason, first, localSize: local.size, monthChanged });
+    const before = mode === 'flip' && !list.closest('[hidden]') ? snapshotTops(list) : null;
     if (before) pruneBefore(before, (id) => rows.has(id));
     const days = new Set();
     const dayEls = new Map();   // 日期区块 key → section（进场直接拿节点，不用 id 拼选择器）
@@ -542,12 +616,13 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
     } finally {
       rendering = false;
     }
-    moreBtn.hidden = all.length <= shown;
+    moreBtn.hidden = monthTx.length <= shown;
     const newDays = newDayKeys(days, lastDays);
     lastDays = days;
 
-    // 保持滚动位置与焦点（重排列节点会让焦点掉到 body）
-    if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
+    // 保持滚动位置与焦点（重排列节点会让焦点掉到 body）；月份变了回顶端（首页不在画面上时由 app.js 清掉记住的位置）
+    if (monthChanged && !list.closest('[hidden]')) window.scrollTo(0, 0);
+    else if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
     if (hadFocus && document.contains(hadFocus)) {
       if (document.activeElement !== hadFocus) hadFocus.focus({ preventScroll: true });
     } else if (focusIdx !== -1 && order.length) {
@@ -562,7 +637,7 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
         isEnter: (key) => key.startsWith('d') || addedKeys.has(key),
         skip: (el) => !!(rows.get(el.dataset.id) || {}).deleting,   // 正在滑出的列不要被补位动画盖掉
       });
-    } else if (local.size && flipEnterable(reason, first) && !list.closest('[hidden]')) {
+    } else if (mode === 'enter' && !list.closest('[hidden]')) {
       // 不补位就不用等别的列让位：进场不加延迟（补位时 playFlip 会晚 40ms）
       const mine = added.filter((tx) => local.has(tx.id)).map((tx) => ({ rowKey: `t${tx.id}`, dayKey: `d${tx.occurred_on}` }));
       for (const key of enterTargets(mine, newDays)) {
@@ -791,9 +866,16 @@ export function mountHome(root, store, { monthEl = null, storage = defaultStorag
 
   // ---------- 更新时机 ----------
   store.subscribe(() => requestRender('data'));
+  viewMonth.subscribe((m, src) => { if (src !== 'home') requestRender('month'); });   // 统计页改了月份 → 跟着重画（不动画）
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && todayLocal() !== today) requestRender('wake');
   });
 
   render();
+
+  // 切回首页（app.js 呼叫）：月份过期（例如 App 开着跨过午夜、统计页已跟到新月份）就重画
+  function enter() {
+    if (viewMonth.resolve(store.transactions()).month !== lastMonth) requestRender('month');
+  }
+  return { enter };
 }

@@ -166,14 +166,6 @@ test('eyeButtonState：标签说「按了会怎样」', () => {
   assert.deepEqual(eyeButtonState(true), { label: '显示金额', icon: 'eye-off' });
 });
 
-test('CSS：大标题列允许换行（大字级时月份换到下一行，不挤压「记账」）', async () => {
-  const { readFileSync } = await import('node:fs');
-  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
-  const i = css.indexOf('.large-title-row {');
-  assert.ok(i >= 0);
-  assert.match(css.slice(i, css.indexOf('}', i)), /flex-wrap:\s*wrap/);
-});
-
 test('floatText：收入 +RM、支出 U+2212 RM', () => {
   assert.equal(floatText({ kind: 'income', amount_minor: 480000 }), '+RM 4,800.00');
   assert.equal(floatText({ kind: 'expense', amount_minor: 3800 }), '\u2212RM 38.00');
@@ -327,14 +319,15 @@ test('home.js：本机刚存 → 不量位置、不补位，只让新的一笔�
   const js = readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8');
   const render = js.slice(js.indexOf('function render('), js.indexOf('function setOffset('));
   const iTake = render.indexOf('const local = takeSavedForList();');
-  const iEmpty = render.indexOf('if (all.length === 0)');
+  const iEmpty = render.indexOf('if (monthTx.length === 0)');
   assert.ok(iTake >= 0 && iEmpty > iTake, 'takeSavedForList 在空列表提前 return 之前');
   assert.ok(!/\bif \(/.test(render.slice(0, iTake)), 'takeSavedForList 之前没有任何 if（无条件）');
-  assert.match(render, /const before = !local\.size && flipEnterable\(reason, first\)/);
-  const iBranch = render.indexOf('} else if (local.size');
+  // v3.8：动画判断收进 listAnim（本机刚存 → 'enter'、其他资料变动 → 'flip'；月份变了不补位）
+  assert.match(render, /const before = mode === 'flip' && /);
+  const iBranch = render.indexOf("} else if (mode === 'enter'");
   assert.ok(iBranch >= 0, '本机刚存的进场分支');
   const branch = render.slice(iBranch);
-  assert.match(branch, /^\} else if \(local\.size && flipEnterable\(reason, first\) && !list\.closest\('\[hidden\]'\)\)/, '首页不在画面上不播');
+  assert.match(branch, /^\} else if \(mode === 'enter' && !list\.closest\('\[hidden\]'\)\)/, '首页不在画面上不播');
   assert.match(branch, /enterTargets\(/);
   assert.match(branch, /playEnter\(/, '进场用共用的 playEnter（含减弱动态、取消旧动画）');
   assert.ok(!/querySelector\(/.test(branch), '不用 id 拼选择器');
@@ -418,7 +411,7 @@ test('home.js：列表按日期区块重用节点，不再整个重建', async (
   const js = readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8');
   const render = js.slice(js.indexOf('function render('), js.indexOf('function setOffset('));
   assert.ok(!/list\.replaceChildren\(\.\.\.frag\)/.test(render), '不能整个重建');
-  const iEmpty = render.indexOf('if (all.length === 0)');
+  const iEmpty = render.indexOf('if (monthTx.length === 0)');
   const emptyEnd = render.indexOf('return;', iEmpty);
   assert.equal((render.match(/list\.replaceChildren\(/g) || []).length, 1, '只有空列表分支会 replaceChildren');
   assert.ok(render.indexOf('list.replaceChildren(') < emptyEnd);

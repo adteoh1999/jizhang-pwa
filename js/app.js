@@ -35,7 +35,7 @@ import { APP_VERSION } from './version.js';
 import { animate, fade, cancelAnims, reducedMotion, clipSupported, DUR, EASE_OUT } from './ui/motion.js';
 
 const TABS = [
-  { id: 'home', label: '首页', icon: 'tab-home', title: '记账', aside: true }, // aside：大标题右侧的当月
+  { id: 'home', label: '首页', icon: 'tab-home', title: '记账' }, // v3.8 起月份在首页内容里的切换器上
   { id: 'stats', label: '统计', icon: 'tab-stats', title: '统计' },
   { id: 'settings', label: '设置', icon: 'tab-settings', title: '设置' },
 ];
@@ -115,10 +115,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
       'data-screen': t.id, id: `screen-${t.id}`, role: 'tabpanel', 'aria-labelledby': `tab-${t.id}`,
       class: 'screen', hidden: t.id !== active,
     },
-    t.aside
-      ? h('div', { class: 'large-title-row' },
-        h('h1', { class: 'large-title' }, t.title), h('span', { class: 'large-title-aside' }))
-      : h('h1', { class: 'large-title' }, t.title),
+    h('h1', { class: 'large-title' }, t.title),
     h('div', { class: 'screen-content' }));
     screens.set(t.id, s);
     return s;
@@ -151,7 +148,9 @@ function mountShell(root, store, session, { telegram = null } = {}) {
 
   const home = screens.get('home');
   const viewMonth = createViewMonth();   // 首页与统计页共用的「正在看的月份」（v3.8）
-  mountHome(home.querySelector('.screen-content'), store, { monthEl: home.querySelector('.large-title-aside') });
+  // 月份变了：不在画面上的那页下次切回来从顶端开始（审核 Minor 8）
+  viewMonth.subscribe(() => { for (const id of ['home', 'stats']) if (id !== active) scrollPos.delete(id); });
+  const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth });
   const stats = mountStats(screens.get('stats').querySelector('.screen-content'), store, { viewMonth });
   // Realtime 门铃（2e-3）：服务器上自己的资料有改动 → 跑一轮同步。同步引擎在这些状态时不连
   const realtime = createRealtime({
@@ -193,6 +192,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
         animate(next, [{ opacity: 0, transform: `translateX(${dir * 8}px)` }, { opacity: 1, transform: 'none' }],
           { duration: DUR.tab, easing: EASE_OUT, id: 'tab' });
       }
+      if (id === 'home') homeView.enter();
       if (id === 'stats') stats.enter();
       if (id === 'settings') settings.enter(); // 站主判断（最多一天问一次服务器，S16）
     },
