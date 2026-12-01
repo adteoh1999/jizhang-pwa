@@ -13,10 +13,13 @@
 // 打包规则：这个档自己的顶层名字一律 an／An／AN_ 开头；提到共用档的行只能是下面的单行 import。
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
-import { tngNormalize, tngParse, tngSafeNote } from '../_shared/tng-parse.ts';
+import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts } from '../_shared/tng-parse.ts';
 import { botMergeCategories, type BotCat } from '../_shared/bot-categories.ts';
 import { botParseKeywords, botApplyKeyword } from '../_shared/bot-keywords.ts';
-import { botFallbackCategory, botToday } from '../_shared/bot-extract.ts';
+import { botFallbackCategory, botToday, botCheckExtraction } from '../_shared/bot-extract.ts';
+import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
+import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botSimilarText, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
+import { tgBotTokenOk, tgBotCallResult } from '../_shared/telegram.ts';
 
 export type AnDeps = {
   env: (k: string) => string | undefined;
@@ -91,6 +94,20 @@ const AN_MSG_NO_TG = '已连上服务器，但还没连接 Telegram：请先到 
 const AN_MSG_PAUSED = '已连上，但自动记账暂停中：请到 App 按「继续」。';
 const AN_MSG_OK = '✅ 连上了。最后一步：打开自动化开关。';
 const AN_MSG_DOWN = '暂时连不上，请稍后再试。';
+
+// ---- 背景（Task 7）----
+const AN_AI_MS = 8000;           // AI 硬上限：超过就用后备分类发讯息／改发提醒
+const AN_SEND_MS = 5000;         // 每次 sendMessage
+const AN_SEND_TRIES = 3;         // 暂时失败（连不上／逾时、429、5xx）最多试几次（含第一次）
+const AN_AI_SRC_MAX = 10;        // TNG 每人 24 小时 AI 次数
+const AN_AI_USER_MAX = 30;       // 每人 24 小时 AI 记账次数（跟 bot 共用）：同 telegram-bot 的 TB_AI_USER_MAX（测试比对）
+const AN_AI_SITE_MAX = 200;      // 全站 24 小时：同 telegram-bot 的 TB_AI_SITE_MAX（测试比对）
+const AN_NOTICE_MAX = 3;         // 「认不出」提醒每人 24 小时最多几则（第 3 则加一句，之后不发）
+const AN_TAIL = ' · TNG 自动';
+const AN_NAME_SHOW = 30;         // 问句里的商家／名字最多显示几个字（同 bot 显示备注）
+const AN_MSG_NOTICE_MORE = '今天再有认不出的就不一则一则说了，可以到 App 的 TNG 页看。';
+const AN_MSG_LIMIT_WARN = 'TNG 自动记账收到太多次，如果不是你，请到 App 作废密钥。';
+const AN_RESERVE_WHY = ['src', 'user', 'site'];   // 日志只记这几个认得的原因
 
 const anLog = (step: string, detail: string) => console.error(`[auto-notify] ${step}: ${detail}`);
 // rpc 抛的讯息是自己写的固定文字（函数名＋状态码），可以记；其他错误一律只记「失败」
@@ -404,10 +421,13 @@ async function anEvent(s: AnState, kind: string, ms = AN_RPC_MS): Promise<void> 
   }
 }
 
-// record／claim 回 gone：照原因写 event（钥匙已作废就不写；原因认不得 → 'error'，不猜成没连 Telegram）
+// record／claim 回 gone 的原因 → 要写的 event：钥匙已作废 → null（不写）；原因认不得 → 'error'（不猜成没连 Telegram）
+// 同步段与背景共用
+const anGoneKind = (why: string) => (why === 'no_key' ? null : why === 'no_tg' ? 'no_tg' : why === 'paused' ? 'paused' : 'error');
+
 async function anGone(s: AnState, why: string): Promise<void> {
-  if (why === 'no_key') return;
-  await anEvent(s, why === 'no_tg' ? 'no_tg' : why === 'paused' ? 'paused' : 'error');
+  const kind = anGoneKind(why);
+  if (kind !== null) await anEvent(s, kind);
 }
 
 // 出错（包括 55P03 锁超时、格式不对）→ 写 event 'error'（能写就写）、回 null
@@ -480,8 +500,253 @@ function anWaitUntil(p: Promise<unknown>): void {
   else p.catch(() => {});
 }
 
-// 背景工作（AI 猜分类／认出、bot 讯息、超限提醒）：Task 7 才填。永不 throw。
-export async function anBackground(_job: AnJob, _ctx: AnCtx): Promise<void> {}
+// ======================= 背景（Task 7）：AI 猜分类／认出、bot 讯息、超限提醒 =======================
+// 永不 throw（出错只记日志）。日志同样只记步骤＋固定文字，绝不记原文、商家、名字、id。
+// 日期：账的日期在 job 里（tx／pending 的 occurred_on、ai_unknown 的 occurredOn）；ctx.today 是「现在」，
+// 只给讯息（不是今天的账才带日期）与 AI 提示的「今天」。来源一律用 ctx.src。
+export async function anBackground(job: AnJob, ctx: AnCtx): Promise<void> {
+  try {
+    if (job.kind === 'recorded') await anBgRecorded(job, ctx);
+    else if (job.kind === 'asked') await anBgAsked(job, ctx);
+    else if (job.kind === 'ai_unknown') await anBgUnknown(job, ctx);
+    else if (job.kind === 'notice') await anBgNotice(ctx, job.rmMinor);
+    else if (job.kind === 'limit_warn') await anSend(ctx, AN_MSG_LIMIT_WARN);   // 只发讯息、不写 event
+  } catch {
+    anLog('背景', '失败');
+  }
+}
+
+// 背景叫 rpc：逾时一律 4 秒；回传 void 的函数（notified、tg_blocked、refund）传 emptyOk true
+function anBgRpc(ctx: AnCtx, name: string, args: unknown, { ms = AN_RPC_MS, emptyOk = false } = {}): Promise<unknown> {
+  return rpc(ctx.fetch, ctx.base, ctx.key, name, args, ms, { emptyOk });
+}
+
+// 记一笔 event（来源用 ctx.src、不存 src_raw）；回传这个人 24 小时内同种类的数目，写不进去或格式不对 → null
+async function anBgEvent(ctx: AnCtx, kind: string, ms = AN_RPC_MS): Promise<number | null> {
+  try {
+    const n = await anBgRpc(ctx, 'svc_auto_event', { p_user: ctx.user, p_src: ctx.src, p_kind: kind, p_src_raw: null }, { ms });
+    return Number.isSafeInteger(n) ? (n as number) : null;
+  } catch (e) {
+    anLog(`event ${kind}`, anErr(e));
+    return null;
+  }
+}
+
+const anCatName = (cats: BotCat[], id: string) => cats.find((c) => c.id === id)?.name ?? '未分类';
+
+// 问句里的「（商家）」：空的就不带括号；太长截 30 字加「…」
+function anParen(name: string): string {
+  const cp = [...name];
+  if (cp.length === 0) return '';
+  return `（${cp.length > AN_NAME_SHOW ? cp.slice(0, AN_NAME_SHOW).join('') + '…' : name}）`;
+}
+
+// ---- 已记 ----
+async function anBgRecorded(job: Extract<AnJob, { kind: 'recorded' }>, ctx: AnCtx): Promise<void> {
+  let tx = job.tx;
+  if (job.aiFrom !== undefined) {
+    // 用途①：先用后备分类记好了，AI 猜出别的支出分类再改（改不成就照原分类发）
+    const to = await anGuessCategory(ctx, job.text, job.aiFrom);
+    if (to !== null) {
+      try {
+        const r = await anBgRpc(ctx, 'svc_auto_set_ai_category', { p_user: ctx.user, p_tx: tx.id, p_from: job.aiFrom, p_to: to });
+        if (r === 'done') tx = { ...tx, category_id: to };
+      } catch (e) {
+        anLog('set_ai_category', anErr(e));
+      }
+    }
+  }
+  await anSendRecorded(ctx, tx, job.keyword, job.eventId);
+}
+
+async function anSendRecorded(ctx: AnCtx, tx: AnTx, keyword: string | undefined, eventId: number): Promise<void> {
+  const text = botRecordedText({
+    kind: tx.kind, amountMinor: tx.amount_minor, categoryName: anCatName(ctx.cats, tx.category_id), note: tx.note,
+    occurredOn: tx.occurred_on, today: ctx.today, keyword,
+  }) + AN_TAIL;
+  await anNotified(ctx, eventId, await anSend(ctx, text, botRecordedKeyboard(tx.id)));
+}
+
+// ---- 先问（大额、相似、转账）----
+async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Promise<void> {
+  const p = job.pending;
+  const amt = botFormatRM(p.amount_minor);
+  let text: string;
+  let markup: BotMarkup;
+  if (job.reason === 'income') {
+    text = `收到转账 +${amt}${anParen(job.who)}，要记成收入吗？`;
+    markup = botAskKeyboard(p.id, 'big');
+  } else if (job.reason === 'similar') {
+    // 分类名＝那笔旧账的分类；没有旧账（只有还没按的问句）→ 空字串（同 telegram-bot）
+    const catName = job.similar ? anCatName(ctx.cats, job.similar.category_id) : '';
+    text = `TNG 付款 ${amt}${anParen(job.who)}。` + botSimilarText(job.similar, catName, ctx.today, 'expense');
+    markup = botAskKeyboard(p.id, 'similar');
+  } else {
+    text = `TNG 付款 ${amt}${anParen(job.who)}，金额比较大，要记吗？`;
+    markup = botAskKeyboard(p.id, 'big');
+  }
+  await anNotified(ctx, job.eventId, await anSend(ctx, text, markup));
+}
+
+// ---- 认不出、像付款：AI 认 → 一律先问；认不出或用不了 → 提醒 ----
+async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnCtx): Promise<void> {
+  const draft = await anRecognize(ctx, job.text);
+  if (draft === null) return await anBgNotice(ctx, job.rmMinor);
+  let out: AnOutcome | null;
+  try {
+    // 同步段已 claim 过（去重登记了）：p_hash 传 null，不再登记；日期＝通知的马来西亚日期（job.occurredOn）
+    out = anOutcomeOf(await anBgRpc(ctx, 'svc_auto_record', {
+      p_user: ctx.user, p_telegram_id: ctx.tg, p_src: ctx.src, p_hash: null, p_window_sec: job.window,
+      p_mode: 'ask', p_kind: draft.kind, p_amount_minor: draft.amountMinor, p_category_id: draft.categoryId,
+      p_occurred_on: job.occurredOn, p_note: draft.note, p_big_minor: AN_BIG_MINOR,
+    }));
+    if (!out) throw new Error('rpc svc_auto_record 失败：回传格式不对');
+  } catch (e) {
+    anLog('record', anErr(e));
+    await anBgEvent(ctx, 'error', AN_ERR_EVENT_MS);
+    return;
+  }
+  if (out.status === 'dup') return;
+  if (out.status === 'gone') {
+    const kind = anGoneKind(out.why);
+    if (kind !== null) await anBgEvent(ctx, kind);
+    return;
+  }
+  if (out.status === 'recorded') return await anSendRecorded(ctx, out.tx, undefined, out.eventId);   // 防御用：'ask' 不会直接记
+  const p = out.pending;
+  const text = `有一则 TNG 通知，看起来是${anCatName(ctx.cats, p.category_id)} ${p.kind === 'income' ? '+' : ''}${botFormatRM(p.amount_minor)}`
+    + `${anParen(p.note)}，要记吗？`;
+  await anNotified(ctx, out.eventId, await anSend(ctx, text, botAskKeyboard(p.id, 'big')));
+}
+
+// ---- 认不出的提醒：先记 event 拿到 24 小时内第几则；第 1–3 则发、第 3 则加一句、之后不发 ----
+// event 写不进去（不知道第几则）→ 照发、不加句（宁可多说一则，不让没记的钱无声消失）
+async function anBgNotice(ctx: AnCtx, rmMinor: number): Promise<void> {
+  const n = await anBgEvent(ctx, 'notice');
+  if (n !== null && n > AN_NOTICE_MAX) return;
+  const more = n === AN_NOTICE_MAX ? AN_MSG_NOTICE_MORE : '';
+  await anSend(ctx, `有一则含 ${botFormatRM(rmMinor)} 的 TNG 通知认不出、没有记，可以截图传给我。${more}`);
+}
+
+// ---- AI ----
+// 先占次数再叫 AI。用不了（没设 key、次数满、占次数出错、AI 出错）→ null。
+// 只有 HTTP 错误（没算钱）才退次数；逾时不退（照 telegram-bot：可能已经算钱）
+async function anAskAi(ctx: AnCtx, text: string): Promise<{ data: unknown } | null> {
+  if (!aiKeyOk(ctx.aiKey)) {
+    anLog('设定', 'ai_key');
+    return null;
+  }
+  let useId: unknown;
+  let botUseId: unknown;
+  try {
+    const r = await anBgRpc(ctx, 'svc_auto_ai_reserve', {
+      p_user: ctx.user, p_src: ctx.src, p_src_max: AN_AI_SRC_MAX, p_user_max: AN_AI_USER_MAX, p_site_max: AN_AI_SITE_MAX,
+    });
+    const o = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
+    if (o.ok !== true) {
+      anLog('ai_reserve', typeof o.why === 'string' && AN_RESERVE_WHY.includes(o.why) ? o.why : '回传格式不对');
+      return null;
+    }
+    useId = o.use_id;
+    botUseId = o.bot_use_id;
+  } catch (e) {
+    anLog('ai_reserve', anErr(e));
+    return null;
+  }
+  const ai = await aiExtract(ctx.fetch, ctx.aiKey, aiBuildRequest({ today: ctx.today, cats: ctx.cats, text }), AN_AI_MS);
+  if (!ai.ok) {
+    if (ai.why === 'http') {
+      anLog('AI', `HTTP ${ai.status}${ai.errType ? ' ' + ai.errType : ''}`);
+      await anRefund(ctx, useId, botUseId);
+    } else {
+      anLog('AI', ai.why);
+    }
+    return null;
+  }
+  // 用量只有两个数字（aiExtract 已确认是数字）；不是错误，用 console.log（同 telegram-bot）
+  if (ai.usage) console.log(`[auto-notify] AI 用量: 输入 ${ai.usage.input_tokens} 输出 ${ai.usage.output_tokens}`);
+  return { data: ai.data };
+}
+
+async function anRefund(ctx: AnCtx, useId: unknown, botUseId: unknown): Promise<void> {
+  if (!Number.isSafeInteger(useId) || !Number.isSafeInteger(botUseId)) return;
+  try {
+    await anBgRpc(ctx, 'svc_auto_ai_refund', { p_user: ctx.user, p_use_id: useId, p_bot_use_id: botUseId }, { emptyOk: true });
+  } catch (e) {
+    anLog('refund', anErr(e));
+  }
+}
+
+// 用途①（付款已记、关键词没对上）：只要分类。合格＝AI 说是支出、分类在清单而且是支出、跟原分类不同；金额不比（r2 I-10）。
+// 合格回新分类 id，否则 null（维持后备分类）
+async function anGuessCategory(ctx: AnCtx, text: string, from: string): Promise<string | null> {
+  const ai = await anAskAi(ctx, text);
+  if (ai === null) return null;
+  const d = ai.data;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  const o = d as Record<string, unknown>;
+  const cat = ctx.cats.find((c) => c.id === o.category_id);
+  if (!cat || cat.kind !== 'expense' || o.kind !== 'expense' || cat.id === from) return null;
+  return cat.id;
+}
+
+// 用途②（认不出）：botCheckExtraction 合格之外再加——金额要是原文里的「RM＋数字」、分类要在清单而且收支跟 AI 说的相同
+// （不接受 botCheckExtraction 悄悄换的后备分类）、备注＝AI 的商家而且是原文的一段（否则空的）再过 tngSafeNote。
+// 日期不在这里定（记账用 job.occurredOn）。不合格 → null
+async function anRecognize(ctx: AnCtx, text: string): Promise<{ kind: 'expense' | 'income'; amountMinor: number; categoryId: string; note: string } | null> {
+  const ai = await anAskAi(ctx, text);
+  if (ai === null) return null;
+  const check = botCheckExtraction(ai.data, { source: 'text', text, caption: '', today: ctx.today, cats: ctx.cats });
+  if ('fail' in check) return null;
+  const amountMinor = check.draft.amountMinor;
+  if (!tngRmAmounts(text).includes(amountMinor)) return null;
+  const o = ai.data as Record<string, unknown>;   // botCheckExtraction 合格 → 一定是物件
+  const cat = ctx.cats.find((c) => c.id === o.category_id);
+  if (!cat || cat.kind !== o.kind) return null;
+  const m = check.merchant;
+  const note = tngSafeNote(m !== '' && tngNormalize(text).includes(m) ? m : '');
+  return { kind: cat.kind, amountMinor, categoryId: cat.id, note };
+}
+
+// ---- 送 Telegram ----
+// 纯文字、关预览、不引用讯息。暂时失败（连不上／逾时 status 0、429、5xx）最多试 AN_SEND_TRIES 次（中间不等）；
+// 403（bot 被封锁）→ 钥匙暂停 'tg_blocked'、不重试；其他（400 等）不重试。回传有没有送到。
+async function anSend(ctx: AnCtx, text: string, markup?: BotMarkup): Promise<boolean> {
+  if (!tgBotTokenOk(ctx.bot)) {
+    anLog('设定', 'bot token 不合格');
+    return false;
+  }
+  const payload: Record<string, unknown> = { chat_id: ctx.tg, text, link_preview_options: { is_disabled: true } };
+  if (markup) payload.reply_markup = markup;
+  for (let i = 0; i < AN_SEND_TRIES; i++) {
+    const r = await tgBotCallResult(ctx.fetch, ctx.bot, 'sendMessage', payload, AN_SEND_MS);
+    if (r.ok) return true;
+    anLog('sendMessage', `HTTP ${r.status}`);
+    if (r.status === 403) {
+      await anTgBlocked(ctx);
+      return false;
+    }
+    if (!(r.status === 0 || r.status === 429 || r.status >= 500)) return false;
+  }
+  return false;
+}
+
+async function anTgBlocked(ctx: AnCtx): Promise<void> {
+  try {
+    await anBgRpc(ctx, 'svc_auto_tg_blocked', { p_user: ctx.user }, { emptyOk: true });
+  } catch (e) {
+    anLog('tg_blocked', anErr(e));
+  }
+}
+
+// recorded／asked 的讯息送完：event 标 notified（true 送到、false 没送到）
+async function anNotified(ctx: AnCtx, eventId: number, ok: boolean): Promise<void> {
+  try {
+    await anBgRpc(ctx, 'svc_auto_notified', { p_user: ctx.user, p_event_id: eventId, p_ok: ok }, { emptyOk: true });
+  } catch (e) {
+    anLog('notified', anErr(e));
+  }
+}
 
 function anRealDeps(): AnDeps {
   const D = (globalThis as any).Deno;
