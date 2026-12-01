@@ -1,0 +1,143 @@
+// TNG eWallet 通知文字规则（自动记账）：纯函数、没有 I/O、不 throw。
+// 顺序（计划 r2 I-2）：付款／转账整句 → 像验证码的 → 要丢的字眼 → 认不出。
+// 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
+
+export type TngResult =
+  | { type: 'pay'; amountMinor: number; merchant: string }
+  | { type: 'transfer_in'; amountMinor: number; name: string }
+  | { type: 'otp' } | { type: 'drop' }
+  | { type: 'unknown'; rmMinor: number | null; moneyish: boolean };
+
+// 要丢的字眼（小写比对）：英文／马来文要整个词（前后不能接英文字母），中文照包含比对
+export const TNG_DROP_WORDS: readonly string[] = Object.freeze([
+  'points', 'point', '积分', '优惠券', 'coupon', 'voucher', 'baucar', '广告', 'promo', '充值', '储值',
+  'reload', 'top up', 'top-up', 'topup', 'tambah nilai', '失败', 'failed', 'unsuccessful', 'gagal',
+]);
+
+// 付款／转账／退款类字眼（小写、包含就算：马来文常加前缀，例如 dibayar、diterima）。
+// 退款、回扣、回赠不在丢掉清单：拿不准的走 unknown，之后由 AI 先问。
+export const TNG_MONEY_WORDS: readonly string[] = Object.freeze([
+  '支付', '付款', '转账', '退款', '回扣', '回赠', 'paid', 'payment', 'transfer', 'refund', 'cashback', 'rebate',
+  'bayar', 'pembayaran', 'pindahan', 'terima', 'bayaran balik',
+]);
+
+const TNG_MAX_MINOR = 9999999999;   // 同资料库的金额上限（仙）
+const TNG_NOTE_MAX = 500;
+
+// 金额：千分位（1,234.50）或一般数字（1234.50），最多两位小数
+const TNG_AMT = String.raw`(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)`;
+// 付款①（商家在前）：您已支付了〈商家〉 RM〈金额〉
+const TNG_PAY_MERCHANT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s?(.+?)\s?RM\s?` + TNG_AMT + String.raw`[。.]?$`);
+// 付款②③（金额在前）：您已支付了RM〈金额〉给 〈商家〉。／您已经支付了 RM〈金额〉 至 〈商家〉。
+const TNG_PAY_AMOUNT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?(.+)$`);
+// 收到转账：〈名字〉已转账 RM〈金额〉 给您。
+const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
+// 文字里任何一个「RM＋金额」：RM 前面不能是英文字母（FIRM 5 不算）；金额后面不能再接数字或「.／, 加数字」（整段才算）
+const TNG_RM_ANY = new RegExp(String.raw`(?<![A-Za-z])RM\s?` + TNG_AMT + String.raw`(?!\d|[.,]\d)`, 'g');
+
+// 像验证码的：otp／tac／kod 前后不能接英文字母（HOTPOT、TACO、KODAK 不算）；验证码 不受此限
+const TNG_OTP_WORD_FIRST = /(?:(?<![a-z])(?:otp|tac|kod)(?![a-z])|验证码)\D{0,12}\d{4,8}/i;
+const TNG_OTP_DIGITS_FIRST = /\d{4,8}\D{0,12}(?:(?<![a-z])(?:otp|tac)(?![a-z])|验证码)/i;
+
+const TNG_ASCII_LETTER = /[a-z]/;
+
+// 正规化：NFKC（全形变半形、「…」变「...」）、各种空白变一个空格、拿掉其他控制字元与半个表情符号
+// （Postgres 会拒）、去头尾空白。备注、样本、去重 hash 都用这个结果。
+export function tngNormalize(s: string): string {
+  if (typeof s !== 'string') return '';
+  return s
+    .normalize('NFKC')
+    .replace(/\s/g, ' ')
+    .replace(/[\p{Cc}\p{Cs}]/gu, '')
+    .replace(/ +/g, ' ')
+    .trim();
+}
+
+// 金额字串 → 仙；0 或超过上限回 null
+function tngMinor(tok: string): number | null {
+  const [intPart, frac = ''] = tok.replace(/,/g, '').split('.');
+  const minor = Number(intPart) * 100 + Number(frac.padEnd(2, '0'));
+  return Number.isFinite(minor) && minor >= 1 && minor <= TNG_MAX_MINOR ? minor : null;
+}
+
+// 商家／名字：去头尾空白；结尾不是「...」时才去掉一个结尾「。」或「.」
+function tngCleanName(raw: string): string {
+  let s = raw.trim();
+  if (!s.endsWith('...')) s = s.replace(/[。.]$/, '').trim();
+  return s;
+}
+
+// 小写文字里有没有这个字眼：含英文字母的要整个词（前后不能接英文字母），中文照包含比对
+function tngHasWord(lower: string, word: string): boolean {
+  if (!TNG_ASCII_LETTER.test(word)) return lower.includes(word);
+  for (let i = lower.indexOf(word); i >= 0; i = lower.indexOf(word, i + 1)) {
+    const before = lower[i - 1] ?? '';
+    const after = lower[i + word.length] ?? '';
+    if (!TNG_ASCII_LETTER.test(before) && !TNG_ASCII_LETTER.test(after)) return true;
+  }
+  return false;
+}
+
+// 整句规则：第一个对上句型的就决定；金额不合格（0、超过上限）或商家／名字是空的 → null（交给后面的规则）
+function tngWholeSentence(t: string): TngResult | null {
+  let m = t.match(TNG_PAY_AMOUNT_FIRST);
+  if (m) {
+    const amountMinor = tngMinor(m[1]);
+    const merchant = tngCleanName(m[2]);
+    return amountMinor !== null && merchant !== '' ? { type: 'pay', amountMinor, merchant } : null;
+  }
+  m = t.match(TNG_PAY_MERCHANT_FIRST);
+  if (m) {
+    const amountMinor = tngMinor(m[2]);
+    const merchant = tngCleanName(m[1]);
+    return amountMinor !== null && merchant !== '' ? { type: 'pay', amountMinor, merchant } : null;
+  }
+  m = t.match(TNG_TRANSFER_IN);
+  if (m) {
+    const amountMinor = tngMinor(m[2]);
+    const name = tngCleanName(m[1]);
+    return amountMinor !== null && name !== '' ? { type: 'transfer_in', amountMinor, name } : null;
+  }
+  return null;
+}
+
+// 文字里所有「RM＋金额」的仙数（依出现顺序；0 与超过上限的不收）。会先正规化（已正规化的结果不变）。
+export function tngRmAmounts(normText: string): number[] {
+  const out: number[] = [];
+  for (const m of tngNormalize(normText).matchAll(TNG_RM_ANY)) {
+    const minor = tngMinor(m[1]);
+    if (minor !== null) out.push(minor);
+  }
+  return out;
+}
+
+export function tngParse(text: string): TngResult {
+  const t = tngNormalize(text);
+  const whole = tngWholeSentence(t);
+  if (whole) return whole;
+  if (TNG_OTP_WORD_FIRST.test(t) || TNG_OTP_DIGITS_FIRST.test(t)) return { type: 'otp' };
+  const lower = t.toLowerCase();
+  if (TNG_DROP_WORDS.some((w) => tngHasWord(lower, w))) return { type: 'drop' };
+  return {
+    type: 'unknown',
+    rmMinor: tngRmAmounts(t)[0] ?? null,
+    moneyish: TNG_MONEY_WORDS.some((w) => lower.includes(w)),
+  };
+}
+
+// 备注：拿掉网址片段（://、www.、t.me/，不分大小写；拿掉后又拼出来的也拿掉），去头尾空白，
+// 截到 500 个 UTF-16 单位（App 用 note.length 判断 500），不切开表情符号
+export function tngSafeNote(s: string): string {
+  let r = typeof s === 'string' ? s : '';
+  for (let prev = ''; prev !== r;) {
+    prev = r;
+    r = r.replace(/:\/\/|www\.|t\.me\//gi, '');
+  }
+  r = r.trim();
+  let out = '';
+  for (const ch of r) {
+    if (out.length + ch.length > TNG_NOTE_MAX) break;
+    out += ch;
+  }
+  return out.trim();
+}

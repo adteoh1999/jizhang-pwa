@@ -1,0 +1,308 @@
+// TNG 自动记账 Task 3：TNG 通知文字规则（纯函数）。测试资料全部是假店名、假人名。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  TNG_DROP_WORDS, TNG_MONEY_WORDS, tngNormalize, tngParse, tngRmAmounts, tngSafeNote,
+} from '../supabase/functions/_shared/tng-parse.ts';
+import { SHARED_IMPORT_FORBIDDEN } from '../scripts/build-functions.mjs';
+
+const pay = (amountMinor, merchant) => ({ type: 'pay', amountMinor, merchant });
+const unknown = (rmMinor, moneyish) => ({ type: 'unknown', rmMinor, moneyish });
+
+test('_shared/tng-parse.ts 不 import 别的档（打包规则）', () => {
+  const src = readFileSync(new URL('../supabase/functions/_shared/tng-parse.ts', import.meta.url), 'utf8');
+  assert.equal(SHARED_IMPORT_FORBIDDEN.test(src), false);
+});
+
+// ---------- 词表（用测试锁住，不留给正则自由发挥） ----------
+test('词表：要丢的字眼一字不差', () => {
+  assert.deepEqual([...TNG_DROP_WORDS], [
+    'points', 'point', '积分', '优惠券', 'coupon', 'voucher', 'baucar', '广告', 'promo', '充值', '储值',
+    'reload', 'top up', 'top-up', 'topup', 'tambah nilai', '失败', 'failed', 'unsuccessful', 'gagal',
+  ]);
+});
+
+test('词表：付款／转账／退款类字眼一字不差（退款、回扣、回赠不在丢掉清单）', () => {
+  assert.deepEqual([...TNG_MONEY_WORDS], [
+    '支付', '付款', '转账', '退款', '回扣', '回赠', 'paid', 'payment', 'transfer', 'refund', 'cashback', 'rebate',
+    'bayar', 'pembayaran', 'pindahan', 'terima', 'bayaran balik',
+  ]);
+  for (const w of ['退款', '回扣', '回赠']) assert.equal(TNG_DROP_WORDS.includes(w), false, w);
+});
+
+test('词表：都是小写', () => {
+  for (const w of [...TNG_DROP_WORDS, ...TNG_MONEY_WORDS]) assert.equal(w, w.toLowerCase(), w);
+});
+
+// ---------- tngNormalize ----------
+test('正规化：NFKC（全形变半形）、各种空白变一个空格、去头尾空白', () => {
+  assert.equal(tngNormalize('  ＲＭ１６.４０\u00a0给\u3000\u3000ＦＡＫＥ\n\t店  '), 'RM16.40 给 FAKE 店');
+});
+
+test('正规化：「…」一律变成「...」', () => {
+  assert.equal(tngNormalize('FAKE KOPI SD…'), 'FAKE KOPI SD...');
+  assert.equal(tngNormalize('FAKE KOPI SD...'), 'FAKE KOPI SD...');
+});
+
+test('正规化：拿掉其他控制字元与半个表情符号（Postgres 会拒），完整表情符号保留', () => {
+  assert.equal(tngNormalize('FAKE\u0000 \ud800SHOP 😀'), 'FAKE SHOP 😀');
+});
+
+test('正规化：再正规化一次结果不变', () => {
+  const once = tngNormalize(' ＲＭ５ …\u00a0x ');
+  assert.equal(tngNormalize(once), once);
+});
+
+// ---------- 付款：用户贴来的三种句子（店名换成假的） ----------
+test('付款③：您已经支付了 RM52.35 至 FAKE MART CITY。', () => {
+  assert.deepEqual(tngParse('您已经支付了 RM52.35 至 FAKE MART CITY。'), pay(5235, 'FAKE MART CITY'));
+});
+
+test('付款①：您已支付了FAKESHOP RM60.42（商家在前）', () => {
+  assert.deepEqual(tngParse('您已支付了FAKESHOP RM60.42'), pay(6042, 'FAKESHOP'));
+});
+
+test('付款②：您已支付了RM16.40给 FAKE KOPI SDN BHD。', () => {
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI SDN BHD。'), pay(1640, 'FAKE KOPI SDN BHD'));
+});
+
+// ---------- 付款：变化 ----------
+test('付款：已经＋给、千分位金额 RM1,234.50 → 123450', () => {
+  assert.deepEqual(tngParse('您已经支付了RM1,234.50给 甲乙店'), pay(123450, '甲乙店'));
+});
+
+test('付款：已＋至也可以（「已／已经」「给／至」互换）', () => {
+  assert.deepEqual(tngParse('您已支付了 RM52.35 至 FAKE MART CITY。'), pay(5235, 'FAKE MART CITY'));
+  assert.deepEqual(tngParse('您已经支付了RM16.40给 FAKE KOPI。'), pay(1640, 'FAKE KOPI'));
+  assert.deepEqual(tngParse('您已经支付了FAKESHOP RM60.42'), pay(6042, 'FAKESHOP'));
+});
+
+test('付款：RM16 → 1600、RM16.4 → 1640', () => {
+  assert.deepEqual(tngParse('您已支付了RM16给 FAKE KOPI。'), pay(1600, 'FAKE KOPI'));
+  assert.deepEqual(tngParse('您已支付了RM16.4给 FAKE KOPI。'), pay(1640, 'FAKE KOPI'));
+});
+
+test('付款：结尾是「.」、没有句号都可以', () => {
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI.'), pay(1640, 'FAKE KOPI'));
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI'), pay(1640, 'FAKE KOPI'));
+  assert.deepEqual(tngParse('您已支付了FAKESHOP RM60.42。'), pay(6042, 'FAKESHOP'));
+  assert.deepEqual(tngParse('您已支付了FAKESHOP RM60.42.'), pay(6042, 'FAKESHOP'));
+});
+
+test('付款：商家被截断带「…」或「...」→ 一律是「...」，而且保留不当句号去掉', () => {
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI SD…'), pay(1640, 'FAKE KOPI SD...'));
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI SD...'), pay(1640, 'FAKE KOPI SD...'));
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI SD…。'), pay(1640, 'FAKE KOPI SD...'));
+  assert.deepEqual(tngParse('您已支付了FAKE KOPI SD… RM16.40'), pay(1640, 'FAKE KOPI SD...'));
+});
+
+test('付款：商家里的「.」只去结尾那一个', () => {
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE SDN. BHD.'), pay(1640, 'FAKE SDN. BHD'));
+});
+
+test('付款：商家头尾空白与结尾「。」去掉', () => {
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI 。'), pay(1640, 'FAKE KOPI'));
+});
+
+test('付款：全形 ＲＭ１６.４０给 ＦＡＫＥ → 1640', () => {
+  assert.deepEqual(tngParse('您已支付了ＲＭ１６.４０给 ＦＡＫＥ'), pay(1640, 'FAKE'));
+});
+
+test('付款：不换行空格 RM\\u00a016.40 → 1640', () => {
+  assert.deepEqual(tngParse('您已支付了RM\u00a016.40给 FAKE KOPI。'), pay(1640, 'FAKE KOPI'));
+  assert.deepEqual(tngParse('您已支付了\u202fRM16.40\u2009给\u3000FAKE KOPI。'), pay(1640, 'FAKE KOPI'));
+});
+
+test('付款：没逗号的四位数 RM1234.50（商家在前）', () => {
+  assert.deepEqual(tngParse('您已支付了FAKESTACK RM1234.50'), pay(123450, 'FAKESTACK'));
+});
+
+test('付款：商家名含 kod／tac／reload／point 也照样是付款', () => {
+  assert.deepEqual(tngParse('您已支付了RM20.00至 FAKE KODAK 2025。'), pay(2000, 'FAKE KODAK 2025'));
+  assert.deepEqual(tngParse('您已支付了RM1000.00至 TACO FAKE。'), pay(100000, 'TACO FAKE'));
+  assert.deepEqual(tngParse('您已支付了RM10.00给 FAKE RELOAD SHOP。'), pay(1000, 'FAKE RELOAD SHOP'));
+  assert.deepEqual(tngParse('您已支付了RM8.00给 CHECKPOINT FAKE。'), pay(800, 'CHECKPOINT FAKE'));
+});
+
+test('顺序：整句付款先比，商家像验证码（TAC＋4 位数字）也还是付款', () => {
+  assert.deepEqual(tngParse('您已支付了RM20.00至 TAC 1988 FAKE。'), pay(2000, 'TAC 1988 FAKE'));
+});
+
+// ---------- 付款：金额不合格 → 不是付款 ----------
+test('金额 0 → unknown（0 不收进 rmMinor）', () => {
+  assert.deepEqual(tngParse('您已支付了RM0.00给 X'), unknown(null, true));
+});
+
+test('金额超过 9999999999 仙 → unknown；刚好上限还是付款', () => {
+  assert.deepEqual(tngParse('您已支付了RM100,000,000.00给 FAKE'), unknown(null, true));
+  assert.deepEqual(tngParse('您已支付了RM99,999,999.99给 FAKE'), pay(9999999999, 'FAKE'));
+});
+
+test('金额格式不对（三位小数、千分位不对）→ 不是付款', () => {
+  assert.equal(tngParse('您已支付了RM12.345给 FAKE').type, 'unknown');
+  assert.equal(tngParse('您已支付了RM1,23给 FAKE').type, 'unknown');
+});
+
+test('商家是空的 → 不是付款', () => {
+  assert.deepEqual(tngParse('您已支付了RM16.40给 。'), unknown(1640, true));
+});
+
+test('前后多了别的字 → 不是整句、不是付款', () => {
+  assert.equal(tngParse('提醒：您已支付了RM16.40给 FAKE KOPI。').type, 'unknown');
+  assert.equal(tngParse('您支付了RM16.40给 FAKE KOPI。').type, 'unknown');
+});
+
+// ---------- 收到转账 ----------
+test('转账：张三已转账 RM 300.00 给您。', () => {
+  assert.deepEqual(tngParse('张三已转账 RM 300.00 给您。'), { type: 'transfer_in', amountMinor: 30000, name: '张三' });
+});
+
+test('转账：已经＋至、没空格、没句号', () => {
+  assert.deepEqual(tngParse('李四已经转账RM1,000至您'), { type: 'transfer_in', amountMinor: 100000, name: '李四' });
+});
+
+test('转账：名字被截断带「…」保留成「...」', () => {
+  assert.deepEqual(tngParse('FAKE PERSON NAM… 已转账 RM 5 给您。'),
+    { type: 'transfer_in', amountMinor: 500, name: 'FAKE PERSON NAM...' });
+});
+
+test('转账：金额 0 → unknown', () => {
+  assert.equal(tngParse('张三已转账 RM 0 给您。').type, 'unknown');
+});
+
+// ---------- 要丢的 ----------
+test('丢掉：积分通知', () => {
+  assert.deepEqual(tngParse("You've received 16 points from your transaction of RM16.40"), { type: 'drop' });
+});
+
+test('丢掉：优惠券', () => {
+  assert.deepEqual(tngParse('这张优惠券即将售罄，快去兑换 >⚡'), { type: 'drop' });
+  assert.deepEqual(tngParse('优惠券 RM5 立减'), { type: 'drop' });
+});
+
+test('丢掉：英文字眼不分大小写、多字词', () => {
+  assert.deepEqual(tngParse('Top Up RM50.00 berjaya'), { type: 'drop' });
+  assert.deepEqual(tngParse('TOPUP RM50'), { type: 'drop' });
+  assert.deepEqual(tngParse('Tambah nilai RM50 berjaya'), { type: 'drop' });
+  assert.deepEqual(tngParse('Payment FAILED RM5'), { type: 'drop' });
+  assert.deepEqual(tngParse('Anda dapat 100points'), { type: 'drop' });   // 前面是数字不算接续
+});
+
+test('丢掉：英文字眼要整个词（CHECKPOINT 不算 point、PROMOTION 不算 promo、RELOADED 不算 reload）', () => {
+  assert.deepEqual(tngParse('CHECKPOINT FAKE 欢迎光临'), unknown(null, false));
+  assert.deepEqual(tngParse('FAKE PROMOTION 今天开始'), unknown(null, false));
+  assert.deepEqual(tngParse('FAKE RELOADED 开张'), unknown(null, false));
+  assert.deepEqual(tngParse('FAKE RELOAD SHOP 开张'), { type: 'drop' });
+});
+
+test('丢掉：中文字眼照包含比对', () => {
+  assert.deepEqual(tngParse('FAKE充值成功'), { type: 'drop' });
+});
+
+// ---------- 验证码 ----------
+test('验证码：中文、TAC', () => {
+  assert.deepEqual(tngParse('您的验证码是 123456，请勿告诉他人'), { type: 'otp' });
+  assert.deepEqual(tngParse('Your TAC is 654321'), { type: 'otp' });
+});
+
+test('验证码：OTP 紧接数字、数字在前、kod（马来文）', () => {
+  assert.deepEqual(tngParse('Your OTP123456'), { type: 'otp' });
+  assert.deepEqual(tngParse('123456 is your OTP'), { type: 'otp' });
+  assert.deepEqual(tngParse('Kod anda: 4321'), { type: 'otp' });
+});
+
+test('验证码：otp／tac／kod 前后接英文字母不算（HOTPOT、TACO、KODAK、FAKETAC）', () => {
+  assert.deepEqual(tngParse('FAKE HOTPOT 8888 开张'), unknown(null, false));
+  assert.deepEqual(tngParse('Selamat datang ke TACO FAKE 1234'), unknown(null, false));   // 后面接字母
+  assert.deepEqual(tngParse('FAKE KODAK 2025 新品'), unknown(null, false));
+  assert.deepEqual(tngParse('FAKETAC 1234 开张'), unknown(null, false));   // 前面接字母
+  // 数字在前的写法也一样
+  assert.deepEqual(tngParse('FAKE 2025 TACO 开张'), unknown(null, false));
+  assert.deepEqual(tngParse('2025 FAKETAC 开张'), unknown(null, false));
+});
+
+test('顺序：验证码比丢掉字眼先（验证码绝不能当 drop 存样本）', () => {
+  assert.deepEqual(tngParse('TAC 123456 untuk top up anda'), { type: 'otp' });
+});
+
+// ---------- 认不出 ----------
+test('认不出：英文付款句（不在整句规则里）→ rmMinor 1000、moneyish', () => {
+  assert.deepEqual(tngParse('You have paid RM10.00 to FAKE SHOP'), unknown(1000, true));
+});
+
+test('认不出：退款 → 走 unknown（不丢）', () => {
+  assert.deepEqual(tngParse('退款 RM12.00 已入账'), unknown(1200, true));
+});
+
+test('认不出：没 RM、没钱的字眼', () => {
+  assert.deepEqual(tngParse('Selamat pagi'), unknown(null, false));
+});
+
+test('认不出：rmMinor 是第一个合格的 RM 金额', () => {
+  assert.deepEqual(tngParse('FAKE RM0.00 然后 RM5 再 RM7'), unknown(500, false));
+});
+
+test('认不出：钱的字眼照包含比对（马来文 diterima、dibayar 也算）', () => {
+  assert.deepEqual(tngParse('RM5.00 telah diterima'), unknown(500, true));
+  assert.deepEqual(tngParse('RM5.00 sudah dibayar'), unknown(500, true));
+  assert.deepEqual(tngParse('Cashback RM1.00'), unknown(100, true));
+});
+
+test('认不出：不是字串也不 throw', () => {
+  assert.deepEqual(tngParse(undefined), unknown(null, false));
+  assert.deepEqual(tngParse(123), unknown(null, false));
+});
+
+// ---------- tngRmAmounts ----------
+test('RM 金额：全部、依出现顺序', () => {
+  assert.deepEqual(tngRmAmounts('RM1,234.50 与 RM 5'), [123450, 500]);
+});
+
+test('RM 金额：没有 RM → []；RMX 12 → []', () => {
+  assert.deepEqual(tngRmAmounts('FAKE 12.50'), []);
+  assert.deepEqual(tngRmAmounts('RMX 12'), []);
+});
+
+test('RM 金额：0 与超过上限的不收', () => {
+  assert.deepEqual(tngRmAmounts('RM0.00 RM100,000,000.00 RM3'), [300]);
+});
+
+test('RM 金额：没逗号的大数整段算（RM1234.50 不能只拿 123）', () => {
+  assert.deepEqual(tngRmAmounts('paid RM1234.50.'), [123450]);
+});
+
+test('RM 金额：格式不对整段不算（三位小数、千分位不对）', () => {
+  assert.deepEqual(tngRmAmounts('RM12.345 RM1,23 RM7'), [700]);
+});
+
+test('RM 金额：RM 前面是英文字母不算（FIRM 5、PLATFORM 12）', () => {
+  assert.deepEqual(tngRmAmounts('FAKE FIRM 5 PLATFORM 12 了RM9'), [900]);
+});
+
+test('RM 金额：全形也认得（会先正规化）', () => {
+  assert.deepEqual(tngRmAmounts('ＲＭ１６.４０'), [1640]);
+});
+
+// ---------- tngSafeNote ----------
+test('备注：拿掉 ://、www.、t.me/（不分大小写）', () => {
+  const r = tngSafeNote('FAKE www.evil.example t.me/x https://a');
+  for (const bad of ['://', 'www.', 't.me/']) assert.equal(r.toLowerCase().includes(bad), false, bad + ' → ' + r);
+  assert.equal(r, 'FAKE evil.example x httpsa');
+  const u = tngSafeNote('WWW.FAKE T.ME/Y HTTPS://B');
+  for (const bad of ['://', 'www.', 't.me/']) assert.equal(u.toLowerCase().includes(bad), false, bad + ' → ' + u);
+});
+
+test('备注：拿掉之后又拼出来的也要拿掉', () => {
+  for (const s of ['wwwww.w.', ':://///', 't.t.me/me/', 'wt.me/ww.']) {
+    const r = tngSafeNote(s).toLowerCase();
+    for (const bad of ['://', 'www.', 't.me/']) assert.equal(r.includes(bad), false, s + ' → ' + r);
+  }
+});
+
+test('备注：去头尾空白、截到 500 字（不切开表情符号）', () => {
+  assert.equal(tngSafeNote('  FAKE KOPI  '), 'FAKE KOPI');
+  assert.equal(tngSafeNote('a'.repeat(600)).length, 500);
+  const r = tngSafeNote('a'.repeat(499) + '😀b');
+  assert.equal(r, 'a'.repeat(499));
+});
