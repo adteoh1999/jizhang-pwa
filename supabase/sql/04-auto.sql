@@ -279,6 +279,7 @@ $$;
 
 -- 作废钥匙：删掉钥匙、AI 同意、这个人的样本（站主的样本马上全删）。之后那把密钥送来一律查不到。回传有没有删到钥匙。
 -- 按人上锁：正在存的样本要嘛在作废之前存好（一起删掉），要嘛作废之后才轮到（那时已经查不到钥匙、存不进去）。
+-- 故意不清 hits／events／recent：限流、换钥匙次数、去重都不能靠「作废再建立」绕过（这些会照保留期限自己清掉）。
 create or replace function svc.svc_auto_key_revoke(p_user uuid) returns boolean
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
 declare
@@ -371,7 +372,8 @@ $$;
 --   null：钥匙查不到（这时什么都不做，连旧资料都不清——免得乱猜的密钥也能让服务器做事）
 --   {"user": uuid, "tg": telegram_id|null, "paused": 原因|null, "limited": bool, "warn": bool, "keep_samples": bool, "ai_ok": bool}
 -- 限流：这个人 1 小时内同一类（通知／测试）没被挡下的请求，通知满 60、测试满 5 → limited：
---   不写 hit；warn＝要不要用 bot 提醒「收到太多次」（只给通知、马来西亚每天一次，记在 limit_warned_on）；
+--   不写 hit；warn＝要不要用 bot 提醒「收到太多次」（只给通知、马来西亚每天一次，记在 limit_warned_on；
+--   提醒要靠 bot 发：没连 Telegram、或 bot 被封锁（paused 'tg_blocked'）时发不出去，就不算 warn、也不用掉当天那一次）；
 --   'limited' event 每人每小时最多一笔（密钥外泄被狂送时也不会一直加列）。
 -- 没超过：写一笔 hit；测试 → 更新 last_test_at；通知而且来源认得（p_src 不是 null）→ 更新 last_seen_at。
 -- ai_ok＝这个来源有没有同意 AI（p_src null → false）。暂停中照样回传（由 Edge Function 决定怎么处理、写 event）。
@@ -379,6 +381,7 @@ create or replace function svc.svc_auto_begin(p_key_hash text, p_test boolean, p
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
 declare
   v_user    uuid;
+  v_tg      bigint;
   v_paused  text;
   v_keep    boolean;
   v_warned  date;
@@ -410,12 +413,14 @@ begin
   if not found then
     return null;
   end if;
+  -- Telegram 连接（没连 → null；提醒与回传都用）
+  select l.telegram_id into v_tg from private.telegram_links l where l.user_id = v_user;
   -- 4. 限流（CASE 要包括号：plpgsql 读 IF 条件时，读到第一个括号外的 then 就当条件结束）
   select count(*) into n from private.auto_hits h
    where h.user_id = v_user and h.test = p_test and h.at > now() - interval '1 hour';
   if n >= (case when p_test then 5 else 60 end) then
     v_limited := true;
-    if not p_test and v_warned is distinct from v_today then
+    if not p_test and v_tg is not null and v_paused is distinct from 'tg_blocked' and v_warned is distinct from v_today then
       v_warn := true;
       update private.auto_keys set limit_warned_on = v_today where user_id = v_user;
     end if;
@@ -431,7 +436,7 @@ begin
       update private.auto_keys set last_seen_at = now() where user_id = v_user;
     end if;
   end if;
-  return jsonb_build_object('user', v_user, 'tg', (select l.telegram_id from private.telegram_links l where l.user_id = v_user),
+  return jsonb_build_object('user', v_user, 'tg', v_tg,
     'paused', v_paused, 'limited', v_limited, 'warn', v_warn, 'keep_samples', v_keep,
     'ai_ok', p_src is not null and exists (select 1 from private.auto_ai_ok o where o.user_id = v_user and o.src = p_src));
 end;
@@ -502,6 +507,262 @@ grant execute on function svc.svc_auto_key_status(uuid)                         
 grant execute on function svc.svc_auto_begin(text, boolean, text)                        to service_role;
 grant execute on function svc.svc_auto_event(uuid, text, text, text)                     to service_role;
 grant execute on function svc.svc_auto_sample(uuid, text, text, timestamptz, text, text) to service_role;
+
+-- ======================= 第 3 段：登记、记账、AI 改分类、通知结果、AI 次数 =======================
+-- 给 auto-notify（Edge Function，用 service_role）叫。参数不合格一律 raise exception（那是程式错误）。
+-- 「按人上锁」照旧用 private.bot_lock_user：跟同一个人的 bot 记账、［要记］／［不用］、钥匙管理一个一个来。
+-- 去重（claim 与 record 各写一份同样的句子）：同一个人、同一个 hash（Edge Function 用正规化后的正文＋通知时间算）：
+--   第一次 → 登记；之后 p_window_sec 秒内再来 → 重复（dup）；超过 → 当新的、登记时间改成现在。
+--   p_window_sec 只能 30（通知没带到秒的时间）或 172800（48 小时：通知带了到秒的时间）。
+--   靠主键冲突判断，不是「先查再写」；去重登记跟记账在同一个交易（记账出错会一起撤回，这则通知不会永远被当成重复）。
+-- 锁里一律重新确认 Telegram 连接还是 (p_telegram_id, p_user)：begin 之后连接可能刚被解除，那就什么都不写、回 gone。
+
+-- 只登记、不记账（「认不出」那条路先登记；之后背景 AI 认出、要建问句时，record 传 p_hash null，不再登记）。回传：
+--   {"status":"new"} 第一次｜{"status":"dup"} 重复（另写一笔 kind 'dup' 的 event；这里没有来源参数，src 留 null）｜
+--   {"status":"gone"} Telegram 连接不在了（什么都不写）
+create or replace function svc.svc_auto_claim(p_user uuid, p_telegram_id bigint, p_hash text, p_window_sec integer) returns jsonb
+language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+begin
+  if p_user is null or p_telegram_id is null or p_telegram_id <= 0 then
+    raise exception '参数不合格';
+  end if;
+  if p_hash is null or char_length(p_hash) not between 1 and 128
+     or p_window_sec is null or p_window_sec not in (30, 172800) then
+    raise exception 'hash 或 window 不合格';
+  end if;
+  perform private.bot_lock_user(p_user);
+  if not exists (select 1 from private.telegram_links l where l.telegram_id = p_telegram_id and l.user_id = p_user) then
+    return jsonb_build_object('status', 'gone');
+  end if;
+  insert into private.auto_recent as r (user_id, hash) values (p_user, p_hash)
+    on conflict (user_id, hash) do update set at = now() where r.at < now() - make_interval(secs => p_window_sec);
+  if not found then
+    insert into private.auto_events (user_id, kind) values (p_user, 'dup');
+    return jsonb_build_object('status', 'dup');
+  end if;
+  return jsonb_build_object('status', 'new');
+end;
+$$;
+
+-- 记一笔自动记账（一个交易：锁人 → 复查连接 → 去重登记 → 先问或直接记）。回传：
+--   {"status":"gone"}：Telegram 连接不在了（不写账、不建问句、不登记）
+--   {"status":"dup"}：重复（另写一笔 kind 'dup' 的 event）。p_hash 是 null ＝ 呼叫者已经 claim 过：不再登记、不查重（p_window_sec 不看）
+--   {"status":"recorded","tx":{…},"event_id":n}：已记。source 'bot'、via＝来源、created_at = updated_at = now()
+--                                               （AI 改分类靠这两个时间相等认出「还没被改过」）
+--   {"status":"asked","reason":"similar"|"big","pending":{…},"similar":{…}|null,"event_id":n}：先问（形状跟 bot 的问句一样）
+-- p_mode：
+--   'auto'（付款，可能直接记）：同收支、同金额、同一天、没删除、而且「不是这个来源记的」账（手动、截图、导入、别的来源）
+--          → 先问 'similar'（similar 带最新那一笔）；24 小时内还没按的同收支同金额同天问句也算（similar 是 null，同 bot）；
+--          否则金额 ≥ p_big_minor → 先问 'big'；否则直接记。
+--   'ask'（转账、AI 认出的）：一律先问；reason 存 'big'（bot_pending 只准 'similar'／'big'；bot 讯息怎么写由 Edge Function 决定）。
+-- 先问：写 bot_pending（之后照旧由 bot 的［要记］／［不用］处理）＋ auto_asks（按［要记］写账时由 auto_mark 补上 via）。
+-- event 'recorded'／'asked' 的 notified 先留 null：bot 讯息送完才由 svc_auto_notified 改成 true／false。
+-- 只有直接记才更新 last_record_at（先问的要等用户按［要记］，那是现有 bot 函数写的账）。
+create or replace function svc.svc_auto_record(p_user uuid, p_telegram_id bigint, p_src text, p_hash text, p_window_sec integer,
+  p_mode text, p_kind text, p_amount_minor bigint, p_category_id text, p_occurred_on date, p_note text, p_big_minor bigint) returns jsonb
+language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+declare
+  v_id      uuid := gen_random_uuid();
+  v_similar uuid;
+  v_pend    boolean := false;
+  v_reason  text;
+  v_event   bigint;
+begin
+  if p_user is null or p_telegram_id is null or p_telegram_id <= 0 then
+    raise exception '参数不合格';
+  end if;
+  if p_src is null or p_src !~ '^[a-z][a-z0-9_]{1,19}$' then
+    raise exception 'src 不合格';
+  end if;
+  if p_hash is not null and (char_length(p_hash) not between 1 and 128
+                             or p_window_sec is null or p_window_sec not in (30, 172800)) then
+    raise exception 'hash 或 window 不合格';
+  end if;
+  if p_mode is null or p_mode not in ('auto', 'ask') then
+    raise exception 'mode 不合格';
+  end if;
+  if p_kind is null or p_kind not in ('expense', 'income')
+     or p_amount_minor is null or p_amount_minor not between 1 and 9999999999
+     or p_category_id is null or char_length(p_category_id) not between 1 and 64
+     or p_occurred_on is null or p_note is null or char_length(p_note) > 500 then
+    raise exception '账目栏位不合格';
+  end if;
+  if p_mode = 'auto' and (p_big_minor is null or p_big_minor not between 1 and 9999999999) then
+    raise exception 'big_minor 不合格';
+  end if;
+  perform private.bot_lock_user(p_user);
+  if not exists (select 1 from private.telegram_links l where l.telegram_id = p_telegram_id and l.user_id = p_user) then
+    return jsonb_build_object('status', 'gone');
+  end if;
+  if p_hash is not null then
+    insert into private.auto_recent as r (user_id, hash) values (p_user, p_hash)
+      on conflict (user_id, hash) do update set at = now() where r.at < now() - make_interval(secs => p_window_sec);
+    if not found then
+      insert into private.auto_events (user_id, src, kind) values (p_user, p_src, 'dup');
+      return jsonb_build_object('status', 'dup');
+    end if;
+  end if;
+
+  if p_mode = 'auto' then
+    select t.id into v_similar from public.transactions t
+     where t.user_id = p_user and not t.deleted and t.kind = p_kind
+       and t.amount_minor = p_amount_minor and t.occurred_on = p_occurred_on
+       and t.via is distinct from p_src
+     order by t.created_at desc limit 1;
+    if v_similar is null then
+      v_pend := exists (select 1 from private.bot_pending b
+                         where b.user_id = p_user and b.kind = p_kind and b.amount_minor = p_amount_minor
+                           and b.occurred_on = p_occurred_on and b.created_at > now() - interval '24 hours');
+    end if;
+    if v_similar is not null or v_pend then
+      v_reason := 'similar';
+    elsif p_amount_minor >= p_big_minor then
+      v_reason := 'big';
+    end if;
+  else
+    v_reason := 'big';
+  end if;
+
+  if v_reason is not null then
+    insert into private.bot_pending (id, user_id, telegram_id, reason, similar_tx_id, kind, amount_minor, category_id, occurred_on, note)
+    values (v_id, p_user, p_telegram_id, v_reason, v_similar, p_kind, p_amount_minor, p_category_id, p_occurred_on, p_note);
+    insert into private.auto_asks (user_id, pending_id, via) values (p_user, v_id, p_src);
+    insert into private.auto_events (user_id, src, kind, pending_id) values (p_user, p_src, 'asked', v_id) returning id into v_event;
+    return private.bot_outcome(p_user, 'asked', null, v_id) || jsonb_build_object('event_id', v_event);
+  end if;
+
+  insert into public.transactions (user_id, id, kind, amount_minor, category_id, occurred_on, note, created_at, updated_at, source, via)
+  values (p_user, v_id, p_kind, p_amount_minor, p_category_id, p_occurred_on, p_note, now(), now(), 'bot', p_src);
+  update private.auto_keys set last_record_at = now() where user_id = p_user;
+  insert into private.auto_events (user_id, src, kind, tx_id) values (p_user, p_src, 'recorded', v_id) returning id into v_event;
+  return jsonb_build_object('status', 'recorded', 'tx', private.bot_tx_json(p_user, v_id), 'event_id', v_event);
+end;
+$$;
+
+-- 背景 AI 猜出分类后改分类（先用后备分类记好、再改）。回传 'done'（改了）｜'skip'（没改）。
+-- 只有一条 UPDATE，只改：这个人的、bot 记的、有 via（自动记的）、没删除、分类还是写账时的 p_from、
+-- 而且从没被改过（updated_at = created_at：写账时两个是同一个 now()；用户或 bot 改过就不相等）。
+-- 时间在资料库里比（微秒），不经过 JS（JS 只到毫秒）。新时间 = max(旧 + 1 毫秒, 现在)（同 bot 改分类），
+-- 不然会被 lww_guard 静默略过——所以看影响列数，不是 1 就回 'skip'。p_to 是支出分类由呼叫端保证（收支不动）。
+create or replace function svc.svc_auto_set_ai_category(p_user uuid, p_tx uuid, p_from text, p_to text) returns text
+language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+declare
+  n integer;
+begin
+  if p_user is null or p_tx is null
+     or p_from is null or char_length(p_from) not between 1 and 64
+     or p_to is null or char_length(p_to) not between 1 and 64 then
+    raise exception '参数不合格';
+  end if;
+  update public.transactions
+     set category_id = p_to, updated_at = greatest(updated_at + interval '1 millisecond', now())
+   where user_id = p_user and id = p_tx and source = 'bot' and via is not null and not deleted
+     and category_id = p_from and updated_at = created_at;
+  get diagnostics n = row_count;
+  if n = 1 then
+    return 'done';
+  end if;
+  return 'skip';
+end;
+$$;
+
+-- bot 讯息送完（或放弃）后记结果：p_ok true＝送到、false＝没送到（状态页「没通知到」会算）。
+-- 只改这个人的 recorded／asked event（只有这两种会送讯息）；找不到就什么都不做。
+create or replace function svc.svc_auto_notified(p_user uuid, p_event_id bigint, p_ok boolean) returns void
+language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+begin
+  if p_user is null or p_event_id is null or p_ok is null then
+    raise exception '参数不合格';
+  end if;
+  update private.auto_events set notified = p_ok
+   where id = p_event_id and user_id = p_user and kind in ('recorded', 'asked');
+end;
+$$;
+
+-- Telegram 回 403（bot 被封锁）：钥匙改成暂停、原因 'tg_blocked'（之后的通知由 Edge Function 照「暂停中」处理）。
+-- 用户解除封锁后不会自动恢复，要到 App 按［继续］。没有钥匙就什么都不做。
+create or replace function svc.svc_auto_tg_blocked(p_user uuid) returns void
+language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+begin
+  if p_user is null then
+    raise exception 'user_id 不能是 null';
+  end if;
+  update private.auto_keys set paused = 'tg_blocked' where user_id = p_user;
+end;
+$$;
+
+-- 叫 AI 前占一次次数（同 bot 的做法：按人上锁再数；全站次数只在个人锁里数，很多人同时用时可能超过几次，可以接受）。
+-- 回传 {"ok":true,"use_id":n,"bot_use_id":m}｜{"ok":false,"why":…}，依序检查：
+--   'src' ：这个人这个来源 24 小时内已满 p_src_max（TNG 10 次；private.auto_ai_uses）
+--   'user'：这个人 24 小时内 AI 记账已满 p_user_max（30 次，跟 bot 共用 private.bot_ai_uses）
+--   'site'：全站 24 小时内已满 p_site_max（200 次，同 bot）
+-- 成功时两边各写一笔：auto_ai_uses（带来源，算 TNG 的次数）＋ bot_ai_uses（算进 bot 的每人与全站次数）。
+create or replace function svc.svc_auto_ai_reserve(p_user uuid, p_src text, p_src_max integer, p_user_max integer, p_site_max integer) returns jsonb
+language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+declare
+  n        integer;
+  v_id     bigint;
+  v_bot_id bigint;
+begin
+  if p_user is null then
+    raise exception 'user_id 不能是 null';
+  end if;
+  if p_src is null or p_src !~ '^[a-z][a-z0-9_]{1,19}$' then
+    raise exception 'src 不合格';
+  end if;
+  if p_src_max is null or p_src_max not between 1 and 1000 or p_user_max is null or p_user_max not between 1 and 1000
+     or p_site_max is null or p_site_max not between 1 and 1000 then
+    raise exception '上限不合格';
+  end if;
+  perform private.bot_lock_user(p_user);
+  select count(*) into n from private.auto_ai_uses a
+   where a.user_id = p_user and a.src = p_src and a.at > now() - interval '24 hours';
+  if n >= p_src_max then
+    return jsonb_build_object('ok', false, 'why', 'src');
+  end if;
+  select count(*) into n from private.bot_ai_uses b where b.user_id = p_user and b.at > now() - interval '24 hours';
+  if n >= p_user_max then
+    return jsonb_build_object('ok', false, 'why', 'user');
+  end if;
+  select count(*) into n from private.bot_ai_uses b where b.at > now() - interval '24 hours';
+  if n >= p_site_max then
+    return jsonb_build_object('ok', false, 'why', 'site');
+  end if;
+  insert into private.auto_ai_uses (user_id, src) values (p_user, p_src) returning id into v_id;
+  insert into private.bot_ai_uses (user_id) values (p_user) returning id into v_bot_id;
+  return jsonb_build_object('ok', true, 'use_id', v_id, 'bot_use_id', v_bot_id);
+end;
+$$;
+
+-- AI 那边 HTTP 出错（没算钱）：两边各退回那一笔。只退这个人的、5 分钟内的（逾时不退，照 bot；由呼叫端判断）。
+create or replace function svc.svc_auto_ai_refund(p_user uuid, p_use_id bigint, p_bot_use_id bigint) returns void
+language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+begin
+  if p_user is null or p_use_id is null or p_bot_use_id is null then
+    raise exception '参数不合格';
+  end if;
+  delete from private.auto_ai_uses where id = p_use_id and user_id = p_user and at > now() - interval '5 minutes';
+  delete from private.bot_ai_uses where id = p_bot_use_id and user_id = p_user and at > now() - interval '5 minutes';
+end;
+$$;
+
+-- 第 3 段的 svc 函数一律只给 service_role（Postgres 新建函数默认开放给 public，要逐一收回）
+revoke all on function svc.svc_auto_claim(uuid, bigint, text, integer) from public, anon, authenticated;
+revoke all on function svc.svc_auto_record(uuid, bigint, text, text, integer, text, text, bigint, text, date, text, bigint)
+  from public, anon, authenticated;
+revoke all on function svc.svc_auto_set_ai_category(uuid, uuid, text, text)           from public, anon, authenticated;
+revoke all on function svc.svc_auto_notified(uuid, bigint, boolean)                   from public, anon, authenticated;
+revoke all on function svc.svc_auto_tg_blocked(uuid)                                  from public, anon, authenticated;
+revoke all on function svc.svc_auto_ai_reserve(uuid, text, integer, integer, integer) from public, anon, authenticated;
+revoke all on function svc.svc_auto_ai_refund(uuid, bigint, bigint)                   from public, anon, authenticated;
+grant execute on function svc.svc_auto_claim(uuid, bigint, text, integer) to service_role;
+grant execute on function svc.svc_auto_record(uuid, bigint, text, text, integer, text, text, bigint, text, date, text, bigint)
+  to service_role;
+grant execute on function svc.svc_auto_set_ai_category(uuid, uuid, text, text)           to service_role;
+grant execute on function svc.svc_auto_notified(uuid, bigint, boolean)                   to service_role;
+grant execute on function svc.svc_auto_tg_blocked(uuid)                                  to service_role;
+grant execute on function svc.svc_auto_ai_reserve(uuid, text, integer, integer, integer) to service_role;
+grant execute on function svc.svc_auto_ai_refund(uuid, bigint, bigint)                   to service_role;
 
 -- ======================= 结尾（之后的段落加在这一行前面） =======================
 

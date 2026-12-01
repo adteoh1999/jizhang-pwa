@@ -2,7 +2,7 @@
 // SQL 本身要到服务器预演（Task 2c）才实跑；这里先锁住关键写法（每条都做过变异检查）。
 // 比对前先去掉 `--` 行尾注释与 `/* */` 注释（注释里提到旧函数名不能让「不含」误红），再把连续空白压成一个空格。
 // 去掉注释后，每一行的单引号必须是偶数：字串里如果有 `--`，会被当成注释切掉半句（单引号就变奇数）→ 直接红，不让后面的比对静默出错。
-// 定位一律用完整锚点、先确认只出现一次（count()==1）；切片先断言起点 ≤ 锚点、终点 > 锚点。
+// 定位一律用完整锚点、先确认只出现一次（count()==1）；切片先断言终点 > 锚点、切出来的句子以该有的开头开始。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -27,13 +27,16 @@ const at1 = (s, needle) => {
   assert.equal(count(s, needle), 1, `「${needle}」应该刚好出现 1 次`);
   return s.indexOf(needle);
 };
-// 从锚点那一句的开头（前一个分号之后）切到这一句的分号（不含）
-const statementAt = (s, needle) => {
+// 从锚点那一句的开头（前一个分号之后）切到这一句的分号（不含）。
+// 切出来的句子必须以 head 开头（预设就是锚点本身）：不然就是锚点落在别的句子里（例如被包进 do $$ 区块、前面多了字）。
+const statementAt = (s, needle, head = needle) => {
   const at = at1(s, needle);
   const a = s.lastIndexOf(';', at) + 1;
   const b = s.indexOf(';', at);
-  assert.ok(a <= at && b > at, `切不出「${needle}」那一句`);
-  return s.slice(a, b).trim();
+  assert.ok(b > at, `切不出「${needle}」那一句`);
+  const st = s.slice(a, b).trim();
+  assert.ok(st.startsWith(head), `「${needle}」那一句应该以「${head}」开头：${st.slice(0, 80)}`);
+  return st;
 };
 // 函数：表头（到 as $$ 为止）与函数体（$$ … $$）
 const fnParts = (s, needle) => {
@@ -93,7 +96,7 @@ test('plpgsql 的 IF／ELSIF 条件里没有「没包括号的 CASE」（不然�
 
 // ---------- via 栏 ----------
 test('via 栏：单独一句 add column if not exists via text（没有 default、not null、约束）', () => {
-  const st = statementAt(sql(), 'add column if not exists via text');
+  const st = statementAt(sql(), 'add column if not exists via text', 'alter table public.transactions ');
   assert.doesNotMatch(st, /default|not null|constraint|check/i);
   assert.equal(st, 'alter table public.transactions add column if not exists via text');
 });
@@ -171,11 +174,34 @@ test('不改旧东西：drop 只准 drop trigger if exists auto_mark；每一句
   assert.equal(alters.filter((st) => st.includes('transactions')).length, 2, '改 transactions 的句子只能有 2 句');
 });
 
-test('只新增：没有 update 旧表、alter function、create policy、create or replace trigger、对旧表或整个 schema 的 grant', () => {
+// 旧表＝public、auth 的表，private 里不是 auto_ 开头的表（bot_*、telegram_links、owner_emails…），以及不写 schema 的旧表名
+const OLD_TABLE = String.raw`(?:only )?(?:public\.|auth\.|private\.(?!auto_)|(?:transactions|categories|category_keywords|bot_\w+|telegram_links)\b)`;
+const oldWrites = (s, verb) => (s.match(new RegExp(String.raw`\b${verb} ${OLD_TABLE}[^;]*`, 'g')) ?? []).sort();
+// 真的要写旧表的句子逐句列白名单（整句精确比对，只放第 3 段函数真的要用的那几句）
+const UPDATE_OLD_OK = [  // svc_auto_set_ai_category
+  "update public.transactions set category_id = p_to, updated_at = greatest(updated_at + interval '1 millisecond', now()) "
+    + "where user_id = p_user and id = p_tx and source = 'bot' and via is not null and not deleted "
+    + 'and category_id = p_from and updated_at = created_at',
+];
+const DELETE_OLD_OK = [  // svc_auto_ai_refund
+  "delete from private.bot_ai_uses where id = p_bot_use_id and user_id = p_user and at > now() - interval '5 minutes'",
+];
+const INSERT_OLD_OK = [
+  // svc_auto_record 先问
+  'insert into private.bot_pending (id, user_id, telegram_id, reason, similar_tx_id, kind, amount_minor, category_id, occurred_on, note) '
+    + 'values (v_id, p_user, p_telegram_id, v_reason, v_similar, p_kind, p_amount_minor, p_category_id, p_occurred_on, p_note)',
+  // svc_auto_record 直接记
+  'insert into public.transactions (user_id, id, kind, amount_minor, category_id, occurred_on, note, created_at, updated_at, source, via) '
+    + "values (p_user, v_id, p_kind, p_amount_minor, p_category_id, p_occurred_on, p_note, now(), now(), 'bot', p_src)",
+  // svc_auto_ai_reserve
+  'insert into private.bot_ai_uses (user_id) values (p_user) returning id into v_bot_id',
+];
+
+test('只新增：写旧表（update／delete from／insert into public.*、auth.*、private 里非 auto_ 的表）一律逐句白名单；没有 alter function、create policy、create or replace trigger、对旧表或整个 schema 的 grant', () => {
   const s = sql().toLowerCase();
-  // 以后真的要改旧表的列（例如 Task 2b 的 AI 改分类），在这里逐句列出白名单
-  const UPDATE_OLD_OK = [];
-  assert.deepEqual(s.match(/\bupdate (?:only )?(?:public\.|(?:transactions|categories|category_keywords)\b)[^;]*/g) ?? [], UPDATE_OLD_OK);
+  assert.deepEqual(oldWrites(s, 'update'), [...UPDATE_OLD_OK].sort());
+  assert.deepEqual(oldWrites(s, 'delete from'), [...DELETE_OLD_OK].sort());
+  assert.deepEqual(oldWrites(s, 'insert into'), [...INSERT_OLD_OK].sort());
   assert.doesNotMatch(s, /\balter function\b/);
   assert.doesNotMatch(s, /\bcreate policy\b/);
   assert.doesNotMatch(s, /\bcreate or replace trigger\b/);
@@ -282,10 +308,21 @@ const SVC_AUTO_2 = [
   'svc.svc_auto_event(p_user uuid, p_src text, p_kind text, p_src_raw text default null) returns integer',
   'svc.svc_auto_sample(p_user uuid, p_src text, p_text text, p_at timestamptz, p_result text, p_src_raw text default null) returns boolean',
 ];
+// 第 3 段（Task 6／7 照这些名字与参数叫，逐字锁住）
+const SVC_AUTO_3 = [
+  'svc.svc_auto_claim(p_user uuid, p_telegram_id bigint, p_hash text, p_window_sec integer) returns jsonb',
+  'svc.svc_auto_record(p_user uuid, p_telegram_id bigint, p_src text, p_hash text, p_window_sec integer, p_mode text, p_kind text, '
+    + 'p_amount_minor bigint, p_category_id text, p_occurred_on date, p_note text, p_big_minor bigint) returns jsonb',
+  'svc.svc_auto_set_ai_category(p_user uuid, p_tx uuid, p_from text, p_to text) returns text',
+  'svc.svc_auto_notified(p_user uuid, p_event_id bigint, p_ok boolean) returns void',
+  'svc.svc_auto_tg_blocked(p_user uuid) returns void',
+  'svc.svc_auto_ai_reserve(p_user uuid, p_src text, p_src_max integer, p_user_max integer, p_site_max integer) returns jsonb',
+  'svc.svc_auto_ai_refund(p_user uuid, p_use_id bigint, p_bot_use_id bigint) returns void',
+];
 
-test('第 2 段 svc 函数：名字、参数、回传照介面逐字；plpgsql、definer、search_path 空、3 秒锁', () => {
+test('第 2、3 段 svc 函数：名字、参数、回传照介面逐字；plpgsql、definer、search_path 空、3 秒锁', () => {
   const s = sql();
-  for (const sig of SVC_AUTO_2) {
+  for (const sig of [...SVC_AUTO_2, ...SVC_AUTO_3]) {
     const { head } = fnParts(s, `create or replace function ${sig} `);
     assert.equal(head, `create or replace function ${sig} language plpgsql security definer set search_path = '' set lock_timeout = '3s' as `);
   }
@@ -294,7 +331,7 @@ test('第 2 段 svc 函数：名字、参数、回传照介面逐字；plpgsql�
 test('每个 svc.svc_auto_* 函数：definer、search_path 空、3 秒锁、参数不合格会 raise；有对应的 revoke（public／anon／authenticated）与 grant（service_role）', () => {
   const s = sql();
   const fns = [...s.matchAll(/create or replace function (svc\.svc_auto_\w+)\(([^)]*)\) returns [^$]*?\$\$/g)];
-  assert.ok(fns.length >= SVC_AUTO_2.length, `svc_auto 函数太少：${fns.length}`);
+  assert.ok(fns.length >= SVC_AUTO_2.length + SVC_AUTO_3.length, `svc_auto 函数太少：${fns.length}`);
   for (const m of fns) {
     assert.match(m[0], /security definer/, m[1]);
     assert.match(m[0], /set search_path = ''/, m[1]);
@@ -413,17 +450,19 @@ test('svc_auto_begin：钥匙查不到 → 回 null、不清理；查到才锁�
     'perform private.bot_lock_user(v_user);',
     'perform private.auto_cleanup();',
     'from private.auto_keys a where a.user_id = v_user and a.key_hash = p_key_hash; if not found then return null; end if;',
+    'select l.telegram_id into v_tg from private.telegram_links l where l.user_id = v_user;',
     'select count(*) into n from private.auto_hits h',
   ]);
 });
 
-test('svc_auto_begin：1 小时内同类 hits（通知 60／测试 5）；超过 → 不写 hit、warn 只给通知且马来西亚每天一次、limited event 每人每小时最多一笔；没超过 → 写 hit、last_seen_at 只在来源认得的通知才更新', () => {
+test('svc_auto_begin：1 小时内同类 hits（通知 60／测试 5）；超过 → 不写 hit、warn 只给通知而且发得出去（连着 Telegram、bot 没被封锁）、马来西亚每天一次、limited event 每人每小时最多一笔；没超过 → 写 hit、last_seen_at 只在来源认得的通知才更新', () => {
   const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_begin(');
   at1(body, "v_today date := (now() at time zone 'Asia/Kuala_Lumpur')::date;");
   inOrder(body, [
     "select count(*) into n from private.auto_hits h where h.user_id = v_user and h.test = p_test and h.at > now() - interval '1 hour';",
     'if n >= (case when p_test then 5 else 60 end) then v_limited := true;',
-    'if not p_test and v_warned is distinct from v_today then v_warn := true; update private.auto_keys set limit_warned_on = v_today where user_id = v_user; end if;',
+    "if not p_test and v_tg is not null and v_paused is distinct from 'tg_blocked' and v_warned is distinct from v_today then "
+      + 'v_warn := true; update private.auto_keys set limit_warned_on = v_today where user_id = v_user; end if;',
     "if not exists (select 1 from private.auto_events e where e.user_id = v_user and e.kind = 'limited' and e.at > now() - interval '1 hour') then insert into private.auto_events (user_id, src, kind) values (v_user, p_src, 'limited'); end if;",
     'else insert into private.auto_hits (user_id, test) values (v_user, p_test); if p_test then update private.auto_keys set last_test_at = now() where user_id = v_user; elsif p_src is not null then update private.auto_keys set last_seen_at = now() where user_id = v_user; end if; end if;',
   ]);
@@ -432,7 +471,7 @@ test('svc_auto_begin：1 小时内同类 hits（通知 60／测试 5）；超过
 
 test('svc_auto_begin：回 {user, tg, paused, limited, warn, keep_samples, ai_ok}；ai_ok 看这个来源有没有同意（null → false），不写死 tng', () => {
   const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_begin(');
-  at1(body, "return jsonb_build_object('user', v_user, 'tg', (select l.telegram_id from private.telegram_links l where l.user_id = v_user), "
+  at1(body, "return jsonb_build_object('user', v_user, 'tg', v_tg, "
     + "'paused', v_paused, 'limited', v_limited, 'warn', v_warn, 'keep_samples', v_keep, "
     + "'ai_ok', p_src is not null and exists (select 1 from private.auto_ai_ok o where o.user_id = v_user and o.src = p_src));");
   assert.doesNotMatch(sql(), /ai_ok_tng/);
@@ -461,6 +500,128 @@ test('svc_auto_sample：keep_samples 真而且邮箱现在就在 private.owner_e
   assert.equal(count(body, 'insert into'), 1);
 });
 
+// ---------- 第 3 段：登记、记账 ----------
+// 锁里复查 Telegram 连接（record 与 claim 共用同一句）；去重登记（同一句，window 用参数、不写死）
+const LINK_CHECK = 'if not exists (select 1 from private.telegram_links l where l.telegram_id = p_telegram_id and l.user_id = p_user) '
+  + "then return jsonb_build_object('status', 'gone'); end if;";
+const RECENT_CLAIM = 'insert into private.auto_recent as r (user_id, hash) values (p_user, p_hash) '
+  + 'on conflict (user_id, hash) do update set at = now() where r.at < now() - make_interval(secs => p_window_sec);';
+
+test('svc_auto_claim：hash 必填、window 只准 30／172800；按人上锁 → 锁里复查连接（不在 → gone、不登记）→ 照 auto_recent 规则登记 → 重复写 dup event、回 dup；第一次回 new', () => {
+  const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_claim(');
+  at1(body, 'if p_hash is null or char_length(p_hash) not between 1 and 128 '
+    + 'or p_window_sec is null or p_window_sec not in (30, 172800) then raise exception');
+  inOrder(body, [
+    'perform private.bot_lock_user(p_user);',
+    LINK_CHECK,
+    RECENT_CLAIM,
+    "if not found then insert into private.auto_events (user_id, kind) values (p_user, 'dup'); return jsonb_build_object('status', 'dup'); end if;",
+    "return jsonb_build_object('status', 'new');",
+  ]);
+  assert.equal(count(body, 'insert into'), 2);
+});
+
+test('svc_auto_record：参数检查（来源格式、mode 只准 auto／ask、hash 可为 null、有 hash 时 window 只准 30／172800、auto 要有 big_minor、账目栏位同 bot）', () => {
+  const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_record(');
+  for (const st of [
+    "if p_src is null or p_src !~ '^[a-z][a-z0-9_]{1,19}$' then raise exception",
+    'if p_hash is not null and (char_length(p_hash) not between 1 and 128 '
+      + 'or p_window_sec is null or p_window_sec not in (30, 172800)) then raise exception',
+    "if p_mode is null or p_mode not in ('auto', 'ask') then raise exception",
+    "if p_kind is null or p_kind not in ('expense', 'income') or p_amount_minor is null or p_amount_minor not between 1 and 9999999999 "
+      + 'or p_category_id is null or char_length(p_category_id) not between 1 and 64 '
+      + 'or p_occurred_on is null or p_note is null or char_length(p_note) > 500 then raise exception',
+    "if p_mode = 'auto' and (p_big_minor is null or p_big_minor not between 1 and 9999999999) then raise exception",
+  ]) at1(body, st);
+});
+
+test('svc_auto_record：按人上锁 → 锁里复查连接 → 有 hash 才登记（重复 → dup event、回 dup）→ auto：不是这个来源记的同金额同天账或 24 小时问句 → similar，否则 ≥ big → big；ask 一律 big', () => {
+  const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_record(');
+  for (const must of ['private.bot_lock_user', 'on conflict (user_id, hash)', 'is distinct from p_src']) {
+    assert.ok(body.includes(must), must);
+  }
+  inOrder(body, [
+    'perform private.bot_lock_user(p_user);',
+    LINK_CHECK,
+    `if p_hash is not null then ${RECENT_CLAIM}`,
+    "if not found then insert into private.auto_events (user_id, src, kind) values (p_user, p_src, 'dup'); "
+      + "return jsonb_build_object('status', 'dup'); end if; end if;",
+    "if p_mode = 'auto' then select t.id into v_similar from public.transactions t "
+      + 'where t.user_id = p_user and not t.deleted and t.kind = p_kind and t.amount_minor = p_amount_minor '
+      + 'and t.occurred_on = p_occurred_on and t.via is distinct from p_src order by t.created_at desc limit 1;',
+    'if v_similar is null then v_pend := exists (select 1 from private.bot_pending b '
+      + 'where b.user_id = p_user and b.kind = p_kind and b.amount_minor = p_amount_minor '
+      + "and b.occurred_on = p_occurred_on and b.created_at > now() - interval '24 hours'); end if;",
+    "if v_similar is not null or v_pend then v_reason := 'similar'; elsif p_amount_minor >= p_big_minor then v_reason := 'big'; end if;",
+    "else v_reason := 'big'; end if;",
+  ]);
+  assert.equal(count(body, 'v_reason :='), 3, 'reason 只在这三处决定');
+});
+
+test('svc_auto_record：先问 → bot_pending（这个 telegram_id）＋auto_asks（via＝来源）＋asked event → 回 bot 问句形状＋event_id；直接记 → 账（source bot、via＝来源、两个时间都是 now()）＋last_record_at＋recorded event → 回 tx＋event_id', () => {
+  const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_record(');
+  at1(body, 'v_id uuid := gen_random_uuid();');
+  inOrder(body, [
+    `if v_reason is not null then ${INSERT_OLD_OK[0]};`,
+    'insert into private.auto_asks (user_id, pending_id, via) values (p_user, v_id, p_src);',
+    "insert into private.auto_events (user_id, src, kind, pending_id) values (p_user, p_src, 'asked', v_id) returning id into v_event;",
+    "return private.bot_outcome(p_user, 'asked', null, v_id) || jsonb_build_object('event_id', v_event); end if;",
+    `${INSERT_OLD_OK[1]};`,
+    'update private.auto_keys set last_record_at = now() where user_id = p_user;',
+    "insert into private.auto_events (user_id, src, kind, tx_id) values (p_user, p_src, 'recorded', v_id) returning id into v_event;",
+    "return jsonb_build_object('status', 'recorded', 'tx', private.bot_tx_json(p_user, v_id), 'event_id', v_event);",
+  ]);
+  assert.doesNotMatch(body, /notified/, 'event 的 notified 要留 null（送完讯息才改）');
+});
+
+// ---------- 第 3 段：AI 改分类、通知结果、bot 被封锁 ----------
+test('svc_auto_set_ai_category：一条 UPDATE（只改自动记的 bot 账、没删、分类还是 p_from、从没改过 updated_at = created_at；新时间 max(旧 + 1 毫秒, 现在)），看影响列数回 done／skip；收支不动', () => {
+  const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_set_ai_category(');
+  for (const must of ['updated_at = created_at', "interval '1 millisecond'"]) assert.ok(body.includes(must), must);
+  at1(body, 'p_to is null or char_length(p_to) not between 1 and 64 then raise exception');
+  inOrder(body, [`${UPDATE_OLD_OK[0]};`, 'get diagnostics n = row_count;', "if n = 1 then return 'done'; end if; return 'skip';"]);
+  assert.equal(count(body, 'update '), 1, '只能有一条 UPDATE');
+  assert.doesNotMatch(body, /\bkind\b/, '不改收支');
+});
+
+test('svc_auto_notified：只改这个人的 recorded／asked event 的 notified；svc_auto_tg_blocked：钥匙暂停原因改成 tg_blocked', () => {
+  const s = sql();
+  const notified = fnParts(s, 'create or replace function svc.svc_auto_notified(').body;
+  at1(notified, "update private.auto_events set notified = p_ok where id = p_event_id and user_id = p_user and kind in ('recorded', 'asked');");
+  const blocked = fnParts(s, 'create or replace function svc.svc_auto_tg_blocked(').body;
+  at1(blocked, "update private.auto_keys set paused = 'tg_blocked' where user_id = p_user;");
+});
+
+// ---------- 第 3 段：AI 次数 ----------
+test('svc_auto_ai_reserve：上限 1–1000；按人上锁 → 这个来源（auto_ai_uses）→ 这个人（bot_ai_uses）→ 全站（bot_ai_uses）24 小时 → 两边各写一笔', () => {
+  const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_ai_reserve(');
+  for (const must of ['private.auto_ai_uses', 'private.bot_ai_uses']) assert.ok(body.includes(must), must);
+  at1(body, "if p_src is null or p_src !~ '^[a-z][a-z0-9_]{1,19}$' then raise exception");
+  at1(body, 'if p_src_max is null or p_src_max not between 1 and 1000 or p_user_max is null or p_user_max not between 1 and 1000 '
+    + 'or p_site_max is null or p_site_max not between 1 and 1000 then raise exception');
+  inOrder(body, [
+    'perform private.bot_lock_user(p_user);',
+    "select count(*) into n from private.auto_ai_uses a where a.user_id = p_user and a.src = p_src and a.at > now() - interval '24 hours'; "
+      + "if n >= p_src_max then return jsonb_build_object('ok', false, 'why', 'src'); end if;",
+    "select count(*) into n from private.bot_ai_uses b where b.user_id = p_user and b.at > now() - interval '24 hours'; "
+      + "if n >= p_user_max then return jsonb_build_object('ok', false, 'why', 'user'); end if;",
+    "select count(*) into n from private.bot_ai_uses b where b.at > now() - interval '24 hours'; "
+      + "if n >= p_site_max then return jsonb_build_object('ok', false, 'why', 'site'); end if;",
+    'insert into private.auto_ai_uses (user_id, src) values (p_user, p_src) returning id into v_id;',
+    `${INSERT_OLD_OK[2]};`,
+    "return jsonb_build_object('ok', true, 'use_id', v_id, 'bot_use_id', v_bot_id);",
+  ]);
+});
+
+test('svc_auto_ai_refund：两边各退那一笔，只退这个人的、5 分钟内的', () => {
+  const { body } = fnParts(sql(), 'create or replace function svc.svc_auto_ai_refund(');
+  inOrder(body, [
+    "delete from private.auto_ai_uses where id = p_use_id and user_id = p_user and at > now() - interval '5 minutes';",
+    `${DELETE_OLD_OK[0]};`,
+  ]);
+  assert.equal(count(body, 'delete from'), 2);
+});
+
 // ---------- verify-auto.sql ----------
 test('verify-auto.sql：整段一个 do 区块、最后 raise exception 让一切撤回（带 G 闸门的数字）', () => {
   const s = verify();
@@ -469,11 +630,28 @@ test('verify-auto.sql：整段一个 do 区块、最后 raise exception 让一�
   assert.doesNotMatch(s, /\bcommit\b/i);
 });
 
-test('verify-auto.sql：A0–A7、B0–B4（B3 分三项）、K1–K3、S1–S2、E1、C1 各有自己的 exception', () => {
+test('verify-auto.sql：A0–A7、B0–B12（B2b；B3、B7 各分三项）、K1–K4、S1–S3、E1、C1 各有自己的 exception', () => {
   const s = verify();
-  for (const k of ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'B0', 'B1', 'B2', 'B3a', 'B3b', 'B3c', 'B4',
-    'K1', 'K2', 'K3', 'S1', 'S2', 'E1', 'C1']) {
+  for (const k of ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'B0', 'B1', 'B2', 'B2b', 'B3a', 'B3b', 'B3c', 'B4',
+    'B5', 'B6', 'B7a', 'B7b', 'B7c', 'B8', 'B9', 'B10', 'B11', 'B12',
+    'K1', 'K2', 'K3', 'K4', 'S1', 'S2', 'S3', 'E1', 'C1']) {
     assert.equal(count(s, `fails := array_append(fails, ('${k}:' || sqlerrm))`), 1, `${k} 没有自己的 exception`);
+  }
+});
+
+test('verify-auto.sql：B0 的 fns 清单刚好是 04-auto.sql 的每个 svc_auto 函数（参数型别逐字），而且每个函数在检查里真的被叫过', () => {
+  const want = [...sql().matchAll(/create or replace function (svc\.svc_auto_\w+)\(([^)]*)\) returns /g)]
+    .map((m) => `${m[1]}(${m[2].split(',').map((a) => a.trim().split(' ')[1]).join(',')})`);
+  assert.ok(want.length >= SVC_AUTO_2.length + SVC_AUTO_3.length, `svc_auto 函数太少：${want.length}`);
+  const s = verify();
+  const at = at1(s, 'fns text[] := array[');
+  const end = s.indexOf('];', at);
+  assert.ok(end > at, '切不出 fns 清单');
+  const got = (s.slice(at, end).match(/'[^']*'/g) ?? []).map((x) => x.slice(1, -1));
+  assert.deepEqual([...got].sort(), [...want].sort());
+  for (const f of want) {
+    const name = f.slice(0, f.indexOf('('));
+    assert.ok(count(s, `${name}(`) >= 2, `${name} 在 verify 里没被叫过`);
   }
 });
 
