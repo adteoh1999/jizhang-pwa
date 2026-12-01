@@ -2,13 +2,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createMonthSlide } from '../js/ui/month-switch.js';
 
 const src = readFileSync(new URL('../js/ui/month-switch.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = (sel) => {
   const i = css.indexOf(`\n${sel} {`);
   assert.ok(i >= 0, `找不到 ${sel}`);
-  return css.slice(i, css.indexOf('}', i));
+  const j = css.indexOf('}', i);
+  assert.ok(j > i, `${sel} 没有结尾`);
+  return css.slice(i, j);
 };
 
 test('切换器：两个按钮（上个月／下个月）＋ aria-live 标题，class month-switch', () => {
@@ -45,4 +48,56 @@ test('CSS：切换器改名 month-switch（按钮 44px、到头变灰），旧�
   assert.match(rule('.month-switch-btn'), /height:\s*var\(--hit\)/);
   assert.match(css, /\n\.month-switch-btn\[aria-disabled="true"\] \{ color: var\(--ink-3\); \}/);
   assert.match(rule('.month-switch-title'), /font:\s*var\(--font-headline\)/);
+});
+
+// 行为：假元素（假 animate／finished）＋假计时器（Node 没有 matchMedia／CSS → 走「只淡出淡入」那条）
+function fakeBody() {
+  const anims = [];
+  return {
+    anims,
+    animate(keyframes) {
+      let resolve;
+      const a = { keyframes, finished: new Promise((r) => { resolve = r; }), cancel() {}, finish() { resolve(); } };
+      anims.push(a);
+      return a;
+    },
+    getAnimations: () => [],
+  };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('换月份滑动（行为）：退场中连点只换一次资料；旧的保险计时器不会截断新的退场', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const body = fakeBody();
+  let swaps = 0;
+  const slide = createMonthSlide(body, () => { swaps += 1; });
+  slide(-1);
+  slide(-1);   // 退场中又按：不再开新的退场
+  assert.equal(body.anims.length, 1);
+  body.anims[0].finish();
+  await tick();
+  assert.equal(swaps, 1, '连点两次只换一次资料');
+  assert.equal(body.anims.length, 2, '换完播进场');
+  t.mock.timers.tick(200);   // 时间往前走（第一次的保险计时器排在 250）
+  slide(1);    // 第二次切换开始退场（它自己的保险计时器排在 450）
+  assert.equal(body.anims.length, 3);
+  t.mock.timers.tick(60);    // 到 260：只有第一次的保险计时器到期
+  await tick();
+  assert.equal(swaps, 1, '旧计时器不能截断新的退场');
+  body.anims[2].finish();
+  await tick();
+  assert.equal(swaps, 2);
+});
+
+test('换月份滑动（行为）：动画没播完（App 进背景）→ 保险计时器到期也会换资料', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const body = fakeBody();
+  let swaps = 0;
+  createMonthSlide(body, () => { swaps += 1; })(1);
+  t.mock.timers.tick(249);
+  await tick();
+  assert.equal(swaps, 0);
+  t.mock.timers.tick(2);
+  await tick();
+  assert.equal(swaps, 1);
 });

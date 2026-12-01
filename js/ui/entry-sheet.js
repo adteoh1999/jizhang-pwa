@@ -15,7 +15,7 @@ import { todayLocal, isValidDateString } from '../dates.js';
 import { ValidationError, NOTE_MAX } from '../model.js';
 import { uuid } from '../uuid.js';
 import {
-  markSaved, unmarkSaved, animate, reducedMotion, DUR,
+  markSaved, unmarkSaved, markUndo, clearUndo, animate, reducedMotion, DUR,
 } from './motion.js';
 
 const MAX_DAYS_AHEAD = 365;
@@ -365,7 +365,9 @@ export function openEntrySheet(store, { transaction, onAddCategory } = {}) {
     showToast('已删除', {
       actionLabel: '撤销',
       onAction: () => {
+        markUndo(id);   // 还原后若不在首页正在看的月份，首页会跳过去（v3.8）
         store.restoreTransaction(id).catch((e) => {
+          clearUndo(id);
           console.error(e);
           messageDialog({ title: '撤销失败', message: '这笔记录没能还原，请稍后再试。' });
         });

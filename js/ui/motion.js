@@ -131,6 +131,13 @@ export function takeFloats() {
   for (const [id, v] of saved) if (v.isNew && !v.floated) { v.floated = true; out.push(id); }
   return out;
 }
+// 「刚按撤销」的那一笔（v3.8，用户 2026-12-01 选 A）：首页左滑删除、编辑面板删除的「撤销」都先标记再还原，
+// 首页画的时候若它不在正在看的月份就跳过去；命中（还原已写进去）或还原失败就清掉。只记最近一笔。
+let undoId = null;
+export function markUndo(id) { undoId = id; }
+export function peekUndo() { return undoId; }
+export function clearUndo(id) { if (undoId === id) undoId = null; }
+
 /** 看「本机刚存」的 id（依标记顺序），不清掉（首页判断要不要跳月用，v3.8）。 */
 export function peekSaved() { return [...saved.keys()]; }
 export function takeSavedForList() {

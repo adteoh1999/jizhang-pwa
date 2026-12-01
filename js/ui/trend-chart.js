@@ -18,8 +18,9 @@ function s(tag, attrs = {}) {
 }
 
 /**
- * mountTrendChart(container, { onChangeText? }) → { update({ values, month, kind }), element }
- * values：cumulativeByDay 的结果（今天之后为 null）。onChangeText(text)：选中日变动时呼叫。
+ * mountTrendChart(container, { onChangeText? }) → { update({ values, month, kind, hasRecords?, future? }), element }
+ * values：cumulativeByDay 的结果（今天之后为 null）。hasRecords：这个月这一类有没有记录；
+ * future：未来月份（v3.8，有记录时空状态写「还没到这个月」）。onChangeText(text)：选中日变动时呼叫。
  */
 export function mountTrendChart(container, { onChangeText } = {}) {
   const { W, H, PL, PR, PT, PB } = CHART;

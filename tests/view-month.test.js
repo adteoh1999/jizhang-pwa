@@ -59,3 +59,17 @@ test('set：通知所有订阅者（带来源）；同一个月份不通知；�
   assert.deepEqual(b[1], ['2026-10', 'stats']);
   assert.equal(vm.get(), '2026-10');
 });
+
+test('resolve：跨月跟随或被上限拉回都不通知订阅者（各页自己 render 时都会 resolve；审核 Minor 6）', () => {
+  let day = '2026-11-30';
+  const vm = createViewMonth({ today: () => day });
+  const got = [];
+  vm.subscribe((m, src) => got.push([m, src]));
+  vm.resolve([]);
+  day = '2026-12-01';
+  assert.equal(vm.resolve([]).month, '2026-12');
+  vm.set('2027-01', 'home');
+  got.length = 0;
+  assert.equal(vm.resolve([]).month, '2026-12', '拉回');
+  assert.deepEqual(got, []);
+});

@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cardLabelText, emptyText, meterText, cardView, listAnim } from '../js/ui/home.js';
-import { shouldAnimateCard } from '../js/ui/motion.js';
+import { cardLabelText, emptyText, meterText, cardView, listAnim, jumpTarget, jumpPlan, paintCardEarly } from '../js/ui/home.js';
+import { shouldAnimateCard, markSaved, peekSaved, takeSavedForList, markUndo, peekUndo, clearUndo } from '../js/ui/motion.js';
 import { ICON_DATA } from '../js/ui/icons.js';
 
 const js = readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8');
@@ -124,7 +124,9 @@ test('连动：统计页改了月份 → 首页照常排队重画；切回首页
 
 // ---------- app.js ----------
 test('app.js：首页没有大标题右边的月份；同一个 viewMonth 给两页；切回首页呼叫 enter；月份变了别的分页回顶端', () => {
-  assert.ok(!/aside/.test(app), 'TABS 与骨架都不再有 aside');
+  const tabs = slice(app, 'const TABS = [', '];');
+  assert.ok(!/aside/.test(tabs), 'TABS 不再有 aside');
+  assert.ok(!/large-title-aside|large-title-row|t\.aside/.test(app), '骨架不再有大标题右边的月份');
   assert.match(app, /const homeView = mountHome\(home\.querySelector\('\.screen-content'\), store, \{ viewMonth \}\);/);
   assert.match(app, /if \(id === 'home'\) homeView\.enter\(\);/);
   assert.match(app, /viewMonth\.subscribe\(\(\) => \{ for \(const id of \['home', 'stats'\]\) if \(id !== active\) scrollPos\.delete\(id\); \}\);/);
@@ -162,8 +164,6 @@ test('CSS：空白提示（日历图示框同分类图示淡框；标题 headlin
 });
 
 // ---------- Task 4：存好一笔／撤销删除后跳到它的月份（用户 2026-12-01；审核 I-1、I-3） ----------
-import { markSaved, peekSaved, takeSavedForList } from '../js/ui/motion.js';
-import { jumpTarget } from '../js/ui/home.js';
 
 test('peekSaved：看「本机刚存」的 id（依标记顺序）但不清掉；takeSavedForList 之后就空了', () => {
   takeSavedForList();
@@ -195,9 +195,11 @@ test('render：跳月在 updateCard 之前、takeSavedForList 之前（同一次
   assert.ok(render.indexOf('local.add(undoHit)') < render.indexOf('listAnim('), '撤销那笔要算进进场');
   const j = slice(js, 'function jumpToSaved(reason) {', '\n  }\n');
   assert.match(j, /if \(reason !== 'data'\) return null;/);
-  assert.match(j, /const target = jumpTarget\(pendingJumpIds\(\), all, viewMonth\.resolve\(all\)\.month\);/);
-  assert.match(j, /if \(target\) viewMonth\.set\(target, 'home'\);/);
-  assert.match(js, /const pendingJumpIds = \(\) => \(undoJumpId \? \[\.\.\.peekSaved\(\), undoJumpId\] : peekSaved\(\)\);/);
+  assert.match(j, /const plan = jumpPlan\(\{ savedIds: peekSaved\(\), undoId: peekUndo\(\), txs: all, month: viewMonth\.resolve\(all\)\.month \}\);/);
+  assert.match(j, /if \(plan\.undoHit\) clearUndo\(plan\.undoHit\);/, '撤销那笔一命中就清掉（不然之后每次资料变动都会被拉回去）');
+  assert.match(j, /if \(plan\.target\) viewMonth\.set\(plan\.target, 'home'\);/);
+  assert.match(j, /return plan\.undoHit;/);
+  assert.ok(!/undoJumpId/.test(js), '撤销标记改放共用的 motion.js（编辑面板的撤销也会跳）');
 });
 
 test('卡片先画：有待跳的月份就不先画（标题、卡片、列表一起换，审核 I-1）', () => {
@@ -207,9 +209,53 @@ test('卡片先画：有待跳的月份就不先画（标题、卡片、列表�
   assert.match(cb, /paintCardEarly\(\{ depth: d, pendingReason \}\) && !jumpPending\(\)/);
 });
 
-test('撤销删除：先记下要跳的 id 再还原；还原失败就清掉', () => {
+test('撤销删除（首页左滑与编辑面板两处）：先标记要跳的 id 再还原；还原失败就清掉', () => {
   const del = slice(js, 'function deleteRow(rec) {', '\n  // ---------- 左滑手势');
-  const act = slice(del, 'onAction: () => {', '\n        },');
-  assert.ok(act.indexOf('undoJumpId = id;') >= 0 && act.indexOf('undoJumpId = id;') < act.indexOf('store.restoreTransaction(id)'));
-  assert.match(act, /\.catch\(\(e\) => \{\s*if \(undoJumpId === id\) undoJumpId = null;/);
+  const es = readFileSync(new URL('../js/ui/entry-sheet.js', import.meta.url), 'utf8');
+  const sheetDel = slice(es, 'async function confirmDelete()', '\n  // ---------- 打开');
+  for (const [name, src] of [['首页', del], ['编辑面板', sheetDel]]) {
+    const act = slice(src, 'onAction: () => {', 'messageDialog(');   // 两处缩排不同：切到 catch 里的对话框为止
+    assert.ok(act.indexOf('markUndo(id);') >= 0 && act.indexOf('markUndo(id);') < act.indexOf('store.restoreTransaction(id)'), `${name}：先标记再还原`);
+    assert.match(act, /\.catch\(\(e\) => \{\s*clearUndo\(id\);/, `${name}：还原失败清掉`);
+  }
+});
+
+test('markUndo／peekUndo／clearUndo：只记最近一笔；clearUndo 只清同一个 id', () => {
+  clearUndo(peekUndo());
+  assert.equal(peekUndo(), null);
+  markUndo('a');
+  markUndo('b');
+  assert.equal(peekUndo(), 'b', '只记最近一笔');
+  clearUndo('a');
+  assert.equal(peekUndo(), 'b', '别的 id 不清');
+  clearUndo('b');
+  assert.equal(peekUndo(), null);
+});
+
+test('jumpPlan：撤销那笔命中就回 undoHit（由呼叫端清掉）；还原还没写进去就不算', () => {
+  const txs = [{ id: 'x', occurred_on: '2026-12-01' }, { id: 'y', occurred_on: '2026-10-05' }];
+  assert.deepEqual(jumpPlan({ savedIds: [], undoId: 'y', txs, month: '2026-11' }), { target: '2026-10', undoHit: 'y' }, '命中 → 跳过去、回报命中');
+  assert.deepEqual(jumpPlan({ savedIds: [], undoId: 'zzz', txs, month: '2026-11' }), { target: null, undoHit: null }, '还原还没写进去：不跳、不清');
+  assert.deepEqual(jumpPlan({ savedIds: [], undoId: 'y', txs, month: '2026-10' }), { target: null, undoHit: 'y' }, '同月撤销：命中但不跳（照样清掉）');
+  assert.deepEqual(jumpPlan({ savedIds: ['x'], undoId: 'y', txs, month: '2026-11' }), { target: '2026-10', undoHit: 'y' }, '撤销排最后、优先');
+  assert.deepEqual(jumpPlan({ savedIds: ['x'], undoId: null, txs, month: '2026-11' }), { target: '2026-12', undoHit: null }, '只有刚存的');
+  assert.deepEqual(jumpPlan({ savedIds: [], undoId: null, txs, month: '2026-11' }), { target: null, undoHit: null });
+});
+
+test('jumpPending 也走 jumpPlan（跟真的跳月同一个判断）', () => {
+  const jp = slice(js, 'function jumpPending() {', '\n  }');
+  assert.match(jp, /return jumpPlan\(\{ savedIds: peekSaved\(\), undoId: peekUndo\(\), txs: all, month: viewMonth\.resolve\(all\)\.month \}\)\.target !== null;/);
+});
+
+test('paintCardEarly：只有换月份（month）时不先画卡片——卡片要跟滑进来的内容一起换（审核 Minor 2）', () => {
+  assert.equal(paintCardEarly({ depth: 0, pendingReason: 'month' }), false);
+  assert.equal(paintCardEarly({ depth: 0, pendingReason: 'data' }), true);
+  assert.equal(paintCardEarly({ depth: 0, pendingReason: 'wake' }), true);
+});
+
+test('删掉这个月最后一笔时焦点在列表里 → 移到「记一笔」（不掉到 body，审核 Minor 7）', () => {
+  const render = slice(js, 'function render(', 'function setOffset(');
+  const empty = slice(render, 'if (monthTx.length === 0) {', 'return;');
+  assert.match(empty, /if \(hadFocus\) addBtn\.focus\(\{ preventScroll: true \}\);/);
+  assert.ok(render.indexOf('const hadFocus =') < render.indexOf('if (monthTx.length === 0) {'), 'hadFocus 要在空列表分支之前量');
 });

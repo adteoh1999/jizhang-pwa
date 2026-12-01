@@ -14,7 +14,8 @@ import { showToast } from './toast.js';
 import { messageDialog } from './dialogs.js';
 import { depth, whenIdle, onDepthChange, isIdle } from './nav.js';
 import {
-  rollTo, slideX, animate, fade, cancelAnims, reducedMotion, shouldAnimateCard, takeFloats, takeSavedForList, peekSaved, DUR,
+  rollTo, slideX, animate, fade, cancelAnims, reducedMotion, shouldAnimateCard, takeFloats, takeSavedForList, peekSaved,
+  markUndo, peekUndo, clearUndo, DUR,
   EASE_OUT, snapshotTops, playFlip, playEnter,
 } from './motion.js';
 import { summarizeMonth, groupByDate, spendMeter } from '../stats.js';
@@ -177,9 +178,12 @@ export function newDayKeys(days, lastDays) {
   return new Set([...days].filter((d) => !lastDays.has(d)));
 }
 
-/** 结余卡要不要先画（v2.3.1）：没有浮层、又有还没画上去的变动 → 卡片马上画，列表照旧等退场播完。 */
+/**
+ * 结余卡要不要先画（v2.3.1）：没有浮层、又有还没画上去的变动 → 卡片马上画，列表照旧等退场播完。
+ * 只有换月份（'month'）不先画：卡片要跟滑进来的内容一起换（v3.8，审核 Minor 2）。
+ */
 export function paintCardEarly({ depth: d, pendingReason }) {
-  return d === 0 && pendingReason !== null;
+  return d === 0 && pendingReason !== null && pendingReason !== 'month';
 }
 
 /** 有还没画上去的变动（面板正在退场、首页延后重画）时不处理点列：列上还是旧资料。 */
@@ -238,6 +242,16 @@ export function jumpTarget(ids, txs, month) {
 }
 
 /**
+ * 跳月的决定（纯函数）：savedIds 本机刚存的、undoId 刚按撤销的（排最后、优先）、txs 全部交易、month 正在看的月份。
+ * 回 { target 要跳到的月份或 null, undoHit 撤销那笔已写进去就是它的 id（呼叫端要清掉标记）否则 null }。
+ */
+export function jumpPlan({ savedIds, undoId, txs, month }) {
+  const target = jumpTarget(undoId ? [...savedIds, undoId] : savedIds, txs, month);
+  const undoHit = undoId && txs.some((t) => t.id === undoId) ? undoId : null;
+  return { target, undoHit };
+}
+
+/**
  * 列表重画的动画（纯函数）：'flip' 量位置补位、'enter' 只让本机刚存的那笔进场、'none' 不动。
  * 月份变了（自己按、另一页通知、跳月、被上限拉回）一律不补位：旧月份的位置没有意义（审核 I-5）。
  */
@@ -248,19 +262,16 @@ export function listAnim({ reason, first, localSize, monthChanged }) {
   return localSize > 0 ? 'enter' : 'flip';
 }
 
-
 export function mountHome(root, store, { viewMonth, storage = defaultStorage() } = {}) {
   let today = todayLocal();
   let view = viewMonth.resolve(store.transactions());   // { month 正在看的月份, cur 本月, max › 的上限 }
   let lastMonth = null;   // 列表上次画的月份（判断月份变了没）
   let cardMonth = null;   // 卡片上次画的月份（月份变了数字不滚）
   let cardWord = '本月';  // 卡片「还没有收入」那句用的字
-  let undoJumpId = null;  // 按了「撤销」、等还原后要跳过去的那笔（用户 2026-12-01 选 A）
-  const pendingJumpIds = () => (undoJumpId ? [...peekSaved(), undoJumpId] : peekSaved());
   // 有没有「本机刚存／刚撤销」的那笔在别的月份（有的话卡片不先画，等列表一起换）
   function jumpPending() {
     const all = store.transactions();
-    return jumpTarget(pendingJumpIds(), all, viewMonth.resolve(all).month) !== null;
+    return jumpPlan({ savedIds: peekSaved(), undoId: peekUndo(), txs: all, month: viewMonth.resolve(all).month }).target !== null;
   }
   let shown = PAGE;
   let openRow = null;          // 目前滑开的列 record
@@ -429,7 +440,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     return { el, labelEl, netEl, ul, label: null, net: null };
   }
   const activeDrags = new Set(); // 拖动中的列 record
-  // reason：'data' 资料变动（会动画）、'wake' 从背景回来、'more' 显示更多。多次合并时 'data' 优先。
+  // reason：'data' 资料变动（会动画）、'wake' 从背景回来、'more' 显示更多、'month' 换月份（v3.8）。多次合并时 'data' 优先。
   // 有浮层（记一笔面板等）时延后到浮层关完、退场播完（whenIdle），动画才看得到。
   let pendingReason = null;
   let idleQueued = false;
@@ -471,7 +482,6 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     today = todayLocal();
     const all = store.transactions();
     view = viewMonth.resolve(all);
-    const { month } = view;
     lastSummary = summarizeMonth(all, view.month);
     cardLabel.textContent = cardLabelText(view.month, view.cur);
     cardWord = cardWordOf(view.month, view.cur);
@@ -486,7 +496,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const floats = !first && reason === 'data' ? takeFloats() : [];
     if (anim) for (const id of floats) {
       const tx = all.find((t) => t.id === id);
-      if (tx && monthOf(tx.occurred_on) === month) floatUp(tx); // 记在别的月份不飘
+      if (tx && monthOf(tx.occurred_on) === view.month) floatUp(tx); // 记在别的月份不飘
     }
     return all;
   }
@@ -561,11 +571,10 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   function jumpToSaved(reason) {
     if (reason !== 'data') return null;
     const all = store.transactions();
-    const target = jumpTarget(pendingJumpIds(), all, viewMonth.resolve(all).month);
-    let undoHit = null;
-    if (undoJumpId && all.some((t) => t.id === undoJumpId)) { undoHit = undoJumpId; undoJumpId = null; }
-    if (target) viewMonth.set(target, 'home');
-    return undoHit;
+    const plan = jumpPlan({ savedIds: peekSaved(), undoId: peekUndo(), txs: all, month: viewMonth.resolve(all).month });
+    if (plan.undoHit) clearUndo(plan.undoHit);   // 命中就清掉（不然之后每次资料变动都会被拉回那个月）
+    if (plan.target) viewMonth.set(plan.target, 'home');
+    return plan.undoHit;
   }
 
   function render(reason = 'data') {
@@ -594,6 +603,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       lastDays = new Set();
       dayRecs.clear();
       list.replaceChildren(emptyState());
+      if (hadFocus) addBtn.focus({ preventScroll: true });   // 删掉这个月最后一笔：焦点不掉到 body（审核 Minor 7）
       moreBtn.hidden = true;
       if (monthChanged && !list.closest('[hidden]')) window.scrollTo(0, 0);
       return;
@@ -763,9 +773,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       showToast('已删除', {
         actionLabel: '撤销',
         onAction: () => {
-          undoJumpId = id;   // 还原后若不在正在看的月份就跳过去（不然看起来像撤销失败）
+          markUndo(id);   // 还原后若不在正在看的月份就跳过去（不然看起来像撤销失败）
           store.restoreTransaction(id).catch((e) => {
-            if (undoJumpId === id) undoJumpId = null;
+            clearUndo(id);
             console.error(e);
             messageDialog({ title: '撤销失败', message: '这笔记录没能还原，请稍后再试。' });
           });
