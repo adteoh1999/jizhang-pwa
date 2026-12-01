@@ -1141,6 +1141,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(r4.jobs[0].ctx.aiKey, undefined);
   });
 
+  test(`${label}：Task 7 修正：ctx.sleep＝注入的 deps.sleep；没注入 → 真的等（setTimeout）`, async () => {
+    const sleep = async () => {};
+    const r = await run(note(PAY2), routes(), { extra: { sleep } });
+    assert.equal(r.jobs[0].ctx.sleep, sleep);
+    const r2 = await run(note(PAY2), routes());
+    assert.equal(typeof r2.jobs[0].ctx.sleep, 'function');
+    assert.notEqual(r2.jobs[0].ctx.sleep, sleep);
+    const t = Date.now();
+    assert.equal(await r2.jobs[0].ctx.sleep(30), undefined);
+    assert.ok(Date.now() - t >= 25, '预设要真的等');
+  });
+
   test(`${label}：没注入 nowSec → 用 Date.now() 的秒数（带秒的 at 在范围内 → window 172800）`, async () => {
     const at = new Date(Date.now() - 5000).toISOString().replace(/\.\d+Z$/, 'Z');
     const f = routes();

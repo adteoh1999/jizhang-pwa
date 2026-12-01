@@ -16,7 +16,7 @@ import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_
 import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts } from '../_shared/tng-parse.ts';
 import { botMergeCategories, type BotCat } from '../_shared/bot-categories.ts';
 import { botParseKeywords, botApplyKeyword } from '../_shared/bot-keywords.ts';
-import { botFallbackCategory, botToday, botCheckExtraction } from '../_shared/bot-extract.ts';
+import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
 import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botSimilarText, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
 import { tgBotTokenOk, tgBotCallResult } from '../_shared/telegram.ts';
@@ -27,6 +27,7 @@ export type AnDeps = {
   nowSec?: () => number;                                     // 预设 Math.floor(Date.now() / 1000)
   waitUntil?: (p: Promise<unknown>) => void;                 // 预设 EdgeRuntime.waitUntil（不 await）
   background?: (job: AnJob, ctx: AnCtx) => Promise<void>;    // 预设 anBackground；测试注入假的收 job
+  sleep?: (ms: number) => Promise<void>;                     // 预设真的等（setTimeout）；测试注入假的（不真的等）
 };
 
 export type AnTx = { id: string; kind: string; amount_minor: number; category_id: string; occurred_on: string; note: string; deleted?: boolean };
@@ -42,10 +43,10 @@ export type AnJob =
 
 // 背景要用的东西。today＝「现在」的马来西亚日期（只给 bot 讯息与 AI 提示用）；账的日期另外带：
 // tx／pending 的 occurred_on、ai_unknown 的 occurredOn（＝通知的马来西亚日期，没有可信的 at 才用现在）。
-// src＝来源代号（这次一律 'tng'），背景不用自己写死。
+// src＝来源代号（这次一律 'tng'），背景不用自己写死。sleep＝重送 bot 讯息前等一下（deps.sleep，预设真的等）。
 export type AnCtx = {
   fetch: typeof fetch; base: string; key: string; bot: string | undefined; aiKey: string | undefined;
-  cats: BotCat[]; today: string; nowSec: () => number; user: string; tg: number; src: string;
+  cats: BotCat[]; today: string; nowSec: () => number; user: string; tg: number; src: string; sleep: (ms: number) => Promise<void>;
 };
 
 // begin 回传（已检查过格式）
@@ -98,6 +99,7 @@ const AN_MSG_DOWN = '暂时连不上，请稍后再试。';
 // ---- 背景（Task 7）----
 const AN_AI_MS = 8000;           // AI 硬上限：超过就用后备分类发讯息／改发提醒
 const AN_SEND_MS = 5000;         // 每次 sendMessage
+const AN_SEND_GAP_MS = 1000;     // 重试前等：第 2 次前 1 秒、第 3 次前 2 秒（每次多 1 秒）
 const AN_SEND_TRIES = 3;         // 暂时失败（连不上／逾时、429、5xx）最多试几次（含第一次）
 const AN_AI_SRC_MAX = 10;        // TNG 每人 24 小时 AI 次数
 const AN_AI_USER_MAX = 30;       // 每人 24 小时 AI 记账次数（跟 bot 共用）：同 telegram-bot 的 TB_AI_USER_MAX（测试比对）
@@ -117,6 +119,7 @@ const anOk = () => anReply(200, { ok: true });
 // 暂时连不上：测试告诉用户；通知照样固定回应
 const anDown = (isTest: boolean) => (isTest ? anReply(503, { msg: AN_MSG_DOWN }) : anOk());
 const anNowSec = () => Math.floor(Date.now() / 1000);
+const anSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const anCut = (s: string, n: number) => [...s].slice(0, n).join('');
 
 export async function handleAutoNotify(req: Request, deps: AnDeps): Promise<Response> {
@@ -473,7 +476,7 @@ async function anSample(s: AnState, t: string, atSec: number | null, result: str
 function anCtxOf(s: AnState, tg: number, cats: BotCat[], today: string): AnCtx {
   return {
     fetch: s.deps.fetch, base: s.base, key: s.key, bot: s.bot, aiKey: s.aiKey,
-    cats, today, nowSec: s.nowSec, user: s.who.user, tg, src: AN_SRC,
+    cats, today, nowSec: s.nowSec, user: s.who.user, tg, src: AN_SRC, sleep: s.deps.sleep ?? anSleep,
   };
 }
 
@@ -588,7 +591,7 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
   await anNotified(ctx, job.eventId, await anSend(ctx, text, markup));
 }
 
-// ---- 认不出、像付款：AI 认 → 一律先问；认不出或用不了 → 提醒 ----
+// ---- 认不出、像付款：AI 认 → 一律先问；认不出、用不了、记不进去 → 提醒 ----
 async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnCtx): Promise<void> {
   const draft = await anRecognize(ctx, job.text);
   if (draft === null) return await anBgNotice(ctx, job.rmMinor);
@@ -604,7 +607,8 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
   } catch (e) {
     anLog('record', anErr(e));
     await anBgEvent(ctx, 'error', AN_ERR_EVENT_MS);
-    return;
+    // 不知道有没有记进去：改发「认不出」提醒（照 notice 的次数规则），跟钱有关的通知不能无声消失
+    return await anBgNotice(ctx, job.rmMinor);
   }
   if (out.status === 'dup') return;
   if (out.status === 'gone') {
@@ -615,7 +619,7 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
   if (out.status === 'recorded') return await anSendRecorded(ctx, out.tx, undefined, out.eventId);   // 防御用：'ask' 不会直接记
   const p = out.pending;
   const text = `有一则 TNG 通知，看起来是${anCatName(ctx.cats, p.category_id)} ${p.kind === 'income' ? '+' : ''}${botFormatRM(p.amount_minor)}`
-    + `${anParen(p.note)}，要记吗？`;
+    + `${anParen(botCleanMerchant(p.note))}，要记吗？`;   // 显示前再清一次（@名字、/指令、网址字元）；存的备注不变
   await anNotified(ctx, out.eventId, await anSend(ctx, text, botAskKeyboard(p.id, 'big')));
 }
 
@@ -686,7 +690,7 @@ async function anGuessCategory(ctx: AnCtx, text: string, from: string): Promise<
   if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
   const o = d as Record<string, unknown>;
   const cat = ctx.cats.find((c) => c.id === o.category_id);
-  if (!cat || cat.kind !== 'expense' || o.kind !== 'expense' || cat.id === from) return null;
+  if (o.is_payment === false || !cat || cat.kind !== 'expense' || o.kind !== 'expense' || cat.id === from) return null;
   return cat.id;
 }
 
@@ -709,7 +713,7 @@ async function anRecognize(ctx: AnCtx, text: string): Promise<{ kind: 'expense' 
 }
 
 // ---- 送 Telegram ----
-// 纯文字、关预览、不引用讯息。暂时失败（连不上／逾时 status 0、429、5xx）最多试 AN_SEND_TRIES 次（中间不等）；
+// 纯文字、关预览、不引用讯息。暂时失败（连不上／逾时 status 0、429、5xx）最多试 AN_SEND_TRIES 次（第 2 次前等 1 秒、第 3 次前等 2 秒）；
 // 403（bot 被封锁）→ 钥匙暂停 'tg_blocked'、不重试；其他（400 等）不重试。回传有没有送到。
 async function anSend(ctx: AnCtx, text: string, markup?: BotMarkup): Promise<boolean> {
   if (!tgBotTokenOk(ctx.bot)) {
@@ -719,6 +723,7 @@ async function anSend(ctx: AnCtx, text: string, markup?: BotMarkup): Promise<boo
   const payload: Record<string, unknown> = { chat_id: ctx.tg, text, link_preview_options: { is_disabled: true } };
   if (markup) payload.reply_markup = markup;
   for (let i = 0; i < AN_SEND_TRIES; i++) {
+    if (i > 0) await ctx.sleep(AN_SEND_GAP_MS * i);
     const r = await tgBotCallResult(ctx.fetch, ctx.bot, 'sendMessage', payload, AN_SEND_MS);
     if (r.ok) return true;
     anLog('sendMessage', `HTTP ${r.status}`);

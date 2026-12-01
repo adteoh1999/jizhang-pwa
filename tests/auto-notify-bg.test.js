@@ -67,8 +67,14 @@ function routes(o = {}) {
 // 依序回传：fn 列表用完就一直用最后一个
 const seq = (...fns) => { let i = 0; return (...a) => fns[Math.min(i++, fns.length - 1)](...a); };
 
+// sleep 是假的（不真的等）：记下要等几毫秒（f.waits），以及等的时候已经送了几次 sendMessage（f.waitAfter）
 const ctxOf = (f, o = {}) => ({
-  fetch: f, base: BASE, key: KEY, bot: BOT, aiKey: AIKEY, cats: CATS, today: TODAY, nowSec: () => NOW, user: UID, tg: TG, src: 'tng', ...o,
+  fetch: f, base: BASE, key: KEY, bot: BOT, aiKey: AIKEY, cats: CATS, today: TODAY, nowSec: () => NOW, user: UID, tg: TG, src: 'tng',
+  sleep: async (ms) => {
+    (f.waits ??= []).push(ms);
+    (f.waitAfter ??= []).push(typeof f.callsTo === 'function' ? f.callsTo('/sendMessage').length : -1);
+  },
+  ...o,
 });
 
 async function quiet(fn) {
@@ -213,6 +219,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
 
   test(`${label}：用途① AI 结果不合格（分类不在清单、收入分类、kind 不是 expense、跟原分类一样、不是物件）→ 不改分类、照发原分类`, async () => {
     const bad = [
+      aiOut({ is_payment: false }),                                         // 修正 3：AI 说不是付款 → 不改
       aiOut({ category_id: 'nope' }), aiOut({ category_id: 'salary', kind: 'income' }), aiOut({ category_id: 'salary' }),
       aiOut({ kind: 'income' }), aiOut({ category_id: 'other' }), 'food', ['food'], null, 5,
     ];
@@ -380,6 +387,19 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodies(f, 'svc_auto_record')[0].p_note, 'FAKE.example');
   });
 
+  test(`${label}：修正 4：「AI 认出」问句显示的商家再过 botCleanMerchant（@名字、/指令、网址字元拿掉）；存的备注照旧`, async () => {
+    const text = 'You paid RM16.40 to @FAKE_KOPI /start www.FAKE.example';
+    const f = routes({ ai: () => aiReply(aiOut({ merchant: '@FAKE_KOPI /start www.FAKE.example' })) });
+    await go(unkJob({ text }), f);
+    assert.equal(bodies(f, 'svc_auto_record')[0].p_note, '@FAKE_KOPI /start FAKE.example');
+    assert.deepEqual(texts(f), ['有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKEKOPI start FAKE example），要记吗？']);
+    // 清完是空的 → 不带括号
+    const f2 = routes({ ai: () => aiReply(aiOut({ merchant: '@/#' })) });
+    await go(unkJob({ text: 'You paid RM16.40 to @/#' }), f2);
+    assert.equal(bodies(f2, 'svc_auto_record')[0].p_note, '@/#');
+    assert.deepEqual(texts(f2), ['有一则 TNG 通知，看起来是餐饮 RM 16.40，要记吗？']);
+  });
+
   test(`${label}：用途② 不合格 → 不记、改发 notice：金额不在原文、数字在原文但不是 RM 金额、分类不在清单、收支不符、不是付款、外币`, async () => {
     const cases = [
       [UNK, aiOut({ amount: '99.00' })],
@@ -435,15 +455,34 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(texts(f).length, 0);
   });
 
-  test(`${label}：用途② record 出错／格式不对 → event 'error'（等 1500 毫秒）、不发讯息`, async () => {
-    for (const record of [() => jsonRes(500, { code: '55P03' }), () => jsonRes(200, { status: 'asked' }), () => jsonRes(200, null)]) {
+  test(`${label}：修正 2：用途② record 出错／格式不对 → event 'error'（等 1500 毫秒）再改发提醒（notice，4000 毫秒）`, async () => {
+    const notice = '有一则含 RM 16.40 的 TNG 通知认不出、没有记，可以截图传给我。';
+    for (const record of [
+      () => jsonRes(500, { code: '55P03' }), () => jsonRes(200, { status: 'asked' }), () => jsonRes(200, null),
+      () => jsonRes(200, { status: 'weird' }), () => { throw new Error('连不上'); },
+    ]) {
       const f = routes({ svc_auto_record: record });
       const seen = await withTimeouts(() => go(unkJob(), f));
-      assert.deepEqual(eventKinds(f), ['error']);
-      assert.equal(texts(f).length, 0);
-      const iEv = f.calls.findIndex((c) => c.url.includes('svc_auto_event'));
-      assert.equal(seen[iEv], 1500);
+      assert.deepEqual(eventKinds(f), ['error', 'notice']);
+      assert.deepEqual(sent(f), [{ chat_id: TG, text: notice, link_preview_options: { is_disabled: true } }]);
+      assert.equal(bodies(f, 'svc_auto_notified').length, 0);
+      const iEv = f.calls.map((c, i) => [c, i]).filter(([c]) => c.url.includes('svc_auto_event')).map(([, i]) => i);
+      assert.deepEqual(iEv.map((i) => seen[i]), [1500, 4000]);
     }
+  });
+
+  test(`${label}：修正 2：record 出错后的提醒照 notice 规则（第 3 则加句、第 4 则起不发；error event 写不进去也照发）`, async () => {
+    const notice = '有一则含 RM 16.40 的 TNG 通知认不出、没有记，可以截图传给我。';
+    for (const [n, want] of [[3, [notice + MORE]], [4, []]]) {
+      const f = routes({ svc_auto_record: () => jsonRes(500, {}), svc_auto_event: (u, i, b) => jsonRes(200, b.p_kind === 'notice' ? n : 1) });
+      await go(unkJob(), f);
+      assert.deepEqual(eventKinds(f), ['error', 'notice'], String(n));
+      assert.deepEqual(texts(f), want, String(n));
+    }
+    const f = routes({ svc_auto_record: () => jsonRes(500, {}), svc_auto_event: (u, i, b) => (b.p_kind === 'error' ? jsonRes(500, {}) : jsonRes(200, 1)) });
+    await go(unkJob(), f);
+    assert.deepEqual(eventKinds(f), ['error', 'notice']);
+    assert.deepEqual(texts(f), [notice]);
   });
 
   test(`${label}：用途② record 回 recorded（防御用）→ 发已记讯息＋尾巴、notified`, async () => {
@@ -508,18 +547,33 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     await go(recJob(), f);
     assert.equal(sent(f).length, 3);
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: true }]);
+    // 修正 1：第 2 次前等 1000、第 3 次前等 2000（等的时候已送 1、2 次）
+    assert.deepEqual(f.waits, [1000, 2000]);
+    assert.deepEqual(f.waitAfter, [1, 2]);
+  });
+
+  test(`${label}：修正 1：第一次就送成 → 不等；只重试一次 → 只等 1000`, async () => {
+    let f = routes();
+    await go(recJob(), f);
+    assert.equal(f.waits, undefined);
+    f = routes({ send: seq(tgErr(503), sendOk) });
+    await go(recJob(), f);
+    assert.deepEqual(f.waits, [1000]);
+    assert.deepEqual(f.waitAfter, [1]);
   });
 
   test(`${label}：暂时失败（429、5xx、连不上）最多试 3 次，都失败 → notified false；成功就停`, async () => {
-    for (const [send, n, ok] of [
-      [tgErr(502), 3, false], [tgErr(429), 3, false], [() => { throw new Error('连不上'); }, 3, false],
-      [seq(tgErr(429), sendOk), 2, true], [seq(() => { throw new Error('x'); }, sendOk), 2, true], [seq(tgErr(503), tgErr(500), tgErr(500), sendOk), 3, false],
+    for (const [send, n, ok, waits] of [
+      [tgErr(502), 3, false, [1000, 2000]], [tgErr(429), 3, false, [1000, 2000]], [() => { throw new Error('连不上'); }, 3, false, [1000, 2000]],
+      [seq(tgErr(429), sendOk), 2, true, [1000]], [seq(() => { throw new Error('x'); }, sendOk), 2, true, [1000]],
+      [seq(tgErr(503), tgErr(500), tgErr(500), sendOk), 3, false, [1000, 2000]],
     ]) {
       const f = routes({ send });
       await go(askJob(), f);
       assert.equal(sent(f).length, n);
       assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: ok }]);
       assert.equal(bodies(f, 'svc_auto_tg_blocked').length, 0);
+      assert.deepEqual(f.waits, waits, '修正 1：重试前要等');
     }
   });
 
@@ -527,6 +581,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes({ send: tgErr(403) });
     await go(recJob(), f);
     assert.equal(sent(f).length, 1);
+    assert.equal(f.waits, undefined, '不重试就不等');
     assert.deepEqual(bodies(f, 'svc_auto_tg_blocked'), [{ p_user: UID }]);
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: false }]);
   });
@@ -545,6 +600,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ send: tgErr(st) });
       await go(recJob(), f);
       assert.equal(sent(f).length, 1, String(st));
+      assert.equal(f.waits, undefined, '不重试就不等');
       assert.equal(bodies(f, 'svc_auto_tg_blocked').length, 0);
       assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: false }]);
     }
