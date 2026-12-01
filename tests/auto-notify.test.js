@@ -1,0 +1,1118 @@
+// Task 6：auto-notify 同步部分（快捷指令送 TNG 通知／手动测试 → 认人、限流、比对、记账或先问 → 背景工作交给 background）
+// 背景（AI、Telegram）是 Task 7；这里注入假的 background 收 job，只看交出去的 job 与 ctx。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { loadBoth, fakeFetch, jsonRes, envOf } from './helpers/edge-fn.js';
+import { tngNormalize } from '../supabase/functions/_shared/tng-parse.ts';
+
+// 全是假的测试资料（假店名、假人名、假 uuid、假 telegram id、假密钥）
+const BASE = 'https://p.supabase.co';
+const KEY = 'sb_secret_test';
+const BOT = '1234567:FAKE-bot-token-for-tests-only_xx';
+const AIKEY = 'sk-ant-fake-test-key';
+const ENV_OBJ = {
+  SUPABASE_URL: BASE, SUPABASE_SECRET_KEYS: `{"default":"${KEY}"}`, TELEGRAM_BOT_TOKEN: BOT, ANTHROPIC_API_KEY: AIKEY,
+};
+const ENV = envOf(ENV_OBJ);
+const UID = '44444444-4444-4444-8444-444444444444';
+const TG = 7000000123;
+const AKEY = 'jza_' + 'FAKEfake'.repeat(4);
+const TXID = '55555555-5555-4555-8555-555555555555';
+const PID = '66666666-6666-4666-8666-666666666666';
+const OLDID = '77777777-7777-4777-8777-777777777777';
+const NOW = Date.UTC(2026, 11, 1, 4, 0, 0) / 1000;          // 2026-12-01 12:00:00 马来西亚
+const AT = '2026-12-01T11:59:30+08:00';                      // = NOW − 30 秒
+const AT_SEC = NOW - 30;
+const SRC = 'TNG eWallet';
+
+const MSG_KEY = '密钥不对，请到 App 重新拷贝';
+const MSG_LIMIT = '测试太多次，请一小时后再试';
+const MSG_NO_TG = '已连上服务器，但还没连接 Telegram：请先到 App 连好 Telegram，自动记账才会开始。';
+const MSG_PAUSED = '已连上，但自动记账暂停中：请到 App 按「继续」。';
+const MSG_OK = '✅ 连上了。最后一步：打开自动化开关。';
+const MSG_DOWN = '暂时连不上，请稍后再试。';
+const OK = { ok: true };
+
+const PAY2 = '您已支付了RM16.40给 FAKE KOPI SDN BHD。';
+const PAY3 = '您已经支付了 RM52.35 至 FAKE MART CITY。';
+const PAY1 = '您已支付了FAKESHOP RM60.42';
+const XFER = 'AH FAKE已转账 RM 300.00 给您。';
+const OTP = '您的验证码是 123456，请勿告诉他人';
+const DROP = 'Top Up RM50.00 berjaya';
+const UNK_NONE = 'CHECKPOINT FAKE 欢迎光临';                 // 没 RM、没付款字眼
+const UNK_MONEY = 'You paid RM16.40 to FAKE KOPI';          // 有 RM＋付款字眼
+const UNK_RM_ONLY = 'FAKE 商店 欢迎光临 RM5';                 // 有 RM、没付款字眼
+const AD_PAYLIKE = '用 TNG 支付满 RM50 送 FAKE 礼物';            // 像付款的广告（Task 3 交接）→ unknown、moneyish
+
+const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+const hashOf = (t, atSec) => sha256(`${atSec ?? ''}\n${tngNormalize(t)}`);
+
+const BEGIN = { user: UID, tg: TG, paused: null, limited: false, warn: false, keep_samples: false, ai_ok: false };
+const txOf = (b) => ({
+  id: TXID, kind: b.p_kind, amount_minor: b.p_amount_minor, category_id: b.p_category_id,
+  occurred_on: b.p_occurred_on, note: b.p_note, deleted: false,
+});
+const pendOf = (b) => ({
+  id: PID, kind: b.p_kind, amount_minor: b.p_amount_minor, category_id: b.p_category_id, occurred_on: b.p_occurred_on, note: b.p_note,
+});
+const OLD_TX = { id: OLDID, kind: 'expense', amount_minor: 1640, category_id: 'food', occurred_on: '2026-12-01', note: '手动', deleted: false };
+const recorded = (u, i, b) => jsonRes(200, { status: 'recorded', tx: txOf(b), event_id: 41 });
+const asked = (reason, similar = null) => (u, i, b) =>
+  jsonRes(200, { status: 'asked', reason, pending: pendOf(b), similar, event_id: 42 });
+
+function routes({
+  begin = () => jsonRes(200, BEGIN),
+  cats = () => jsonRes(200, []),
+  kws = () => jsonRes(200, []),
+  record = recorded,
+  claim = () => jsonRes(200, { status: 'new' }),
+  event = () => jsonRes(200, 1),
+  sample = () => jsonRes(200, true),
+} = {}) {
+  return fakeFetch([
+    ['/rpc/svc_auto_begin', begin],
+    ['/rpc/svc_bot_categories', cats],
+    ['/rpc/svc_bot_keywords', kws],
+    ['/rpc/svc_auto_record', record],
+    ['/rpc/svc_auto_claim', claim],
+    ['/rpc/svc_auto_event', event],
+    ['/rpc/svc_auto_sample', sample],
+  ]);
+}
+const beginWith = (o) => () => jsonRes(200, { ...BEGIN, ...o });
+
+const note = (t, extra = {}) => ({ v: 1, k: AKEY, src: SRC, t, at: AT, ...extra });
+const TEST_BODY = { v: 1, k: AKEY, test: true };
+
+async function quiet(fn) {
+  const logs = [];
+  const orig = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug };
+  for (const k of Object.keys(orig)) console[k] = (...a) => logs.push(a.map(String).join(' '));
+  try { return { r: await fn(), logs }; } finally { Object.assign(console, orig); }
+}
+
+// 记下每次 AbortSignal.timeout 的毫秒数（每个 fetch 前刚好建一个，所以和 f.calls 一一对应）
+async function withTimeouts(fn) {
+  const orig = AbortSignal.timeout;
+  const seen = [];
+  AbortSignal.timeout = (ms) => { seen.push(ms); return orig.call(AbortSignal, ms); };
+  try { await fn(); } finally { AbortSignal.timeout = orig; }
+  return seen;
+}
+
+// 日志不能有：原文、商家、名字、密钥（明文与 hash）、secret key、bot token、AI key、user id、telegram id
+function assertCleanLogs(logs, what, extra = []) {
+  const all = logs.join('\n');
+  for (const s of [AKEY, KEY, BOT, AIKEY, UID, String(TG), 'FAKE', '支付', '转账', '验证码', ...extra]) {
+    assert.ok(!all.includes(s), `${what}：日志不能含 ${String(s).slice(0, 12)}…`);
+  }
+  assert.ok(!/jza_/.test(all), `${what}：日志不能含密钥`);
+  assert.ok(!/[0-9a-f]{64}/.test(all), `${what}：日志不能含 64 位 hex`);
+}
+
+// 读原始码的形状测试用
+const SRC_CODE = readFileSync(new URL('../supabase/functions/auto-notify/index.ts', import.meta.url), 'utf8');
+
+test('原始码：顶层名字一律 an／An／AN_ 开头（handleAutoNotify 除外），免得打包后和 _shared 撞名', () => {
+  const re = /^(?:export\s+)?(?:async\s+)?(?:const|let|var|function|type|interface|class|enum)\s+([A-Za-z_$][\w$]*)/gm;
+  const names = [...SRC_CODE.matchAll(re)].map((m) => m[1]);
+  assert.ok(names.length >= 8, '应该抓到几个顶层名字：' + names.join(','));
+  for (const n of ['handleAutoNotify', 'anBackground', 'AnDeps', 'AnJob', 'AnCtx']) assert.ok(names.includes(n), n);
+  const bad = names.filter((n) => n !== 'handleAutoNotify' && !/^(an|An|AN_)/.test(n));
+  assert.deepEqual(bad, []);
+});
+
+test('原始码：含 _shared 的每一行都是单行 import（打包规则）', () => {
+  const lines = SRC_CODE.split('\n').filter((l) => l.includes('_shared'));
+  assert.ok(lines.length >= 6, '至少 import http、auto-util、tng-parse、bot-categories、bot-keywords、bot-extract');
+  for (const l of lines) assert.match(l, /^import\s+\{[^}]*\}\s+from\s+'\.\.\/_shared\/[\w.-]+\.ts';$/, l);
+});
+
+test('原始码：常数 大额 100000 仙、t 上限 500 字、body 上限 2048 bytes、去重 172800／30 秒', () => {
+  assert.match(SRC_CODE, /^const AN_BIG_MINOR = 100000;/m);
+  assert.match(SRC_CODE, /^const AN_TEXT_MAX = 500;/m);
+  assert.match(SRC_CODE, /^const AN_BODY_MAX = 2048;/m);
+  assert.match(SRC_CODE, /^const AN_WINDOW_AT = 172800;/m);
+  assert.match(SRC_CODE, /^const AN_WINDOW_NO_AT = 30;/m);
+});
+
+for (const [label, mod] of await loadBoth('auto-notify')) {
+  // 送一个请求；background 收 job（不真的做背景工作），waitUntil 收 promise（跑完再看）
+  const run = async (body, f, { env = ENV, method = 'POST', ctype = 'application/json', raw, nowSec = () => NOW, extra = {} } = {}) => {
+    const jobs = [];
+    const waits = [];
+    const deps = {
+      env, fetch: f, nowSec,
+      waitUntil: (p) => waits.push(p),
+      background: async (job, ctx) => { jobs.push({ job, ctx }); },
+      ...extra,
+    };
+    const hasBody = method !== 'GET' && method !== 'HEAD';
+    const request = new Request(`${BASE}/functions/v1/auto-notify`, {
+      method,
+      headers: ctype ? { 'Content-Type': ctype } : {},
+      body: hasBody ? (raw ?? JSON.stringify(body)) : undefined,
+    });
+    const { r: res, logs } = await quiet(async () => {
+      const out = await mod.handleAutoNotify(request, deps);
+      await Promise.all(waits);
+      return out;
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* 没有内容 */ }
+    return { res, status: res.status, body: json, text, logs, jobs, waits };
+  };
+  const rpcCalls = (f) => f.callsTo('/rest/v1/');
+  const bodiesOf = (f, name) => f.callsTo(`/rpc/${name}`).map((c) => c.body);
+  const eventKinds = (f) => bodiesOf(f, 'svc_auto_event').map((b) => b.p_kind);
+  const assertOk = (r, what) => {
+    assert.equal(r.status, 200, what);
+    assert.equal(r.text, '{"ok":true}', what);
+  };
+
+  // ======================= 入口检查（不查资料库） =======================
+
+  test(`${label}：不是 POST → 405，没叫任何服务器`, async () => {
+    for (const method of ['GET', 'PUT', 'OPTIONS', 'DELETE']) {
+      const f = routes();
+      const r = await run(TEST_BODY, f, { method });
+      assert.equal(r.status, 405, method);
+      assert.deepEqual(r.body, { msg: '只接受 POST' });
+      assert.equal(f.calls.length, 0);
+    }
+  });
+
+  test(`${label}：Content-Type 不是 application/json → 400，没叫任何服务器；带 charset 可以`, async () => {
+    for (const ctype of ['text/plain', null, 'application/jsonx', 'application/x-www-form-urlencoded', 'multipart/form-data']) {
+      const f = routes();
+      const r = await run(TEST_BODY, f, { ctype });
+      assert.equal(r.status, 400, String(ctype));
+      assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+      assert.equal(f.calls.length, 0, String(ctype));
+    }
+    for (const ctype of ['application/json; charset=utf-8', 'Application/JSON']) {
+      const r = await run(TEST_BODY, routes(), { ctype });
+      assert.equal(r.status, 200, ctype);
+      assert.deepEqual(r.body, { msg: MSG_OK });
+    }
+  });
+
+  test(`${label}：内容不是 JSON 物件 → 400，没叫任何服务器`, async () => {
+    for (const raw of ['not json', '', '[1]', 'null', '"x"', '1', '{"v":1,', '\uDC00']) {
+      const f = routes();
+      const r = await run(null, f, { raw });
+      assert.equal(r.status, 400, JSON.stringify(raw));
+      assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+      assert.equal(f.calls.length, 0);
+    }
+  });
+
+  test(`${label}：body 2049 bytes → 400、没叫服务器；刚好 2048 bytes 照常处理`, async () => {
+    const sized = (n) => {
+      const empty = JSON.stringify({ ...TEST_BODY, pad: '' });
+      const s = JSON.stringify({ ...TEST_BODY, pad: 'x'.repeat(n - Buffer.byteLength(empty)) });
+      assert.equal(Buffer.byteLength(s), n);
+      return s;
+    };
+    const f1 = routes();
+    const big = await run(null, f1, { raw: sized(2049) });
+    assert.equal(big.status, 400);
+    assert.equal(f1.calls.length, 0);
+    const f2 = routes();
+    const huge = await run(null, f2, { raw: sized(100000) });
+    assert.equal(huge.status, 400);
+    assert.equal(f2.calls.length, 0);
+    const f3 = routes();
+    const fit = await run(null, f3, { raw: sized(2048) });
+    assert.equal(fit.status, 200);
+    assert.deepEqual(fit.body, { msg: MSG_OK });
+    assert.equal(f3.callsTo('/rpc/svc_auto_begin').length, 1);
+    // 中文字（每字 3 bytes）也照 bytes 算，不照字数
+    const zh = JSON.stringify({ ...TEST_BODY, pad: '甲'.repeat(700) });
+    assert.ok(Buffer.byteLength(zh) > 2048 && zh.length < 2048);
+    const f4 = routes();
+    assert.equal((await run(null, f4, { raw: zh })).status, 400);
+    assert.equal(f4.calls.length, 0);
+  });
+
+  test(`${label}：v 不是 1 → 400，没叫任何服务器`, async () => {
+    for (const v of [2, '1', 0, null, undefined, 1.5, true]) {
+      for (const base of [TEST_BODY, note(PAY2)]) {
+        const f = routes();
+        const r = await run({ ...base, v }, f);
+        assert.equal(r.status, 400, `v=${JSON.stringify(v)}`);
+        assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+        assert.equal(f.calls.length, 0);
+      }
+    }
+  });
+
+  test(`${label}：通知的 t 不是字串 → 400，没叫任何服务器（测试不看 t）`, async () => {
+    for (const t of [5, null, undefined, { a: 1 }, ['x'], true]) {
+      const f = routes();
+      const r = await run(note(t), f);
+      assert.equal(r.status, 400, String(JSON.stringify(t)));
+      assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+      assert.equal(f.calls.length, 0);
+    }
+    const r = await run({ ...TEST_BODY, t: 5 }, routes());
+    assert.deepEqual(r.body, { msg: MSG_OK });
+  });
+
+  test(`${label}：test 不是 boolean → 400；test false 当通知`, async () => {
+    for (const t of ['true', 1, 'yes', null]) {
+      for (const base of [TEST_BODY, note(PAY2)]) {   // 带了合格的 t 也一样（不能退回当通知）
+        const f = routes();
+        const r = await run({ ...base, test: t }, f);
+        assert.equal(r.status, 400, String(JSON.stringify(t)));
+        assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+        assert.equal(f.calls.length, 0);
+      }
+    }
+    const f = routes();
+    const r = await run(note(PAY2, { test: false }), f);
+    assertOk(r, 'test false');
+    assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_test, false);
+  });
+
+  test(`${label}：密钥不是字串、格式不对 → 401 固定句子，没叫任何服务器（测试与通知都一样）`, async () => {
+    const bad = [undefined, null, 5, ['x'], { k: 1 }, '', 'jza_short', AKEY + 'x', AKEY.slice(0, -1) + '=', ' ' + AKEY, AKEY + '\n',
+      'jzb_' + AKEY.slice(4), AKEY.toUpperCase()];
+    for (const k of bad) {
+      for (const base of [TEST_BODY, note(PAY2)]) {
+        const f = routes();
+        const r = await run({ ...base, k }, f);
+        assert.equal(r.status, 401, String(JSON.stringify(k)));
+        assert.deepEqual(r.body, { msg: MSG_KEY });
+        assert.equal(f.calls.length, 0, String(JSON.stringify(k)));
+        assertCleanLogs(r.logs, '坏密钥');
+      }
+    }
+  });
+
+  test(`${label}：begin 查不到钥匙（null）→ 401 固定句子；begin 送的是密钥 sha256、不送明文`, async () => {
+    for (const base of [TEST_BODY, note(PAY2)]) {
+      const f = routes({ begin: () => jsonRes(200, null) });
+      const r = await run(base, f);
+      assert.equal(r.status, 401);
+      assert.deepEqual(r.body, { msg: MSG_KEY });
+      assert.equal(rpcCalls(f).length, 1, '只叫 begin');
+      const b = bodiesOf(f, 'svc_auto_begin')[0];
+      assert.deepEqual(b, { p_key_hash: sha256(AKEY), p_test: base === TEST_BODY, p_src: 'tng' });
+      assert.match(b.p_key_hash, /^[0-9a-f]{64}$/);
+      assertCleanLogs(r.logs, 'begin null');
+    }
+  });
+
+  test(`${label}：送出去的每个 rpc 只带 secret key，body 不含明文密钥`, async () => {
+    const f = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    await run(note(PAY2), f);
+    assert.ok(rpcCalls(f).length >= 5);
+    for (const c of f.calls) {
+      assert.ok(c.url.startsWith(`${BASE}/rest/v1/rpc/`), c.url);
+      assert.equal(c.init.headers.apikey, KEY);
+      assert.ok(!JSON.stringify(c.body).includes(AKEY), c.url);
+    }
+  });
+
+  test(`${label}：缺 SUPABASE_URL／secret key → 测试 503 固定句子、通知 200 {ok:true}；都没叫服务器`, async () => {
+    for (const env of [envOf({ ...ENV_OBJ, SUPABASE_URL: undefined }), envOf({ ...ENV_OBJ, SUPABASE_SECRET_KEYS: undefined })]) {
+      const f1 = routes();
+      const t = await run(TEST_BODY, f1, { env });
+      assert.equal(t.status, 503);
+      assert.deepEqual(t.body, { msg: MSG_DOWN });
+      assert.equal(f1.calls.length, 0);
+      const f2 = routes();
+      assertOk(await run(note(PAY2), f2, { env }), '缺设定');
+      assert.equal(f2.calls.length, 0);
+    }
+  });
+
+  test(`${label}：没有任何回应带 CORS 头（Access-Control-*）`, async () => {
+    const outs = [
+      await run(TEST_BODY, routes()),
+      await run(note(PAY2), routes()),
+      await run(TEST_BODY, routes(), { method: 'OPTIONS' }),
+      await run(TEST_BODY, routes(), { ctype: 'text/plain' }),
+      await run({ ...TEST_BODY, k: 'bad' }, routes()),
+      await run(TEST_BODY, routes({ begin: beginWith({ limited: true }) })),
+      await run(TEST_BODY, routes({ begin: () => jsonRes(500, {}) })),
+    ];
+    for (const o of outs) {
+      const names = [...o.res.headers.keys()];
+      assert.ok(names.length >= 1);
+      assert.deepEqual(names.filter((n) => n.toLowerCase().startsWith('access-control-')), [], String(o.status));
+      assert.equal(o.res.headers.get('Content-Type'), 'application/json', String(o.status));
+    }
+  });
+
+  // ======================= 测试（快捷指令手动按 ▶） =======================
+
+  test(`${label}：测试三种句子逐字，各写一笔 event 'test'；不碰账本`, async () => {
+    const cases = [
+      [{ tg: null }, MSG_NO_TG],
+      [{ tg: null, paused: 'user' }, MSG_NO_TG],
+      [{ paused: 'user' }, MSG_PAUSED],
+      [{ paused: 'tg_blocked' }, MSG_PAUSED],
+      [{}, MSG_OK],
+    ];
+    for (const [o, msg] of cases) {
+      const f = routes({ begin: beginWith(o) });
+      const r = await run(TEST_BODY, f);
+      assert.equal(r.status, 200, msg);
+      assert.deepEqual(r.body, { msg });
+      assert.deepEqual(bodiesOf(f, 'svc_auto_begin'), [{ p_key_hash: sha256(AKEY), p_test: true, p_src: 'tng' }]);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'test', p_src_raw: null }]);
+      for (const n of ['svc_auto_record', 'svc_auto_claim', 'svc_bot_categories', 'svc_bot_keywords', 'svc_auto_sample']) {
+        assert.equal(f.callsTo(n).length, 0, n);
+      }
+      assert.equal(r.jobs.length, 0);
+    }
+  });
+
+  test(`${label}：测试太多次 → 429 固定句子，不写 'test' event（begin 已写 limited）`, async () => {
+    const f = routes({ begin: beginWith({ limited: true, paused: 'user' }) });
+    const r = await run(TEST_BODY, f);
+    assert.equal(r.status, 429);
+    assert.deepEqual(r.body, { msg: MSG_LIMIT });
+    assert.equal(rpcCalls(f).length, 1);
+    assert.equal(r.jobs.length, 0);
+  });
+
+  test(`${label}：测试时 begin 出错（55P03 锁超时、HTTP 500、连线错、空内容、格式不对）→ 503，绝不回「密钥不对」`, async () => {
+    const cases = [
+      () => jsonRes(500, { code: '55P03', message: 'FAKE lock' }),
+      () => jsonRes(500, {}),
+      () => { throw new TypeError('FAKE net'); },
+      () => new Response('', { status: 200 }),
+      () => jsonRes(200, 'garbage'),
+      () => jsonRes(200, []),
+      () => jsonRes(200, { ...BEGIN, user: 5 }),
+      () => jsonRes(200, { ...BEGIN, tg: 'x' }),
+      () => jsonRes(200, { ...BEGIN, tg: -1 }),
+    ];
+    for (const begin of cases) {
+      const f = routes({ begin });
+      const r = await run(TEST_BODY, f);
+      assert.equal(r.status, 503);
+      assert.deepEqual(r.body, { msg: MSG_DOWN });
+      assert.equal(rpcCalls(f).length, 1);
+      assertCleanLogs(r.logs, 'begin 出错');
+    }
+  });
+
+  test(`${label}：测试的 'test' event 写失败 → 照样回句子`, async () => {
+    const r = await run(TEST_BODY, routes({ event: () => jsonRes(500, { code: '55P03' }) }));
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { msg: MSG_OK });
+  });
+
+  // ======================= 通知：认人之后的闸门 =======================
+
+  test(`${label}：通知超过次数 → 200 {ok:true}、不写 event、不记；warn 时交 limit_warn`, async () => {
+    const f1 = routes({ begin: beginWith({ limited: true }) });
+    const r1 = await run(note(PAY2), f1);
+    assertOk(r1, 'limited');
+    assert.equal(rpcCalls(f1).length, 1);
+    assert.equal(r1.jobs.length, 0);
+    const f2 = routes({ begin: beginWith({ limited: true, warn: true }) });
+    const r2 = await run(note(PAY2), f2);
+    assertOk(r2, 'limited warn');
+    assert.equal(rpcCalls(f2).length, 1);
+    assert.deepEqual(r2.jobs.map((j) => j.job), [{ kind: 'limit_warn', tg: TG }]);
+    assert.equal(r2.waits.length, 1);
+  });
+
+  test(`${label}：通知暂停中 → event 'paused'；没连 Telegram → event 'no_tg'；都不记、不比对`, async () => {
+    for (const [o, kind] of [[{ paused: 'user' }, 'paused'], [{ paused: 'tg_blocked' }, 'paused'], [{ tg: null }, 'no_tg']]) {
+      const f = routes({ begin: beginWith({ ...o, keep_samples: true }) });
+      const r = await run(note(PAY2), f);
+      assertOk(r, kind);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: kind, p_src_raw: null }]);
+      assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
+      assert.equal(r.jobs.length, 0);
+    }
+  });
+
+  test(`${label}：来源 'Wallet' → begin p_src null、event 'unsupported'（src_raw＝原字串）、不记不比对不交背景`, async () => {
+    const f = routes();
+    const r = await run(note(PAY2, { src: 'Wallet' }), f);
+    assertOk(r, 'Wallet');
+    assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_src, null);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: null, p_kind: 'unsupported', p_src_raw: 'Wallet' }]);
+    assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
+    assert.equal(r.jobs.length, 0);
+  });
+
+  test(`${label}：来源原字串截 40 字`, async () => {
+    const long = 'Fake Wallet App ' + '乙'.repeat(60);
+    const f = routes();
+    await run(note(PAY2, { src: long }), f);
+    assert.equal(bodiesOf(f, 'svc_auto_event')[0].p_src_raw, [...long].slice(0, 40).join(''));
+  });
+
+  test(`${label}：来源不认得、试用期样本 → 存 result 'unsupported'（p_src null、src_raw 原字串）；像验证码的不存`, async () => {
+    const f = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(note(PAY2, { src: 'Wallet' }), f);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+      p_user: UID, p_src: null, p_text: PAY2, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'unsupported', p_src_raw: 'Wallet',
+    }]);
+    const f2 = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(note(OTP, { src: 'Wallet' }), f2);
+    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.deepEqual(eventKinds(f2), ['unsupported']);
+  });
+
+  test(`${label}：来源空的／没带／只有空白／不是字串 → 照 TNG 走（begin p_src 'tng'、record p_src 'tng'），Edge 写的 event 带 src_raw ''`, async () => {
+    for (const src of ['', undefined, '   ', 5]) {
+      const f = routes({ begin: beginWith({ keep_samples: true }) });
+      const r = await run(note(PAY2, { src }), f);
+      assertOk(r, String(src));
+      assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_src, 'tng');
+      assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_src, 'tng');
+      assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_src_raw, '');
+      assert.equal(r.jobs.length, 1);
+      const f2 = routes();
+      await run(note(OTP, { src }), f2);
+      assert.deepEqual(bodiesOf(f2, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'otp', p_src_raw: '' }]);
+    }
+    // 带了 TNG 来源 → src_raw null；「Touch 'n Go」也认
+    for (const src of [SRC, "Touch 'n Go eWallet"]) {
+      const f = routes();
+      await run(note(OTP, { src }), f);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'otp', p_src_raw: null }]);
+    }
+  });
+
+  test(`${label}：t 是空字串或超过 500 字 → event 'unknown'、不 claim、不记、不存样本；刚好 500 字照常比对`, async () => {
+    for (const t of ['', '甲'.repeat(501), 'a'.repeat(501)]) {
+      const f = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+      const r = await run(note(t), f);
+      assertOk(r, `t 长 ${t.length}`);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'unknown', p_src_raw: null }]);
+      assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
+      assert.equal(r.jobs.length, 0);
+    }
+    const f = routes();
+    const t500 = '甲'.repeat(500);
+    await run(note(t500), f);
+    assert.equal(f.callsTo('svc_auto_claim').length, 1);
+    assert.equal(bodiesOf(f, 'svc_auto_claim')[0].p_hash, hashOf(t500, AT_SEC));
+  });
+
+  // ======================= 付款 =======================
+
+  test(`${label}：付款三种格式 → svc_auto_record 参数（auto、大额 100000、去重 172800、tng、支出、其他、马来西亚当天）`, async () => {
+    for (const [t, amount, merchant] of [[PAY2, 1640, 'FAKE KOPI SDN BHD'], [PAY3, 5235, 'FAKE MART CITY'], [PAY1, 6042, 'FAKESHOP']]) {
+      const f = routes();
+      const r = await run(note(t), f);
+      assertOk(r, t);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+        p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(t, AT_SEC), p_window_sec: 172800,
+        p_mode: 'auto', p_kind: 'expense', p_amount_minor: amount, p_category_id: 'other', p_occurred_on: '2026-12-01',
+        p_note: merchant, p_big_minor: 100000,
+      }]);
+      assert.match(bodiesOf(f, 'svc_auto_record')[0].p_hash, /^[0-9a-f]{64}$/);
+      assert.deepEqual(bodiesOf(f, 'svc_bot_categories'), [{ p_telegram_id: TG }]);
+      assert.deepEqual(bodiesOf(f, 'svc_bot_keywords'), [{ p_telegram_id: TG }]);
+      assert.equal(f.callsTo('svc_auto_claim').length, 0);
+      assert.equal(f.callsTo('svc_auto_event').length, 0, '已记的 event 由 record 写');
+      assert.equal(r.jobs.length, 1);
+      const { job } = r.jobs[0];
+      assert.deepEqual(job, {
+        kind: 'recorded', user: UID, tg: TG, eventId: 41,
+        tx: { id: TXID, kind: 'expense', amount_minor: amount, category_id: 'other', occurred_on: '2026-12-01', note: merchant, deleted: false },
+        merchant, text: tngNormalize(t),
+      });
+      assertCleanLogs(r.logs, t);
+    }
+  });
+
+  test(`${label}：同意 AI、关键词没对上 → job 带 aiFrom（写账时的后备分类）`, async () => {
+    const f = routes({ begin: beginWith({ ai_ok: true }) });
+    const r = await run(note(PAY2), f);
+    assert.equal(r.jobs[0].job.aiFrom, 'other');
+    assert.equal('keyword' in r.jobs[0].job, false);
+    // 删掉了「其他」→ aiFrom 是第一个支出分类
+    const f2 = routes({
+      begin: beginWith({ ai_ok: true }),
+      cats: () => jsonRes(200, [{ id: 'other', deleted: true }, { id: 'zz', kind: 'expense', name: '杂项', sort: -1 }]),
+    });
+    const r2 = await run(note(PAY2), f2);
+    assert.equal(r2.jobs[0].job.aiFrom, 'zz');
+    assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_category_id, 'zz');
+  });
+
+  test(`${label}：关键词对上商家 → 用关键词分类、job 带 keyword、没有 aiFrom（就算同意 AI）`, async () => {
+    const f = routes({
+      begin: beginWith({ ai_ok: true }),
+      kws: () => jsonRes(200, [{ keyword: 'kopi', category_id: 'food' }, { keyword: 'mart', category_id: 'shopping' }]),
+    });
+    const r = await run(note(PAY2), f);
+    assertOk(r, '关键词');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'food');
+    const { job } = r.jobs[0];
+    assert.equal(job.keyword, 'kopi');
+    assert.equal('aiFrom' in job, false);
+    assert.equal(job.tx.category_id, 'food');
+  });
+
+  test(`${label}：关键词只比商家（不比通知的固定字句：「支付」「RM16.40」不会对上）`, async () => {
+    const f = routes({
+      kws: () => jsonRes(200, [{ keyword: '支付', category_id: 'food' }, { keyword: '16.40', category_id: 'fun' }, { keyword: '您已', category_id: 'bills' }]),
+    });
+    const r = await run(note(PAY2), f);
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+    assert.equal('keyword' in r.jobs[0].job, false);
+  });
+
+  test(`${label}：关键词指到收入分类或已删除的分类 → 不套用，照后备分类`, async () => {
+    const f = routes({
+      cats: () => jsonRes(200, [{ id: 'gone_cat', deleted: true }]),
+      kws: () => jsonRes(200, [{ keyword: 'kopi', category_id: 'salary' }, { keyword: 'fake', category_id: 'gone_cat' }]),
+    });
+    const r = await run(note(PAY2), f);
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+    assert.equal('keyword' in r.jobs[0].job, false);
+  });
+
+  test(`${label}：分类里没有「其他」→ 用第一个支出分类（Review Focus 4）`, async () => {
+    const f = routes({
+      cats: () => jsonRes(200, [{ id: 'other', deleted: true }, { id: 'zz', kind: 'expense', name: '杂项', sort: -1 }]),
+    });
+    await run(note(PAY2), f);
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'zz');
+    const f2 = routes({ cats: () => jsonRes(200, [{ id: 'other', deleted: true }]) });
+    await run(note(PAY2), f2);
+    assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_category_id, 'food');
+  });
+
+  test(`${label}：at 不带秒、看不懂、太旧、没带 → p_window_sec 30、hash 不含时间、日期用现在`, async () => {
+    for (const at of ['2026-12-01T11:59+08:00', '2026-12-01', 'yesterday', '2026-11-27T11:59:30+08:00', undefined, 1796097570]) {
+      const f = routes();
+      await run(note(PAY2, { at }), f);
+      const b = bodiesOf(f, 'svc_auto_record')[0];
+      assert.equal(b.p_window_sec, 30, String(at));
+      assert.equal(b.p_hash, hashOf(PAY2, null), String(at));
+      assert.equal(b.p_occurred_on, '2026-12-01');
+    }
+  });
+
+  test(`${label}：日期＝通知时间的马来西亚当天（不是现在）；ctx.today 跟着通知日期`, async () => {
+    const now = Date.UTC(2026, 10, 30, 16, 0, 20) / 1000;       // 2026-12-01 00:00:20 马来西亚
+    const at = '2026-11-30T23:59:50+08:00';
+    const f = routes();
+    const r = await run(note(PAY2, { at }), f, { nowSec: () => now });
+    const b = bodiesOf(f, 'svc_auto_record')[0];
+    assert.equal(b.p_occurred_on, '2026-11-30');
+    assert.equal(b.p_window_sec, 172800);
+    assert.equal(b.p_hash, hashOf(PAY2, now - 30));
+    assert.equal(r.jobs[0].ctx.today, '2026-11-30');
+    // 没带 at → 现在（已经是 12-01）
+    const f2 = routes();
+    const r2 = await run(note(PAY2, { at: undefined }), f2, { nowSec: () => now });
+    assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_occurred_on, '2026-12-01');
+    assert.equal(r2.jobs[0].ctx.today, '2026-12-01');
+  });
+
+  test(`${label}：同一 body 送两次、第二次 record 回 dup → 第二次没有 job、不写 event、不存样本（Review Focus 1）`, async () => {
+    let n = 0;
+    const f = routes({
+      begin: beginWith({ keep_samples: true }),
+      record: (u, i, b) => (++n === 1 ? recorded(u, i, b) : jsonRes(200, { status: 'dup' })),
+    });
+    const r1 = await run(note(PAY2), f);
+    const r2 = await run(note(PAY2), f);
+    assertOk(r1, '第一次');
+    assertOk(r2, '第二次');
+    assert.equal(r1.jobs.length, 1);
+    assert.equal(r2.jobs.length, 0);
+    const hs = bodiesOf(f, 'svc_auto_record').map((b) => b.p_hash);
+    assert.equal(hs.length, 2);
+    assert.equal(hs[0], hs[1]);
+    assert.equal(f.callsTo('svc_auto_sample').length, 1, '只有第一次存样本');
+    assert.equal(f.callsTo('svc_auto_event').length, 0);
+  });
+
+  test(`${label}：同店同金额、通知时间不同（各带到秒）→ hash 不同（不会被当重复）；空白写法不同 → hash 相同`, async () => {
+    const f = routes();
+    await run(note(PAY2), f);
+    await run(note(PAY2, { at: '2026-12-01T11:58:00+08:00' }), f);
+    await run(note('您已支付了RM16.40给  FAKE KOPI  SDN BHD。', { at: AT }), f);
+    const hs = bodiesOf(f, 'svc_auto_record').map((b) => b.p_hash);
+    assert.notEqual(hs[0], hs[1]);
+    assert.equal(hs[0], hs[2]);
+  });
+
+  test(`${label}：record 先问（大额／相同金额）→ job asked 带 reason、pending、similar、who＝商家`, async () => {
+    const f = routes({ record: asked('big') });
+    const r = await run(note('您已支付了RM1,200.00给 FAKE PHONE SHOP。'), f);
+    assertOk(r, 'big');
+    assert.deepEqual(r.jobs.map((j) => j.job), [{
+      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'big',
+      pending: { id: PID, kind: 'expense', amount_minor: 120000, category_id: 'other', occurred_on: '2026-12-01', note: 'FAKE PHONE SHOP' },
+      similar: null, who: 'FAKE PHONE SHOP',
+    }]);
+    const f2 = routes({ record: asked('similar', OLD_TX), begin: beginWith({ ai_ok: true }) });
+    const r2 = await run(note(PAY2), f2);
+    const j2 = r2.jobs[0].job;
+    assert.equal(j2.reason, 'similar');
+    assert.deepEqual(j2.similar, OLD_TX);
+    assert.equal(j2.who, 'FAKE KOPI SDN BHD');
+    assert.equal('aiFrom' in j2, false, '先问的不叫 AI');
+  });
+
+  test(`${label}：商家过 tngSafeNote（备注、job 的 merchant／who 都是）`, async () => {
+    const t = '您已支付了RM5.00给 FAKE www.SHOP.example://x。';
+    const f = routes();
+    const r = await run(note(t), f);
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_note, 'FAKE SHOP.examplex');
+    assert.equal(r.jobs[0].job.merchant, 'FAKE SHOP.examplex');
+    const f2 = routes({ record: asked('big') });
+    const r2 = await run(note(t), f2);
+    assert.equal(r2.jobs[0].job.who, 'FAKE SHOP.examplex');
+  });
+
+  test(`${label}：record 回 gone → 照 why 写 event（no_tg／paused；no_key 不写），不交背景、不存样本`, async () => {
+    for (const [why, kinds] of [['no_tg', ['no_tg']], ['paused', ['paused']], ['no_key', []]]) {
+      const f = routes({ begin: beginWith({ keep_samples: true }), record: () => jsonRes(200, { status: 'gone', why }) });
+      const r = await run(note(PAY2), f);
+      assertOk(r, why);
+      assert.deepEqual(eventKinds(f), kinds, why);
+      if (kinds.length) assert.deepEqual(bodiesOf(f, 'svc_auto_event')[0], { p_user: UID, p_src: 'tng', p_kind: kinds[0], p_src_raw: null });
+      assert.equal(r.jobs.length, 0);
+      assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    }
+  });
+
+  test(`${label}：record 出错（55P03、HTTP 500、连线错、空内容、格式不对）→ event 'error'、200 {ok:true}、不交背景`, async () => {
+    const cases = [
+      () => jsonRes(500, { code: '55P03', message: 'FAKE KOPI lock' }),
+      () => jsonRes(500, {}),
+      () => { throw new TypeError('FAKE KOPI 支付'); },
+      () => new Response('', { status: 200 }),
+      () => jsonRes(200, { status: 'recorded', tx: null, event_id: 1 }),
+      () => jsonRes(200, { status: 'asked', reason: 'big', pending: null, event_id: 1 }),
+      () => jsonRes(200, { status: 'recorded', tx: { id: TXID }, event_id: 'x' }),
+      () => jsonRes(200, { status: 'weird' }),
+      () => jsonRes(200, null),
+    ];
+    for (const record of cases) {
+      const f = routes({ record, begin: beginWith({ keep_samples: true }) });
+      const r = await run(note(PAY2), f);
+      assertOk(r, 'record 出错');
+      assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'error', p_src_raw: null }]);
+      assert.equal(r.jobs.length, 0);
+      assert.equal(f.callsTo('svc_auto_sample').length, 0);
+      assertCleanLogs(r.logs, 'record 出错');
+    }
+    // 连 'error' event 都写不进去 → 还是 200
+    const f = routes({ record: () => jsonRes(500, { code: '55P03' }), event: () => jsonRes(500, { code: '55P03' }) });
+    assertOk(await run(note(PAY2), f), 'event 也失败');
+  });
+
+  test(`${label}：分类或关键词回 null（没连接）→ event 'no_tg'、不记`, async () => {
+    for (const o of [{ cats: () => jsonRes(200, null) }, { kws: () => jsonRes(200, null) }]) {
+      const f = routes(o);
+      const r = await run(note(PAY2), f);
+      assertOk(r, 'null');
+      assert.deepEqual(eventKinds(f), ['no_tg']);
+      assert.equal(f.callsTo('svc_auto_record').length, 0);
+      assert.equal(r.jobs.length, 0);
+    }
+  });
+
+  test(`${label}：读不到分类（U-2）→ 照记、分类用 'other'、不套关键词、不叫 AI；日志记 categories`, async () => {
+    const f = routes({
+      begin: beginWith({ ai_ok: true }),
+      cats: () => jsonRes(500, { code: 'XX000' }),
+      kws: () => jsonRes(200, [{ keyword: 'kopi', category_id: 'food' }]),
+    });
+    const r = await run(note(PAY2), f);
+    assertOk(r, '读不到分类');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+    const { job, ctx } = r.jobs[0];
+    assert.equal(job.kind, 'recorded');
+    assert.equal('aiFrom' in job, false);
+    assert.equal('keyword' in job, false);
+    assert.deepEqual(ctx.cats, []);
+    assert.ok(r.logs.some((l) => l.includes('categories')), r.logs.join('\n'));
+    assert.ok(!r.logs.some((l) => l.includes('keywords')));
+    assertCleanLogs(r.logs, '读不到分类');
+  });
+
+  test(`${label}：读不到关键词（U-2）→ 照记、分类用后备、不套关键词、不叫 AI；日志记 keywords`, async () => {
+    const f = routes({
+      begin: beginWith({ ai_ok: true }),
+      cats: () => jsonRes(200, [{ id: 'other', deleted: true }, { id: 'zz', kind: 'expense', name: '杂项', sort: -1 }]),
+      kws: () => { throw new TypeError('FAKE net'); },
+    });
+    const r = await run(note(PAY2), f);
+    assertOk(r, '读不到关键词');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'zz');
+    const { job, ctx } = r.jobs[0];
+    assert.equal('aiFrom' in job, false);
+    assert.ok(ctx.cats.some((c) => c.id === 'zz'));
+    assert.ok(r.logs.some((l) => l.includes('keywords')), r.logs.join('\n'));
+    assert.ok(!r.logs.some((l) => l.includes('categories')));
+  });
+
+  test(`${label}：试用期样本 → record 之后存（原文、at、'pay'、src 原字串）；没 keep_samples 不存；存失败照样交背景`, async () => {
+    const f = routes({ begin: beginWith({ keep_samples: true }) });
+    const r = await run(note(PAY2), f);
+    const names = rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
+    assert.ok(names.indexOf('svc_auto_record') >= 0 && names.indexOf('svc_auto_sample') > names.indexOf('svc_auto_record'), names.join());
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+      p_user: UID, p_src: 'tng', p_text: PAY2, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'pay', p_src_raw: SRC,
+    }]);
+    assert.equal(r.jobs.length, 1);
+    const f2 = routes();
+    await run(note(PAY2), f2);
+    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    const f3 = routes({ begin: beginWith({ keep_samples: true }), sample: () => jsonRes(500, { code: '55P03' }) });
+    const r3 = await run(note(PAY2, { at: undefined }), f3);
+    assertOk(r3, '样本失败');
+    assert.equal(bodiesOf(f3, 'svc_auto_sample')[0].p_at, null);
+    assert.equal(r3.jobs.length, 1);
+  });
+
+  test(`${label}：样本存原文（不正规化：不换行空格、全形字照留），只拿掉 NUL（Postgres 存不了）`, async () => {
+    const t = '您已支付了ＲＭ16.40 给 FAKE\u0000 KOPI。';
+    const f = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(note(t), f);
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_note, 'FAKE KOPI');
+    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_text, '您已支付了ＲＭ16.40 给 FAKE KOPI。');
+  });
+
+  // ======================= 收到转账 =======================
+
+  test(`${label}：转账 → record mode 'ask'、收入、其他收入、备注＝名字；job asked reason 'income'、who＝名字`, async () => {
+    const f = routes({
+      begin: beginWith({ ai_ok: true, keep_samples: true }),
+      record: asked('big'),
+      kws: () => jsonRes(200, [{ keyword: 'fake', category_id: 'bonus' }]),
+    });
+    const r = await run(note(XFER), f);
+    assertOk(r, '转账');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+      p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(XFER, AT_SEC), p_window_sec: 172800,
+      p_mode: 'ask', p_kind: 'income', p_amount_minor: 30000, p_category_id: 'other_income', p_occurred_on: '2026-12-01',
+      p_note: 'AH FAKE', p_big_minor: 100000,
+    }]);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{
+      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'income',
+      pending: { id: PID, kind: 'income', amount_minor: 30000, category_id: 'other_income', occurred_on: '2026-12-01', note: 'AH FAKE' },
+      similar: null, who: 'AH FAKE',
+    }]);
+    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'transfer_in');
+    assertCleanLogs(r.logs, '转账');
+  });
+
+  test(`${label}：转账、分类里没有「其他收入」→ 第一个收入分类；名字过 tngSafeNote`, async () => {
+    const f = routes({ record: asked('big'), cats: () => jsonRes(200, [{ id: 'other_income', deleted: true }]) });
+    await run(note('FAKE t.me/NAME已转账 RM 5 给您。'), f);
+    const b = bodiesOf(f, 'svc_auto_record')[0];
+    assert.equal(b.p_category_id, 'salary');
+    assert.equal(b.p_note, 'FAKE NAME');
+  });
+
+  test(`${label}：转账读不到分类 → 照问、用 'other_income'`, async () => {
+    const f = routes({ record: asked('big'), cats: () => jsonRes(503, {}) });
+    const r = await run(note(XFER), f);
+    assertOk(r, '转账读不到分类');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other_income');
+    assert.equal(r.jobs[0].job.reason, 'income');
+  });
+
+  // ======================= 验证码、要丢的、认不出 =======================
+
+  test(`${label}：像验证码的 → event 'otp'、不存样本、不 claim、不记、不交背景`, async () => {
+    const f = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    const r = await run(note(OTP), f);
+    assertOk(r, 'otp');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'otp', p_src_raw: null }]);
+    assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
+    assert.equal(r.jobs.length, 0);
+    assertCleanLogs(r.logs, 'otp', ['123456']);
+  });
+
+  test(`${label}：有要丢的字眼 → event 'drop'、存样本（'drop'）、不 claim、不记、不交背景`, async () => {
+    const f = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    const r = await run(note(DROP), f);
+    assertOk(r, 'drop');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'drop', p_src_raw: null }]);
+    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'drop');
+    assert.equal(f.callsTo('svc_auto_claim').length, 0);
+    assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assert.equal(r.jobs.length, 0);
+  });
+
+  test(`${label}：认不出、没 RM → 先 claim（hash、window）→ new → event 'unknown'、存样本（'unknown'）`, async () => {
+    const f = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    const r = await run(note(UNK_NONE), f);
+    assertOk(r, 'unknown');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(UNK_NONE, AT_SEC), p_window_sec: 172800 }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'unknown', p_src_raw: null }]);
+    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'unknown');
+    assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assert.equal(r.jobs.length, 0);
+    // 没 at → window 30
+    const f2 = routes();
+    await run(note(UNK_NONE, { at: undefined }), f2);
+    assert.deepEqual(bodiesOf(f2, 'svc_auto_claim')[0], { p_user: UID, p_telegram_id: TG, p_hash: hashOf(UNK_NONE, null), p_window_sec: 30 });
+  });
+
+  test(`${label}：认不出、有 RM＋付款字眼＋同意 AI → claim → 读分类 → job ai_unknown（text、rmMinor、hash、window）`, async () => {
+    const f = routes({ begin: beginWith({ ai_ok: true }), cats: () => jsonRes(200, [{ id: 'zz', kind: 'expense', name: '杂项', sort: 9 }]) });
+    const r = await run(note(UNK_MONEY), f);
+    assertOk(r, 'ai_unknown');
+    assert.deepEqual(r.jobs.map((j) => j.job), [{
+      kind: 'ai_unknown', user: UID, tg: TG, text: tngNormalize(UNK_MONEY), rmMinor: 1640, hash: hashOf(UNK_MONEY, AT_SEC), window: 172800,
+    }]);
+    assert.ok(r.jobs[0].ctx.cats.some((c) => c.id === 'zz'));
+    assert.equal(f.callsTo('svc_auto_claim').length, 1);
+    assert.equal(f.callsTo('svc_auto_record').length, 0, '背景认出才 record');
+    assert.equal(f.callsTo('svc_auto_event').length, 0);
+    const names = rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
+    assert.ok(names.indexOf('svc_auto_claim') < names.indexOf('svc_bot_categories'), names.join());
+    assertCleanLogs(r.logs, 'ai_unknown');
+  });
+
+  test(`${label}：认不出、有 RM 但没同意 AI 或没付款字眼 → job notice；不写 event（背景写 notice）`, async () => {
+    for (const [t, o, rm] of [[UNK_MONEY, {}, 1640], [UNK_RM_ONLY, { ai_ok: true }, 500], [UNK_RM_ONLY, {}, 500]]) {
+      const f = routes({ begin: beginWith(o) });
+      const r = await run(note(t), f);
+      assertOk(r, t);
+      assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: rm }]);
+      assert.equal(f.callsTo('svc_auto_claim').length, 1);
+      assert.equal(f.callsTo('svc_auto_event').length, 0);
+      assert.equal(f.callsTo('svc_bot_categories').length, 0);
+    }
+  });
+
+  test(`${label}：像付款的广告（支付＋RM）→ 同意 AI 走 ai_unknown、没同意走 notice（之后靠每人上限挡，Task 3 交接）`, async () => {
+    const r1 = await run(note(AD_PAYLIKE), routes({ begin: beginWith({ ai_ok: true }) }));
+    assert.equal(r1.jobs[0].job.kind, 'ai_unknown');
+    assert.equal(r1.jobs[0].job.rmMinor, 5000);
+    // 连送 5 则（时间不同）都交 notice：每天 3 则的上限在背景（Task 7）靠 svc_auto_event 回的数目挡
+    const f = routes();
+    const kinds = [];
+    for (let i = 0; i < 5; i++) {
+      const r = await run(note(AD_PAYLIKE, { at: `2026-12-01T11:5${i}:00+08:00` }), f);
+      assertOk(r, `广告 ${i}`);
+      kinds.push(...r.jobs.map((j) => j.job.kind));
+    }
+    assert.deepEqual(kinds, ['notice', 'notice', 'notice', 'notice', 'notice']);
+  });
+
+  test(`${label}：认不出读不到分类（U-2）→ 不叫 AI，改交 notice；分类 null → event 'no_tg'`, async () => {
+    const f = routes({ begin: beginWith({ ai_ok: true }), cats: () => jsonRes(500, {}) });
+    const r = await run(note(UNK_MONEY), f);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: 1640 }]);
+    assert.ok(r.logs.some((l) => l.includes('categories')));
+    const f2 = routes({ begin: beginWith({ ai_ok: true }), cats: () => jsonRes(200, null) });
+    const r2 = await run(note(UNK_MONEY), f2);
+    assert.equal(r2.jobs.length, 0);
+    assert.deepEqual(eventKinds(f2), ['no_tg']);
+  });
+
+  test(`${label}：认不出 claim 回 dup → 什么都不做（claim 已写 dup event）；同一 body 第二次没有 job`, async () => {
+    let n = 0;
+    const f = routes({
+      begin: beginWith({ keep_samples: true, ai_ok: true }),
+      claim: () => jsonRes(200, { status: ++n === 1 ? 'new' : 'dup' }),
+    });
+    const r1 = await run(note(UNK_MONEY), f);
+    const r2 = await run(note(UNK_MONEY), f);
+    assertOk(r2, 'dup');
+    assert.equal(r1.jobs.length, 1);
+    assert.equal(r2.jobs.length, 0);
+    assert.equal(f.callsTo('svc_auto_sample').length, 1);
+    assert.equal(f.callsTo('svc_auto_event').length, 0);
+    assert.equal(f.callsTo('svc_bot_categories').length, 1);
+  });
+
+  test(`${label}：认不出 claim 回 gone → 照 why 写 event；claim 出错 → event 'error'；都不交背景`, async () => {
+    for (const [claim, kinds] of [
+      [() => jsonRes(200, { status: 'gone', why: 'no_tg' }), ['no_tg']],
+      [() => jsonRes(200, { status: 'gone', why: 'paused' }), ['paused']],
+      [() => jsonRes(200, { status: 'gone', why: 'no_key' }), []],
+      [() => jsonRes(500, { code: '55P03' }), ['error']],
+      [() => { throw new TypeError('FAKE'); }, ['error']],
+      [() => jsonRes(200, { status: 'weird' }), ['error']],
+      [() => new Response('', { status: 200 }), ['error']],
+    ]) {
+      const f = routes({ claim, begin: beginWith({ ai_ok: true, keep_samples: true }) });
+      const r = await run(note(UNK_MONEY), f);
+      assertOk(r, kinds.join());
+      assert.deepEqual(eventKinds(f), kinds);
+      assert.equal(r.jobs.length, 0);
+      assert.equal(f.callsTo('svc_auto_sample').length, 0);
+      assertCleanLogs(r.logs, 'claim');
+    }
+  });
+
+  // ======================= 回应、日志、背景交接 =======================
+
+  test(`${label}：所有通知路径一律 200 {ok:true}（不透露结果）；日志不含原文、密钥、商家、名字、id`, async () => {
+    const scenarios = [
+      [note(PAY2), {}],
+      [note(PAY2), { begin: beginWith({ ai_ok: true, keep_samples: true }) }],
+      [note(PAY2), { record: asked('big') }],
+      [note(PAY2), { record: asked('similar', OLD_TX) }],
+      [note(PAY2), { record: () => jsonRes(200, { status: 'dup' }) }],
+      [note(PAY2), { record: () => jsonRes(200, { status: 'gone', why: 'no_tg' }) }],
+      [note(PAY2), { record: () => jsonRes(500, { code: '55P03' }) }],
+      [note(PAY2), { cats: () => jsonRes(500, {}) }],
+      [note(PAY2), { kws: () => jsonRes(200, null) }],
+      [note(XFER), { record: asked('big') }],
+      [note(OTP), {}],
+      [note(DROP), { begin: beginWith({ keep_samples: true }) }],
+      [note(UNK_NONE), {}],
+      [note(UNK_MONEY), { begin: beginWith({ ai_ok: true }) }],
+      [note(UNK_RM_ONLY), {}],
+      [note(UNK_MONEY), { claim: () => jsonRes(200, { status: 'dup' }) }],
+      [note(''), {}],
+      [note(PAY2, { src: 'Wallet' }), {}],
+      [note(PAY2), { begin: beginWith({ limited: true, warn: true }) }],
+      [note(PAY2), { begin: beginWith({ paused: 'user' }) }],
+      [note(PAY2), { begin: beginWith({ tg: null }) }],
+      [note(PAY2), { begin: () => jsonRes(500, { code: '55P03' }) }],
+      [note(PAY2), { begin: () => jsonRes(200, 'garbage') }],
+      [note(PAY2), { event: () => jsonRes(500, {}), record: () => jsonRes(500, {}) }],
+    ];
+    const allLogs = [];
+    for (const [body, o] of scenarios) {
+      const r = await run(body, routes(o));
+      assertOk(r, JSON.stringify(body.t) + ' ' + Object.keys(o).join());
+      assert.deepEqual(r.body, OK);
+      allLogs.push(...r.logs);
+    }
+    assertCleanLogs(allLogs, '全部通知路径', [PAY2, XFER, 'KOPI', 'AH ', '123456', 'Wallet', AT]);
+  });
+
+  test(`${label}：意外错误（最外层）→ 通知 200 {ok:true}、测试 503 固定句子；日志不带原文`, async () => {
+    const boom = () => { throw new Error('FAKE KOPI 支付 boom'); };
+    const r1 = await run(note(PAY2), routes(), { nowSec: boom });
+    assertOk(r1, 'nowSec 出错');
+    assertCleanLogs(r1.logs, '意外错误', ['boom']);
+    const r2 = await run(TEST_BODY, routes(), { env: boom });
+    assert.equal(r2.status, 503);
+    assert.deepEqual(r2.body, { msg: MSG_DOWN });
+    assertCleanLogs(r2.logs, '意外错误', ['boom']);
+    const r3 = await run(note(PAY2), routes(), { env: boom });
+    assertOk(r3, 'env 出错');
+  });
+
+  test(`${label}：background 直接 throw 或回 rejected → 照样 200，日志不带原文`, async () => {
+    for (const background of [() => { throw new Error('FAKE KOPI sync'); }, async () => { throw new Error('FAKE KOPI async'); }]) {
+      const r = await run(note(PAY2), routes(), { extra: { background } });
+      assertOk(r, 'background 出错');
+      assertCleanLogs(r.logs, 'background 出错', ['sync', 'async']);
+    }
+  });
+
+  test(`${label}：交给 waitUntil、不等背景做完（background 永远不结束，回应照样马上回）`, async () => {
+    const f = routes();
+    const got = [];
+    let timer;
+    const res = await Promise.race([
+      mod.handleAutoNotify(
+        new Request(`${BASE}/functions/v1/auto-notify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(note(PAY2)) }),
+        { env: ENV, fetch: f, nowSec: () => NOW, waitUntil: (p) => got.push(p), background: () => new Promise(() => {}) },
+      ),
+      new Promise((resolve) => { timer = setTimeout(() => resolve('timeout'), 2000); }),
+    ]);
+    clearTimeout(timer);
+    assert.notEqual(res, 'timeout', '不能 await 背景');
+    assert.equal(res.status, 200);
+    assert.equal(got.length, 1);
+    assert.ok(got[0] instanceof Promise);
+  });
+
+  test(`${label}：没注入 waitUntil → 用 EdgeRuntime.waitUntil；也没有 EdgeRuntime → 背景失败不变成 unhandled rejection`, async () => {
+    const got = [];
+    globalThis.EdgeRuntime = { waitUntil: (p) => got.push(p) };
+    try {
+      const r = await run(note(PAY2), routes(), { extra: { waitUntil: undefined } });
+      assertOk(r, 'EdgeRuntime');
+      assert.equal(got.length, 1);
+      assert.equal(r.jobs.length, 1);
+    } finally {
+      delete globalThis.EdgeRuntime;
+    }
+    const seen = [];
+    const h = (e) => seen.push(e);
+    process.on('unhandledRejection', h);
+    try {
+      const r = await run(note(PAY2), routes(), { extra: { waitUntil: undefined, background: async () => { throw new Error('FAKE bg'); } } });
+      assertOk(r, '没有 EdgeRuntime');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      process.off('unhandledRejection', h);
+    }
+    assert.equal(seen.length, 0);
+  });
+
+  test(`${label}：交给背景的 ctx：fetch、base、secret key、bot、aiKey、cats、today、nowSec、user、tg`, async () => {
+    const f = routes({ begin: beginWith({ ai_ok: true }) });
+    const r = await run(note(PAY2), f);
+    const { ctx } = r.jobs[0];
+    assert.equal(ctx.fetch, f);
+    assert.equal(ctx.base, BASE);
+    assert.equal(ctx.key, KEY);
+    assert.equal(ctx.bot, BOT);
+    assert.equal(ctx.aiKey, AIKEY);
+    assert.equal(ctx.today, '2026-12-01');
+    assert.equal(ctx.nowSec(), NOW);
+    assert.equal(ctx.user, UID);
+    assert.equal(ctx.tg, TG);
+    assert.ok(Array.isArray(ctx.cats) && ctx.cats.some((c) => c.id === 'other' && c.kind === 'expense'));
+    // limit_warn、notice 也有 ctx（cats 空）
+    const r2 = await run(note(PAY2), routes({ begin: beginWith({ limited: true, warn: true }) }));
+    assert.equal(r2.jobs[0].ctx.tg, TG);
+    assert.equal(r2.jobs[0].ctx.user, UID);
+    assert.deepEqual(r2.jobs[0].ctx.cats, []);
+    const r3 = await run(note(UNK_RM_ONLY), routes());
+    assert.deepEqual(r3.jobs[0].ctx.cats, []);
+    // 没有 bot token／AI key 也照交（背景自己处理）
+    const r4 = await run(note(PAY2), routes(), { env: envOf({ ...ENV_OBJ, TELEGRAM_BOT_TOKEN: undefined, ANTHROPIC_API_KEY: undefined }) });
+    assert.equal(r4.jobs[0].ctx.bot, undefined);
+    assert.equal(r4.jobs[0].ctx.aiKey, undefined);
+  });
+
+  test(`${label}：没注入 nowSec → 用 Date.now() 的秒数（带秒的 at 在范围内 → window 172800）`, async () => {
+    const at = new Date(Date.now() - 5000).toISOString().replace(/\.\d+Z$/, 'Z');
+    const f = routes();
+    const r = await run(note(PAY2, { at }), f, { extra: { nowSec: undefined } });
+    assertOk(r, '预设 nowSec');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_window_sec, 172800);
+    const s = r.jobs[0].ctx.nowSec();
+    assert.ok(Number.isInteger(s) && Math.abs(s - Date.now() / 1000) < 5, String(s));
+  });
+
+  test(`${label}：rpc 逾时：svc_auto_* 4000 毫秒、分类／关键词 2000 毫秒`, async () => {
+    const want = {
+      svc_auto_begin: 4000, svc_bot_categories: 2000, svc_bot_keywords: 2000,
+      svc_auto_record: 4000, svc_auto_claim: 4000, svc_auto_event: 4000, svc_auto_sample: 4000,
+    };
+    for (const [body, o] of [
+      [note(PAY2), { begin: beginWith({ keep_samples: true }) }],
+      [note(UNK_NONE), { begin: beginWith({ keep_samples: true }) }],
+      [note(UNK_MONEY), { begin: beginWith({ ai_ok: true }) }],
+      [TEST_BODY, {}],
+    ]) {
+      const f = routes(o);
+      const seen = await withTimeouts(() => run(body, f));
+      assert.ok(f.calls.length >= 2, '至少 begin＋一个');
+      assert.equal(seen.length, f.calls.length);
+      f.calls.forEach((c, i) => {
+        const name = c.url.split('/rpc/')[1];
+        assert.equal(seen[i], want[name], name);
+      });
+    }
+  });
+}
