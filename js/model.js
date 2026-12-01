@@ -50,7 +50,7 @@ export function buildTransaction(input, existing, { now, uuid }) {
   if (typeof input.categoryId !== 'string' || input.categoryId.trim() === '') throw new ValidationError('category');
   const note = input.note === undefined || input.note === null ? '' : String(input.note).trim();
   if (note.length > NOTE_MAX) throw new ValidationError('note');
-  return {
+  const rec = {
     id: existing ? existing.id : newId(input.id, uuid),
     kind: input.kind,
     amount_minor: a,
@@ -62,6 +62,10 @@ export function buildTransaction(input, existing, { now, uuid }) {
     deleted: false,
     dirty: 1,
   };
+  // via（auto）：服务器标的「怎么记的」，App 自己不设（input 带了也不理）。有旧记录而且旧的有字串 via → 照抄，
+  // 编辑、CSV 导入同 id 才不会把它弄丢；没有就不放键（不是 null）
+  if (existing && typeof existing.via === 'string') rec.via = existing.via;
+  return rec;
 }
 
 export function buildCategory(input, existing, { now, uuid }) {

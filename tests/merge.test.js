@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shouldTakeRemote } from '../js/merge.js';
-import { selectPage, UPLOAD_COLUMNS } from '../js/rest.js';
+import { selectPage, UPLOAD_COLUMNS, PULL_COLUMNS } from '../js/rest.js';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 import { SUPABASE_URL, SUPABASE_KEY } from '../js/config.js';
@@ -167,7 +167,11 @@ test('selectPage 完整拉取：GET、栏位、排序、limit 1000、没有 serv
   const { url, init } = f.calls[0];
   assert.ok(url.startsWith(`${SUPABASE_URL}/rest/v1/transactions?`));
   const u = new URL(url);
-  assert.equal(u.searchParams.get('select'), [...UPLOAD_COLUMNS.transactions, 'server_updated_at'].join(','));
+  // 下载栏位＝上传栏位，只有 transactions 多一个 via（auto Task 8：服务器说了算、只下载不上传）
+  assert.deepEqual([...PULL_COLUMNS.transactions], [...UPLOAD_COLUMNS.transactions, 'via']);
+  assert.deepEqual([...PULL_COLUMNS.categories], [...UPLOAD_COLUMNS.categories]);
+  assert.deepEqual([...PULL_COLUMNS.category_keywords], [...UPLOAD_COLUMNS.category_keywords]);
+  assert.equal(u.searchParams.get('select'), [...UPLOAD_COLUMNS.transactions, 'via', 'server_updated_at'].join(','));
   assert.equal(u.searchParams.get('order'), 'server_updated_at.asc,id.asc');
   assert.equal(u.searchParams.get('limit'), '1000');
   assert.equal(u.searchParams.get('server_updated_at'), null);

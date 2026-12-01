@@ -7,6 +7,14 @@ export const UPLOAD_COLUMNS = Object.freeze({
   categories: Object.freeze(['id', 'kind', 'name', 'icon', 'sort', 'updated_at', 'deleted']),
   category_keywords: Object.freeze(['keyword', 'category_id', 'updated_at', 'deleted']),
 });
+// 下载栏位（auto）：transactions 多拿 via（服务器标的「怎么记的」，'tng'＝TNG 通知自动记；服务器说了算，
+// 只下载、绝不上传——上面的 UPLOAD_COLUMNS 不能加）；其他表＝上传栏位。
+// 部署顺序：一定先在服务器跑 SQL 加 via 栏，再上线这版 App；顺序反了 select=via 会 4xx，App 整个下载失败（这里不做后备）。
+export const PULL_COLUMNS = Object.freeze({
+  transactions: Object.freeze([...UPLOAD_COLUMNS.transactions, 'via']),
+  categories: UPLOAD_COLUMNS.categories,
+  category_keywords: UPLOAD_COLUMNS.category_keywords,
+});
 // 每张表的主键栏位（3e）：关键词表没有 id，主键是 (user_id, keyword)。本地把 id 当 keyword 的别名，
 // 只在这里设定：上传 on_conflict、回传与拉取用 PostgREST 别名 id:keyword、排序与 keyset 用 keyword。
 export const TABLE_KEY = Object.freeze({ transactions: 'id', categories: 'id', category_keywords: 'keyword' });
@@ -65,7 +73,7 @@ const q = (v) => `%22${encodeURIComponent(String(v).replace(/[\\"]/g, '\\$&'))}%
  * 回 {status, rows, errorCode}：rows 只有 2xx 且是清单才有；status 0 = 网络错或超时。
  */
 export async function selectPage(fetchFn, table, { after = null, since = null } = {}, accessToken, { timeoutMs = SELECT_TIMEOUT_MS } = {}) {
-  const cols = UPLOAD_COLUMNS[table];
+  const cols = PULL_COLUMNS[table];
   if (!cols) throw new Error(`未知的表：${table}`);
   const key = keyOf(table);
   const sel = [...cols, 'server_updated_at', ...(key === 'id' ? [] : [idSelect(table)])];

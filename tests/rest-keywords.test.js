@@ -1,5 +1,5 @@
 // 3e：关键词表的主键是 keyword（没有 id 栏）。本地用 id＝keyword 当别名，只在 rest.js 设定每张表的主键栏位。
-// 账目、分类的网址必须跟改之前一字不差。
+// 账目、分类的网址必须跟改之前一字不差（auto Task 8 例外：账目下载的 select 多了 via，上传不变）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { upsertRows, selectPage, UPLOAD_COLUMNS, TABLE_KEY } from '../js/rest.js';
@@ -27,9 +27,9 @@ test('账目、分类的上传与拉取网址不变', async () => {
   assert.deepEqual(f.calls.map((c) => c.url), [
     `${B}/transactions?on_conflict=user_id,id&columns=id,kind,amount_minor,category_id,occurred_on,note,created_at,updated_at,deleted&select=id,updated_at`,
     `${B}/categories?on_conflict=user_id,id&columns=id,kind,name,icon,sort,updated_at,deleted&select=id,updated_at`,
-    `${B}/transactions?select=id,kind,amount_minor,category_id,occurred_on,note,created_at,updated_at,deleted,server_updated_at&order=server_updated_at.asc,id.asc&limit=1000`,
+    `${B}/transactions?select=id,kind,amount_minor,category_id,occurred_on,note,created_at,updated_at,deleted,via,server_updated_at&order=server_updated_at.asc,id.asc&limit=1000`,
     `${B}/categories?select=id,kind,name,icon,sort,updated_at,deleted,server_updated_at&order=server_updated_at.asc,id.asc&limit=1000&server_updated_at=gt.2026-11-27T00%3A00%3A00Z`,
-    `${B}/transactions?select=id,kind,amount_minor,category_id,occurred_on,note,created_at,updated_at,deleted,server_updated_at&order=server_updated_at.asc,id.asc&limit=1000`
+    `${B}/transactions?select=id,kind,amount_minor,category_id,occurred_on,note,created_at,updated_at,deleted,via,server_updated_at&order=server_updated_at.asc,id.asc&limit=1000`
       + '&or=(server_updated_at.gt.%222026-11-27T00%3A00%3A00.123456%2B00%3A00%22,and(server_updated_at.eq.%222026-11-27T00%3A00%3A00.123456%2B00%3A00%22,id.gt.%22a1%22))',
   ]);
 });

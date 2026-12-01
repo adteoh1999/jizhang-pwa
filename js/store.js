@@ -15,6 +15,12 @@ const TABLES = ['transactions', 'categories', 'category_keywords']; // 3e 加关
 export const INSTALL_HINT_KEY = 'installHintDismissed';
 const DEVICE_META = [INSTALL_HINT_KEY];
 const withoutSyncError = (r) => { const { sync_error: _drop, ...rest } = r; return rest; };
+// via（auto）：只有账目有。服务器标的「怎么记的」（'tng'＝TNG 通知自动记），服务器说了算、不参加 LWW、App 不上传。
+// 格式同服务器的检查；不合格当 null。本机的 null 一律「不放键」（旧资料、旧测试的形状不变）。
+const VIA_RE = /^[a-z][a-z0-9_]{1,19}$/;
+function normVia(v) { return typeof v === 'string' && VIA_RE.test(v) ? v : null; }
+// 只换 via 这一栏（null → 拿掉键），其他栏位（dirty、updated_at、sync_error…）原样
+const withVia = (r, via) => { const { via: _drop, ...rest } = r; return via === null ? rest : { ...rest, via }; };
 
 export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) {
   const txs = new Map(); // 含已删除
@@ -372,7 +378,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
 
     /**
      * 套用拉回来的列（2e-2）。在队列里对「当下」的快取逐列判断 shouldTakeRemote；
-     * 采用的列只留上传栏位、时间正规化、dirty 0（不带 sync_error）。meta（游标）同一次写入。
+     * 采用的列只留上传栏位（账目另带合格的 via）、时间正规化、dirty 0（不带 sync_error）。meta（游标）同一次写入。
+     * 整列不采用但账目的 via 跟本机不同 → 只补 via（auto），也算进回传笔数（sync.js 靠它通知画面）。
      * owner：写入前核对 owner_user_id 还是它，不是 → 回 null、什么都不写（别的分页换了账号）。
      * 回采用笔数；有采用且不 silent 才通知画面。时间看不懂的列跳过。
      */
@@ -390,9 +397,18 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           rec.updated_at = normalizeTs(r.updated_at);
           if ('created_at' in rec) rec.created_at = normalizeTs(r.created_at);
           if (rec.updated_at === null || rec.created_at === null || typeof rec.id !== 'string') { skipped++; continue; }
-          if (!shouldTakeRemote(map.get(rec.id), r)) continue;
+          const local = map.get(rec.id);
+          const via = table === 'transactions' ? normVia(r.via) : null;
+          if (!shouldTakeRemote(local, r)) {
+            // 整列不采用（时间相同；或本机待上传、远端较旧），但 via 跟本机不同 → 只补 via 这一栏，
+            // dirty、updated_at、sync_error 与其他栏位都不动。旧版 App 先拉过、或本机编辑后时间相同的列，
+            // via 才不会永久丢失（下一次下载／完整对账自己修好）。两边一样（都没有也算）→ 不写，免得每次回退都重写整本。
+            if (local && table === 'transactions' && (local.via ?? null) !== via) out.push(withVia(local, via));
+            continue;
+          }
           rec.deleted = rec.deleted === true;
           rec.dirty = 0;
+          if (via !== null) rec.via = via;
           out.push(rec);
         }
         if (skipped) console.warn(`[store] 拉回 ${table} 有 ${skipped} 笔时间看不懂，跳过`);
