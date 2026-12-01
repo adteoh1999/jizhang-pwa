@@ -26,6 +26,7 @@ const ASSETS = [
   './js/money.js',
   './js/rest.js',
   './js/stats.js',
+  './js/view-month.js',
   './js/store.js',
   './js/sync.js',
   './js/telegram.js',
