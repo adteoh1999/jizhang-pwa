@@ -143,7 +143,7 @@ test('欢迎页光晕：单一 radial、--card-glow', () => {
 // ---------- 统计页 ----------
 test('统计页：玻璃卡拆掉——摘要卡走深绿卡、走势图卡是白面板；光晕与玻璃分段控件都拿掉', () => {
   assert.ok(!/\.glass-card/.test(css), '.glass-card 规则应已拆掉');
-  assert.ok(!css.includes('.stats-month::after'), '统计页光晕应已拆掉');
+  assert.ok(!css.includes('.month-switch::after') && !css.includes('.stats-month::after'), '统计页光晕应已拆掉（v3.8 切换器改名 month-switch）');
   assert.ok(!css.includes('.stats-body .segmented'), '统计页玻璃分段控件应已拆掉');
   const trend = blockAfter(css, '\n.trend-card {');
   assert.match(trend, /background:\s*var\(--drawer\)/);

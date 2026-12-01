@@ -7,27 +7,20 @@ import { kindSegmented } from './components.js';
 import { mountTrendChart } from './trend-chart.js';
 import { summarizeMonth, byCategory, formatPercent, cumulativeByDay, summaryIsLong } from '../stats.js';
 import { formatRM, rmParts } from '../money.js';
-import { todayLocal, monthOf, shiftMonth, formatMonthTitle } from '../dates.js';
-import {
-  animate, fade, cancelAnims, reducedMotion, clipSupported, slideX, barWidth, DUR, EASE_OUT,
-} from './motion.js';
+import { todayLocal, monthOf, shiftMonth } from '../dates.js';
+import { animate, fade, cancelAnims, reducedMotion, slideX, barWidth, DUR } from './motion.js';
+import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 
 export function mountStats(root, store) {
   let curMonth = monthOf(todayLocal()); // 上次渲染时的「本月」
   let month = curMonth;
   let kind = 'expense';
 
-  // ---------- 月份切换器 ----------
-  const title = h('h2', { class: 'stats-month-title', 'aria-live': 'polite' });
-  const prevBtn = h('button', {
-    type: 'button', class: 'stats-month-btn', 'aria-label': '上个月',
-    on: { click: () => goMonth(-1) },
-  }, icon('chevron-left', 22));
-  const nextBtn = h('button', {
-    type: 'button', class: 'stats-month-btn', 'aria-label': '下个月',
-    on: { click: () => { if (month < curMonth) goMonth(1); } },
-  }, icon('chevron-right', 22));
-  const switcher = h('div', { class: 'stats-month' }, prevBtn, title, nextBtn);
+  // ---------- 月份切换器（v3.8 起与首页共用 month-switch.js） ----------
+  const switcher = mountMonthSwitch({
+    onPrev: () => goMonth(-1),
+    onNext: () => { if (month < curMonth) goMonth(1); },
+  });
 
   // ---------- 摘要：晨雾玻璃卡，一行三格（金额上万或窄屏改三行） ----------
   // 看得到的金额拆成「符号＋小 RM＋数字」（aria-hidden），读屏读 .sr-only 的完整金额
@@ -65,7 +58,7 @@ export function mountStats(root, store) {
     list);
   // 月份列以下整块包起来：换月份时一起滑动
   const body = h('div', { class: 'stats-body' }, summary, seg.element, chartSlot, drawer);
-  root.replaceChildren(switcher, body);
+  root.replaceChildren(switcher.element, body);
   const chart = mountTrendChart(chartSlot);
 
   function render() {
@@ -127,45 +120,15 @@ export function mountStats(root, store) {
   render();
 
   function setTitle() {
-    const titleText = formatMonthTitle(month);
-    if (title.textContent !== titleText) title.textContent = titleText; // live region 只在变动时更新
-    nextBtn.setAttribute('aria-disabled', month === curMonth ? 'true' : 'false');
-    return titleText;
+    return switcher.set(month, month === curMonth);
   }
 
-  // 换月份：标题立刻变；内容往反方向淡出滑走，换资料，再从另一边滑进（下个月从右边来）。
-  // 退场中又按：只更新月份，退场结束时画最新的那个月。
-  // 每次切换一个序号：保险计时器、finished 只认自己那一次（连点时旧计时器不会截断新的退场）
-  let switching = false;
-  let switchDir = 1;
-  let switchSeq = 0;
+  // 换月份：标题立刻变；内容滑走、换资料、再滑进（动画在 month-switch.js）
+  const slide = createMonthSlide(body, render);
   function goMonth(delta) {
     month = shiftMonth(month, delta);
-    switchDir = delta;
     setTitle();
-    if (switching) return;
-    switching = true;
-    const seq = ++switchSeq;
-    const slide = !reducedMotion() && clipSupported();   // 不支援 overflow clip（iOS < 16）只淡出淡入
-    cancelAnims(body);   // 进场途中再点：先跳回原位再退场（100ms 内看不出）
-    const out = !slide
-      ? fade(body, 'out', { duration: DUR.monthOut })
-      : animate(body, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-delta * 16}px)` }],
-        { duration: DUR.monthOut, easing: EASE_OUT, fill: 'forwards' });
-    const done = () => {
-      if (!switching || seq !== switchSeq) return;
-      switching = false;
-      render();
-      cancelAnims(body);   // 拿掉停在透明的退场
-      if (!slide) fade(body, 'in');
-      else {
-        animate(body, [{ opacity: 0, transform: `translateX(${switchDir * 16}px)` }, { opacity: 1, transform: 'none' }],
-          { duration: DUR.monthIn });
-      }
-    };
-    if (!out) { done(); return; }
-    out.finished.then(done, done);
-    setTimeout(done, DUR.monthOut + 150);   // 保险：App 进背景时动画会停
+    slide(delta);
   }
 
   // 进入统计页（app.js 切分页时呼叫）：走势线画出、分类条依序滑入。资料更新、换月份时不播

@@ -1432,14 +1432,14 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
    - [dataviz] 走势图单色 ink；比例条用分类色，但每列都有名称 + 金额 + 百分比文字，条本身 aria-hidden。
    - 效能：深绿卡、白面板、单色分类条全是静态底色与阴影（无 backdrop-filter、无新动画）；分类列不加阴影；拖动只改标记与标签属性。
    ===================================================================== */
-.stats-month {
+.month-switch {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 4px;
 }
-.stats-month-title { font: var(--font-headline); text-align: center; flex: 1; font-variant-numeric: tabular-nums; }
-.stats-month-btn {
+.month-switch-title { font: var(--font-headline); text-align: center; flex: 1; font-variant-numeric: tabular-nums; }
+.month-switch-btn {
   width: var(--hit);
   height: var(--hit);
   display: flex;
@@ -1448,7 +1448,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   border-radius: 22px;
   color: var(--ink);
 }
-.stats-month-btn[aria-disabled="true"] { color: var(--ink-3); }
+.month-switch-btn[aria-disabled="true"] { color: var(--ink-3); }
 
 /* 摘要：一行三格（收入｜支出｜结余），格间 1px 细线（inset 阴影，不占宽度）；「RM」缩小当单位。
    金额字级有上限（同结余卡做法）：大字级时三格也放得下 RM 9,999.99；放不下的情况改三行（见下）。 */

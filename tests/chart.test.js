@@ -109,11 +109,11 @@ test('走势图揭开层：内距放在里层（两层同宽，位移才相等�
   assert.match(rule('.trend-reveal-in'), /padding:\s*4px/);
   assert.equal(css.split('\n.trend-svg {').length - 1, 1, '.trend-svg 只有一条规则');
   const sv = readFileSync(new URL('../js/ui/stats-view.js', import.meta.url), 'utf8');
-  assert.match(sv, /const seq = \+\+switchSeq;/);
-  assert.match(sv, /clipSupported\(\)/);
+  // v3.8：换月份滑动（序号、clip 判断、16px）搬到共用的 js/ui/month-switch.js（tests/month-switch.test.js 锁）
+  assert.match(sv, /createMonthSlide\(body, /);
+  assert.match(sv, /mountMonthSwitch\(\{/);
+  assert.ok(!/switchSeq/.test(sv), '统计页不再自己管序号');
   assert.match(sv, /Math\.min\(i, 5\)/);
-  assert.match(sv, /translateX\(\$\{-delta \* 16\}px\)/);
-  assert.match(sv, /translateX\(\$\{switchDir \* 16\}px\)/);
   const tc = readFileSync(new URL('../js/ui/trend-chart.js', import.meta.url), 'utf8');
   assert.match(tc, /function stopReveal\(/);
   assert.match(tc, /function playReveal\(\{ delay = 40 \} = \{\}\)/);
