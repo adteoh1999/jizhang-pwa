@@ -33,14 +33,16 @@ export type AnPending = { id: string; kind: string; amount_minor: number; catego
 export type AnJob =
   | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string; keyword?: string; aiFrom?: string; text: string }
   | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income'; pending: AnPending; similar: AnTx | null; who: string }
-  | { kind: 'ai_unknown'; user: string; tg: number; text: string; rmMinor: number; hash: string; window: number }
+  | { kind: 'ai_unknown'; user: string; tg: number; text: string; rmMinor: number; hash: string; window: number; occurredOn: string }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number }
   | { kind: 'limit_warn'; tg: number };
 
-// 背景要用的东西。today＝通知的马来西亚日期（没有可信的 at 就用现在；ai_unknown 认出的账也用这天）
+// 背景要用的东西。today＝「现在」的马来西亚日期（只给 bot 讯息与 AI 提示用）；账的日期另外带：
+// tx／pending 的 occurred_on、ai_unknown 的 occurredOn（＝通知的马来西亚日期，没有可信的 at 才用现在）。
+// src＝来源代号（这次一律 'tng'），背景不用自己写死。
 export type AnCtx = {
   fetch: typeof fetch; base: string; key: string; bot: string | undefined; aiKey: string | undefined;
-  cats: BotCat[]; today: string; nowSec: () => number; user: string; tg: number;
+  cats: BotCat[]; today: string; nowSec: () => number; user: string; tg: number; src: string;
 };
 
 // begin 回传（已检查过格式）
@@ -61,7 +63,7 @@ type AnState = {
   aiKey: string | undefined;
   call: (name: string, args: unknown, ms?: number) => Promise<unknown>;
   who: AnWho;
-  src: 'tng' | null;            // 认得的来源代号（来源不认得 → null）
+  src: typeof AN_SRC | null;    // 认得的来源代号（来源不认得 → null）
   srcRaw: string | null;        // event 的 src_raw：没带来源 ''、来源不认得＝原字串（截 40 字）、TNG null
   sampleSrcRaw: string;         // 样本的 src_raw：原字串（截 40 字）；没带来源 ''
   nowSec: () => number;
@@ -75,6 +77,11 @@ const AN_WINDOW_NO_AT = 30;
 const AN_SRC_RAW_MAX = 40;
 const AN_RPC_MS = 4000;          // svc_auto_*：比 SQL 的 lock_timeout 3 秒长
 const AN_READ_MS = 2000;         // svc_bot_categories／keywords（只读，同 telegram-bot）
+const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
+const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
+const AN_SRC = 'tng';            // 这次只认 TNG
+// 样本原文拿掉 Postgres 存不了的：NUL、落单的代理字元（成对的表情符号照留）
+const AN_SAMPLE_BAD = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 const AN_MSG_METHOD = '只接受 POST';
 const AN_MSG_BAD = '看不懂这个请求';
@@ -138,7 +145,7 @@ async function anFlow(req: Request, deps: AnDeps, mode: { test: boolean }): Prom
   // ---- 认人＋限流（SQL 一起做）----
   // 来源：含 tng → 'tng'；空的／没带 → 也当 TNG（event 带 src_raw ''）；其他 → null（只写 event 'unsupported'）
   const srcKind = autoSrc(input.src);
-  const src = srcKind === 'other' ? null : 'tng';
+  const src = srcKind === 'other' ? null : AN_SRC;
   let who: AnWho | null;
   try {
     const r = await call('svc_auto_begin', { p_key_hash: await autoKeyHash(input.k), p_test: isTest, p_src: src });
@@ -207,7 +214,8 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
   const norm = tngNormalize(t);
   const window = atSec === null ? AN_WINDOW_NO_AT : AN_WINDOW_AT;   // 有带到秒的通知时间 48 小时，没有就 30 秒
   const hash = await autoDedupeHash(norm, atSec);
-  const today = botToday(atSec ?? now);
+  const day = botToday(atSec ?? now);    // 账的日期：通知的马来西亚当天
+  const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息与 AI 提示）
 
   if (parsed.type === 'pay') {
     // 分类与关键词一起读。回 null（没连接）→ 当 no_tg；读不到（出错）→ 照记、用后备分类、不套关键词、不叫 AI（U-2）
@@ -229,9 +237,9 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
     }
     const merchant = tngSafeNote(parsed.merchant);
     const out = await anRecord(s, {
-      p_user: who.user, p_telegram_id: tg, p_src: 'tng', p_hash: hash, p_window_sec: window,
+      p_user: who.user, p_telegram_id: tg, p_src: AN_SRC, p_hash: hash, p_window_sec: window,
       p_mode: 'auto', p_kind: 'expense', p_amount_minor: parsed.amountMinor, p_category_id: categoryId,
-      p_occurred_on: today, p_note: merchant, p_big_minor: AN_BIG_MINOR,
+      p_occurred_on: day, p_note: merchant, p_big_minor: AN_BIG_MINOR,
     });
     if (!out || out.status === 'dup') return;
     if (out.status === 'gone') return await anGone(s, out.why);
@@ -260,9 +268,9 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
     }
     const name = tngSafeNote(parsed.name);
     const out = await anRecord(s, {
-      p_user: who.user, p_telegram_id: tg, p_src: 'tng', p_hash: hash, p_window_sec: window,
+      p_user: who.user, p_telegram_id: tg, p_src: AN_SRC, p_hash: hash, p_window_sec: window,
       p_mode: 'ask', p_kind: 'income', p_amount_minor: parsed.amountMinor, p_category_id: botFallbackCategory(cats, 'income'),
-      p_occurred_on: today, p_note: name, p_big_minor: AN_BIG_MINOR,
+      p_occurred_on: day, p_note: name, p_big_minor: AN_BIG_MINOR,
     });
     if (!out || out.status === 'dup') return;
     if (out.status === 'gone') return await anGone(s, out.why);
@@ -270,6 +278,7 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
     if (out.status === 'asked') {
       anHandOff(s, { kind: 'asked', user: who.user, tg, eventId: out.eventId, reason: 'income', pending: out.pending, similar: out.similar, who: name }, ctx);
     } else {
+      // 防御用：'ask' 模式 SQL 一律先问、不会回 recorded；万一回了照「已记」交背景（不无声消失）
       anHandOff(s, { kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant: name, text: norm }, ctx);
     }
     if (who.keep_samples) await anSample(s, t, atSec, 'transfer_in');
@@ -290,7 +299,8 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
       anLog('categories', anErr(e));   // 读不到分类 → 不叫 AI，改发提醒（U-2）
     }
     if (cats) {
-      anHandOff(s, { kind: 'ai_unknown', user: who.user, tg, text: norm, rmMinor: parsed.rmMinor, hash, window }, anCtxOf(s, tg, cats, today));
+      anHandOff(s, { kind: 'ai_unknown', user: who.user, tg, text: norm, rmMinor: parsed.rmMinor, hash, window, occurredOn: day },
+        anCtxOf(s, tg, cats, today));
       return;
     }
   }
@@ -386,18 +396,18 @@ async function anKeywords(s: AnState, tg: number): Promise<ReturnType<typeof bot
 }
 
 // 记一笔 event（不存原文）；写不进去只记日志
-async function anEvent(s: AnState, kind: string): Promise<void> {
+async function anEvent(s: AnState, kind: string, ms = AN_RPC_MS): Promise<void> {
   try {
-    await s.call('svc_auto_event', { p_user: s.who.user, p_src: s.src, p_kind: kind, p_src_raw: s.srcRaw });
+    await s.call('svc_auto_event', { p_user: s.who.user, p_src: s.src, p_kind: kind, p_src_raw: s.srcRaw }, ms);
   } catch (e) {
     anLog(`event ${kind}`, anErr(e));
   }
 }
 
-// record／claim 回 gone：照原因写 event（钥匙已作废就不写）
+// record／claim 回 gone：照原因写 event（钥匙已作废就不写；原因认不得 → 'error'，不猜成没连 Telegram）
 async function anGone(s: AnState, why: string): Promise<void> {
   if (why === 'no_key') return;
-  await anEvent(s, why === 'paused' ? 'paused' : 'no_tg');
+  await anEvent(s, why === 'no_tg' ? 'no_tg' : why === 'paused' ? 'paused' : 'error');
 }
 
 // 出错（包括 55P03 锁超时、格式不对）→ 写 event 'error'（能写就写）、回 null
@@ -408,7 +418,7 @@ async function anRecord(s: AnState, args: Record<string, unknown>): Promise<AnOu
     return out;
   } catch (e) {
     anLog('record', anErr(e));
-    await anEvent(s, 'error');
+    await anEvent(s, 'error', AN_ERR_EVENT_MS);
     return null;
   }
 }
@@ -422,18 +432,19 @@ async function anClaim(s: AnState, tg: number, hash: string, window: number): Pr
     throw new Error('rpc svc_auto_claim 失败：回传格式不对');
   } catch (e) {
     anLog('claim', anErr(e));
-    await anEvent(s, 'error');
+    await anEvent(s, 'error', AN_ERR_EVENT_MS);
     return null;
   }
 }
 
-// 试用期样本（SQL 会再查一次是不是站主）：原文只拿掉 NUL（Postgres 存不了）；at 只传 autoAtSec 认过的时间
+// 试用期样本（SQL 会再查一次是不是站主）：存原文，只拿掉 NUL 与落单的代理字元（Postgres 存不了）；
+// at 只传 autoAtSec 认过的时间。同步做（不放背景），逾时 2 秒
 async function anSample(s: AnState, t: string, atSec: number | null, result: string): Promise<void> {
   try {
     await s.call('svc_auto_sample', {
-      p_user: s.who.user, p_src: s.src, p_text: t.replace(/\u0000/g, ''),
+      p_user: s.who.user, p_src: s.src, p_text: t.replace(AN_SAMPLE_BAD, ''),
       p_at: atSec === null ? null : new Date(atSec * 1000).toISOString(), p_result: result, p_src_raw: s.sampleSrcRaw,
-    });
+    }, AN_SAMPLE_MS);
   } catch (e) {
     anLog('sample', anErr(e));
   }
@@ -442,7 +453,7 @@ async function anSample(s: AnState, t: string, atSec: number | null, result: str
 function anCtxOf(s: AnState, tg: number, cats: BotCat[], today: string): AnCtx {
   return {
     fetch: s.deps.fetch, base: s.base, key: s.key, bot: s.bot, aiKey: s.aiKey,
-    cats, today, nowSec: s.nowSec, user: s.who.user, tg,
+    cats, today, nowSec: s.nowSec, user: s.who.user, tg, src: AN_SRC,
   };
 }
 

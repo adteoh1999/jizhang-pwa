@@ -57,7 +57,7 @@ const TNG_ASCII_LETTER = /[a-z]/;
 // 正规化：先拿掉看不见的字元、各种空白变空格、拿掉其他控制字元与半个表情符号（Postgres 会拒），
 // 再 NFKC（全形变半形、「…」变「...」），最后空白合并成一个、去头尾空白。
 // 先拿掉再 NFKC：拿掉后才相邻的字（例如 e＋NUL＋组合重音）一次就组好，再正规化结果不变。
-// 备注、样本、去重 hash 都用这个结果。
+// 备注、去重 hash 都用这个结果（试用期样本存原文，不用这个）。
 export function tngNormalize(s: string): string {
   if (typeof s !== 'string') return '';
   return s

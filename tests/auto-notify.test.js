@@ -210,6 +210,21 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
+  test(`${label}：body 不是合法 UTF-8（字串里一个 0xFF byte）→ 400，没叫任何服务器`, async () => {
+    const head = Buffer.from(`{"v":1,"k":"${AKEY}","test":true,"pad":"a`);
+    const tail = Buffer.from('b"}');
+    // 对照组：没有 0xFF 就是合格的测试请求
+    const ok = await run(null, routes(), { raw: new Uint8Array(Buffer.concat([head, tail])) });
+    assert.deepEqual(ok.body, { msg: MSG_OK });
+    for (const bad of [[0xff], [0xc3], [0xed, 0xa0, 0x80]]) {   // 0xFF、截断的两字节字、编码过的代理字元
+      const f = routes();
+      const r = await run(null, f, { raw: new Uint8Array(Buffer.concat([head, Buffer.from(bad), tail])) });
+      assert.equal(r.status, 400, bad.join());
+      assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+      assert.equal(f.calls.length, 0);
+    }
+  });
+
   test(`${label}：body 2049 bytes → 400、没叫服务器；刚好 2048 bytes 照常处理`, async () => {
     const sized = (n) => {
       const empty = JSON.stringify({ ...TEST_BODY, pad: '' });
@@ -601,21 +616,43 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  test(`${label}：日期＝通知时间的马来西亚当天（不是现在）；ctx.today 跟着通知日期`, async () => {
-    const now = Date.UTC(2026, 10, 30, 16, 0, 20) / 1000;       // 2026-12-01 00:00:20 马来西亚
-    const at = '2026-11-30T23:59:50+08:00';
+  // 跨日：现在 2026-12-01 00:00:20（马来西亚），通知 2026-11-30 23:59:50（马来西亚）
+  const XDAY_NOW = Date.UTC(2026, 10, 30, 16, 0, 20) / 1000;
+  const XDAY_AT = '2026-11-30T23:59:50+08:00';
+
+  test(`${label}：跨日：账的日期＝通知的马来西亚当天（11-30）；ctx.today＝现在的马来西亚当天（12-01）`, async () => {
     const f = routes();
-    const r = await run(note(PAY2, { at }), f, { nowSec: () => now });
+    const r = await run(note(PAY2, { at: XDAY_AT }), f, { nowSec: () => XDAY_NOW });
     const b = bodiesOf(f, 'svc_auto_record')[0];
     assert.equal(b.p_occurred_on, '2026-11-30');
     assert.equal(b.p_window_sec, 172800);
-    assert.equal(b.p_hash, hashOf(PAY2, now - 30));
-    assert.equal(r.jobs[0].ctx.today, '2026-11-30');
-    // 没带 at → 现在（已经是 12-01）
-    const f2 = routes();
-    const r2 = await run(note(PAY2, { at: undefined }), f2, { nowSec: () => now });
-    assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_occurred_on, '2026-12-01');
+    assert.equal(b.p_hash, hashOf(PAY2, XDAY_NOW - 30));
+    assert.equal(r.jobs[0].ctx.today, '2026-12-01');
+    // 转账（先问）也一样
+    const f2 = routes({ record: asked('big') });
+    const r2 = await run(note(XFER, { at: XDAY_AT }), f2, { nowSec: () => XDAY_NOW });
+    assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_occurred_on, '2026-11-30');
     assert.equal(r2.jobs[0].ctx.today, '2026-12-01');
+    // 没带 at → 账也用现在（12-01）
+    const f3 = routes();
+    const r3 = await run(note(PAY2, { at: undefined }), f3, { nowSec: () => XDAY_NOW });
+    assert.equal(bodiesOf(f3, 'svc_auto_record')[0].p_occurred_on, '2026-12-01');
+    assert.equal(r3.jobs[0].ctx.today, '2026-12-01');
+  });
+
+  test(`${label}：跨日：ai_unknown 的 occurredOn＝通知日期（11-30）；ctx.today＝现在（12-01）`, async () => {
+    const r = await run(note(UNK_MONEY, { at: XDAY_AT }), routes({ begin: beginWith({ ai_ok: true }) }), { nowSec: () => XDAY_NOW });
+    assert.equal(r.jobs[0].job.kind, 'ai_unknown');
+    assert.equal(r.jobs[0].job.occurredOn, '2026-11-30');
+    assert.equal(r.jobs[0].ctx.today, '2026-12-01');
+    // 没带 at → 两个都是现在
+    const r2 = await run(note(UNK_MONEY, { at: undefined }), routes({ begin: beginWith({ ai_ok: true }) }), { nowSec: () => XDAY_NOW });
+    assert.equal(r2.jobs[0].job.occurredOn, '2026-12-01');
+    assert.equal(r2.jobs[0].ctx.today, '2026-12-01');
+    // notice 的 ctx.today 也是现在
+    const r3 = await run(note(UNK_RM_ONLY, { at: XDAY_AT }), routes(), { nowSec: () => XDAY_NOW });
+    assert.equal(r3.jobs[0].job.kind, 'notice');
+    assert.equal(r3.jobs[0].ctx.today, '2026-12-01');
   });
 
   test(`${label}：同一 body 送两次、第二次 record 回 dup → 第二次没有 job、不写 event、不存样本（Review Focus 1）`, async () => {
@@ -677,11 +714,13 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   });
 
   test(`${label}：record 回 gone → 照 why 写 event（no_tg／paused；no_key 不写），不交背景、不存样本`, async () => {
-    for (const [why, kinds] of [['no_tg', ['no_tg']], ['paused', ['paused']], ['no_key', []]]) {
+    // why 认不得（空的、没带、别的字）→ 'error'（不当 no_tg，免得状态页显示成没连 Telegram）
+    for (const [why, kinds] of [['no_tg', ['no_tg']], ['paused', ['paused']], ['no_key', []], ['', ['error']], ['weird', ['error']],
+      [undefined, ['error']], [5, ['error']]]) {
       const f = routes({ begin: beginWith({ keep_samples: true }), record: () => jsonRes(200, { status: 'gone', why }) });
       const r = await run(note(PAY2), f);
-      assertOk(r, why);
-      assert.deepEqual(eventKinds(f), kinds, why);
+      assertOk(r, String(why));
+      assert.deepEqual(eventKinds(f), kinds, String(why));
       if (kinds.length) assert.deepEqual(bodiesOf(f, 'svc_auto_event')[0], { p_user: UID, p_src: 'tng', p_kind: kinds[0], p_src_raw: null });
       assert.equal(r.jobs.length, 0);
       assert.equal(f.callsTo('svc_auto_sample').length, 0);
@@ -787,6 +826,17 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_text, '您已支付了ＲＭ16.40 给 FAKE KOPI。');
   });
 
+  test(`${label}：样本拿掉落单的代理字元（\\ud800、\\udc00，Postgres 存不了）；成对的表情符号照留`, async () => {
+    const t = '您已支付了RM16.40给 FAKE\ud800 KO\udc00PI 😀。';
+    const f = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(note(t), f);
+    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_text, '您已支付了RM16.40给 FAKE KOPI 😀。');
+    // 反过来的一对（低在前、高在后）两个都是落单
+    const f2 = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(note('FAKE \udc00\ud800 RM5'), f2);
+    assert.equal(bodiesOf(f2, 'svc_auto_sample')[0].p_text, 'FAKE  RM5');
+  });
+
   // ======================= 收到转账 =======================
 
   test(`${label}：转账 → record mode 'ask'、收入、其他收入、备注＝名字；job asked reason 'income'、who＝名字`, async () => {
@@ -865,12 +915,13 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodiesOf(f2, 'svc_auto_claim')[0], { p_user: UID, p_telegram_id: TG, p_hash: hashOf(UNK_NONE, null), p_window_sec: 30 });
   });
 
-  test(`${label}：认不出、有 RM＋付款字眼＋同意 AI → claim → 读分类 → job ai_unknown（text、rmMinor、hash、window）`, async () => {
+  test(`${label}：认不出、有 RM＋付款字眼＋同意 AI → claim → 读分类 → job ai_unknown（text、rmMinor、hash、window、occurredOn）`, async () => {
     const f = routes({ begin: beginWith({ ai_ok: true }), cats: () => jsonRes(200, [{ id: 'zz', kind: 'expense', name: '杂项', sort: 9 }]) });
     const r = await run(note(UNK_MONEY), f);
     assertOk(r, 'ai_unknown');
     assert.deepEqual(r.jobs.map((j) => j.job), [{
       kind: 'ai_unknown', user: UID, tg: TG, text: tngNormalize(UNK_MONEY), rmMinor: 1640, hash: hashOf(UNK_MONEY, AT_SEC), window: 172800,
+      occurredOn: '2026-12-01',
     }]);
     assert.ok(r.jobs[0].ctx.cats.some((c) => c.id === 'zz'));
     assert.equal(f.callsTo('svc_auto_claim').length, 1);
@@ -940,6 +991,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [() => jsonRes(200, { status: 'gone', why: 'no_tg' }), ['no_tg']],
       [() => jsonRes(200, { status: 'gone', why: 'paused' }), ['paused']],
       [() => jsonRes(200, { status: 'gone', why: 'no_key' }), []],
+      [() => jsonRes(200, { status: 'gone', why: '' }), ['error']],
+      [() => jsonRes(200, { status: 'gone' }), ['error']],
+      [() => jsonRes(200, { status: 'gone', why: 'NO_TG' }), ['error']],
       [() => jsonRes(500, { code: '55P03' }), ['error']],
       [() => { throw new TypeError('FAKE'); }, ['error']],
       [() => jsonRes(200, { status: 'weird' }), ['error']],
@@ -1057,7 +1111,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(seen.length, 0);
   });
 
-  test(`${label}：交给背景的 ctx：fetch、base、secret key、bot、aiKey、cats、today、nowSec、user、tg`, async () => {
+  test(`${label}：交给背景的 ctx：fetch、base、secret key、bot、aiKey、cats、today、nowSec、user、tg、src`, async () => {
     const f = routes({ begin: beginWith({ ai_ok: true }) });
     const r = await run(note(PAY2), f);
     const { ctx } = r.jobs[0];
@@ -1070,14 +1124,17 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(ctx.nowSec(), NOW);
     assert.equal(ctx.user, UID);
     assert.equal(ctx.tg, TG);
+    assert.equal(ctx.src, 'tng');
     assert.ok(Array.isArray(ctx.cats) && ctx.cats.some((c) => c.id === 'other' && c.kind === 'expense'));
     // limit_warn、notice 也有 ctx（cats 空）
     const r2 = await run(note(PAY2), routes({ begin: beginWith({ limited: true, warn: true }) }));
     assert.equal(r2.jobs[0].ctx.tg, TG);
     assert.equal(r2.jobs[0].ctx.user, UID);
+    assert.equal(r2.jobs[0].ctx.src, 'tng');
     assert.deepEqual(r2.jobs[0].ctx.cats, []);
-    const r3 = await run(note(UNK_RM_ONLY), routes());
+    const r3 = await run(note(UNK_RM_ONLY, { src: undefined }), routes());
     assert.deepEqual(r3.jobs[0].ctx.cats, []);
+    assert.equal(r3.jobs[0].ctx.src, 'tng');
     // 没有 bot token／AI key 也照交（背景自己处理）
     const r4 = await run(note(PAY2), routes(), { env: envOf({ ...ENV_OBJ, TELEGRAM_BOT_TOKEN: undefined, ANTHROPIC_API_KEY: undefined }) });
     assert.equal(r4.jobs[0].ctx.bot, undefined);
@@ -1094,25 +1151,38 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.ok(Number.isInteger(s) && Math.abs(s - Date.now() / 1000) < 5, String(s));
   });
 
-  test(`${label}：rpc 逾时：svc_auto_* 4000 毫秒、分类／关键词 2000 毫秒`, async () => {
+  test(`${label}：rpc 逾时：svc_auto_* 4000、分类／关键词 2000、样本 2000；record／claim 出错后的 'error' event 1500`, async () => {
     const want = {
       svc_auto_begin: 4000, svc_bot_categories: 2000, svc_bot_keywords: 2000,
-      svc_auto_record: 4000, svc_auto_claim: 4000, svc_auto_event: 4000, svc_auto_sample: 4000,
+      svc_auto_record: 4000, svc_auto_claim: 4000, svc_auto_event: 4000, svc_auto_sample: 2000,
     };
-    for (const [body, o] of [
-      [note(PAY2), { begin: beginWith({ keep_samples: true }) }],
-      [note(UNK_NONE), { begin: beginWith({ keep_samples: true }) }],
-      [note(UNK_MONEY), { begin: beginWith({ ai_ok: true }) }],
-      [TEST_BODY, {}],
-    ]) {
+    const fail = () => jsonRes(500, { code: '55P03' });
+    const cases = [
+      [note(PAY2), { begin: beginWith({ keep_samples: true }) }, []],
+      [note(UNK_NONE), { begin: beginWith({ keep_samples: true }) }, []],
+      [note(UNK_MONEY), { begin: beginWith({ ai_ok: true }) }, []],
+      [note(DROP), { begin: beginWith({ keep_samples: true }) }, []],
+      [note(PAY2, { src: 'Wallet' }), { begin: beginWith({ keep_samples: true }) }, []],
+      [TEST_BODY, {}, []],
+      // record／claim 出错（例如锁超时）→ 接着写的 'error' event 只等 1500 毫秒
+      [note(PAY2), { record: fail }, ['error']],
+      [note(XFER), { record: fail }, ['error']],
+      [note(UNK_MONEY), { claim: fail, begin: beginWith({ ai_ok: true }) }, ['error']],
+      [note(PAY2), { record: () => { throw new TypeError('net'); } }, ['error']],
+    ];
+    for (const [body, o, errKinds] of cases) {
       const f = routes(o);
       const seen = await withTimeouts(() => run(body, f));
       assert.ok(f.calls.length >= 2, '至少 begin＋一个');
       assert.equal(seen.length, f.calls.length);
+      const kinds = [];
       f.calls.forEach((c, i) => {
         const name = c.url.split('/rpc/')[1];
-        assert.equal(seen[i], want[name], name);
+        const isErr = name === 'svc_auto_event' && c.body.p_kind === 'error';
+        if (isErr) kinds.push('error');
+        assert.equal(seen[i], isErr ? 1500 : want[name], `${name} ${c.body.p_kind ?? ''}`);
       });
+      assert.deepEqual(kinds, errKinds);
     }
   });
 }
