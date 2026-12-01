@@ -18,7 +18,8 @@ test('_shared/tng-parse.ts 不 import 别的档（打包规则）', () => {
 // ---------- 词表（用测试锁住，不留给正则自由发挥） ----------
 test('词表：要丢的字眼一字不差', () => {
   assert.deepEqual([...TNG_DROP_WORDS], [
-    'points', 'point', '积分', '优惠券', 'coupon', 'voucher', 'baucar', '广告', 'promo', '充值', '储值',
+    'points', 'point', '积分', '优惠券', 'coupon', 'coupons', 'kupon', 'voucher', 'vouchers', 'baucar', '广告',
+    'promo', 'promos', 'promosi', '充值', '储值',
     'reload', 'top up', 'top-up', 'topup', 'tambah nilai', '失败', 'failed', 'unsuccessful', 'gagal',
   ]);
 });
@@ -305,4 +306,150 @@ test('备注：去头尾空白、截到 500 字（不切开表情符号）', () 
   assert.equal(tngSafeNote('a'.repeat(600)).length, 500);
   const r = tngSafeNote('a'.repeat(499) + '😀b');
   assert.equal(r, 'a'.repeat(499));
+});
+
+// ================= 审核修正第 1 轮（controller 裁定） =================
+
+// ---------- 1. 像付款的绝不默默丢掉（走 unknown → 之后先问） ----------
+test('像付款：句子不在开头但有 RM＋支付，含丢掉字眼也不丢', () => {
+  assert.deepEqual(tngParse('提醒：您已支付了RM10.00给 FAKE POINT。'), unknown(1000, true));
+});
+
+test('像付款：英文 paid＋RM，含丢掉字眼也不丢', () => {
+  assert.deepEqual(tngParse('You have paid RM10.00 to FAKE POINT'), unknown(1000, true));
+});
+
+test('像付款：马来文 bayar／pembayaran＋RM，含丢掉字眼也不丢', () => {
+  assert.deepEqual(tngParse('Anda telah bayar RM5.00 kepada FAKE PROMO'), unknown(500, true));
+  assert.deepEqual(tngParse('Pembayaran RM5.00 kepada FAKE POINT berjaya'), unknown(500, true));
+});
+
+test('像付款：开头是「您已支付了／您已经支付了」就不丢（即使没有合格的 RM 金额）', () => {
+  assert.deepEqual(tngParse('您已支付了RM0.00给 FAKE POINT'), unknown(null, true));
+  assert.deepEqual(tngParse('您已经支付了 FAKE POINT'), unknown(null, true));
+});
+
+test('像付款：只有付款字眼、没有 RM 金额 → 照丢', () => {
+  assert.deepEqual(tngParse('支付 积分 FAKE'), { type: 'drop' });
+});
+
+test('像付款：积分通知没有 支付／paid／bayar → 照丢', () => {
+  assert.deepEqual(tngParse("You've received 16 points from your transaction of RM16.40"), { type: 'drop' });
+  assert.deepEqual(tngParse('优惠券 RM5 立减'), { type: 'drop' });
+});
+
+// ---------- 2. 补广告字眼（同样英文字边界） ----------
+test('丢掉：vouchers、coupons、promos、promosi、kupon', () => {
+  assert.deepEqual(tngParse('FAKE vouchers 今天'), { type: 'drop' });
+  assert.deepEqual(tngParse('FAKE coupons 今天'), { type: 'drop' });
+  assert.deepEqual(tngParse('FAKE promos 今天'), { type: 'drop' });
+  assert.deepEqual(tngParse('Promosi FAKE hari ini'), { type: 'drop' });
+  assert.deepEqual(tngParse('Kupon FAKE hari ini'), { type: 'drop' });
+});
+
+test('丢掉：新字眼也要整个词（KUPONS、PROMOSIX 不算）', () => {
+  assert.deepEqual(tngParse('FAKE KUPONS 今天'), unknown(null, false));
+  assert.deepEqual(tngParse('FAKE PROMOSIX 今天'), unknown(null, false));
+});
+
+// ---------- 3. RM 不分大小写（整句规则仍只认大写） ----------
+test('RM 金额：rm／Rm 也算', () => {
+  assert.deepEqual(tngParse('付款 rm10.00 FAKE'), unknown(1000, true));
+  assert.deepEqual(tngRmAmounts('Rm5 rm 7'), [500, 700]);
+});
+
+test('RM 金额：小写 rm 前面是英文字母也不算（firm 5、farm 7）', () => {
+  assert.deepEqual(tngRmAmounts('FIRM 5 firm 6 farm 7'), []);
+});
+
+test('整句规则只认大写 RM：小写 rm 的付款句不自动记', () => {
+  assert.equal(tngParse('您已支付了rm16.40给 FAKE KOPI。').type, 'unknown');
+});
+
+// ---------- 4. 正规化：先拿掉控制字元再 NFKC（一次就定）、拿掉看不见的字元 ----------
+test('正规化：e＋NUL＋组合重音 → 一次就变成 é，再正规化不变', () => {
+  const once = tngNormalize('e\u0000\u0301');
+  assert.equal(once, 'é');
+  assert.equal(tngNormalize(once), once);
+});
+
+test('正规化：乱数字串（固定种子）正规化两次结果相同', () => {
+  const alphabet = ['a', 'e', 'R', 'M', '1', '.', ',', ' ', '\u00a0', '\u3000', '\t', '\n', '\u0000', '\u0007',
+    '\u0085', '\u0301', '\u0308', '¨', '…', 'Ｒ', '１', '\u200b', '\u200d', '\u200e', '\u202e', '\u2066',
+    '\ufeff', '\u00ad', '\ud800', '\udc00', '😀', '您', '已', '给', '\u1680', '\u2028', 'ﬁ', 'ｶ', '\uff9e', '。'];
+  let seed = 12345;
+  const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };   // Park-Miller：乘积 < 2^53，不失精度
+  const bad = [];
+  for (let i = 0; i < 3000; i++) {
+    let s = '';
+    const len = rnd(13);
+    for (let j = 0; j < len; j++) s += alphabet[rnd(alphabet.length)];
+    const once = tngNormalize(s);
+    if (tngNormalize(once) !== once) bad.push(JSON.stringify(s));
+  }
+  assert.deepEqual(bad.slice(0, 5), []);
+});
+
+test('正规化：拿掉零宽、方向控制、BOM、软连字号；保留 U+200D（表情符号组合）', () => {
+  assert.equal(tngNormalize('FA\u00adKE\ufeffSHOP'), 'FAKESHOP');
+  assert.equal(tngNormalize('A\u200bB\u200cC\u200eD\u200fE'), 'ABCDE');
+  assert.equal(tngNormalize('A\u202aB\u202bC\u202cD\u202dE\u202eF'), 'ABCDEF');
+  assert.equal(tngNormalize('A\u2060B\u2063C\u2066D\u2069E'), 'ABCDE');
+  assert.equal(tngNormalize('👨\u200d👩'), '👨\u200d👩');
+});
+
+test('付款：RM 后面夹零宽空格、商家前后夹方向记号，照样认得', () => {
+  assert.deepEqual(tngParse('您已支付了RM\u200b16.40给 \u200eFAKE KOPI\u200e。'), pay(1640, 'FAKE KOPI'));
+});
+
+// ---------- 5. 转账整句先比 ----------
+test('顺序：转账整句比付款先（不能把转账句子当成付款 RM1 自动记）', () => {
+  assert.deepEqual(tngParse('您已支付了RM1给 X已转账 RM 300.00 给您。'),
+    { type: 'transfer_in', amountMinor: 30000, name: '您已支付了RM1给 X' });
+});
+
+// ---------- 6. 商家在前：商家里有 RM 金额就不算 ----------
+test('付款（商家在前）：商家里有 RM 金额 → 不是付款（余额句）', () => {
+  assert.deepEqual(tngParse('您已支付了RM50.00，余额 RM120.50'), unknown(5000, true));
+});
+
+test('付款（商家在前）：商家里有小写 rm 金额也不算', () => {
+  assert.deepEqual(tngParse('您已支付了FAKE rm2 SHOP RM60.42'), unknown(200, true));
+});
+
+test('付款（商家在前）：FARMASI 里的 RM 不是金额 → 照样是付款', () => {
+  assert.deepEqual(tngParse('您已支付了FARMASI FAKE RM60.42'), pay(6042, 'FARMASI FAKE'));
+});
+
+// ---------- 7. 其他补测 ----------
+test('付款（商家在前）：FAKE RM2 SHOP → 商家含 RM2 → unknown', () => {
+  assert.deepEqual(tngParse('您已支付了FAKE RM2 SHOP RM60.42'), unknown(200, true));
+});
+
+test('金额不合格的付款句往下走，像验证码就是 otp', () => {
+  assert.deepEqual(tngParse('您已支付了RM0.00给 TAC 1988'), { type: 'otp' });
+});
+
+test('效能：500 字的乱数／刁难输入，每则 < 50 ms', () => {
+  let seed = 777;
+  const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };   // Park-Miller：乘积 < 2^53，不失精度
+  const parts = ['您', '已', '已经', '支付了', '转账', 'RM', 'rm', ' ', '1', '23', ',', '.', '给', '至', '您', 'FAKE', '。', '…', 'tac', '9'];
+  let random = '';
+  while (random.length < 500) random += parts[rnd(parts.length)];
+  const inputs = [
+    random.slice(0, 500),
+    ('您已支付了' + 'RM1,'.repeat(200)).slice(0, 500),
+    ('您已支付了' + 'RM 1'.repeat(200)).slice(0, 500),
+    ('已转账 RM1'.repeat(80)).slice(0, 500),
+    '您已支付了' + '1'.repeat(495),
+    ('RM' + '9'.repeat(30) + '.').repeat(20).slice(0, 500),
+  ];
+  for (const s of inputs) {
+    assert.equal(s.length, 500);
+    const t0 = performance.now();
+    tngParse(s);
+    tngRmAmounts(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
+  }
 });

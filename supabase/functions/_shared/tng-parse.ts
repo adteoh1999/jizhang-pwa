@@ -1,5 +1,5 @@
 // TNG eWallet 通知文字规则（自动记账）：纯函数、没有 I/O、不 throw。
-// 顺序（计划 r2 I-2）：付款／转账整句 → 像验证码的 → 要丢的字眼 → 认不出。
+// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句 → 像验证码的 → 要丢的字眼（像付款的跳过）→ 认不出。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
 
 export type TngResult =
@@ -10,7 +10,8 @@ export type TngResult =
 
 // 要丢的字眼（小写比对）：英文／马来文要整个词（前后不能接英文字母），中文照包含比对
 export const TNG_DROP_WORDS: readonly string[] = Object.freeze([
-  'points', 'point', '积分', '优惠券', 'coupon', 'voucher', 'baucar', '广告', 'promo', '充值', '储值',
+  'points', 'point', '积分', '优惠券', 'coupon', 'coupons', 'kupon', 'voucher', 'vouchers', 'baucar', '广告',
+  'promo', 'promos', 'promosi', '充值', '储值',
   'reload', 'top up', 'top-up', 'topup', 'tambah nilai', '失败', 'failed', 'unsuccessful', 'gagal',
 ]);
 
@@ -32,8 +33,18 @@ const TNG_PAY_MERCHANT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了
 const TNG_PAY_AMOUNT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?(.+)$`);
 // 收到转账：〈名字〉已转账 RM〈金额〉 给您。
 const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
-// 文字里任何一个「RM＋金额」：RM 前面不能是英文字母（FIRM 5 不算）；金额后面不能再接数字或「.／, 加数字」（整段才算）
-const TNG_RM_ANY = new RegExp(String.raw`(?<![A-Za-z])RM\s?` + TNG_AMT + String.raw`(?!\d|[.,]\d)`, 'g');
+// 文字里任何一个「RM＋金额」：RM 不分大小写（整句规则仍只认大写）；RM 前面不能是英文字母（FIRM 5 不算）；
+// 金额后面不能再接数字或「.／, 加数字」（整段才算）
+const TNG_RM_SRC = String.raw`(?<![A-Za-z])RM\s?` + TNG_AMT + String.raw`(?!\d|[.,]\d)`;
+const TNG_RM_ANY = new RegExp(TNG_RM_SRC, 'gi');
+const TNG_RM_ONE = new RegExp(TNG_RM_SRC, 'i');   // 只问「有没有」（不带 g，test 不会留 lastIndex）
+
+// 像付款的：开头是付款句，或有「RM＋数字」又有这几个付款字眼 → 不看丢掉字眼（不能默默丢掉付款，走 unknown 先问）
+const TNG_PAYLIKE_START = /^您(?:已经|已)支付了/;
+const TNG_PAYLIKE_WORDS: readonly string[] = ['支付', 'paid', 'bayar', 'pembayaran'];
+
+// 看不见的字元：零宽、方向控制、BOM、软连字号（保留 U+200D：表情符号组合要用）
+const TNG_INVISIBLE = /[\u00AD\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 
 // 像验证码的：otp／tac／kod 前后不能接英文字母（HOTPOT、TACO、KODAK 不算）；验证码 不受此限
 const TNG_OTP_WORD_FIRST = /(?:(?<![a-z])(?:otp|tac|kod)(?![a-z])|验证码)\D{0,12}\d{4,8}/i;
@@ -41,15 +52,18 @@ const TNG_OTP_DIGITS_FIRST = /\d{4,8}\D{0,12}(?:(?<![a-z])(?:otp|tac)(?![a-z])|�
 
 const TNG_ASCII_LETTER = /[a-z]/;
 
-// 正规化：NFKC（全形变半形、「…」变「...」）、各种空白变一个空格、拿掉其他控制字元与半个表情符号
-// （Postgres 会拒）、去头尾空白。备注、样本、去重 hash 都用这个结果。
+// 正规化：先拿掉看不见的字元、各种空白变空格、拿掉其他控制字元与半个表情符号（Postgres 会拒），
+// 再 NFKC（全形变半形、「…」变「...」），最后空白合并成一个、去头尾空白。
+// 先拿掉再 NFKC：拿掉后才相邻的字（例如 e＋NUL＋组合重音）一次就组好，再正规化结果不变。
+// 备注、样本、去重 hash 都用这个结果。
 export function tngNormalize(s: string): string {
   if (typeof s !== 'string') return '';
   return s
-    .normalize('NFKC')
+    .replace(TNG_INVISIBLE, '')
     .replace(/\s/g, ' ')
     .replace(/[\p{Cc}\p{Cs}]/gu, '')
-    .replace(/ +/g, ' ')
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -78,9 +92,16 @@ function tngHasWord(lower: string, word: string): boolean {
   return false;
 }
 
-// 整句规则：第一个对上句型的就决定；金额不合格（0、超过上限）或商家／名字是空的 → null（交给后面的规则）
+// 整句规则：转账先比（转账只会先问，比误当付款自动记安全）；第一个对上句型的就决定；
+// 金额不合格（0、超过上限）、商家／名字是空的、商家在前但商家里有 RM 金额 → null（交给后面的规则）
 function tngWholeSentence(t: string): TngResult | null {
-  let m = t.match(TNG_PAY_AMOUNT_FIRST);
+  let m = t.match(TNG_TRANSFER_IN);
+  if (m) {
+    const amountMinor = tngMinor(m[2]);
+    const name = tngCleanName(m[1]);
+    return amountMinor !== null && name !== '' ? { type: 'transfer_in', amountMinor, name } : null;
+  }
+  m = t.match(TNG_PAY_AMOUNT_FIRST);
   if (m) {
     const amountMinor = tngMinor(m[1]);
     const merchant = tngCleanName(m[2]);
@@ -88,15 +109,10 @@ function tngWholeSentence(t: string): TngResult | null {
   }
   m = t.match(TNG_PAY_MERCHANT_FIRST);
   if (m) {
+    if (TNG_RM_ONE.test(m[1])) return null;   // 例如「您已支付了RM50.00，余额 RM120.50」：商家其实是金额
     const amountMinor = tngMinor(m[2]);
     const merchant = tngCleanName(m[1]);
     return amountMinor !== null && merchant !== '' ? { type: 'pay', amountMinor, merchant } : null;
-  }
-  m = t.match(TNG_TRANSFER_IN);
-  if (m) {
-    const amountMinor = tngMinor(m[2]);
-    const name = tngCleanName(m[1]);
-    return amountMinor !== null && name !== '' ? { type: 'transfer_in', amountMinor, name } : null;
   }
   return null;
 }
@@ -117,7 +133,8 @@ export function tngParse(text: string): TngResult {
   if (whole) return whole;
   if (TNG_OTP_WORD_FIRST.test(t) || TNG_OTP_DIGITS_FIRST.test(t)) return { type: 'otp' };
   const lower = t.toLowerCase();
-  if (TNG_DROP_WORDS.some((w) => tngHasWord(lower, w))) return { type: 'drop' };
+  const payLike = TNG_PAYLIKE_START.test(t) || (TNG_RM_ONE.test(t) && TNG_PAYLIKE_WORDS.some((w) => lower.includes(w)));
+  if (!payLike && TNG_DROP_WORDS.some((w) => tngHasWord(lower, w))) return { type: 'drop' };
   return {
     type: 'unknown',
     rmMinor: tngRmAmounts(t)[0] ?? null,
