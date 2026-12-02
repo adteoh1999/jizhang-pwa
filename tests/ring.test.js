@@ -309,6 +309,27 @@ test('mountRing set none：直接画最终角度（ringAngles）、--rg-a 固定
   });
 });
 
+// 审核 Important 1：卡片会连画两次（先卡片、再列表，设计 §5.4），第二次 ringAnimMode 回 'none'；
+// 同一个画面（mode、fill、big、small、label 都一样）再 set none 不能把正在播的动画取消。
+test('mountRing：from0 之后同一个 view 再 set none，动画还在；换了 view（眼睛切换）才取消并定格', async () => {
+  await withRing((ring, dom) => {
+    ring.set(V.r33, { anim: 'from0' });
+    const playing = live(dom);
+    assert.ok(playing.length > 0);
+    ring.set(ringView(300000, 100000, false), { anim: 'none' });   // 内容相同、另一个物件
+    assert.deepEqual(live(dom), playing, '动画还在');
+    ring.set(V.r80, { anim: 'none' });
+    ring.set(V.over, { anim: 'fromOld' });
+    const overAnims = live(dom);
+    assert.ok(overAnims.length > 0);
+    ring.set(ringView(100000, 107000, false), { anim: 'none' });
+    assert.deepEqual(live(dom), overAnims, '超支切换的动画也还在');
+    ring.set(V.hidden, { anim: 'none' });
+    assert.deepEqual(live(dom), [], '眼睛切换：view 不同，取消并定格');
+    assert.ok(ring.el.classList.contains('is-empty'));
+  });
+});
+
 test('mountRing from0：从 0 转，ringFrames 40 格、linear、DUR.ring；起点圆点后段淡入；中间字淡入上移', async () => {
   await withRing((ring, dom) => {
     ring.set(V.r75, { anim: 'from0' });
@@ -394,9 +415,10 @@ test('mountRing 超支切换：红层 opacity 交叉淡入淡出（DUR.ring 前 
     assert.deepEqual(animsOf(dom, over)[0].keyframes, [{ opacity: 1 }, { opacity: 0 }]);
     assert.deepEqual(animsOf(dom, head), []);
     assert.ok(ring.el.classList.contains('is-empty'));
-    // 从 0 转进超支：红层也从空淡入；不动（none）就直接显示
+    // 从 0 转进超支：红层也从空淡入；用不动（none）从别的画面进超支：直接显示、不淡
     ring.set(V.over, { anim: 'from0' });
     assert.deepEqual(animsOf(dom, over)[0].keyframes, [{ opacity: 0 }, { opacity: 1 }]);
+    ring.set(V.r80, { anim: 'none' });
     ring.set(V.over, { anim: 'none' });
     assert.deepEqual(live(dom), []);
     // 超支 → 超支（fromOld）：红层不重淡

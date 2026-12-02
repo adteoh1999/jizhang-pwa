@@ -73,6 +73,9 @@ function spinAngles(fill) {
   return { rotR: right, conR: t - right, rotL: left, conL: t - left, head: t };
 }
 
+/** 两个 ringView 结果画出来是否一模一样（mode、fill、中间两段字、读屏句子）。 */
+const sameView = (a, b) => !!a && a.mode === b.mode && a.fill === b.fill && a.big === b.big && a.small === b.small && a.label === b.label;
+
 /**
  * 圆环元件。size／stroke：px；variant：'home'（首页结余卡）或 'stats'（统计小圆环，Task 13 再加它的颜色）。
  * 回传 { el, set(view, { anim }) }：view 是 ringView 的结果；anim 是 ringAnimMode 的结果（none／from0／fromOld）。
@@ -80,6 +83,7 @@ function spinAngles(fill) {
  * 状态 class 只有两个：is-empty（fill 为 0：一般 0%、收入 0、隐藏都一样）、is-over（超支）。
  * 超支是另一层整圈红：跟一般层之间用 opacity 交叉淡入淡出；一般层同时转到满格。
  * fromOld 从上一次 set 的值转（还没有旧值就从 0）；动画中又 set：从上一次的目标值接着转。减少动态效果：直接最终值、中间字淡入。
+ * none 且画面跟上一次一模一样：什么都不做（正在播的动画照播）；画面不同（例如眼睛切换）就取消动画、直接定格。
  */
 export function mountRing({ size, stroke, variant }) {
   const half = (side) => {
@@ -101,6 +105,8 @@ export function mountRing({ size, stroke, variant }) {
   let last = null;   // 上一次 set 的 view
 
   function set(view, { anim = 'none' } = {}) {
+    // 同一个画面再 set none（卡片会连画两次：先卡片、再列表，设计 §5.4）：不动，让正在播的动画播完
+    if (anim === 'none' && sameView(last, view)) return;
     cancelAnims(el, { id: 'ring', subtree: true });
     const prev = anim === 'fromOld' ? last : null;   // from0、还没有旧值的 fromOld：都从空圈开始
     last = view;
