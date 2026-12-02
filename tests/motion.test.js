@@ -229,7 +229,9 @@ test('CSS：滚轮格宽＝目标数字自己的宽度（直条里其他数字�
   const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const i = css.indexOf('\n.roll-col > span:not(.roll-on) {');
   assert.ok(i >= 0, '要有 .roll-col > span:not(.roll-on) 规则');
-  const r = css.slice(i, css.indexOf('}', i));
+  const j = css.indexOf('}', i);
+  assert.ok(j > i, '.roll-col > span:not(.roll-on) 规则没有结尾 }');
+  const r = css.slice(i, j);
   assert.match(r, /width:\s*0;/);
   assert.match(r, /overflow:\s*visible;/);
   // 宽 0 的盒子放在格子中线（margin auto），字从中线往两边溢出（滚动途中经过的数字跟目标数字置中对齐）
@@ -238,8 +240,12 @@ test('CSS：滚轮格宽＝目标数字自己的宽度（直条里其他数字�
   assert.match(r, /justify-content:\s*center;/);
   assert.ok(!/transition|animation/.test(r), '不做宽度动画');
   const js = readFileSync(new URL('../js/ui/motion.js', import.meta.url), 'utf8');
-  const roll = js.slice(js.indexOf('export function rollTo('), js.indexOf('// ---------- FLIP'));
-  assert.ok(roll.length > 0);
+  // 切片锚点写完整、先确认找得到：终点标记被改名时不会切成几乎整档（误红或空过）
+  const from = js.indexOf('export function rollTo(');
+  const to = js.indexOf('// ---------- FLIP', from);
+  assert.ok(from >= 0, '找不到 export function rollTo(');
+  assert.ok(to > from, '找不到 rollTo 之后的「// ---------- FLIP」终点标记');
+  const roll = js.slice(from, to);
   assert.match(roll, /if \(d === to\) s\.className = 'roll-on';/);
   assert.ok(!/width|getBoundingClientRect|offsetWidth|getComputedStyle/.test(roll), 'rollTo 不用 JS 量宽度、不设宽度');
 });
