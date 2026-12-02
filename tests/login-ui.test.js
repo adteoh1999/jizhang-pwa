@@ -163,7 +163,7 @@ test('CSS：欢迎页光晕在增加对比度 / 降低透明度时关掉，后�
   assert.match(block, /\.wl-hero::before[^{]*\{\s*display\s*:\s*none/, '光晕关掉');
   // 改版 C：柠檬卡左上 1px 亮边拿掉，跟样品 v3 一样（用户 2026-12-02 决定 a，同意改这条）
   assert.ok(!/\.wl-card::before/.test(css), '示意卡不再有反光边');
-  // B 改版：示例卡（深绿）与账单小卡（白面板）本来就不透明，后备不用再改底色
+  // 示意卡（柠檬）与账单小卡（白面板）本来就不透明，后备不用再改底色
   assert.match(block, /\.wl-layer-tx2 \.wl-tx\s*\{[^}]*opacity\s*:\s*1/, '后面那张不再半透明');
 });
 

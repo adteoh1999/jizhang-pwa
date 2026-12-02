@@ -99,8 +99,9 @@ test('三张卡共用一条柠檬规则：右上白光＋170deg 三段柠檬、�
   assert.match(base.body, /isolation:\s*isolate/);
   assert.ok(!/repeating-/.test(css), '卡片不要细纹');
   // 左上 1px 白亮边拿掉，跟样品 v3 一样（用户 2026-12-02 决定 a）：三张卡都不再有 ::before
-  const EDGE_SEL = ['.home-card::before', '.stats-summary::before', '.wl-card::before'];
-  const hits = rules().filter((r) => selList(r.sel).some((s) => EDGE_SEL.includes(s)));
+  // 卡名后面接任何修饰（.is-x、:not(…)）再接 ::before 都算（审核 Minor 3）
+  const EDGE_RE = /\.(home-card|stats-summary|wl-card)(?![\w-])[^\s,>+~]*::before/;
+  const hits = rules().filter((r) => selList(r.sel).some((s) => EDGE_RE.test(s)));
   assert.equal(hits.length, 0, `还有反光边规则：${hits.map((r) => r.sel).join(' | ')}`);
   assert.ok(!/mask-composite/.test(css), '反光边的 mask 挖空也拿掉');
 });

@@ -2100,7 +2100,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .wl-layer-card { top: 6px; z-index: 3; padding: 0 6px; }
 .wl-layer-tx1 { top: 186px; z-index: 2; padding: 0 2px 0 22px; }
 .wl-layer-tx2 { top: 246px; z-index: 1; padding: 0 30px 0 8px; }
-.wl-card {   /* 底色、字色、反光边：与首页结余卡共用柠檬卡规则 */
+.wl-card {   /* 底色、字色：与首页结余卡共用柠檬卡规则 */
   padding: 20px 22px 18px;
   border-radius: 20px;
   transform: rotate(-4deg);
