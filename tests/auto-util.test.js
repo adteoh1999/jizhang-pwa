@@ -221,8 +221,39 @@ test('autoSrc：含 tng（不分大小写）或 Touch \'n Go → tng', () => {
   }
 });
 
+test('autoSrc：App Store 官方名称「Touch ‘n Go eWallet」（左单引号 U+2018、没有 tng 字样）→ tng', () => {
+  const official = 'Touch ‘n Go eWallet';
+  assert.equal(official.codePointAt(6), 0x2018); // 确认真的是左单引号，不是直撇号
+  assert.equal(/tng/i.test(official), false);
+  assert.equal(autoSrc(official), 'tng');
+});
+
+test('autoSrc：Touch n Go 中间的撇号各种写法、前后可有空格 → tng', () => {
+  for (const q of ['', "'", '‘', '’', 'ʼ', '`', '´']) {
+    for (const s of [`Touch ${q}n Go`, `Touch ${q} n Go`, `Touch${q}n Go eWallet`, `touch  ${q}  n  go`]) {
+      assert.equal(autoSrc(s), 'tng', JSON.stringify(s));
+    }
+  }
+  assert.equal(autoSrc('Touch ʼn Go'), 'tng');
+  assert.equal(autoSrc('Touch n Go'), 'tng');
+});
+
+test('autoSrc：名称里夹零宽字元也认得', () => {
+  assert.equal(autoSrc('Touch\u200B ‘n\u2060 Go'), 'tng');
+  assert.equal(autoSrc('T\u200DNG eWallet'), 'tng');
+  for (const z of ['\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF']) {
+    assert.equal(autoSrc(`T${z}NG eWallet`), 'tng', z.codePointAt(0).toString(16)); // 夹在字中间，trim 与 \s 帮不上
+  }
+});
+
 test('autoSrc：空的、只有空白、不是字串 → missing', () => {
   for (const s of ['', '   ', undefined, null, 123, {}, ['TNG']]) assert.equal(autoSrc(s), 'missing', String(s));
+});
+
+test('autoSrc：只有零宽字元（或夹空白）→ missing', () => {
+  for (const s of ['\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF', '\u200B\u200C\u200D\u2060\uFEFF', ' \u200B ', '\u200B\n\u2060']) {
+    assert.equal(autoSrc(s), 'missing', JSON.stringify(s));
+  }
 });
 
 test('autoSrc：其他 App → other', () => {

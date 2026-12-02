@@ -9,8 +9,11 @@ const AUTO_AT_PAST_SEC = 3 * 86400;               // 通知时间最多早于现
 const AUTO_AT_FUTURE_SEC = 300;                   // 最多晚于现在 5 分钟（手机时钟可能快一点）
 // ISO 8601：日期 T（或空格）时:分:秒（一定要有秒）［.小数秒］时区（Z、±hh:mm、±hhmm、±hh；一定要有）
 const AUTO_AT_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:(Z)|([+-])(\d{2})(?::?(\d{2}))?)$/i;
-// App 名称里的「Touch 'n Go」（直撇号或弯撇号都认）
-const AUTO_SRC_TOUCH = /touch\s*['’]?n\s*go/i;
+// App 名称里的「Touch 'n Go」：中间可以没有撇号，或是 ' ‘ ’ ʼ ` ´ 任一个，前后可有空格。
+// App Store 官方名称是「Touch ‘n Go eWallet」（左单引号 U+2018、没有 tng 字样）。
+const AUTO_SRC_TOUCH = /touch\s*['\u2018\u2019\u02BC`\u00B4]?\s*n\s*go/i;
+// 零宽字元（U+200B–U+200D、U+2060、U+FEFF）：先拿掉再判断，只有零宽字元的名称当作没带
+const AUTO_SRC_INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
 
 function autoB64url(bytes: Uint8Array): string {
   let s = '';
@@ -72,9 +75,11 @@ export async function autoDedupeHash(normText: string, atSec: number | null): Pr
   return autoSha256Hex(`${atSec ?? ''}\n${normText}`);
 }
 
-// 通知来自哪个 App：空的／只有空白／不是字串 → missing；含 tng（不分大小写）或 Touch 'n Go → tng；其他 → other
+// 通知来自哪个 App：不是字串／空的／只有空白或零宽字元 → missing；含 tng（不分大小写）或 Touch 'n Go → tng；其他 → other
 export function autoSrc(app: unknown): 'tng' | 'missing' | 'other' {
-  if (typeof app !== 'string' || app.trim() === '') return 'missing';
-  if (/tng/i.test(app) || AUTO_SRC_TOUCH.test(app)) return 'tng';
+  if (typeof app !== 'string') return 'missing';
+  const name = app.replace(AUTO_SRC_INVISIBLE, '');
+  if (name.trim() === '') return 'missing';
+  if (/tng/i.test(name) || AUTO_SRC_TOUCH.test(name)) return 'tng';
   return 'other';
 }
