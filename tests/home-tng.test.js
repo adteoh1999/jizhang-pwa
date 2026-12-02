@@ -103,9 +103,19 @@ test('.home-row-icon.is-tng：不另设圆角、没有底色、没有阴影框�
   assert.match(b, /overflow:\s*hidden;/);
 });
 
-test('分类方块本来就是 12px 圆角、列上 40×40（TNG 图标沿用）', () => {
-  assert.match(blockAfter(css, '\n.home-row-icon {'), /border-radius:\s*12px;/);
-  assert.match(blockAfter(css, '\n.home-row .home-row-icon {'), /width:\s*40px;\s*height:\s*40px;/);
+// 改版 C（设计 §5.3，用户 2026-12-02 同意改这条）：分类改圆形，TNG 图标不跟着圆，另开一条规则给自己的 12px 圆角
+const TNG_RADIUS_SEL = '\n.home-row .home-row-icon.is-tng {';
+test('列上分类 40px 圆形；TNG 40px、自己的 12px 圆角（写在 .home-row .home-row-icon.is-tng，靠 overflow 裁）', () => {
+  const cat = blockAfter(css, '\n.home-row .home-row-icon {');
+  assert.match(cat, /width:\s*40px;\s*height:\s*40px;/);
+  assert.match(cat, /border-radius:\s*50%;/);
+  assert.equal(css.split(TNG_RADIUS_SEL).length - 1, 1, '.home-row .home-row-icon.is-tng 规则只有一条');
+  const tng = blockAfter(css, TNG_RADIUS_SEL);
+  assert.match(tng, /border-radius:\s*12px;/);
+  // 尺寸沿用 40×40（缩图＝40×3 那条算的就是它），也不能加回底色、阴影、滤镜
+  assert.doesNotMatch(tng, /width|height|filter|box-shadow|background/);
+  // 要排在分类圆形规则之后（同一个元素两条都中，靠优先级 0,3,0 > 0,2,0；这里再锁顺序当保险）
+  assert.ok(css.indexOf(TNG_RADIUS_SEL) > css.indexOf('\n.home-row .home-row-icon {'));
 });
 
 test('.home-row-icon.is-tng img：填满方块、block、不吃指标事件（不挡左滑、不被拖走）', () => {

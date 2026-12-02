@@ -48,5 +48,5 @@ export function formatDayHeader(dateStr, today) {
   const [y, m, d] = dateStr.split('-').map(Number);
   const wd = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   const sameYear = y === Number(today.slice(0, 4));
-  return `${sameYear ? '' : y + '年'}${m}月${d}日 ${wd}`;
+  return `${sameYear ? '' : `${y} 年 `}${m} 月 ${d} 日 ${wd}`;   // 改版 C：加空格，同「2026 年 12 月」（用户 2026-12-02）
 }

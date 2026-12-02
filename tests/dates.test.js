@@ -23,8 +23,8 @@ test('isValidDateString', () => {
 test('formatDayHeader', () => {
   assert.equal(formatDayHeader('2026-11-20', '2026-11-20'), '今天');
   assert.equal(formatDayHeader('2026-11-19', '2026-11-20'), '昨天');
-  assert.equal(formatDayHeader('2026-11-18', '2026-11-20'), '11月18日 周三');
-  assert.equal(formatDayHeader('2025-12-31', '2026-11-20'), '2025年12月31日 周三');
+  assert.equal(formatDayHeader('2026-11-18', '2026-11-20'), '11 月 18 日 周三');   // 改版 C：加空格（用户 2026-12-02，设计 §5.3）
+  assert.equal(formatDayHeader('2025-12-31', '2026-11-20'), '2025 年 12 月 31 日 周三');
   assert.equal(formatMonthTitle('2026-11'), '2026 年 11 月');
 });
 test('formatDayHeader 昨天跨月/跨年', () => {

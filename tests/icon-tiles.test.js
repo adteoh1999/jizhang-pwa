@@ -24,7 +24,13 @@ test('图示 token：--icon-ink、--icon-line、--seg-thumb、--bar-from／--bar
   assert.equal(light['--icon-ink'], '#2F3431');
 });
 
-test('列表、统计、记一笔、欢迎页的分类图示：12px 圆角、透明底、淡框、单色字形', () => {
+test('统计、记一笔、欢迎页的分类图示：12px 圆角、透明底、淡框、单色字形；账单列表改 40px 圆形（--icon-bg 底、没有框）', () => {
+  // 改版 C：账单列表那部分改圆形（Task 9，设计 §5.3）；统计（Task 13）、记一笔（Task 14）、欢迎页（Task 17）轮到时再改
+  const list = bodyOf('.home-row .home-row-icon');
+  assert.match(list, /border-radius:\s*50%/);
+  assert.match(list, /background:\s*var\(--icon-bg\)/);
+  assert.match(list, /box-shadow:\s*none/);
+  assert.match(list, /color:\s*var\(--ink\)/);
   const box = bodyOf('.home-row-icon');
   assert.match(box, /border-radius:\s*12px/);
   assert.match(box, /background:\s*transparent/);

@@ -346,7 +346,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     on: { click: () => { shown += PAGE; requestRender('more'); } },
   }, '显示更多');
 
-  // 账单抽屉：白底上圆角，阴影挂在 .home-drawer::before；最少撑到画面底部（CSS flex）
+  // 账单区（改版 C）：没有底板，每笔一张卡（li.home-row）直接放在页面底上；照旧撑满到画面底部（CSS flex）
   const drawer = h('section', { class: 'home-drawer', 'aria-labelledby': 'home-drawer-title' },
     h('div', { class: 'home-drawer-head' },
       h('h2', { class: 'home-drawer-title', id: 'home-drawer-title' }, '账单'), countEl),

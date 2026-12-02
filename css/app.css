@@ -71,6 +71,8 @@
   --aqua: #BFE8EC;
   --peek-2: #D5DBBE;
   --peek-shadow: 0 12px 20px -16px rgba(20, 80, 90, 0.45);
+  /* 每笔账单卡（设计 §5.3，照样品 v3）：上缘亮边＋细框＋淡投影（深色只有亮边＋细框）；静态，不动画 */
+  --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(40, 40, 40, 0.045), 0 8px 16px -12px rgba(60, 66, 20, 0.3);
   --card-glow: rgba(9, 131, 84, 0.16);            /* 欢迎页示意卡后面一团淡深绿 */
   /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
@@ -85,6 +87,7 @@
   /* B 改版中性元件：单色分类图示、iOS 原生分段控件滑块、首页「记一笔」次要按钮、深绿字（只放纯白底上，4.79） */
   --icon-ink: #2F3431;
   --icon-line: rgba(10, 12, 18, 0.1);
+  --icon-bg: #EEF1E2;               /* 改版 C 分类圆底（设计 §4.2；先用在首页账单列与空月份提示） */
   --seg-thumb: #FFFFFF;
   --seg-shadow: 0 1px 2px rgba(10, 12, 18, 0.08), 0 3px 10px rgba(10, 12, 18, 0.08);
   --btn2-bg: #FFFFFF;
@@ -134,12 +137,13 @@
     --meter-to: var(--gold);
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
     --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
+    --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
     --card-glow: rgba(9, 131, 84, 0.22);
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
     --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4; --chart-dot: var(--gold);
-    --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12);
+    --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #E7FE54;
     --tab-island: rgba(16, 44, 34, 0.86); --tab-pill: #C4E6D6; --tab-on: #062219; --tab-off: rgba(232, 242, 236, 0.66);
@@ -169,12 +173,13 @@
   --meter-to: var(--gold);
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
   --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
+  --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
   --card-glow: rgba(9, 131, 84, 0.22);
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
   --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4; --chart-dot: var(--gold);
-  --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12);
+  --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #E7FE54;
   --tab-island: rgba(16, 44, 34, 0.86); --tab-pill: #C4E6D6; --tab-on: #062219; --tab-off: rgba(232, 242, 236, 0.66);
@@ -1011,7 +1016,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
    15. Home（首页）— js/ui/home.js
    - [hig-components-content] 空状态要告诉使用者怎么开始；大量资料分页（200 笔 + 显示更多）。
    - [hig-patterns] 删除不跳确认框，改用「撤销」toast；左滑露出红色「删除」（80pt）。
-   - 列表是 inset grouped：12pt 圆角卡片、内缩分隔线、组标题用 footnote 次要色。
+   - 账单列表（改版 C §5.3）：每笔一张 20pt 圆角卡片、卡片间距 8；日期标题在卡片外，用 footnote 次要色。
    ===================================================================== */
 /* ---------- 柠檬卡（改版 C §5.1）：首页结余卡、统计摘要卡、欢迎页示意卡共用 ----------
    卡片浅深都是柠檬；卡上字一律用 --card-* token（tests/green-card.test.js 反向扫描）。
@@ -1244,8 +1249,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .home-add svg { color: var(--accent-text); }
 .home-add:focus-visible { outline-offset: 3px; }
 
-/* ---------- 账单抽屉：满版宽、上圆角，最少撑到画面底部 ---------- */
-.home-drawer,
+/* ---------- 统计页分类抽屉：满版宽、上圆角，最少撑到画面底部（Task 13 改版前照旧） ---------- */
 .stats-drawer {
   position: relative;
   flex: 1 0 auto;
@@ -1255,7 +1259,6 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   border-radius: 30px 30px 0 0;
   background: var(--drawer);
 }
-.home-drawer::before,
 .stats-drawer::before { /* 阴影只挂在顶端 30px，不挂在可能很长的抽屉本身 */
   content: "";
   position: absolute;
@@ -1267,6 +1270,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   box-shadow: 0 -10px 30px -18px var(--glass-shade);
   pointer-events: none;
 }
+/* 标题行（统计页也在用；首页的另外调，见下方 .home-drawer .home-drawer-head） */
 .home-drawer-head {
   display: flex;
   align-items: baseline;
@@ -1282,7 +1286,19 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   white-space: nowrap;
 }
 
-/* 空月份提示（v3.8）：日历线条图示（同分类图示的淡框）＋标题＋说明；静态，无动画 */
+/* ---------- 首页账单区（改版 C §5.3、样品 v3 第 177–194 行）：没有底板，每笔一张卡直接放在页面底上 ----------
+   版面数值照样品 v3，px ÷ 17 写成 rem（大字级跟着放大）；左右在页面 16 边距里，标题与日期再缩 4px（同样品）。
+   照旧 flex 撑满剩下的高度（.home-body 是 flex column）；底下留白由 .shell 的 padding-bottom 负责，导航岛不会盖到最后一笔 */
+.home-drawer {
+  flex: 1 0 auto;
+  margin-top: calc(28rem / 17);   /* 跟「记一笔」的距离（样品 .list-head 上距 28） */
+}
+.home-drawer .home-drawer-head {
+  margin: 0 4px calc(4rem / 17);
+  padding: 0;
+}
+
+/* 空月份提示（v3.8）：日历线条图示（圆底，同账单分类圆标，改版 C）＋标题＋说明；静态，无动画 */
 .home-empty-state {
   display: flex;
   flex-direction: column;
@@ -1298,50 +1314,61 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 18px;
-  color: var(--icon-ink);
-  box-shadow: inset 0 0 0 1px var(--icon-line);
+  border-radius: 50%;
+  background: var(--icon-bg);
+  color: var(--ink);
 }
 .home-empty-title { font: var(--font-headline); color: var(--ink); }
 .home-empty-sub { font: var(--font-subhead); color: var(--secondary-label); max-width: 22em; text-wrap: balance; }
 
-/* 日期组 */
+/* 日期组：日期标题在卡片外（样品 .day：上 18、下 8、左右缩 4px；13/18 灰字、数字等宽） */
 .home-day-header {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px calc(20px + var(--safe-right)) 4px calc(20px + var(--safe-left));
+  margin: calc(18rem / 17) 4px calc(8rem / 17);
+  padding: 0;
   font: var(--font-footnote);
   color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
 }
 .home-day-net { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 一天一组：卡片之间间距 8（样品 .rows）；组本身没有底色。isolation：列内容的 z-index 不跑出这一组 */
 .home-group {
+  display: grid;
+  gap: calc(8rem / 17);
   list-style: none;
   margin: 0;
   padding: 0;
-  background: var(--drawer);
   isolation: isolate;
 }
 
-/* 一列：红色删除按钮在下层（右侧），内容在上层可左右滑动。列与子元素不加阴影 / 渐层（滚动效能） */
+/* 每笔一张卡（设计 §5.3）：li 本身就是卡片（米白、圆角 20、--row-shadow）；阴影静态、不动画（滚动效能）。
+   红色删除按钮在下层（右侧），内容在上层可左右滑动；overflow 让删除钮、滑动中的内容都被卡片圆角裁（同圆角） */
 .home-row {
   position: relative;
   overflow: hidden;
+  border-radius: 20px;
+  background: var(--drawer);
+  box-shadow: var(--row-shadow);
 }
+/* 版面照样品 .row：最小高 66、内距 10/16/10/12、图示与文字间距 12。
+   内容层没滑开时透明：卡片上缘的亮边（--row-shadow 的 inset）才不会被盖住；滑开时才铺米白，盖住底下的红色删除钮 */
 .home-row-content {
   position: relative;
   z-index: 1;
   width: 100%;
-  min-height: 62px;
+  min-height: calc(66rem / 17);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 9px calc(20px + var(--safe-right)) 9px calc(20px + var(--safe-left));
+  gap: calc(12rem / 17);
+  padding: calc(10rem / 17) calc(16rem / 17) calc(10rem / 17) calc(12rem / 17);
   text-align: left;
-  background: var(--drawer);
+  background: transparent;
   touch-action: pan-y;           /* 垂直滚动交给浏览器，水平给左滑 */
   -webkit-touch-callout: none;
 }
+.home-row.is-revealed .home-row-content { background: var(--drawer); }
 .home-row-content:active { background: var(--press-bg); }
 .home-row-content:focus-visible { outline-offset: -2px; }
 .home-row-icon {
@@ -1356,12 +1383,22 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--icon-line);
 }
-.home-row .home-row-icon { width: 40px; height: 40px; }
+/* 账单列的分类圆标（改版 C §5.3，样品 .cat-ic）：40px 圆形、--icon-bg 底、单色字形、没有框。
+   只改账单列；统计页（Task 13）、分类管理页照用上面的方块 */
+.home-row .home-row-icon {
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  background: var(--icon-bg);
+  color: var(--ink);
+  box-shadow: none;
+}
 .home-row-icon.is-muted { color: var(--ink-2); background: var(--fill); box-shadow: none; }   /* 已删除 / 未分类：灰实心底 */
-/* TNG 自动记的账：真实 TNG eWallet App 图标（用户 2026-12-02 定案）。圆角沿用上面的 12px（跟分类方块一样，不另设）；
-   拿掉淡框、没有底色／滤镜，浅深色一样；overflow 让图片跟着圆角裁。img 不吃指标事件：不挡左滑、不会被拖走 */
+/* TNG 自动记的账：真实 TNG eWallet App 图标（用户 2026-12-02 定案）。拿掉框、没有底色／滤镜，浅深色一样；
+   overflow 让图片跟着圆角裁。img 不吃指标事件：不挡左滑、不会被拖走 */
 .home-row-icon.is-tng { background: none; box-shadow: none; border: 0; padding: 0; overflow: hidden; }
 .home-row-icon.is-tng img { width: 100%; height: 100%; display: block; pointer-events: none; }
+/* 账单列上的 TNG 图标不跟着分类变圆：自己 12px 圆角（设计 §5.3；尺寸沿用上面的 40×40，缩图＝40×3） */
+.home-row .home-row-icon.is-tng { border-radius: 12px; }
 .home-row-text {
   flex: 1;
   min-width: 0;
@@ -1374,12 +1411,14 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.home-row-name { font: var(--font-body); font-weight: 500; }
+/* 名称、金额行高 22（同样品 v3）：token 的 1.294 算出 21.998，字会被取整往上 1px；用 rem 写，大字级跟着放大（同 .month-switch-title） */
+.home-row-name { font: var(--font-body); font-weight: 500; line-height: calc(1rem * 22 / 17); }
 .home-row-note { font: var(--font-footnote); color: var(--ink-2); }
 .home-row-amount {
   flex: none;
   font: var(--font-body);
-  font-weight: 500;
+  font-weight: 600;   /* 样品 .row-amt */
+  line-height: calc(1rem * 22 / 17);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--ink);
@@ -1405,11 +1444,12 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .home-row-content.is-animating { transition: transform 0.2s var(--ease-out); }
 .home-row-delete.is-animating { transition: width 0.2s var(--ease-out); }
 
+/* 显示更多：跟卡片同宽（账单区在页面边距里，安全区已由 .screen 扣掉） */
 .home-more {
   display: block;
-  width: calc(100% - 40px - var(--safe-left) - var(--safe-right));
+  width: 100%;
   min-height: var(--hit);
-  margin: 12px calc(20px + var(--safe-right)) 0 calc(20px + var(--safe-left));
+  margin: 12px 0 0;
   border-radius: 22px;
   background: var(--ink-tint);
   color: var(--ink);
@@ -1588,7 +1628,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   color: var(--ink-2);
 }
 
-/* 分类抽屉（与首页账单抽屉同样式，见上方 .home-drawer） */
+/* 分类抽屉（底板样式见上方 .stats-drawer） */
 .stats-drawer { margin-top: 18px; }
 .stats-group { list-style: none; margin: 0; padding: 6px 0 0; }
 /* 分类列（v2.4）：两行——名称 … 金额；渐层粗条 … 百分比胶囊。data-icon 挂在列上，图标、条、胶囊都继承分类色。
@@ -2265,6 +2305,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
    图示框、白色面板（近白背景上）加实线边；柠檬卡加一圈深色边（设计 §4.3 的数值之后统一调）。 */
 @media (prefers-contrast: more) {
   .home-row-icon, .cat-tile-icon, .wl-tx-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  /* 账单列的分类圆标（改版 C）基础规则 .home-row .home-row-icon 写了 box-shadow: none，上面那条盖不过，另写一条；灰色已删除圆标照旧不加框 */
+  .home-row .home-row-icon:not(.is-muted) { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .home-add, .trend-card, .inset-group { box-shadow: 0 0 0 1px var(--ink-2); }
   .home-card, .stats-summary, .wl-card { box-shadow: var(--card-shadow), 0 0 0 1px var(--card-ink-2); }
   /* 渐变条：起点较淡，增加对比度时改纯色（fill 与 ::before 一起改，回弹接缝才不会两色）；上缘亮光关掉。

@@ -152,7 +152,7 @@ test('CSS：大标题对齐样品 v3（字距 −0.02em；上 14、左右 4、�
   assert.match(t, /padding:\s*14px 4px 6px;/);
 });
 
-test('CSS：空白提示（日历图示框同分类图示淡框；标题 headline；说明 subhead 灰字、平均断行）', () => {
+test('CSS：空白提示（日历图示圆底，同账单分类圆标；标题 headline；说明 subhead 灰字、平均断行）', () => {
   const box = rule('.home-empty-state');
   assert.match(box, /flex-direction:\s*column/);
   assert.match(box, /align-items:\s*center/);
@@ -160,8 +160,11 @@ test('CSS：空白提示（日历图示框同分类图示淡框；标题 headlin
   const ic = rule('.home-empty-icon');
   assert.match(ic, /width:\s*56px/);
   assert.match(ic, /height:\s*56px/);
-  assert.match(ic, /color:\s*var\(--icon-ink\)/);
-  assert.match(ic, /box-shadow:\s*inset 0 0 0 1px var\(--icon-line\)/);
+  // 改版 C（Task 9，设计 §5.3）：淡框改圆底（--icon-bg、字形 --ink、没有框）
+  assert.match(ic, /border-radius:\s*50%/);
+  assert.match(ic, /background:\s*var\(--icon-bg\)/);
+  assert.match(ic, /color:\s*var\(--ink\)/);
+  assert.doesNotMatch(ic, /box-shadow|icon-line/);
   assert.match(rule('.home-empty-title'), /font:\s*var\(--font-headline\)/);
   const sub = rule('.home-empty-sub');
   assert.match(sub, /font:\s*var\(--font-subhead\)/);
