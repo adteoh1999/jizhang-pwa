@@ -128,10 +128,12 @@ export function tngView(st, { owner = false, tgLinked = null, key = null, lost =
   const t = st.today && typeof st.today === 'object' ? st.today : {};
   // 来源不认识（不是 TNG 的通知）：setup、waiting、on 都显示（整体审核 I-2：第一次接通失败也看得到原因）
   const unsupported = count(t.unsupported) > 0 ? [T.unsupported(count(t.unsupported))] : [];
-  if (key && (st.state === 'setup' || st.state === 'tg' || st.state === 'paused')) {
+  // 手上有新密钥：设定中、没连 Telegram、暂停中，或还没测过（tested_at 是 null；reset 后服务器可能因为旧的 seen_at
+  // 说 on，第 2 轮）→ 显示密钥＋三步，让用户一定拷贝得到
+  if (key && (st.state === 'setup' || st.state === 'tg' || st.state === 'paused' || !st.tested_at)) {
     const lines = [T.keyOnce, ...T.steps];
     const buttons = ['copy'];
-    if (st.state === 'setup') lines.push(...unsupported);
+    if (st.state !== 'tg' && st.state !== 'paused') lines.push(...unsupported);
     if (st.state === 'tg') { lines.push(T.noTg); buttons.push('tg-help'); }
     if (st.state === 'paused') { lines.push(pausedLine(st.paused)); buttons.push('resume'); }
     buttons.push('revoke');
@@ -161,9 +163,13 @@ export const TNG_POLL_MS = 5000;
 export const TNG_POLL_MAX_MS = 3 * 60 * 1000;
 export const TNG_STATUS_AFTER_FAIL_MS = 5000; // create／reset 失败后马上问的 status 逾时
 
-/** 要不要再问一次状态（纯函数）：设定中、页面看得到、离开始不到 3 分钟、不是 lost（要用户先重新产生）。 */
-export function tngShouldPoll(st, { hidden = false, elapsedMs = 0, lost = false } = {}) {
-  return !!st && st.state === 'setup' && !hidden && !lost && elapsedMs <= TNG_POLL_MAX_MS;
+/**
+ * 要不要再问一次状态（纯函数）：页面看得到、离开始不到 3 分钟、不是 lost（要用户先重新产生），而且
+ * 设定中，或手上有新密钥（key）而还没测过（tested_at 是 null；reset 后服务器可能因为旧的 seen_at 说 on，第 2 轮）。
+ */
+export function tngShouldPoll(st, { hidden = false, elapsedMs = 0, lost = false, key = false } = {}) {
+  if (!st || hidden || lost || elapsedMs > TNG_POLL_MAX_MS) return false;
+  return st.state === 'setup' || (!!key && !st.tested_at && (st.state === 'on' || st.state === 'waiting'));
 }
 
 /**
@@ -297,12 +303,14 @@ export function createTngController(deps, { announce = () => {}, onChange = () =
   let disposed = false;
   const gate = createLatestGate();
 
-  // 收到新状态：没钥匙 → 密钥、lost 都清掉；已连上（等第一则／已开启：测试成功或已经收到通知）→ 密钥用不到了，
-  // lost 也清掉（旧密钥其实还能用，不要叫用户重新产生；Task 10 遗留）
+  // 收到新状态：没钥匙 → 密钥、lost 都清掉；测试成功过（tested_at 有值）→ 密钥用不到了，lost 也清掉
+  //（旧密钥其实还能用，不要叫用户重新产生；Task 10 遗留）。
+  // 不看 state（第 2 轮）：SQL 的 reset 只清 last_test_at、不清 last_seen_at，收过通知的人 reset 后马上就是 on
+  //（tested_at 是 null），这时新密钥还没贴、还没测，不能收起；lost 也不能清（钥匙可能真的换了）。
+  // 状态问不到（error）没有 tested_at：照旧都不动。
   function apply(next) {
     st = next;
-    if (st && st.state === 'off') { key = null; lost = false; }
-    if (st && (st.state === 'waiting' || st.state === 'on')) { key = null; lost = false; }
+    if (st && (st.state === 'off' || st.tested_at)) { key = null; lost = false; }
   }
 
   async function refresh({ quiet = false } = {}) {
@@ -572,8 +580,8 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
   // 设定中：页面看得到时每 5 秒问一次、最多 3 分钟；从快捷指令 App 回来（看得到了）重新算 3 分钟并马上问一次
   const pollTimer = setInterval(() => {
     if (closed || busy || ctl.inflight() > 0) return;
-    const { st, lost } = ctl.snapshot();
-    if (tngShouldPoll(st, { hidden: document.hidden, elapsedMs: Date.now() - pollStart, lost })) ctl.refresh({ quiet: true });
+    const { st, lost, key } = ctl.snapshot();
+    if (tngShouldPoll(st, { hidden: document.hidden, elapsedMs: Date.now() - pollStart, lost, key: !!key })) ctl.refresh({ quiet: true });
   }, TNG_POLL_MS);
   const onVisible = () => {
     if (closed || document.hidden) return;

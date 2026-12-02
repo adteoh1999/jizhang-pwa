@@ -259,6 +259,48 @@ test('tngView：「来源不认识」那句在 setup（有或没有密钥）、w
   assert.deepEqual(tngView({ ...ST_ON, state: 'setup', today }, { lost: true }).lines, [T.lost]);
 });
 
+test('tngView 第 2 轮：手上有新密钥而 tested_at 是 null → 不管服务器 state（on／waiting）都显示密钥＋三步', () => {
+  const seenAt = '2026-12-01T11:00:00.000Z';
+  const v = { state: 'setup', lines: [T.keyOnce, ...T.steps], buttons: ['copy', 'revoke'] };
+  // reset 前收过通知：seen_at 还在，服务器说 on
+  assert.deepEqual(tngView({ ...ST_ON, state: 'on', tested_at: null, seen_at: seenAt }, { key: KEY }), v);
+  assert.deepEqual(tngView({ ...ST_ON, state: 'waiting', tested_at: null }, { key: KEY }), v);
+  // 来源不认识那句照样显示
+  const today = { received: 2, recorded: 0, asked: 0, dropped: 0, unsupported: 2, unnotified: 0 };
+  assert.deepEqual(tngView({ ...ST_ON, state: 'on', tested_at: null, seen_at: seenAt, today }, { key: KEY }).lines,
+    [T.keyOnce, ...T.steps, '有 2 则来源不认识（不是 TNG 的通知），没有处理']);
+  // 没有密钥 → 照服务器的 state（I-2：没测过但收过通知 → 已开启画面）
+  assert.equal(tngView({ ...ST_ON, state: 'on', tested_at: null, seen_at: seenAt }).state, 'on');
+  // tested_at 有值 → 已开启画面，手上的密钥不显示
+  assert.equal(tngView({ ...ST_ON, seen_at: seenAt }, { key: KEY }).state, 'on');
+});
+
+test('tngShouldPoll 第 2 轮：手上有新密钥、tested_at 是 null、服务器说 on／waiting → 照样每 5 秒问（等测试成功才收起密钥）', () => {
+  const s = { state: 'on', tested_at: null };
+  assert.equal(tngShouldPoll(s, { key: true }), true);
+  assert.equal(tngShouldPoll({ state: 'waiting', tested_at: null }, { key: true }), true);
+  assert.equal(tngShouldPoll(s, { key: false }), false);
+  assert.equal(tngShouldPoll(s), false);
+  assert.equal(tngShouldPoll({ state: 'on', tested_at: '2026-12-01T12:00:00.000Z' }, { key: true }), false);
+  assert.equal(tngShouldPoll(s, { key: true, lost: true }), false);
+  assert.equal(tngShouldPoll(s, { key: true, hidden: true }), false);
+  assert.equal(tngShouldPoll(s, { key: true, elapsedMs: TNG_POLL_MAX_MS + 1 }), false);
+  // tg／paused 照旧不问（有自己的原因句）
+  assert.equal(tngShouldPoll({ state: 'paused', tested_at: null }, { key: true }), false);
+  assert.equal(tngShouldPoll({ state: 'tg', tested_at: null }, { key: true }), false);
+});
+
+test('openTngPage 轮询把手上有没有密钥交给 tngShouldPoll（读原始码）', () => {
+  const src = readFileSync(new URL('../js/ui/tng-page.js', import.meta.url), 'utf8');
+  const start = src.indexOf('const pollTimer = setInterval(() => {');
+  assert.ok(start >= 0, '找不到轮询');
+  const end = src.indexOf('}, TNG_POLL_MS);', start);
+  assert.ok(end > start, '找不到轮询结尾');
+  const body = src.slice(start, end);
+  assert.match(body, /const \{ st, lost, key \} = ctl\.snapshot\(\);/);
+  assert.match(body, /tngShouldPoll\(st, \{ hidden: document\.hidden, elapsedMs: Date\.now\(\) - pollStart, lost, key: !!key \}\)/);
+});
+
 test('tngView lost：create／reset 没拿到密钥而状态不是 off →「可能已经产生了新密钥…」＋［重新产生密钥］', () => {
   for (const state of ['setup', 'waiting', 'on', 'tg', 'paused']) {
     assert.deepEqual(tngView({ ...ST_ON, state, paused: state === 'paused' ? 'user' : null }, { lost: true }),

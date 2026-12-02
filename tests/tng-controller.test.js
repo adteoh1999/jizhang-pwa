@@ -162,6 +162,55 @@ test('控制器：lost 之后状态还是 setup／tg／paused → lost 留着（
   }
 });
 
+// ---------------- 第 2 轮：新密钥要测试成功（tested_at 有值）才收起 ----------------
+// SQL 的 reset 只清 last_test_at、不清 last_seen_at：收过通知的人 reset 后，状态马上就是 on（tested_at 是 null）。
+// 所以「收起密钥／清 lost」看 tested_at，不看 state。
+const ON_UNTESTED = { ...ON, tested_at: null };   // seen_at 还在（reset 前收过通知）
+
+test('第 2 轮 (a)(b)：reset 时 seen_at 还在 → 状态 on 但 tested_at null → 密钥＋三步照样显示、不是 lost；tested_at 有值才收起', async () => {
+  const f = fakeByAction({ reset: [res(200, { key: KEY })], status: [res(200, ON_UNTESTED), res(200, ON_UNTESTED), res(200, ON)] });
+  const c = createTngController(depsOf(f));
+  await c.keyAction('reset');
+  assert.equal(snap(c).key, KEY);
+  assert.equal(snap(c).lost, false);
+  assert.deepEqual(c.view(), { state: 'setup', lines: [T.keyOnce, ...T.steps], buttons: ['copy', 'revoke'] });
+  // 再问一次还是没测过 → 密钥还在
+  await c.refresh({ quiet: true });
+  assert.equal(snap(c).key, KEY);
+  assert.deepEqual(c.view().buttons, ['copy', 'revoke']);
+  // 测试成功（tested_at 有值）→ 密钥收起、显示已开启
+  await c.refresh({ quiet: true });
+  assert.equal(snap(c).key, null);
+  assert.equal(c.view().state, 'on');
+});
+
+test('第 2 轮：手上有密钥、暂停中测试成功（tested_at 有值）→ 密钥也收起；状态问不到（error）不收', async () => {
+  const f = fakeByAction({ reset: [res(200, { key: KEY })], status: [res(200, PAUSED), res(503, {}), res(200, { ...PAUSED, tested_at: '2026-12-01T12:00:00.000Z' })] });
+  const c = createTngController(depsOf(f));
+  await c.keyAction('reset');
+  assert.equal(snap(c).key, KEY);
+  await c.refresh();
+  assert.equal(c.view().state, 'error');
+  assert.equal(snap(c).key, KEY, '问不到状态不能丢密钥');
+  await c.refresh();
+  assert.equal(snap(c).key, null);
+  assert.deepEqual(c.view(), { state: 'paused', lines: [T.pausedUser], buttons: ['resume', 'revoke'] });
+});
+
+test('第 2 轮 (c)：lost＋状态 on 但 tested_at null（reset 真的换了钥匙）→ 还是 lost；tested_at 有值（旧密钥测试成功）→ lost 清掉', async () => {
+  const f = fakeByAction({ reset: [res(503, {})], status: [res(200, ON_UNTESTED), res(200, ON_UNTESTED), res(200, ON)] });
+  const c = createTngController(depsOf(f));
+  await c.keyAction('reset');
+  assert.equal(snap(c).lost, true);
+  assert.deepEqual(c.view().lines, [T.lost]);
+  await c.refresh({ quiet: true });
+  assert.equal(snap(c).lost, true);
+  assert.deepEqual(c.view().lines, [T.lost]);
+  await c.refresh({ quiet: true });
+  assert.equal(snap(c).lost, false);
+  assert.equal(c.view().state, 'on');
+});
+
 // ---------------- 竞速：旧状态晚到不能冲掉刚拿到的密钥（原本只有 headless 验，现在 node 就能测） ----------------
 
 test('竞速：回到前景的背景 status（旧的 off）还在路上，用户按「开启」拿到密钥 → 旧回应晚到被丢掉，密钥还在', async () => {
