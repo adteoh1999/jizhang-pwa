@@ -36,10 +36,13 @@ test('meterText／cardView：没有收入的那句跟着月份（读屏不再在
   assert.equal(meterText({ state: 'none', pct: 0 }, '11 月'), '11 月还没有收入');
   assert.equal(meterText({ state: 'none', pct: 0 }), '本月还没有收入');
   assert.equal(meterText({ state: 'ratio', pct: 40 }, '11 月'), '已花掉收入的 40%');
-  const m = cardView({ balance: -500, income: 0, expense: 500 }, false, '11 月').meter;
-  assert.equal(m.label, '11 月还没有收入');
-  assert.equal(m.note, '11 月还没有收入');
-  assert.equal(cardView({ balance: 0, income: 0, expense: 0 }, true, '11 月').meter.note, '已花掉收入的 ••%', '隐藏时照旧');
+  // 改版 C：比例线换圆环，句子搬到 ring.label（读屏）；圆环中间小字是「还没收入」
+  const r = cardView({ balance: -500, income: 0, expense: 500 }, false, '11 月').ring;
+  assert.equal(r.label, '11 月还没有收入');
+  assert.equal(r.small, '还没收入');
+  // 隐藏时整个圆环是固定的隐藏物件：带月份字也不露「还没有收入」
+  assert.deepEqual(cardView({ balance: 0, income: 0, expense: 0 }, true, '11 月').ring,
+    { mode: 'hidden', fill: 0, big: '••%', small: '已花', label: '花费比例已隐藏' }, '隐藏时照旧');
 });
 
 test('listAnim：月份变了不补位（只让本机刚存那笔进场），其他照旧', () => {

@@ -1,4 +1,4 @@
-// 首页：月份切换「‹ 2026 年 12 月 ›」、该月结余卡（眼睛隐藏金额 + 比例线）、「记一笔」、该月账单抽屉（按日期分组，左滑删除 + 撤销）。
+// 首页：月份切换「‹ 2026 年 12 月 ›」、该月结余卡（眼睛隐藏金额 + 右下圆环）、「记一笔」、该月账单抽屉（按日期分组，左滑删除 + 撤销）。
 // v3.8（用户 2026-12-01）：只显示「正在看的月份」，月份与统计页共用（viewMonth）；打开 App 默认本月。
 // 注意：entry-sheet.js 必须静态导入，openEntrySheet 必须在点击事件里同步呼叫（不能先 await），
 // iOS 才会在金额框 focus() 时弹出键盘。
@@ -14,15 +14,15 @@ import { showToast } from './toast.js';
 import { messageDialog } from './dialogs.js';
 import { depth, whenIdle, onDepthChange, isIdle } from './nav.js';
 import {
-  rollTo, slideX, animate, fade, cancelAnims, reducedMotion, shouldAnimateCard, takeFloats, takeSavedForList, peekSaved,
+  rollTo, animate, fade, cancelAnims, reducedMotion, shouldAnimateCard, takeFloats, takeSavedForList, peekSaved,
   markUndo, peekUndo, clearUndo, DUR,
   EASE_OUT, snapshotTops, playFlip, playEnter,
 } from './motion.js';
-import { summarizeMonth, groupByDate, spendMeter } from '../stats.js';
+import { summarizeMonth, groupByDate } from '../stats.js';
 import { formatRM } from '../money.js';
 import { todayLocal, monthOf, shiftMonth, formatDayHeader } from '../dates.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
-import { meterText } from './ring.js';
+import { ringView, mountRing } from './ring.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const ACTION_W = 80;         // 「删除」按钮宽度
@@ -82,21 +82,18 @@ function defaultStorage() {
 /**
  * 结余卡要显示的内容（纯函数）。
  * 隐藏时：数字都换成 ••••，负号、缩级 class 也拿掉（不能从大小或正负看出金额），读屏读「已隐藏」。
- * 比例线也藏：线宽 0、文字一律「已花掉收入的 ••%」（「支出已超过收入」「还没有收入」本身就会透露结余正负）。
- * meter：barHidden 线条是否隐藏、pct 线宽、label 线条读屏文字、note 线下文字、noteRead 文字是否给读屏读、
- *   noteShown 文字是否显示在卡片上（B 改版：只有超支时显示「支出已超过收入」，用户 2026-11-27）、
- *   over 比例线是否换超支色（v3.4.1 起；v3.7 是玫瑰红；永远等于 noteShown：超支色出现时一定有文字；隐藏金额时一律 false）。
+ * ring：右下圆环要画的内容（ringView 的结果，改版 C §5.4）；读屏句子是 ring.label。
+ *   隐藏时一律是固定的隐藏圆环（「支出已超过收入」「还没有收入」本身就会透露结余正负），
+ *   所以卡上「支出已超过收入」那行看 ring.mode === 'over'：只有超支且没隐藏才显示。
  */
 export function cardView(s, hidden, word = '本月') {
   if (hidden) {
     const flow = { text: `RM ${MASK}`, sr: '已隐藏', cls: '' };
     return {
       sign: '', int: MASK, dec: '', sizeCls: '', balSr: '已隐藏', income: flow, expense: { ...flow },
-      meter: { barHidden: false, pct: 0, label: '花费比例已隐藏', note: '已花掉收入的 \u2022\u2022%', noteRead: false, noteShown: false, over: false },
+      ring: ringView(0, 0, true),
     };
   }
-  const m = spendMeter(s.income, s.expense);
-  const text = meterText(m, word);
   const bp = balanceParts(s.balance);
   const flow = (v) => {
     const text = formatRM(v, { sign: 'none' });
@@ -105,8 +102,7 @@ export function cardView(s, hidden, word = '本月') {
   return {
     sign: bp.sign, int: bp.int, dec: bp.dec, sizeCls: balanceSizeClass(s.balance),
     balSr: formatRM(s.balance), income: flow(s.income), expense: flow(s.expense),
-    // 线条显示时由它（role=img）读出，文字不重复读；线条隐藏（没有收入）时由文字读出
-    meter: { barHidden: m.state === 'none', pct: m.pct, label: text, note: text, noteRead: m.state === 'none', noteShown: m.state === 'over', over: m.state === 'over' },
+    ring: ringView(s.income, s.expense, false, word),
   };
 }
 
@@ -294,7 +290,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   });
 
   // ---------- 静态骨架 ----------
-  // 结余卡：光球是 .home-card-wrap::before（静态渐层，在卡片后面）；卡片本身是半透明玻璃
+  // 结余卡（改版 C 柠檬卡）：后面叠的两张是 .home-card-wrap::before／::after（静态，在卡片后面）
   // 视觉上拆成三段（aria-hidden），读屏读完整金额（.sr-only）；隐藏金额时读屏读「已隐藏」
   // 隐藏状态在第一次 render 之前就读好，启动时金额不会先闪一下
   let hidden = readHidden(storage);
@@ -315,9 +311,11 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   const expense = flowValue();
   const flowCol = (name, label, valueEl) => h('div', { class: 'home-flow-item' },
     h('span', { class: 'home-flow-k' }, icon(name, 12), label), valueEl);
-  const meterFill = h('i', { class: 'home-meter-fill' });
-  const meterBar = h('div', { class: 'home-meter-bar', role: 'img' }, meterFill);
-  const meterNote = h('span', { class: 'home-meter-note' });
+  // 右下圆环（改版 C §5.4）：读屏念 ring.label（role=img）。大小用偶数：奇数会让半圆窗口落在半个像素上出细缝
+  const ring = mountRing({ size: 108, stroke: 11, variant: 'home' });
+  ring.set(ringView(0, 0, hidden), { anim: 'none' });   // 挂上就先画（第一次 set 之前没有 aria-label）；下面 render() 马上换成真的
+  // 超支那行：只有超支且没隐藏才显示；读屏由圆环念「支出已超过收入」，这行不重复念
+  const overNote = h('p', { class: 'home-over-note', 'aria-hidden': 'true', hidden: true }, '支出已超过收入');
   // 眼睛：切换 aria-label（「隐藏金额 / 显示金额」），不另加 aria-pressed（两个一起读会混乱）
   const eyeBtn = h('button', {
     type: 'button', class: 'home-eye pressable',
@@ -328,10 +326,13 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     cardLabel,
     eyeBtn,
     balanceEl,
-    h('div', { class: 'home-flow' },
-      flowCol('arrow-up', '收入', income.el),
-      flowCol('arrow-down', '支出', expense.el)),
-    h('div', { class: 'home-meter' }, meterBar, meterNote));
+    // 底部一排：左边收入、支出（超支时下面多一行），右边圆环；放不下时圆环换到下一行（CSS flex-wrap）
+    h('div', { class: 'home-card-foot' },
+      h('div', { class: 'home-flow' },
+        flowCol('arrow-up', '收入', income.el),
+        flowCol('arrow-down', '支出', expense.el),
+        overNote),
+      ring.el));
 
   const addBtn = h('button', {
     type: 'button', class: 'home-add pressable',
@@ -482,10 +483,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   });
 
   // ---------- 结余卡（切换眼睛只重画这一块，不重排账单列表） ----------
-  let lastRatio = null;   // 比例线上一次的比例（滑入动画的起点）
   let painted = false;    // 第一次画卡片不动画
   // 重新算「正在看的月份」摘要并画卡片；资料变动时滚数字、飘字（本机刚新增的那笔）。不动 pendingReason（列表可能还没画）。
-  // 列表画时会再呼叫一次：rollTo 字串相同直接返回、比例没变不取消，不会重播。回传全部交易给 render 用。
+  // 列表画时会再呼叫一次：rollTo 字串相同直接返回、圆环画面一样就不动，不会重播。回传全部交易给 render 用。
   // 月份来自共用 viewMonth（跨月跟到新本月、超过上限拉回）；卡片的月份变了，数字直接换、不滚。
   function updateCard(reason) {
     today = todayLocal();
@@ -529,30 +529,18 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       f.sr.textContent = d.sr;
       f.el.className = `home-flow-v ${d.cls}`.trim();
     }
-    const m = v.meter;
-    meterBar.hidden = m.barHidden;
-    meterBar.setAttribute('aria-label', m.label);
-    meterBar.classList.toggle('is-over', m.over === true);   // 强制布尔：undefined 会变成每次翻转
-    // 比例线「滑入」：填充条固定 100% 宽，只改 translateX（不重排）；线隐藏时当作 0，之后从 0 滑入
-    const ratio = m.barHidden ? 0 : m.pct / 100;
-    if (!anim || ratio !== lastRatio) cancelAnims(meterFill);   // 比例没变就让正在滑的线滑完
-    meterFill.style.transform = slideX(ratio);
-    if (anim && lastRatio !== null && lastRatio !== ratio && !m.barHidden) {
-      if (reducedMotion()) fade(meterFill, 'in');
-      else animate(meterFill, [{ transform: slideX(lastRatio) }, { transform: slideX(ratio) }], { duration: DUR.bar });
-    }
-    lastRatio = ratio;
-    meterNote.textContent = m.note;
-    meterNote.classList.toggle('is-shown', m.noteShown);
-    if (m.noteRead) meterNote.removeAttribute('aria-hidden');
-    else meterNote.setAttribute('aria-hidden', 'true');
+    // 圆环：动画时机（ringAnimMode）之后再接，现在一律直接画最终值。
+    // 画面跟上一次一样时 set 什么都不做（卡片会连画两次：先卡片、再列表）；不一样（例如眼睛切换）就取消动画、直接定格
+    ring.set(v.ring, { anim: 'none' });
+    overNote.hidden = v.ring.mode !== 'over';   // 隐藏金额时 mode 是 hidden：超支也不显示
   }
 
   function setHidden(next) {
     hidden = next;
     writeHidden(storage, hidden);
-    // 正在跑的滚动、比例线、飘字立刻停掉：切换眼睛本身不做动画，也不能露出金额（眼睛按钮自己的按压回弹不动）
-    for (const el of [balanceEl, income.el, expense.el, meterFill]) cancelAnims(el, { subtree: true });
+    // 正在跑的滚动、飘字立刻停掉：切换眼睛本身不做动画，也不能露出金额（眼睛按钮自己的按压回弹不动）；
+    // 圆环由下面 paintCard 的 ring.set（画面变了）取消动画、直接定格
+    for (const el of [balanceEl, income.el, expense.el]) cancelAnims(el, { subtree: true });
     for (const f of summary.querySelectorAll('.home-float')) f.remove();
     paintCard(false);
   }

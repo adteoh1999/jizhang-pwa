@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ringView, ringAnimMode, ringAngles, ringFrames, meterText } from '../js/ui/ring.js';
-import { meterText as homeMeterText } from '../js/ui/home.js';
+import { meterText as homeMeterText, cardView } from '../js/ui/home.js';
 import { DUR } from '../js/ui/motion.js';
 import { css, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
@@ -327,7 +327,48 @@ test('mountRing：from0 之后同一个 view 再 set none，动画还在；换�
     ring.set(V.hidden, { anim: 'none' });
     assert.deepEqual(live(dom), [], '眼睛切换：view 不同，取消并定格');
     assert.ok(ring.el.classList.contains('is-empty'));
+    // 超支动画播到一半切隐藏：红层的 class 也拿掉、读屏改念「已隐藏」（隐藏不露超支）
+    assert.ok(!ring.el.classList.contains('is-over'), 'is-over 已拿掉');
+    assert.equal(ring.el.attrs['aria-label'], '花费比例已隐藏');
   });
+});
+
+// 隐藏不露超支（计划审核重点 1，Task 7）：首页实际用的 cardView(…, true).ring 交给 mountRing 画，
+// 不管隐藏前是一般、超支还是收入 0（也不管隐藏前在不在播动画），画出来的每一样都一样。
+test('隐藏不露超支（mountRing 实际画）：一般／超支／收入 0 隐藏后，五层角度、--rg-a、读屏、中间字、class 完全一样', async () => {
+  const sums = {
+    ratio: { balance: 3200, income: 10000, expense: 6800 },
+    over: { balance: -500, income: 100, expense: 600 },
+    zero: { balance: -500, income: 0, expense: 500 },
+  };
+  const snap = (ring) => ({
+    cls: tree(ring.el).map((e) => e.className),
+    spin: Object.fromEntries(Object.entries(spinParts(ring.el)).map(([k, e]) => [k, e.style.transform])),
+    a: ring.el.style['--rg-a'],
+    label: ring.el.attrs['aria-label'],
+    mid: find(ring.el, 'rg-mid').children.map((c) => c.textContent),
+  });
+  const seen = {};
+  for (const [key, s] of Object.entries(sums)) {
+    for (const anim of ['none', 'from0']) {
+      await withRing((ring) => {
+        ring.set(cardView(s, false).ring, { anim });        // 先照实画（超支时 is-over、红层都上了）
+        ring.set(cardView(s, true).ring, { anim: 'none' }); // 再按眼睛（眼睛切换不动画）
+        seen[`${key} ${anim}`] = snap(ring);
+      });
+    }
+  }
+  await withRing((ring) => {   // 一开始就是隐藏（从没显示过）
+    ring.set(cardView(sums.over, true).ring, { anim: 'none' });
+    seen.fresh = snap(ring);
+  });
+  const [first, ...rest] = Object.values(seen);
+  for (const [i, s] of rest.entries()) assert.deepEqual(s, first, Object.keys(seen)[i + 1]);
+  assert.deepEqual(first.cls[0].split(' ').sort(), ['is-empty', 'rg', 'rg-home']);
+  assert.equal(first.label, '花费比例已隐藏');
+  assert.deepEqual(first.mid, ['••%', '已花']);
+  assert.equal(first.a, '0deg');
+  assert.ok(Object.values(first.spin).every((t) => t === 'rotate(0deg)'));
 });
 
 test('mountRing from0：从 0 转，ringFrames 40 格、linear、DUR.ring；起点圆点后段淡入；中间字淡入上移', async () => {
@@ -449,6 +490,25 @@ test('CSS .rg.is-empty 藏起填色、圆头、起点圆点（底圈、中间字
   }
   const hides = rules.filter((r) => /display:\s*none|opacity:\s*0\b|visibility:\s*hidden/.test(r.body)).flatMap((r) => r.sels);
   assert.ok(!hides.some((s) => /is-empty/.test(s) && /rg-track|rg-mid/.test(s)), '空圈仍要看得到底圈和中间字');
+});
+
+// 隐藏不露超支（CSS 那一半）：隐藏时 class 没有 is-over（上面的测试），所以红色只能靠 .is-over 出现
+test('CSS 隐藏不露超支：红层默认 opacity 0；让红层显形、或用 --over-text 的圆环规则都带 .is-over', () => {
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(',').map((s) => s.trim()), body: m[2] }));
+  assert.ok(rules.some((r) => r.sels.includes('.rg-over') && /opacity:\s*0\s*;/.test(r.body)), '.rg-over 默认 opacity: 0');
+  let checked = 0;
+  for (const r of rules) {
+    for (const s of r.sels) {
+      if (!/\.rg\b|\.rg-/.test(s)) continue;   // 只看圆环的规则
+      const opacity = r.body.match(/opacity:\s*([\d.]+)/);
+      const showsOver = /\.rg-over\b/.test(s) && /\.rg-over\s*$/.test(s) && opacity && Number(opacity[1]) > 0;
+      const usesText = /var\(--over-text\)/.test(r.body);
+      // 红渐变、红圆头只能画在红层里（红层默认藏着）
+      const usesRed = /var\(--over-(from|to)\)/.test(r.body) && !/\.rg-over\b/.test(s);
+      if (showsOver || usesText || usesRed) { checked++; assert.match(s, /\.is-over\b/, `「${s}」没有 .is-over 也会露出超支`); }
+    }
+  }
+  assert.ok(checked >= 3, '至少：红层显形、超支大字、超支小字');
 });
 
 test('圆环 token：--ring-*、--over-* 在三块都有（卡片浅深都是柠檬，三块同值）', () => {

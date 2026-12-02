@@ -57,11 +57,12 @@ test('rowIconAttr：有效分类 → iconKey；已删除 / 未分类 → null', 
   assert.equal(rowIconAttr(undefined), null);
 });
 
-test('CSS：窄屏缩级写在同优先级的基础规则之后（靠文件顺序压过）', async () => {
+test('CSS：窄屏缩级写在同优先级的基础规则之后（靠文件顺序压过）；320 宽圆环缩到 88px', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
   const narrow = [...css.matchAll(/@media \(max-width: 359px\) \{/g)].map((m) => m.index);
-  assert.equal(narrow.length, 3);   // 首页两个（下面检查）＋统计页摘要卡一个（v2.4，在文件后面）
+  // 首页两个（下面检查）＋统计页摘要卡一个（v2.4，在文件后面）；改版 C 圆环缩小写进现有区块，不新增（设计 §5.2）
+  assert.equal(narrow.length, 3);
   // 基础规则要存在，而且「最后一次出现」也在媒体查询之前（防止以后有人在后面再写一条同名基础规则）
   const after = (rule, i) => assert.ok(css.indexOf(rule) >= 0 && css.lastIndexOf(rule) < i, rule);
   after('\n.home-balance.is-xlong .home-balance-dec {', narrow[0]);   // 顶格＝基础规则（媒体查询里的有缩进）
@@ -72,7 +73,17 @@ test('CSS：窄屏缩级写在同优先级的基础规则之后（靠文件顺�
   after('\n.home-flow-v.is-small {', narrow[1]);
   after('\n.home-flow-v {', narrow[1]);
   assert.match(css.slice(narrow[0], css.indexOf('\n}', narrow[0])), /\.home-balance\.is-long \.home-balance-int/);
-  assert.match(css.slice(narrow[1], css.indexOf('\n}', narrow[1])), /\.home-flow-v \{/);
+  const n1 = css.slice(narrow[1], css.indexOf('\n}', narrow[1]));
+  assert.match(n1, /\.home-flow-v \{/);
+  // 圆环（改版 C 设计 §5.2）：mountRing 把大小写在行内的 --rg-s（样式表盖不过），窄屏直接盖 width／height；
+  // 里面全是百分比，线宽不用动。偶数：奇数会让半圆窗口落在半个像素上出细缝。
+  // .home-card .rg-home 比 .rg 多一个 class，不靠文件顺序（圆环的基础规则写在后面）
+  assert.match(n1, /\.home-card \.rg-home \{ width: 88px; height: 88px; \}/);
+  // 中间的字跟着缩，一样「只缩不放」min(rem, px)
+  assert.match(n1, /\.home-card \.rg-home \.rg-mid b \{ font-size: min\([\d.]+rem, \d+px\); \}/);
+  // 上限：圆环 88、线宽 11 → 内圈直径 66。最宽的「999%+」18px 时超出内圈 2.4px（Task 7 无头 Chrome 量），16px 才放得下
+  const cap = Number(n1.match(/\.rg-mid b \{ font-size: min\([\d.]+rem, (\d+)px\)/)[1]);
+  assert.ok(cap <= 16, `窄屏圆环大字上限 ${cap}px`);
 });
 
 test('CSS：结余卡不用模糊；旧的彩虹光晕与让开逻辑都拿掉', async () => {
@@ -138,27 +149,66 @@ test('cardView 隐藏：数字、负号、缩级都不留，读屏读「已隐�
   assert.equal(big.sizeCls, '');
   assert.equal(big.balSr, '已隐藏');
   for (const f of [big.income, big.expense]) assert.deepEqual(f, { text: `RM ${MASK}`, sr: '已隐藏', cls: '' });
-  const { pct, ...meterRest } = big.meter;   // 线宽固定 0（下面另外检查）
-  assert.equal(pct, 0);
-  assert.ok(!/\d/.test(JSON.stringify({ ...big, meter: meterRest })), '不能有任何数字');
-  // 比例线：没收入 / 超支 / 一般 三种情况隐藏后完全一样（看不出结余正负）
+  const { fill, ...ringRest } = big.ring;   // 填满比例固定 0（下面另外检查），其余不能有数字
+  assert.equal(fill, 0);
+  assert.ok(!/\d/.test(JSON.stringify({ ...big, ring: ringRest })), '不能有任何数字');
+  // 圆环（改版 C）：一般 / 超支 / 收入 0 三种情况隐藏后完全一样（看不出结余正负，也不露超支）
+  const ratio = cardView({ balance: 3200, income: 10000, expense: 6800 }, true);
   const none = cardView({ balance: 0, income: 0, expense: 0 }, true);
   const over = cardView({ balance: -500, income: 100, expense: 600 }, true);
-  assert.deepEqual(none.meter, big.meter);
-  assert.deepEqual(over.meter, big.meter);
-  assert.deepEqual(big.meter, { barHidden: false, pct: 0, label: '花费比例已隐藏', note: '已花掉收入的 \u2022\u2022%', noteRead: false, noteShown: false, over: false });
+  for (const v of [ratio, none, over]) assert.deepEqual(v, big);
+  assert.deepEqual(big.ring, { mode: 'hidden', fill: 0, big: '••%', small: '已花', label: '花费比例已隐藏' });
 });
 
-test('cardView 显示：比例线与原本相同（线条读出时文字不重复读）', () => {
-  assert.deepEqual(cardView({ balance: 3200, income: 10000, expense: 6800 }, false).meter,
-    { barHidden: false, pct: 68, label: '已花掉收入的 68%', note: '已花掉收入的 68%', noteRead: false, noteShown: false, over: false });
-  assert.deepEqual(cardView({ balance: 0, income: 0, expense: 0 }, false).meter,
-    { barHidden: true, pct: 0, label: '本月还没有收入', note: '本月还没有收入', noteRead: true, noteShown: false, over: false });
-  const over = cardView({ balance: -500, income: 100, expense: 600 }, false).meter;
-  assert.equal(over.note, '支出已超过收入');
-  // B 改版（用户 2026-11-27）：比例文字平常不显示，只有超支时在卡片上显示
-  assert.equal(over.noteShown, true);
-  assert.equal(over.over, true);   // v3.4.1 起：超支时比例线换超支色（v3.7 玫瑰红）
+test('cardView 显示：圆环栏位（mode、fill、big、small、label），读屏句子跟原本相同', () => {
+  assert.deepEqual(cardView({ balance: 3200, income: 10000, expense: 6800 }, false).ring,
+    { mode: 'ratio', fill: 0.68, big: '68%', small: '已花', label: '已花掉收入的 68%' });
+  assert.deepEqual(cardView({ balance: 0, income: 0, expense: 0 }, false).ring,
+    { mode: 'zero', fill: 0, big: '—', small: '还没收入', label: '本月还没有收入' });
+  assert.deepEqual(cardView({ balance: -500, income: 100, expense: 600 }, false).ring,
+    { mode: 'over', fill: 1, big: '600%', small: '超支', label: '支出已超过收入' });
+});
+
+// 从 tests/meter-gradient.test.js 搬来（Task 2 清单：功能，跟「cardView 隐藏」同组）
+test('cardView：隐藏不露超支——只有显示金额且超支时 ring.mode 才是 over；隐藏时一律 hidden', () => {
+  const cases = [
+    [{ balance: -500, income: 100, expense: 600 }, false, 'over'],
+    [{ balance: 3200, income: 10000, expense: 6800 }, false, 'ratio'],
+    [{ balance: 0, income: 10000, expense: 10000 }, false, 'ratio'],
+    [{ balance: 0, income: 0, expense: 0 }, false, 'zero'],
+    [{ balance: -500, income: 0, expense: 500 }, false, 'zero'],
+    [{ balance: -500, income: 100, expense: 600 }, true, 'hidden'],
+    [{ balance: 3200, income: 10000, expense: 6800 }, true, 'hidden'],
+    [{ balance: -500, income: 0, expense: 500 }, true, 'hidden'],
+  ];
+  for (const [s, hidden, want] of cases) assert.equal(cardView(s, hidden).ring.mode, want, JSON.stringify([s, hidden]));
+});
+
+test('超支才显示「支出已超过收入」、隐藏时不显示（跟圆环用同一个 cardView 结果）', async () => {
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8')
+    .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');   // 只剩注释提到也不能过
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // 一开始就藏着；字固定
+  assert.match(js, /const overNote = h\('p', \{ class: 'home-over-note', 'aria-hidden': 'true', hidden: true \}, '支出已超过收入'\);/);
+  // paintCard：看 cardView 的 ring.mode——隐藏时 mode 是 hidden（上一条测试），所以超支也不显示
+  const pc = js.slice(js.indexOf('function paintCard('), js.indexOf('function setHidden('));
+  assert.ok(pc.length > 0, 'paintCard 写在 setHidden 前面');
+  const iView = pc.indexOf('const v = cardView(lastSummary, hidden, cardWord);');
+  const iNote = pc.indexOf("overNote.hidden = v.ring.mode !== 'over';");
+  assert.ok(iView >= 0 && iNote > iView, '用同一个 v 决定显示');
+  assert.equal(js.split('overNote.hidden').length - 1, 1, '只有这一处改它');
+  // 卡上专用红字（对比见 tests/green-card.test.js）
+  const note = css.slice(css.indexOf('\n.home-over-note {'));
+  assert.ok(css.includes('\n.home-over-note {'), '要有 .home-over-note 规则');
+  assert.match(note.slice(0, note.indexOf('}')), /color:\s*var\(--over-text\)/);
+});
+
+// 从 tests/meter-gradient.test.js 搬来（Task 2 清单：账单收入颜色）
+test('CSS：账单列表的收入金额用 --income', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /\.home-row-amount\.is-income \{[^}]*color:\s*var\(--income\)/);
 });
 
 test('eyeButtonState：标签说「按了会怎样」', () => {
@@ -169,20 +219,6 @@ test('eyeButtonState：标签说「按了会怎样」', () => {
 test('floatText：收入 +RM、支出 U+2212 RM', () => {
   assert.equal(floatText({ kind: 'income', amount_minor: 480000 }), '+RM 4,800.00');
   assert.equal(floatText({ kind: 'expense', amount_minor: 3800 }), '\u2212RM 38.00');
-});
-
-test('CSS/JS：比例线填充固定 100% 宽、只用 transform 滑入，左侧有延伸补缝', async () => {
-  const { readFileSync } = await import('node:fs');
-  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const js = readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8');
-  const fill = css.slice(css.indexOf('\n.home-meter-fill {'), css.indexOf('}', css.indexOf('\n.home-meter-fill {')));
-  assert.match(fill, /width:\s*100%/);
-  assert.match(fill, /position:\s*absolute/);
-  const ext = css.slice(css.indexOf('\n.home-meter-fill::before {'));
-  assert.ok(css.includes('\n.home-meter-fill::before {'), '缺左侧延伸');
-  assert.match(ext.slice(0, ext.indexOf('}')), /right:\s*100%/);
-  assert.ok(!/meterFill\.style\.width/.test(js), '不能再改 width');
-  assert.match(js, /slideX\(/);
 });
 
 test('CSS：收入 / 支出滚轮的格高等于那一行的行高（卡片高度不会因滚动改变）', async () => {
@@ -244,10 +280,16 @@ test('home.js：切换眼睛时停掉金额动画、移除飘字，但不碰眼�
 test('CSS：飘字在标签那一行（眼睛左边），不压在结余数字上', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const blockOf = (src, marker) => { const i = src.indexOf(marker); assert.ok(i >= 0, marker); return src.slice(i, src.indexOf('}', i)); };
   const f = css.slice(css.indexOf('\n.home-card > .home-float {'));
   const body = f.slice(0, f.indexOf('}'));
-  assert.match(body, /top:\s*20px/);   // B 改版：卡片内距 20px，和标签同一行
+  // 改版 C：卡片上内距 22px、标签行高约 18px → 标签中线约 31px；飘字一行 22px（headline），top 20 → 中线 31，跟标签同一行
+  assert.match(blockOf(css, '\n.home-card {'), /padding:\s*22px 24px;/);
+  assert.match(body, /top:\s*20px/);
   assert.match(body, /right:\s*60px/);
+  // 不压到眼睛：眼睛（44 宽）右距＋44 ≤ 飘字右距
+  const eyeRight = Number(blockOf(css, '\n.home-card > .home-eye {').match(/\bright:\s*(\d+)px/)[1]);
+  assert.ok(eyeRight + 44 <= 60, `眼睛右距 ${eyeRight}`);
 });
 
 test('flipEnterable：只有「资料变动」的新列会滑入；显示更多、从背景回来、首次不会', () => {

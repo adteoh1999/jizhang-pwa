@@ -53,30 +53,25 @@
   --login-error: #B4000F;
   --income: #4A6B00;               /* 收入橄榄绿（米白底、晨雾上都 ≥4.5，tests/contrast） */
   --red: rgb(255, 56, 60);          /* systemRed */
-  /* B 深绿卡（首页结余卡、统计摘要卡、欢迎页示意卡）：浅深相同的深绿；卡上字一律用 --card-*（tests/green-card.test.js）。
-     对比度以「卡底＋两层光泽最亮处」计算，调光泽或字色都要先跑测试 */
-  --card-1: #0F4A35;
-  --card-2: #0A3526;
-  --card-3: #062219;
-  --card-sheen-mint: rgba(196, 230, 214, 0.10);   /* 右上角薄荷光泽 */
-  --card-sheen-white: rgba(255, 255, 255, 0.04);  /* 斜向白光泽 */
-  --card-ink: #FFFFFF;
-  --card-ink-2: rgba(255, 255, 255, 0.72);        /* 卡上次要字、眼睛 */
-  --card-ink-dec: rgba(255, 255, 255, 0.72);      /* 金额小数 */
-  --card-track: rgba(255, 255, 255, 0.14);
-  /* v3.7 金色强调色（用户 2026-11-28 选 B 经典金）：面积越小越有印象，只放 5 个小地方（tests/gold-accent.test.js 白名单）。
-     白底上不放金字。深绿卡浅深相同，所以金色 token 浅深也相同。 */
-  --gold: #D9B45A;                                /* 深色底上的金线、金点（深绿卡、深色模式） */
+  /* 改版 C 柠檬卡（首页结余卡、统计摘要卡、欢迎页示意卡，设计 §5.1）：卡片浅深都是柠檬，卡上字一律用 --card-*（tests/green-card.test.js），三块同值。
+     对比度以柠檬渐变最暗的一站 #DFF645 计算（深色字最差的情况），调字色要先跑测试 */
+  --card-ink: #282828;
+  --card-ink-2: rgba(40, 40, 40, 0.72);           /* 卡上次要字、眼睛 */
+  --card-ink-dec: rgba(40, 40, 40, 0.72);         /* 金额小数（审核 R5：原 .55 对比不够） */
+  --card-track: rgba(255, 255, 255, 0.14);        /* 欢迎页示意卡的假比例线轨道（欢迎页改版时拿掉） */
+  /* v3.7 金色：首页已换柠檬卡，剩下统计摘要「结余」、欢迎页示意卡、走势图圆点、分类条开头还在用（统计页、欢迎页改版时拿掉） */
+  --gold: #D9B45A;                                /* 深色底上的金线、金点 */
   --gold-deep: #A98327;                           /* 白底上的金点（对白 3.52 ≥3） */
-  --card-gold: #EACF85;                           /* 深绿卡上的金字（含两层光泽最亮处 4.78 ≥4.5） */
-  --card-gold-edge: rgba(217, 180, 90, 0.6);      /* 卡片 1px 反光边的右下端（= --gold 半透明） */
-  /* 比例线渐变：填充条往左藏、露出尾端 → 尾端是金（深绿卡上的金色亮点）；超支换玫瑰红（跟金色、色盲都分得清）。卡片深浅相同 */
-  --meter-from: #86D2AB; --meter-to: var(--gold);
-  --meter-over-from: #FFC2CF; --meter-over-to: #FF8AA5;
-  --card-line: rgba(255, 255, 255, 0.14);         /* 卡内分隔线 */
-  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 1px rgba(6, 35, 26, 0.2),
-    0 14px 24px -12px rgba(6, 35, 26, 0.45), 0 34px 56px -30px rgba(6, 35, 26, 0.6);
-  --card-glow: rgba(9, 131, 84, 0.16);            /* 卡后一团淡深绿 */
+  --card-gold: #EACF85;                           /* 统计摘要「结余」、欢迎页示意卡标签的金字 */
+  --meter-to: var(--gold);                        /* 欢迎页示意卡假比例线 */
+  --card-line: rgba(255, 255, 255, 0.14);         /* 统计摘要卡格间分隔线 */
+  /* 柠檬卡投影：浅色橄榄色、深色中性黑（设计 §4.2）；上缘一道白亮边 */
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 4px rgba(60, 72, 0, 0.12), 0 30px 50px -28px rgba(70, 84, 0, 0.55);
+  /* 首页卡后面叠的两张（设计 §5.1，照样品 v3）：青、米，都有投影 */
+  --aqua: #BFE8EC;
+  --peek-2: #D5DBBE;
+  --peek-shadow: 0 12px 20px -16px rgba(20, 80, 90, 0.45);
+  --card-glow: rgba(9, 131, 84, 0.16);            /* 欢迎页示意卡后面一团淡深绿 */
   /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
@@ -133,13 +128,12 @@
     --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #0A0A0B; --on-red: #FFFFFF; --red-text: #FF6B6F;
     --income: #C3DD6A; --red: rgb(255, 66, 69);
     --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
-    --card-1: #0F4A35; --card-2: #0A3526; --card-3: #062219;
-    --card-sheen-mint: rgba(196, 230, 214, 0.10); --card-sheen-white: rgba(255, 255, 255, 0.04);
-    --card-ink: #FFFFFF; --card-ink-2: rgba(255, 255, 255, 0.72); --card-ink-dec: rgba(255, 255, 255, 0.72);
+    --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
     --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(255, 255, 255, 0.14);
-    --gold: #D9B45A; --gold-deep: #A98327; --card-gold: #EACF85; --card-gold-edge: rgba(217, 180, 90, 0.6);
-    --meter-from: #86D2AB; --meter-to: var(--gold); --meter-over-from: #FFC2CF; --meter-over-to: #FF8AA5;
-    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(196, 230, 214, 0.1), 0 20px 40px -20px rgba(0, 0, 0, 0.8);
+    --gold: #D9B45A; --gold-deep: #A98327; --card-gold: #EACF85;
+    --meter-to: var(--gold);
+    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
+    --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
     --card-glow: rgba(9, 131, 84, 0.22);
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
@@ -169,13 +163,12 @@
   --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #0A0A0B; --on-red: #FFFFFF; --red-text: #FF6B6F;
   --income: #C3DD6A; --red: rgb(255, 66, 69);
   --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
-  --card-1: #0F4A35; --card-2: #0A3526; --card-3: #062219;
-  --card-sheen-mint: rgba(196, 230, 214, 0.10); --card-sheen-white: rgba(255, 255, 255, 0.04);
-  --card-ink: #FFFFFF; --card-ink-2: rgba(255, 255, 255, 0.72); --card-ink-dec: rgba(255, 255, 255, 0.72);
+  --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
   --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(255, 255, 255, 0.14);
-  --gold: #D9B45A; --gold-deep: #A98327; --card-gold: #EACF85; --card-gold-edge: rgba(217, 180, 90, 0.6);
-  --meter-from: #86D2AB; --meter-to: var(--gold); --meter-over-from: #FFC2CF; --meter-over-to: #FF8AA5;
-  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(196, 230, 214, 0.1), 0 20px 40px -20px rgba(0, 0, 0, 0.8);
+  --gold: #D9B45A; --gold-deep: #A98327; --card-gold: #EACF85;
+  --meter-to: var(--gold);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
+  --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
   --card-glow: rgba(9, 131, 84, 0.22);
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
@@ -1019,10 +1012,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
    - [hig-patterns] 删除不跳确认框，改用「撤销」toast；左滑露出红色「删除」（80pt）。
    - 列表是 inset grouped：12pt 圆角卡片、内缩分隔线、组标题用 footnote 次要色。
    ===================================================================== */
-/* ---------- B 深绿卡（2026-11-27 改版）：首页结余卡、统计摘要卡、欢迎页示意卡共用 ----------
-   每个画面只有一个大面积深绿重点（用户定案）。卡上字一律用 --card-* token（tests/green-card.test.js 反向扫描）。
+/* ---------- 柠檬卡（改版 C §5.1）：首页结余卡、统计摘要卡、欢迎页示意卡共用 ----------
+   卡片浅深都是柠檬；卡上字一律用 --card-* token（tests/green-card.test.js 反向扫描）。
    效能：卡底是静态渐层＋阴影，没有模糊、没有动画、没有细纹。
-   层叠：首页 .screen 自成层叠上下文；卡后光晕是包装层的 ::before（z-index:-1）。包装层自己不能建层叠上下文。 */
+   层叠：首页 .screen 自成层叠上下文；首页卡后面叠的两张是包装层的 ::before／::after（z-index 负值）。包装层自己不能建层叠上下文。 */
 .screen[data-screen="home"] { isolation: isolate; }
 .home-card,
 .stats-summary,
@@ -1031,12 +1024,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   isolation: isolate;
   color: var(--card-ink);
   background:
-    radial-gradient(120% 90% at 100% 0%, var(--card-sheen-mint), transparent 55%),
-    linear-gradient(112deg, transparent 30%, var(--card-sheen-white) 46%, transparent 62%),
-    linear-gradient(150deg, var(--card-1) 0%, var(--card-2) 52%, var(--card-3) 100%);
+    radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%),
+    linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%);
   box-shadow: var(--card-shadow);
 }
-/* 反光边：1px 的框，左上亮 → 右下带一点薄荷；用 mask 挖空中间，垫在内容下面 */
+/* 反光边：1px 的框，左上白 → 透明；用 mask 挖空中间，垫在内容下面 */
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
   .home-card::before,
   .stats-summary::before,
@@ -1048,45 +1040,46 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
     padding: 1px;
     border-radius: inherit;
     pointer-events: none;
-    background: linear-gradient(140deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.06) 40%, rgba(255, 255, 255, 0) 62%, var(--card-gold-edge));   /* v3.7 右下端是金 */
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 40%);
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   }
 }
 
-/* 卡后光晕：一团很淡的深绿，相对卡片定位（卡片高度随机型变），只往下、不往上伸，静态 */
 /* 月份切换器以下整块（v3.8）：换月份时一起滑动；照 .stats-body 撑满，抽屉才撑得到底（审核 I-2） */
 .home-body { display: flex; flex-direction: column; flex: 1 0 auto; }
-.home-card-wrap { position: relative; margin-top: 14px; }
-.home-card-wrap::before {
+/* 首页卡后面叠两张（用户 2026-12-02 真机后改，设计 §5.1、样品 v3）：青露出 20px、左右各缩 22px；米露出 36px、左右各缩 42px；
+   两张都有投影。卡片下方留 42px（露出 36＋6）。位移只能加在伪元素上（包装层不能建层叠上下文） */
+.home-card-wrap { position: relative; margin-top: 14px; margin-bottom: 42px; }
+.home-card-wrap::before,
+.home-card-wrap::after {
   content: "";
   position: absolute;
-  z-index: -1;
   pointer-events: none;
-  top: 30%;
-  height: 100%;
-  left: 0;
-  right: 0;
-  background: radial-gradient(55% 40% at 50% 55%, var(--card-glow), transparent 70%);
+  height: 70px;
+  box-shadow: var(--peek-shadow);
 }
-/* 首页结余卡：信用卡比例；长金额或大字级时由内容撑高（不能设 height / overflow / contain，测试锁） */
+.home-card-wrap::before { z-index: -1; bottom: -20px; left: 22px; right: 22px; border-radius: 0 0 24px 24px; background: var(--aqua); }
+.home-card-wrap::after { z-index: -2; bottom: -36px; left: 42px; right: 42px; border-radius: 0 0 20px 20px; background: var(--peek-2); }
+/* 首页结余卡：最矮是信用卡比例；长金额、大字级时由内容撑高（不能设 height / overflow / contain，测试锁） */
 .home-card {
   aspect-ratio: 1.586;
   display: flex;
   flex-direction: column;
-  padding: 20px 22px;
-  border-radius: 20px;
+  padding: 22px 24px;
+  border-radius: 30px;
 }
 @media (min-width: 600px) {
   .home-card { aspect-ratio: auto; }   /* iPad、桌面：不维持比例，免得卡片太高 */
 }
 .home-card > * { position: relative; }
-/* 眼睛按钮：右上角 44×44 点击区（.home-card > .home-eye 优先级高于 .home-card > *，position 不会被盖掉） */
+/* 眼睛按钮：右上角 44×44 点击区，跟标签同一行（图示中心离卡片右缘 34px，照样品 v3）
+   （.home-card > .home-eye 优先级高于 .home-card > *，position 不会被盖掉） */
 .home-card > .home-eye {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 9px;
+  right: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1095,8 +1088,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   border-radius: 22px;
   color: var(--card-ink-2);   /* 次要控件：比金额轻一级 */
 }
-.home-card > .home-eye:focus-visible { outline-color: var(--card-ink); }   /* 全域焦点框是 --ink（黑），压在深绿上看不见 */
-.home-card-label { padding-right: 36px; font: 500 0.8235rem/1.3 var(--font-family); letter-spacing: 0.04em; color: var(--card-gold); }   /* v3.7 金字 */
+.home-card > .home-eye:focus-visible { outline-color: var(--card-ink); }   /* 全域焦点框是 --ink（深色模式是浅色），压在柠檬上看不见 */
+.home-card-label { padding-right: 36px; font: 600 0.8235rem/1.3 var(--font-family); letter-spacing: 0.04em; color: var(--card-ink-2); }
 .home-balance {
   margin-top: 10px;
   display: flex;
@@ -1111,7 +1104,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .home-balance-sign { font: 600 min(0.8824rem, 15px)/1 var(--font-family); color: var(--card-ink-2); margin-right: -4px; }
 .home-balance-int {
   font: 600 min(calc(1rem * 2.82), 56px)/1 var(--font-family);                     /* ≈48 */
-  letter-spacing: -0.045em;
+  letter-spacing: -0.055em;
   white-space: nowrap;
 }
 .home-balance-dec {
@@ -1123,7 +1116,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .home-balance.is-long .home-balance-dec { font-size: min(calc(1rem * 1.12), 19px); }  /* ≈19 */
 .home-balance.is-xlong .home-balance-int { font-size: min(calc(1rem * 1.82), 31px); } /* ≈31 */
 .home-balance.is-xlong .home-balance-dec { font-size: min(calc(1rem * 1), 17px); }    /* ≈17 */
-/* 窄屏（iPhone SE 320 宽，卡片内容约 244px）：长数字再缩一级。
+/* 窄屏（iPhone SE 320 宽，卡片内容约 240px）：长数字再缩一级。
    必须写在上面同优先级的规则之后（靠文件顺序压过，测试会检查） */
 @media (max-width: 359px) {
   .home-balance-cur,
@@ -1136,19 +1129,23 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   .home-balance.is-xlong .home-balance-dec { font-size: min(calc(1rem * 0.94), 15px); } /* ≈15 */
 }
 
-/* 收入 / 支出：沉到卡片底部；两栏放不下（百万级）时支出换到下一行，所以不画分隔线（换行后会落单） */
-.home-flow {
+/* 底部一排（改版 C 设计 §5.2）：左边收入、支出（标签＋金额各一行；超支时下面多一行红字），右边圆环，沉到卡片底部。
+   放不下（大字级、长金额）时圆环自己换到下一行、仍靠右，收入支出变成整行（以不溢出为准）；窄屏圆环缩到 88px（见下面窄屏） */
+.home-card-foot {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  align-items: flex-end;
+  gap: 12px;
   margin-top: auto;
-  padding-top: 14px;
+  padding-top: 12px;
 }
-.home-flow-item { flex: 1 1 calc(50% - 8px); display: grid; align-content: start; gap: 3px; }
+.home-flow { flex: 1 1 auto; min-width: 0; display: grid; gap: 8px; }
+.home-flow-item { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }   /* 连标签＋金额都放不下：金额换到标签下面 */
 .home-flow-k {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 2.2em;
   font: 400 0.7647rem/1.2 var(--font-family);
   color: var(--card-ink-2);
 }
@@ -1161,7 +1158,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 }
 .home-flow-v.is-small { font-size: 0.8824rem; }
 .home-flow-v .roll { --roll-h: 1.2em; }   /* 滚轮格高＝行高，卡片高度不变 */
-/* 记账飘字：在「本月结余」那一行、眼睛左边，往上飘（不压在结余数字上）；动画结束就移除（.home-card > * 的 position 要压过） */
+/* 超支那行：只有超支且没隐藏才显示（home.js 用 hidden 切）；卡上专用红字，读屏由圆环念、这行 aria-hidden */
+.home-over-note { margin-top: 2px; font: 600 0.7647rem/1.2 var(--font-family); color: var(--over-text); }
+.rg-home { margin-left: auto; }   /* 圆环换到下一行时也靠右 */
+/* 记账飘字：在「本月结余」那一行、眼睛左边，往上飘（不压在结余数字上）；动画结束就移除（.home-card > * 的 position 要压过）。
+   top 20：卡片上内距 22、标签行高约 18 → 标签中线约 31，飘字一行 22 → 中线也是 31；right 60：眼睛右距 12＋44 宽再空 4 */
 .home-card > .home-float {
   position: absolute;
   top: 20px;
@@ -1175,70 +1176,20 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   opacity: 0;
   pointer-events: none;
 }
-/* 窄屏：一般金额（到 RM 999,999.99）也缩一级，收入、支出才能并排；百万以上会上下堆叠（flex-wrap） */
+/* 窄屏：一般金额（到 RM 999,999.99）也缩一级；圆环缩到 88px，收入、支出才放得下（百万以上圆环会换到下一行）。
+   圆环大小是 mountRing 写在行内的 --rg-s（样式表盖不过），这里直接盖 width／height：里面全是百分比，线宽不用动；
+   中间大字跟着缩（一样 min() 只缩不放）：内圈直径 66，最宽的「999%+」18px 会压到圆环，16px 才放得下（Task 7 无头 Chrome 量）。
+   .home-card .rg-home 比 .rg 多一个 class，不靠文件顺序 */
 @media (max-width: 359px) {
   .home-flow-v { font-size: 0.8824rem; }
+  .home-card .rg-home { width: 88px; height: 88px; }
+  .home-card .rg-home .rg-mid b { font-size: min(0.9412rem, 16px); }
 }
 
-/* 比例线：线宽 = 支出占收入的百分比；超过收入 → 满格、换玫瑰红渐变（.is-over，home.js 依 cardView 的 over 加）
-   v3.7：6px 厚、全圆角，上缘一道很淡的亮光（静态 inset 阴影，只画一次；动的只有 transform） */
-.home-meter { display: grid; margin-top: 14px; }
-.home-meter-bar {
-  position: relative;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--card-track);
-  overflow: hidden;
-}
-/* 比例线「滑入」（v2.3）：填充条固定 100% 宽，用 translateX 往左藏（只走合成，圆角不被压扁）。
-   只留右侧圆角（左侧由轨道的圆角裁切）；::before 往左延伸起点色，弹过头时左边不露缝。
-   渐变铺在整条 100% 上，跟着平移 → 露出的是尾端：v3.7 尾端是金（深绿卡上的金色亮点） */
-.home-meter-fill {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  border-radius: 0 3px 3px 0;
-  background: linear-gradient(90deg, var(--meter-from), var(--meter-to));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  transform: translateX(-100%);
-}
-.home-meter-fill::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 100%;
-  width: 100%;
-  background: var(--meter-from);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-.home-meter-bar.is-over .home-meter-fill { background: linear-gradient(90deg, var(--meter-over-from), var(--meter-over-to)); }
-.home-meter-bar.is-over .home-meter-fill::before { background: var(--meter-over-from); }
-/* 比例文字：平常只给读屏（B 改版卡片要干净）；超支时 home.js 加 .is-shown 才显示「支出已超过收入」（用户 2026-11-27） */
-.home-meter-note {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  font: var(--font-caption);
-  color: var(--card-ink-2);
-  font-variant-numeric: tabular-nums;
-}
-.home-meter-note.is-shown {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip-path: none;
-  white-space: normal;
-  margin-top: 7px;
-}
-
-/* 增加对比度 / 降低透明度：拿掉光晕与反光边；卡片本来就是不透明深绿，不用改 */
+/* 增加对比度 / 降低透明度：拿掉反光边与后叠两张（两张一起，不会只剩一张）；卡片本来就是不透明柠檬，不用改 */
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
   .home-card-wrap::before,
+  .home-card-wrap::after,
   .home-card::before,
   .stats-summary::before,
   .wl-card::before,
@@ -1298,9 +1249,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   gap: 8px;
   width: 100%;
   min-height: 50px;
-  margin-top: 18px;
+  margin-top: 0;                /* 跟卡片的距离由 .home-card-wrap 下方 42px 决定（米露 36＋空 6，设计 §5.1） */
   border-radius: 16px;
-  background: var(--btn2-bg);   /* B 改版：次要按钮（这页的深绿重点是卡片），只有「＋」是深绿 */
+  background: var(--btn2-bg);   /* 次要按钮（这页的重点是柠檬卡），「＋」用 --accent-text（深胶囊样式在 Task 14） */
   color: var(--ink);
   box-shadow: 0 0 0 1px var(--btn2-edge), var(--panel-shadow);
   font: var(--font-headline);
@@ -2157,13 +2108,13 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .wl-layer-card { top: 6px; z-index: 3; padding: 0 6px; }
 .wl-layer-tx1 { top: 186px; z-index: 2; padding: 0 2px 0 22px; }
 .wl-layer-tx2 { top: 246px; z-index: 1; padding: 0 30px 0 8px; }
-.wl-card {   /* 底色、字色、反光边：与首页结余卡共用深绿卡规则 */
+.wl-card {   /* 底色、字色、反光边：与首页结余卡共用柠檬卡规则 */
   padding: 20px 22px 18px;
   border-radius: 20px;
   transform: rotate(-4deg);
 }
 .wl-card > * { position: relative; }
-.wl-card-label { font: 400 15px/1.33 var(--font-family); color: var(--card-gold); }   /* v3.7 跟首页卡一样的金字 */
+.wl-card-label { font: 400 15px/1.33 var(--font-family); color: var(--card-gold); }   /* v3.7 金字（首页卡已换柠檬卡、标签改深灰；欢迎页改版时一起换） */
 .wl-amt { margin-top: 4px; display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wl-amt-cur { font: 600 15px/1 var(--font-family); letter-spacing: 0.02em; color: var(--card-ink-2); }
 .wl-amt-int { font: 600 44px/1.05 var(--font-family); letter-spacing: -0.045em; }
@@ -2319,14 +2270,13 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 }
 
 /* 增加对比度（B 改版，审核 M-2／M-3）：放在档案最后，才压得过前面同优先级的基础规则。
-   图示框、白色面板（近白背景上）加实线边；深绿卡在深色背景上加一圈浅边。 */
+   图示框、白色面板（近白背景上）加实线边；柠檬卡加一圈深色边（设计 §4.3 的数值之后统一调）。 */
 @media (prefers-contrast: more) {
   .home-row-icon, .cat-tile-icon, .wl-tx-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .home-add, .trend-card, .inset-group { box-shadow: 0 0 0 1px var(--ink-2); }
   .home-card, .stats-summary, .wl-card { box-shadow: var(--card-shadow), 0 0 0 1px var(--card-ink-2); }
-  /* 渐变条：起点较淡，增加对比度时改纯色（fill 与 ::before 一起改，回弹接缝才不会两色）。
-     v3.7：比例线用较亮的金 --card-gold（对比比 --gold 高）；上缘亮光关掉 */
-  .home-meter-fill, .home-meter-fill::before, .wl-bar i { background: var(--card-gold); box-shadow: none; }
-  .home-meter-bar.is-over .home-meter-fill, .home-meter-bar.is-over .home-meter-fill::before { background: var(--meter-over-to); }
+  /* 渐变条：起点较淡，增加对比度时改纯色（fill 与 ::before 一起改，回弹接缝才不会两色）；上缘亮光关掉。
+     欢迎页假比例线用较亮的金 --card-gold */
+  .wl-bar i { background: var(--card-gold); box-shadow: none; }
   .stats-bar-fill, .stats-bar-fill::before { background: var(--bar-to); box-shadow: none; }
 }

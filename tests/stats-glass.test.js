@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
-// 统计页：摘要卡（B 改版后是深绿卡，见 green-card.test.js）、分类列
+// 统计页：摘要卡（改版 C 是柠檬卡，见 green-card.test.js）、分类列
 const root = new URL('../', import.meta.url);
 const statsJs = readFileSync(new URL('js/ui/stats-view.js', root), 'utf8');
 
@@ -39,6 +39,8 @@ test('summary JS: split RM for the eye, full amount for VoiceOver, is-long from 
   for (const k of ['income', 'expense', 'balance']) {
     assert.match(statsJs, new RegExp(`cell\\('[^']+', ${k}El, ${k}Sr\\)`), `${k} cell wires el + sr`);
   }
+  // 三格顺序：收入｜支出｜结余（从 tests/gold-accent.test.js 搬来，改版 C Task 7）
+  assert.match(statsJs, /cell\('收入', incomeEl, incomeSr\), cell\('支出', expenseEl, expenseSr\), cell\('结余', balanceEl, balanceSr\)\)/);
 });
 
 test('category rows JS: data-icon on the row, bar width shared with slideX, RM split + sr-only（单色化后 data-icon 留着无样式）', () => {
