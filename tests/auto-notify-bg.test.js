@@ -113,6 +113,8 @@ function assertCleanLogs(logs, what) {
 // ======================= 读原始码 =======================
 const AN_SRC_CODE = readFileSync(new URL('../supabase/functions/auto-notify/index.ts', import.meta.url), 'utf8');
 const TB_SRC_CODE = readFileSync(new URL('../supabase/functions/telegram-bot/index.ts', import.meta.url), 'utf8');
+// TNG 付款的新分类名字：跟着 index.ts 的常数 AN_CAT_NAME（§6 Q6 换名字时只改常数）；找不到常数 → 空字串（用到的测试会红）
+const AN_CAT_NAME = AN_SRC_CODE.match(/^const AN_CAT_NAME = '([^']+)';/m)?.[1] ?? '';
 
 test('原始码：AN_AI_USER_MAX、AN_AI_SITE_MAX 跟 telegram-bot 的 TB_AI_USER_MAX、TB_AI_SITE_MAX 数字相同', () => {
   const num = (code, name) => {
@@ -157,6 +159,21 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodies(f, 'svc_auto_ai_reserve').length, 0);
     assert.equal(aiCalls(f).length, 0);
     assert.equal(eventKinds(f).length, 0);
+  });
+
+  test(`${label}：TNG 付款记进新分类（auto_tng，ctx.cats 有它）→ 已记讯息逐字「✅ 已记：〈新分类名〉 RM 26.00（FAKE PERSON） · TNG 自动」＋［改分类］［撤销］；没叫 AI`, async () => {
+    const f = routes();
+    const tx = { ...TX, amount_minor: 2600, category_id: 'auto_tng', note: 'FAKE PERSON' };
+    await go(recJob({ tx, merchant: 'FAKE PERSON', text: 'RM 26.00已成功汇款到 FAKE PERSON。' }), f,
+      { cats: [...CATS, { id: 'auto_tng', kind: 'expense', name: AN_CAT_NAME, sort: 6 }] });
+    assert.deepEqual(sent(f), [{
+      chat_id: TG, text: `✅ 已记：${AN_CAT_NAME} RM 26.00（FAKE PERSON）` + TAIL,
+      link_preview_options: { is_disabled: true }, reply_markup: kbRecorded(TXID),
+    }]);
+    assert.ok(AN_CAT_NAME.length > 0, '找不到 index.ts 的 AN_CAT_NAME 常数');   // 名字本身由 auto-notify.test.js 的原始码测试逐字锁住
+    assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: true }]);
+    assert.equal(bodies(f, 'svc_auto_ai_reserve').length, 0);
+    assert.equal(aiCalls(f).length, 0);
   });
 
   test(`${label}：已记＋关键词 → 「 · 关键词 xxx」再接尾巴；不叫 AI`, async () => {

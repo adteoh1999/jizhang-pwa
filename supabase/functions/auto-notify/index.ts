@@ -16,7 +16,6 @@ import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
 import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts } from '../_shared/tng-parse.ts';
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
-import { botParseKeywords, botApplyKeyword } from '../_shared/bot-keywords.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
 import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
@@ -80,11 +79,17 @@ const AN_BIG_MINOR = 100000;
 const AN_WINDOW_AT = 172800;
 const AN_WINDOW_NO_AT = 30;
 const AN_SRC_RAW_MAX = 40;
-const AN_RPC_MS = 4000;          // svc_auto_*：比 SQL 的 lock_timeout 3 秒长
-const AN_READ_MS = 2000;         // svc_bot_categories／keywords（只读，同 telegram-bot）
+const AN_RPC_MS = 4000;          // svc_auto_*（含 svc_auto_category）：比 SQL 的 lock_timeout 3 秒长
+const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）
 const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
 const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
 const AN_SRC = 'tng';            // 这次只认 TNG
+// TNG 付款（支付、汇款）一律记进这个分类（2026-12-02）：服务器第一次用到时替这个人建（svc_auto_category，
+// 05-auto-category.sql），之后用户在 App 改名、换图示、删掉都照用户的。名字与图示只在第一次建时用。
+// §6 Q6：名字先用用户原本要的；定了别的名字只改 AN_CAT_NAME（测试 tests/auto-notify.test.js 的 CAT_NAME 跟着改）。
+const AN_CAT_ID = 'auto_tng';
+const AN_CAT_NAME = 'TNG 自动记账';
+const AN_CAT_ICON = 'phone';     // App 的 18 个图示名之一（js/ui/icons.js），旧版 App 认得
 // 样本原文拿掉 Postgres 存不了的：NUL、落单的代理字元（成对的表情符号照留）
 const AN_SAMPLE_BAD = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -245,23 +250,19 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
   const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息与 AI 提示）
 
   if (parsed.type === 'pay') {
-    // 分类与关键词一起读。回 null（没连接）→ 当 no_tg；读不到（出错）→ 照记、用后备分类、不套关键词、不叫 AI（U-2）
-    const [catsR, kwsR] = await Promise.allSettled([anCats(s, tg), anKeywords(s, tg)]);
-    if ((catsR.status === 'fulfilled' && catsR.value === null) || (kwsR.status === 'fulfilled' && kwsR.value === null)) {
-      return await anEvent(s, 'no_tg');
-    }
+    // TNG 付款（支付、汇款）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类。
+    // 同时做两件事：拿专用分类（没有就替这个人建，逾时 4 秒）、读分类（bot 讯息用名字、判断有没有连 Telegram，逾时 2 秒）。
+    // 最坏要等 4 秒（以前 2 秒）。专用分类在去重与记账之前就建：重复通知、记账出错、先问后按［不用］都可能留下空分类（无害）。
+    // 读分类回 null（没连接）→ 当 no_tg、不记；读不到（出错）→ 照记（U-2）。
+    // 专用分类不能用（用户删了、不是支出、格式不对、出错、逾时）→ 后备分类（「其他」，没有就第一个支出分类）。
+    const [autoR, catsR] = await Promise.allSettled([anAutoCat(s), anCats(s, tg)]);
+    if (catsR.status === 'fulfilled' && catsR.value === null) return await anEvent(s, 'no_tg');
     if (catsR.status === 'rejected') anLog('categories', anErr(catsR.reason));
-    if (kwsR.status === 'rejected') anLog('keywords', anErr(kwsR.reason));
+    const auto = autoR.status === 'fulfilled' ? autoR.value : null;   // anAutoCat 不会 throw
     const cats = catsR.status === 'fulfilled' && catsR.value ? catsR.value : [];
-    const readOk = catsR.status === 'fulfilled' && kwsR.status === 'fulfilled';
-    const fallback = botFallbackCategory(cats, 'expense');
-    let categoryId = fallback;
-    let keyword: string | null = null;
-    if (readOk && kwsR.status === 'fulfilled' && kwsR.value) {
-      const applied = botApplyKeyword({ kind: 'expense' as const, categoryId: fallback }, { sources: [parsed.merchant], keywords: kwsR.value, cats });
-      categoryId = applied.draft.categoryId;
-      keyword = applied.keyword;
-    }
+    // 读到的分类里还没有它（第一次建、跟读分类同时发生；或读分类失败）→ 补进去，bot 讯息才写得出名字（不然是「未分类」）
+    if (auto && !cats.some((c) => c.id === auto.id)) cats.push(auto);
+    const categoryId = auto ? auto.id : botFallbackCategory(cats, 'expense');
     const merchant = tngSafeNote(parsed.merchant);
     const out = await anRecord(s, {
       p_user: who.user, p_telegram_id: tg, p_src: AN_SRC, p_hash: hash, p_window_sec: window,
@@ -272,10 +273,8 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
     if (out.status === 'gone') return await anGone(s, out.why);
     const ctx = anCtxOf(s, tg, cats, today);
     if (out.status === 'recorded') {
-      const job: Extract<AnJob, { kind: 'recorded' }> = { kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant, text: norm };
-      if (keyword !== null) job.keyword = keyword;
-      else if (who.ai_ok && readOk) job.aiFrom = categoryId;   // 先用后备分类记好，背景 AI 猜出别的再改
-      anHandOff(s, job, ctx);
+      // 不带 keyword、aiFrom（背景的 AI 猜分类分支留着，但同步段不再送这种工作）
+      anHandOff(s, { kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant, text: norm }, ctx);
     } else {
       anHandOff(s, { kind: 'asked', user: who.user, tg, eventId: out.eventId, reason: out.reason, pending: out.pending, similar: out.similar, who: merchant }, ctx);
     }
@@ -326,8 +325,9 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
       anLog('categories', anErr(e));   // 读不到分类 → 不叫 AI，改发提醒（U-2）
     }
     if (cats) {
+      // 交给 AI 的分类清单先拿掉 TNG 专用分类：AI 看不到、也选不到（不然收钱句 AI 说收入却选这个支出分类 → 判不合格 → 只发提醒）
       anHandOff(s, { kind: 'ai_unknown', user: who.user, tg, text: norm, rmMinor: parsed.rmMinor, hash, window, occurredOn: day },
-        anCtxOf(s, tg, cats, today));
+        anCtxOf(s, tg, cats.filter((c) => c.id !== AN_CAT_ID), today));
       return;
     }
   }
@@ -417,9 +417,25 @@ async function anCats(s: AnState, tg: number): Promise<BotCat[] | null> {
   return server === null ? null : botMergeCategories(server);
 }
 
-async function anKeywords(s: AnState, tg: number): Promise<ReturnType<typeof botParseKeywords> | null> {
-  const server = await s.call('svc_bot_keywords', { p_telegram_id: tg }, AN_READ_MS);
-  return server === null ? null : botParseKeywords(server);
+// TNG 专用分类（svc_auto_category：没有就替这个人建、已经有就照实回传；逾时 4 秒）。永不 throw，回能用的 BotCat 或 null：
+// 能用＝是物件、id 对、是支出、deleted 是 false、名字 1–30 字（不是全空白）、sort 是整数。
+// 用户删掉了（deleted true）→ null、不记日志（正常情况）；收支不是支出、其他格式不对 → null、日志「回传格式不对」；
+// 出错、逾时 → null、日志只记 rpc 固定文字（不写 'error' event：照记「其他」就好）
+async function anAutoCat(s: AnState): Promise<BotCat | null> {
+  try {
+    const r = await s.call('svc_auto_category', { p_user: s.who.user, p_id: AN_CAT_ID, p_name: AN_CAT_NAME, p_icon: AN_CAT_ICON });
+    const o = (r && typeof r === 'object' && !Array.isArray(r) ? r : {}) as Record<string, unknown>;
+    if (o.id === AN_CAT_ID && o.deleted === true) return null;
+    const name = o.name;
+    if (o.id !== AN_CAT_ID || o.kind !== 'expense' || o.deleted !== false || typeof name !== 'string' || name.trim() === ''
+        || [...name].length > 30 || !Number.isSafeInteger(o.sort)) {
+      throw new Error('rpc svc_auto_category 失败：回传格式不对');
+    }
+    return { id: AN_CAT_ID, kind: 'expense', name, sort: o.sort as number };
+  } catch (e) {
+    anLog('auto_category', anErr(e));
+    return null;
+  }
 }
 
 // 记一笔 event（不存原文）；写不进去只记日志
@@ -575,6 +591,7 @@ async function anBgRecorded(job: Extract<AnJob, { kind: 'recorded' }>, ctx: AnCt
   let tx = job.tx;
   if (job.aiFrom !== undefined) {
     // 用途①：先用后备分类记好了，AI 猜出别的支出分类再改（改不成就照原分类发）
+    // （2026-12-02 起同步段不再送 aiFrom：TNG 付款一律记专用分类。这段先留着，背景测试照旧有效）
     const to = await anGuessCategory(ctx, job.text, job.aiFrom);
     if (to !== null) {
       try {
