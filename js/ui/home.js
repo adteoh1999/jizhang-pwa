@@ -22,6 +22,7 @@ import { summarizeMonth, groupByDate, spendMeter } from '../stats.js';
 import { formatRM } from '../money.js';
 import { todayLocal, monthOf, shiftMonth, formatDayHeader } from '../dates.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
+import { meterText } from './ring.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const ACTION_W = 80;         // 「删除」按钮宽度
@@ -203,12 +204,8 @@ export function eyeButtonState(hidden) {
   return hidden ? { label: '显示金额', icon: 'eye-off' } : { label: '隐藏金额', icon: 'eye' };
 }
 
-/** 比例线文案（输入 spendMeter 的结果）。word：「本月」或「11 月」（v3.8：读屏在别的月份不再念「本月」）。 */
-export function meterText(m, word = '本月') {
-  if (m.state === 'none') return `${word}还没有收入`;
-  if (m.state === 'over') return '支出已超过收入';
-  return `已花掉收入的 ${m.pct}%`;
-}
+// 比例线文案 meterText 搬到 ring.js（圆环也用；home.js 会 import ring.js，放这里会互相 import），这里转出，旧的 import 照样能用。
+export { meterText } from './ring.js';
 
 /** 抽屉标题右侧：这个月的记录数。 */
 export function countText(n) {

@@ -59,6 +59,7 @@ const ASSETS = [
   './js/ui/login.js',
   './js/ui/motion.js',
   './js/ui/nav.js',
+  './js/ui/ring.js',
   './js/ui/settings.js',
   './js/ui/sheet.js',
   './js/ui/stats-view.js',
