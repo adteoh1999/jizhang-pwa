@@ -2,28 +2,9 @@
 // 这里测账单小卡（白面板 --drawer）上的字，以及第二张小卡整组半透明（opacity）叠在背景上的情况。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { css, light, attrDark } from './helpers/css-tokens.js';
+import { css } from './helpers/css-tokens.js';
+import { color, over, ratio } from './helpers/contrast.js';
 
-const tokens = { light, dark: { ...light, ...attrDark } };
-function resolve(theme, name, depth = 0) {
-  const v = tokens[theme][name];
-  assert.ok(v !== undefined && depth < 10, `token ${name} (${theme})`);
-  const m = v.match(/^var\((--[\w-]+)\)$/);
-  return m ? resolve(theme, m[1], depth + 1) : v;
-}
-function parse(v) {
-  let m = v.match(/^#([0-9a-f]{6})$/i);
-  if (m) return { rgb: [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)), a: 1 };
-  m = v.match(/^rgba?\(([^)]+)\)$/);
-  assert.ok(m, `unparseable colour ${v}`);
-  const p = m[1].split(',').map((x) => parseFloat(x));
-  return { rgb: p.slice(0, 3), a: p.length > 3 ? p[3] : 1 };
-}
-const color = (theme, name) => parse(resolve(theme, name));
-const over = (bg, rgb, a) => bg.map((c, i) => rgb[i] * a + c * (1 - a));
-const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-const ratio = (x, y) => { const [a, b] = [lum(x), lum(y)]; return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
 const layer = (theme, bg, name) => { const c = color(theme, name); return over(bg, c.rgb, c.a); };
 
 // 第二张小卡整组半透明（.wl-layer-tx2 .wl-tx 的 opacity）

@@ -1,18 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { light, attrDark } from './helpers/css-tokens.js';
+import { color, contrast, stackBg } from './helpers/contrast.js';
 
 // 不透明底：[前景 token, 背景 token, 最低值]
 const PAIRS = [
   ['--ink-2', '--drawer', 4.5], ['--income', '--drawer', 4.5],
-['--btn-fg', '--btn-bg', 4.5]   /* 2026-11-27 用户同意：白字压 #098354＝4.79，门槛 7→4.5（WCAG AA） */, ['--red-text', '--drawer', 4.5],
+['--btn-fg', '--btn-bg', 4.5]   /* 2026-11-27 用户同意门槛 7→4.5（WCAG AA）；改版 C：浅色米白字压 #282828、深色深字压柠檬 */, ['--red-text', '--drawer', 4.5],
   // 直接压在整页晨雾上的次要字（统计页、设置页）：渐变的四个色都要过
   ['--ink-2', '--sky-top', 4.5], ['--ink-2', '--sky-mid', 4.5],
   ['--ink-2', '--sky-low', 4.5], ['--ink-2', '--sky-bottom', 4.5],
+  // 改版 C（Task 4）：收入字（设计 §4.2 量过 浅 5.51–5.95、深 11.32）压在晨雾上，同样四个色都要过
+  ['--income', '--sky-top', 4.5], ['--income', '--sky-mid', 4.5],
+  ['--income', '--sky-low', 4.5], ['--income', '--sky-bottom', 4.5],
   // 登录页（2d）错误字直接压在晨雾上
   ['--login-error', '--sky-top', 4.5], ['--login-error', '--sky-mid', 4.5],
   ['--login-error', '--sky-low', 4.5], ['--login-error', '--sky-bottom', 4.5],
-  // B 改版（2026-11-27）中性元件：「储存」深绿字、单色分类图示、统计条尾端色（非文字 ≥3）
+  // B 改版（2026-11-27）中性元件：「储存」字（改版 C：浅 #282828、深柠檬）、单色分类图示、统计条尾端色（非文字 ≥3）
   ['--accent-text', '--drawer', 4.5], ['--icon-ink', '--drawer', 3], ['--bar-to', '--drawer', 3],
   // v3.7 金色强调色：走势图圆点（滑杆标记，压在白／深抽屉上，非文字 ≥3）
   ['--chart-dot', '--drawer', 3],
@@ -32,39 +35,6 @@ const STACKS = GREY_PILL
     ['--ink', [sky, '--field'], 4.5], ['--ink-2', [sky, '--field'], 4.5],
     ['--ink-2', [sky, '--card-glow'], 4.5],
   ]));
-
-const tokens = { light, dark: { ...light, ...attrDark } };
-
-function resolve(theme, name, depth = 0) {
-  const v = tokens[theme][name];
-  assert.ok(v !== undefined && depth < 10, `token ${name} (${theme})`);
-  const m = v.match(/^var\((--[\w-]+)\)$/);
-  return m ? resolve(theme, m[1], depth + 1) : v;
-}
-function parse(v) {
-  let m = v.match(/^#([0-9a-f]{6})$/i);
-  if (m) return { rgb: [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)), a: 1 };
-  m = v.match(/^rgba?\(([^)]+)\)$/);
-  assert.ok(m, `unparseable colour ${v}`);
-  const p = m[1].split(',').map((x) => parseFloat(x));
-  const a = p.length > 3 ? p[3] : 1;
-  assert.ok(a >= 0 && a <= 1 && !/%/.test(m[1]), `alpha out of range in ${v}`);
-  return { rgb: p.slice(0, 3), a };
-}
-const color = (theme, name) => parse(resolve(theme, name));
-const over = (bg, rgb, a) => bg.map((c, i) => rgb[i] * a + c * (1 - a)); // 半透明叠到底上
-const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-function contrast(fg, bg) {
-  const rgb = over(bg, fg.rgb, fg.a);
-  const [a, b] = [lum(rgb), lum(bg)];
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-}
-function stackBg(theme, [base, ...layers]) {
-  const b = color(theme, base);
-  assert.equal(b.a, 1, `${base} must be opaque`);
-  return layers.reduce((bg, n) => { const c = color(theme, n); return over(bg, c.rgb, c.a); }, b.rgb);
-}
 
 for (const theme of ['light', 'dark']) {
   for (const [fg, bg, min] of PAIRS) {

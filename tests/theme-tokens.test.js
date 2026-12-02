@@ -64,26 +64,30 @@ test('nav bar material and the opaque fallbacks equal sky-top', () => {
   assert.deepEqual(fallbacks, [light['--sky-top'], attrDark['--sky-top'], attrDark['--sky-top']]);
 });
 
+// 改版 C 新五色（设计 §4.2，数值以 docs/redesign-c/full/cfull.css 为准）：[token, 浅色, 深色]
+// 状态栏＝sky-top（浅 #F1F3E6、深 #121310）；深色两块相同由第一条测试负责
+const SPEC_COLORS = [
+  ['--sky-top', '#F1F3E6', '#121310'],
+  ['--sky-mid', '#F1F3E6', '#121310'],
+  ['--sky-low', '#EFF1E3', '#131411'],
+  ['--sky-bottom', '#ECEFDF', '#141512'],
+  ['--ink', '#282828', '#F1F3E6'],
+  ['--ink-2', 'rgba(40, 40, 40, 0.72)', 'rgba(241, 243, 230, 0.72)'],
+  ['--ink-3', 'rgba(40, 40, 40, 0.4)', 'rgba(241, 243, 230, 0.4)'],
+  ['--drawer', '#FAFBF5', '#1B1C18'],
+  ['--btn-bg', '#282828', '#E7FE54'],
+  ['--btn-fg', '#FAFBF5', '#282828'],
+  ['--accent-text', '#282828', '#E7FE54'],
+  ['--income', '#4A6B00', '#C3DD6A'],
+  ['--hairline', 'rgba(40, 40, 40, 0.08)', 'rgba(241, 243, 230, 0.08)'],
+  ['--separator', 'rgba(40, 40, 40, 0.12)', 'rgba(241, 243, 230, 0.12)'],
+  ['--toast-bg', '#282828', '#F1F3E6'],
+  ['--bar-material', 'rgba(241, 243, 230, 0.94)', 'rgba(18, 19, 16, 0.94)'],
+  ['--dim', 'rgba(28, 30, 18, 0.26)', 'rgba(0, 0, 0, 0.5)'],
+];
+
 test('spec colors are used verbatim', () => {
-  assert.equal(light['--sky-top'], '#F9F9F7');
-  assert.equal(light['--sky-mid'], '#F8F9F7');
-  assert.equal(light['--sky-low'], '#F4F6F3');
-  assert.equal(light['--sky-bottom'], '#F1F4F1');
-  assert.equal(attrDark['--sky-top'], '#0D1412');
-  assert.equal(attrDark['--sky-mid'], '#0E1412');
-  assert.equal(attrDark['--sky-low'], '#0F1513');
-  assert.equal(attrDark['--sky-bottom'], '#0F1614');
-  assert.equal(light['--ink'], '#0A0A0B');
-  assert.equal(attrDark['--ink'], '#F2F5F3');
-  assert.equal(light['--drawer'], '#FFFFFF');
-  assert.equal(attrDark['--drawer'], '#171C1A');
-  assert.equal(light['--income'], '#1663C7');
-  assert.equal(attrDark['--income'], '#6AAEFF');
-  assert.equal(light['--ink-2'], 'rgba(10, 12, 18, 0.65)');
-  assert.equal(attrDark['--ink-2'], 'rgba(232, 242, 236, 0.66)');
-  // 2026-11-27 三色：主按钮深绿、白字（用户指定 #098354）
-  assert.equal(light['--btn-bg'], '#098354');
-  assert.equal(attrDark['--btn-bg'], '#098354');
+  assert.deepEqual(SPEC_COLORS.map(([n]) => [n, light[n], attrDark[n]]), SPEC_COLORS);
 });
 
 test('old names are kept as aliases of the new tokens', () => {
@@ -294,7 +298,64 @@ test('导航图示：线条／实心只切 opacity；没有 CSS stroke-width 盖
   assert.match(rm, /\.tab-ic-solid/);
 });
 
-test('增加对比度／降低透明度：导航岛改不透明 #0E2A20（三个后备选择器都有）', () => {
-  const hits = [...css.matchAll(/--tab-island:\s*#0E2A20;/g)];
-  assert.equal(hits.length, 3);
+// ---- 改版 C：浅深规则（设计 §4.1、§4.3） ----
+// 顶层区块（规则或 @media）：start..end 含选择器，body 是大括号里面
+function topLevelBlocks(src) {
+  const out = [];
+  let depth = 0, from = 0, open = -1;
+  for (let k = 0; k < src.length; k++) {
+    const ch = src[k];
+    if (ch === '{') { if (depth++ === 0) open = k; }
+    else if (ch === '}') {
+      if (--depth === 0) { out.push({ start: from, end: k + 1, prelude: src.slice(from, open).trim(), body: src.slice(open + 1, k) }); from = k + 1; }
+    } else if (ch === ';' && depth === 0) from = k + 1;
+  }
+  return out;
+}
+const ROOT_SEL = /^:root(:not\(\[data-theme="light"\]\)|\[data-theme="dark"\])?$/;
+const onlyDecls = (body) => body.split(';').map((d) => d.trim()).filter(Boolean).every((d) => /^(--[\w-]+|color-scheme)\s*:/.test(d));
+// @media 里只有 :root 系列选择器、只宣告 token（没有元件规则）→ 回传 [{ sel, vals }]；不是就回 null
+function rootTokenRules(body) {
+  const rules = [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  if (!rules.length || body.replace(/[^{}]+\{[^{}]*\}/g, '').trim()) return null;
+  const out = rules.map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  return out.every((r) => ROOT_SEL.test(r.sel) && onlyDecls(r.body)) ? out.map((r) => ({ sel: r.sel, vals: namesAndValues(r.body) })) : null;
+}
+// 增加对比度／降低透明度的后备区：顶层 @media（prefers-contrast／prefers-reduced-transparency），里面只换 :root 的 token
+const fallbackBlocks = () => topLevelBlocks(css)
+  .filter((b) => /^@media\b/.test(b.prelude) && /prefers-contrast|prefers-reduced-transparency/.test(b.prelude) && rootTokenRules(b.body));
+
+test('增加对比度／降低透明度：四个材质改不透明', () => {
+  // 设计 §4.3：导航岛、子页导航条（＝sky-top，状态栏规则）、对话框、底部选单；--glass 用 --drawer 的不透明值（主控裁定）
+  const NAMES = ['--glass', '--tab-island', '--bar-material', '--alert-material', '--sheet-material'];
+  const LIGHT = { '--glass': '#FAFBF5', '--tab-island': '#FAFBF5', '--bar-material': '#F1F3E6', '--alert-material': '#FAFBF5', '--sheet-material': '#FAFBF5' };
+  const DARK = { '--glass': '#1B1C18', '--tab-island': '#22231F', '--bar-material': '#121310', '--alert-material': '#262722', '--sheet-material': '#262722' };
+  const blocks = fallbackBlocks();
+  const got = blocks.flatMap((b) => rootTokenRules(b.body).map(({ sel, vals }) => [
+    /prefers-color-scheme:\s*dark/.test(b.prelude) ? '系统深色' : '不分深浅', sel,
+    Object.fromEntries(NAMES.map((n) => [n, vals[n]])),
+  ]));
+  assert.deepEqual(got, [
+    ['不分深浅', ':root', LIGHT],
+    ['不分深浅', ':root[data-theme="dark"]', DARK],
+    ['系统深色', ':root:not([data-theme="light"])', DARK],
+  ]);
+  // 只换底色：不写 backdrop-filter（写 none 也会被「模糊刚好 4 处」那条算进去）
+  for (const b of blocks) assert.ok(!/backdrop-filter/.test(b.body), b.prelude);
+});
+
+test('深色规则只在 token 区与后备区', () => {
+  // 设计 §4.1：浅深不同一律走 token。Telegram 用 data-theme 决定深浅，元件规则写进 @media dark 会在 Telegram 主题跟系统不同时用错颜色
+  const blocks = topLevelBlocks(css);
+  const i = blocks.findIndex((b) => b.prelude === ':root');
+  assert.ok(i >= 0, '找不到浅色 token 区 :root');
+  // token 区＝浅色 :root、@media (prefers-color-scheme: dark)、:root[data-theme="dark"] 三块相连，都只宣告 token
+  assert.deepEqual(blocks.slice(i, i + 3).map((b) => b.prelude), [':root', '@media (prefers-color-scheme: dark)', ':root[data-theme="dark"]']);
+  assert.ok(onlyDecls(blocks[i].body) && onlyDecls(blocks[i + 2].body) && rootTokenRules(blocks[i + 1].body), 'token 区只能宣告 token');
+  const allowed = [[blocks[i].start, blocks[i + 2].end], ...fallbackBlocks().map((b) => [b.start, b.end])];
+  const hits = [...css.matchAll(/prefers-color-scheme:\s*dark|\[data-theme=["']?dark["']?\]/g)];
+  assert.ok(hits.length >= 2, '至少 token 区那两处');
+  const outside = hits.filter((m) => !allowed.some(([s, e]) => m.index >= s && m.index < e))
+    .map((m) => css.slice(Math.max(0, m.index - 40), m.index + 60).replace(/\s+/g, ' '));
+  assert.deepEqual(outside, []);
 });

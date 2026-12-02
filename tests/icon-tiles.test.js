@@ -19,8 +19,8 @@ test('图示 token：--icon-ink、--icon-line、--seg-thumb、--bar-from／--bar
   for (const t of [light, mediaDark, attrDark]) {
     for (const n of ['--icon-ink', '--icon-line', '--seg-thumb', '--seg-shadow', '--bar-from', '--bar-to', '--accent-text', '--btn2-bg', '--btn2-edge']) assert.ok(t[n], `missing ${n}`);
   }
-  assert.equal(light['--accent-text'], '#098354');
-  assert.equal(attrDark['--accent-text'], '#4FC08D');
+  assert.equal(light['--accent-text'], '#282828');   // 改版 C 新五色（设计 §4.2）
+  assert.equal(attrDark['--accent-text'], '#E7FE54');
   assert.equal(light['--icon-ink'], '#2F3431');
 });
 

@@ -29,29 +29,29 @@
 :root {
   color-scheme: light;
 
-  /* 整页渐变（B 改版）：几乎全白，往下只带一点点灰绿（0% / 30% / 65% / 100%） */
-  --sky-top: #F9F9F7;
-  --sky-mid: #F8F9F7;
-  --sky-low: #F4F6F3;
-  --sky-bottom: #F1F4F1;
-  --ink: #0A0A0B;
-  --ink-2: rgba(10, 12, 18, 0.65);
-  --ink-3: rgba(10, 12, 18, 0.32);
+  /* 整页渐变（改版 C 新五色，设计 §4.2）：米白，往下带一点点橄榄（0% / 30% / 65% / 100%）；状态栏＝sky-top */
+  --sky-top: #F1F3E6;
+  --sky-mid: #F1F3E6;
+  --sky-low: #EFF1E3;
+  --sky-bottom: #ECEFDF;
+  --ink: #282828;
+  --ink-2: rgba(40, 40, 40, 0.72);
+  --ink-3: rgba(40, 40, 40, 0.4);
   --glass: rgba(255, 255, 255, 0.52);
   --glass-edge: rgba(20, 60, 45, 0.12);   /* 近白底上要用淡灰绿边，白边会消失 */
   --glass-shade: rgba(20, 60, 45, 0.10);
-  --drawer: #FFFFFF;
-  --hairline: rgba(10, 12, 18, 0.08);
-  --btn-bg: #098354;               /* 深绿：主按钮、选中分页、选中块（白字 4.79:1） */
-  --btn-fg: #FFFFFF;
-  --toast-bg: #0A0A0B;             /* 提示条、走势图数字泡泡：维持黑底（不是按钮，不用绿） */
+  --drawer: #FAFBF5;
+  --hairline: rgba(40, 40, 40, 0.08);
+  --btn-bg: #282828;               /* 主按钮：浅色深底米白字、深色柠檬底深字 */
+  --btn-fg: #FAFBF5;
+  --toast-bg: #282828;             /* 提示条、走势图数字泡泡：深色胶囊（深色模式浅底） */
   --toast-fg: #FFFFFF;
   --on-red: #FFFFFF;                /* 红底上的字（滑动删除等），各主题都是白 */
   --red-text: #D70015;              /* 红字专用（底色为抽屉 / ink-tint 时 ≥4.5:1） */
   /* 登录页（2d）：输入框底、错误字（直接压在晨雾上，--red-text 只有 4.07，另设较深的红） */
   --field: rgba(255, 255, 255, 0.72);
   --login-error: #B4000F;
-  --income: #1663C7;               /* 收入蓝（不跟深绿撞色；白底 5.47:1） */
+  --income: #4A6B00;               /* 收入橄榄绿（米白底、晨雾上都 ≥4.5，tests/contrast） */
   --red: rgb(255, 56, 60);          /* systemRed */
   /* B 深绿卡（首页结余卡、统计摘要卡、欢迎页示意卡）：浅深相同的深绿；卡上字一律用 --card-*（tests/green-card.test.js）。
      对比度以「卡底＋两层光泽最亮处」计算，调光泽或字色都要先跑测试 */
@@ -91,7 +91,7 @@
   --seg-shadow: 0 1px 2px rgba(10, 12, 18, 0.08), 0 3px 10px rgba(10, 12, 18, 0.08);
   --btn2-bg: #FFFFFF;
   --btn2-edge: rgba(10, 12, 18, 0.08);
-  --accent-text: #098354;
+  --accent-text: #282828;
   /* T1 墨绿小岛导航栏（浅深同一个岛）：未选字 .66 是为了压在「白抽屉＋岛」上仍 ≥4.5（用户 2026-11-27 要求） */
   --tab-island: rgba(9, 34, 25, 0.84);
   --tab-pill: #C4E6D6;
@@ -103,12 +103,12 @@
   --ink-tint: rgba(10, 12, 18, 0.08);
   --ink-sel: rgba(10, 12, 18, 0.16);
   --press-bg: #F1F1F3;
-  --separator: rgba(10, 12, 18, 0.14);
-  --bar-material: rgba(249, 249, 247, 0.94);   /* ≈ sky-top：子页面导航条与状态栏同色 */
+  --separator: rgba(40, 40, 40, 0.12);
+  --bar-material: rgba(241, 243, 230, 0.94);   /* ≈ sky-top：子页面导航条与状态栏同色 */
   --alert-material: rgba(242, 242, 242, 0.86);
   --sheet-material: rgba(242, 242, 242, 0.86);
   --sheet-cancel-bg: #FFFFFF;
-  --dim: rgba(0, 0, 0, 0.2);
+  --dim: rgba(28, 30, 18, 0.26);
   --seg-track: rgba(118, 118, 128, 0.12);
   --grabber: rgba(60, 60, 67, 0.3);
 
@@ -123,12 +123,12 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --sky-top: #0D1412; --sky-mid: #0E1412; --sky-low: #0F1513; --sky-bottom: #0F1614;
-    --ink: #F2F5F3; --ink-2: rgba(232, 242, 236, 0.66); --ink-3: rgba(232, 242, 236, 0.34);
+    --sky-top: #121310; --sky-mid: #121310; --sky-low: #131411; --sky-bottom: #141512;
+    --ink: #F1F3E6; --ink-2: rgba(241, 243, 230, 0.72); --ink-3: rgba(241, 243, 230, 0.4);
     --glass: rgba(255, 255, 255, 0.07); --glass-edge: rgba(255, 255, 255, 0.16); --glass-shade: rgba(0, 0, 0, 0.35);
-    --drawer: #171C1A; --hairline: rgba(255, 255, 255, 0.08);
-    --btn-bg: #098354; --btn-fg: #FFFFFF; --toast-bg: #F2F5F3; --toast-fg: #0A0A0B; --on-red: #FFFFFF; --red-text: #FF6B6F;
-    --income: #6AAEFF; --red: rgb(255, 66, 69);
+    --drawer: #1B1C18; --hairline: rgba(241, 243, 230, 0.08);
+    --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #0A0A0B; --on-red: #FFFFFF; --red-text: #FF6B6F;
+    --income: #C3DD6A; --red: rgb(255, 66, 69);
     --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
     --card-1: #0F4A35; --card-2: #0A3526; --card-3: #062219;
     --card-sheen-mint: rgba(196, 230, 214, 0.10); --card-sheen-white: rgba(255, 255, 255, 0.04);
@@ -142,27 +142,27 @@
     --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4; --chart-dot: var(--gold);
     --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12);
     --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #4FC08D;
+    --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #E7FE54;
     --tab-island: rgba(16, 44, 34, 0.86); --tab-pill: #C4E6D6; --tab-on: #062219; --tab-off: rgba(232, 242, 236, 0.66);
     --tab-shadow: inset 0 0 0 1px rgba(196, 230, 214, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 18px 36px -14px rgba(0, 0, 0, 0.8);
     --fill: rgba(120, 120, 128, 0.36);
     --ink-tint: rgba(242, 245, 243, 0.10); --ink-sel: rgba(242, 245, 243, 0.20);
-    --press-bg: #222926; --separator: rgba(255, 255, 255, 0.16);
-    --bar-material: rgba(13, 20, 18, 0.94);
+    --press-bg: #222926; --separator: rgba(241, 243, 230, 0.12);
+    --bar-material: rgba(18, 19, 16, 0.94);
     --alert-material: rgba(44, 44, 46, 0.86); --sheet-material: rgba(44, 44, 46, 0.86);
-    --sheet-cancel-bg: #2C2C2E; --dim: rgba(0, 0, 0, 0.48);
+    --sheet-cancel-bg: #2C2C2E; --dim: rgba(0, 0, 0, 0.5);
     --seg-track: rgba(118, 118, 128, 0.24);
     --grabber: rgba(235, 235, 245, 0.3);
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --sky-top: #0D1412; --sky-mid: #0E1412; --sky-low: #0F1513; --sky-bottom: #0F1614;
-  --ink: #F2F5F3; --ink-2: rgba(232, 242, 236, 0.66); --ink-3: rgba(232, 242, 236, 0.34);
+  --sky-top: #121310; --sky-mid: #121310; --sky-low: #131411; --sky-bottom: #141512;
+  --ink: #F1F3E6; --ink-2: rgba(241, 243, 230, 0.72); --ink-3: rgba(241, 243, 230, 0.4);
   --glass: rgba(255, 255, 255, 0.07); --glass-edge: rgba(255, 255, 255, 0.16); --glass-shade: rgba(0, 0, 0, 0.35);
-  --drawer: #171C1A; --hairline: rgba(255, 255, 255, 0.08);
-  --btn-bg: #098354; --btn-fg: #FFFFFF; --toast-bg: #F2F5F3; --toast-fg: #0A0A0B; --on-red: #FFFFFF; --red-text: #FF6B6F;
-  --income: #6AAEFF; --red: rgb(255, 66, 69);
+  --drawer: #1B1C18; --hairline: rgba(241, 243, 230, 0.08);
+  --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #0A0A0B; --on-red: #FFFFFF; --red-text: #FF6B6F;
+  --income: #C3DD6A; --red: rgb(255, 66, 69);
   --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
   --card-1: #0F4A35; --card-2: #0A3526; --card-3: #062219;
   --card-sheen-mint: rgba(196, 230, 214, 0.10); --card-sheen-white: rgba(255, 255, 255, 0.04);
@@ -176,15 +176,15 @@
   --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4; --chart-dot: var(--gold);
   --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12);
   --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #4FC08D;
+  --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #E7FE54;
   --tab-island: rgba(16, 44, 34, 0.86); --tab-pill: #C4E6D6; --tab-on: #062219; --tab-off: rgba(232, 242, 236, 0.66);
   --tab-shadow: inset 0 0 0 1px rgba(196, 230, 214, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 18px 36px -14px rgba(0, 0, 0, 0.8);
   --fill: rgba(120, 120, 128, 0.36);
   --ink-tint: rgba(242, 245, 243, 0.10); --ink-sel: rgba(242, 245, 243, 0.20);
-  --press-bg: #222926; --separator: rgba(255, 255, 255, 0.16);
-  --bar-material: rgba(13, 20, 18, 0.94);
+  --press-bg: #222926; --separator: rgba(241, 243, 230, 0.12);
+  --bar-material: rgba(18, 19, 16, 0.94);
   --alert-material: rgba(44, 44, 46, 0.86); --sheet-material: rgba(44, 44, 46, 0.86);
-  --sheet-cancel-bg: #2C2C2E; --dim: rgba(0, 0, 0, 0.48);
+  --sheet-cancel-bg: #2C2C2E; --dim: rgba(0, 0, 0, 0.5);
   --seg-track: rgba(118, 118, 128, 0.24);
   --grabber: rgba(235, 235, 245, 0.3);
 }
@@ -302,11 +302,11 @@ button:disabled { cursor: default; }
 }
 /* 增加对比度 / 降低透明度：各种材质改不透明（结余卡的光球与玻璃在 §15 另外处理） */
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
-  :root { --glass: #FFFFFF; --tab-island: #0E2A20; --bar-material: #F9F9F7; --alert-material: #F7F7F7; --sheet-material: #F7F7F7; }
-  :root[data-theme="dark"] { --glass: #171C1A; --tab-island: #0E2A20; --bar-material: #0D1412; --alert-material: #171C1A; --sheet-material: #171C1A; }
+  :root { --glass: #FAFBF5; --tab-island: #FAFBF5; --bar-material: #F1F3E6; --alert-material: #FAFBF5; --sheet-material: #FAFBF5; }
+  :root[data-theme="dark"] { --glass: #1B1C18; --tab-island: #22231F; --bar-material: #121310; --alert-material: #262722; --sheet-material: #262722; }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark), (prefers-reduced-transparency: reduce) and (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --glass: #171C1A; --tab-island: #0E2A20; --bar-material: #0D1412; --alert-material: #171C1A; --sheet-material: #171C1A; }
+  :root:not([data-theme="light"]) { --glass: #1B1C18; --tab-island: #22231F; --bar-material: #121310; --alert-material: #262722; --sheet-material: #262722; }
 }
 
 h1, h2, p { margin: 0; }

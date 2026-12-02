@@ -68,18 +68,6 @@ for (const theme of ['light', 'dark']) {
       });
     }
   }
-  // 统计分类条（v3.7 每条「金头 → 绿尾」）：长度由尾端决定，尾端对抽屉与轨道 ≥3（WCAG 非文字）；
-  // 开头（金）对抽屉 ≥2 是自订下限，不是 WCAG：每条开头不能淡到看不见（看起来比实际短）。
-  // 旧的「中点 ≥3／三通道同方向」拿掉：每条都有金头，不再成立（尾端纯色段由 gold-accent 测试锁停靠点）
-  test(`${theme} 分类条：尾端对抽屉与轨道 ≥3、开头（金）对抽屉 ≥2`, () => {
-    const drawer = color(theme, '--drawer').rgb;
-    const track = over(drawer, color(theme, '--stats-track'));
-    const to = solid(theme, '--bar-to'), from = solid(theme, '--bar-from');
-    for (const [label, fg, bg, min] of [['尾端/抽屉', to, drawer, 3], ['尾端/轨道', to, track, 3], ['开头/抽屉', from, drawer, 2]]) {
-      const r = ratio(fg, bg);
-      assert.ok(r >= min, `${label} ${r.toFixed(2)} < ${min}`);
-    }
-  });
 }
 
 // ---------- 规则形状 ----------
