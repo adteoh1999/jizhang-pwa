@@ -1,5 +1,5 @@
 // TNG eWallet 通知文字规则（自动记账）：纯函数、没有 I/O、不 throw。
-// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句 → 像验证码的 → 要丢的字眼（像付款的跳过）→ 认不出。
+// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来汇款）→ 像验证码的 → 要丢的字眼（像付款的跳过）→ 认不出。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
 
 export type TngResult =
@@ -17,8 +17,9 @@ export const TNG_DROP_WORDS: readonly string[] = Object.freeze([
 
 // 付款／转账／退款类字眼（小写、包含就算：马来文常加前缀，例如 dibayar、diterima）。
 // 退款、回扣、回赠不在丢掉清单：拿不准的走 unknown，之后由 AI 先问。
+// 「汇款」（2026-12-02）：认不出的汇款句才会交给 AI 先问，不会只发提醒。
 export const TNG_MONEY_WORDS: readonly string[] = Object.freeze([
-  '支付', '付款', '转账', '退款', '回扣', '回赠', 'paid', 'payment', 'transfer', 'refund', 'cashback', 'rebate',
+  '支付', '付款', '转账', '汇款', '退款', '回扣', '回赠', 'paid', 'payment', 'transfer', 'refund', 'cashback', 'rebate',
   'bayar', 'pembayaran', 'pindahan', 'terima', 'bayaran balik',
 ]);
 
@@ -33,6 +34,18 @@ const TNG_PAY_MERCHANT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了
 const TNG_PAY_AMOUNT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?(.+)$`);
 // 收到转账：〈名字〉已转账 RM〈金额〉 给您。
 const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
+// 付款④（汇款，只认往外付，2026-12-02）：RM〈金额〉已成功汇款到〈名字〉。只认「到」，不猜「至／给」（没有样本）。
+const TNG_REMIT_OUT = new RegExp(String.raw`^RM\s?` + TNG_AMT + String.raw`\s?已成功汇款到\s?(.+)$`);
+// 汇款的名字（去掉结尾一个「。」「.」之后）有下面任何一种 → 不算付款、退回认不出（多半是钱进来、或自己口袋之间移动）：
+// ① 任何位置有「您／你」；② 开头是 账／帐／户口／钱包／余额；③ 任何位置有 钱包／来自／收到、
+// eWallet（不分大小写、包含就算）、GO+（不分大小写、前面不能接英文字母：MANGO+ 是店名）；
+// ④ 中间还有句读「。」「，」「；」（正规化会把全形逗号、分号变成半形，所以半形也算）；⑤ 有 RM＋金额（同付款①）
+const TNG_REMIT_YOU = /[您你]/;
+const TNG_REMIT_SELF_START = /^(?:账|帐|户口|钱包|余额)/;
+const TNG_REMIT_SELF_WORDS: readonly string[] = ['钱包', '来自', '收到'];
+const TNG_REMIT_EWALLET = /ewallet/i;
+const TNG_REMIT_GOPLUS = /(?<![a-z])go\+/i;
+const TNG_REMIT_PUNCT = /[。，；,;]/;
 // 文字里任何一个「RM＋金额」：RM 不分大小写（整句规则仍只认大写）；RM 前面不能是英文字母（FIRM 5 不算）；
 // 金额后面不能再接数字或「.／, 加数字」（整段才算）
 const TNG_RM_SRC = String.raw`(?<![A-Za-z])RM\s?` + TNG_AMT + String.raw`(?!\d|[.,]\d)`;
@@ -41,8 +54,9 @@ const TNG_RM_ONE = new RegExp(TNG_RM_SRC, 'i');   // 只问「有没有」（不
 
 // 像付款的：开头是付款句，或有「RM＋数字」又有这几个付款字眼 → 不看丢掉字眼（不能默默丢掉付款，走 unknown 先问）。
 // 但有失败字眼就不算（设计 §5.3 第 8 步：付款失败 → 不记、不回），照样丢掉。英文照丢掉字眼的字边界规则。
+// 汇款只加完整片语「已成功汇款」（裸字「汇款」不加：不然「汇款＋RM＋优惠券／promo」的广告就不会被丢掉）。
 const TNG_PAYLIKE_START = /^您(?:已经|已)支付了/;
-const TNG_PAYLIKE_WORDS: readonly string[] = ['支付', 'paid', 'bayar', 'pembayaran'];
+const TNG_PAYLIKE_WORDS: readonly string[] = ['支付', 'paid', 'bayar', 'pembayaran', '已成功汇款'];
 const TNG_FAIL_WORDS: readonly string[] = ['失败', 'failed', 'unsuccessful', 'gagal'];
 
 // 看不见的字元：零宽、方向控制、BOM、软连字号（保留 U+200D：表情符号组合要用）
@@ -94,8 +108,17 @@ function tngHasWord(lower: string, word: string): boolean {
   return false;
 }
 
+// 汇款的名字能不能当付款对象（规则见 TNG_REMIT_OUT 下面的说明）
+function tngRemitNameOk(name: string): boolean {
+  if (TNG_REMIT_YOU.test(name) || TNG_REMIT_SELF_START.test(name)) return false;
+  if (TNG_REMIT_SELF_WORDS.some((w) => name.includes(w))) return false;
+  if (TNG_REMIT_EWALLET.test(name) || TNG_REMIT_GOPLUS.test(name)) return false;
+  if (TNG_REMIT_PUNCT.test(name) || TNG_RM_ONE.test(name)) return false;
+  return true;
+}
+
 // 整句规则：转账先比（转账只会先问，比误当付款自动记安全）；第一个对上句型的就决定；
-// 金额不合格（0、超过上限）、商家／名字是空的、商家在前但商家里有 RM 金额 → null（交给后面的规则）
+// 金额不合格（0、超过上限）、商家／名字是空的、商家在前但商家里有 RM 金额、汇款的名字不合格 → null（交给后面的规则）
 function tngWholeSentence(t: string): TngResult | null {
   let m = t.match(TNG_TRANSFER_IN);
   if (m) {
@@ -115,6 +138,12 @@ function tngWholeSentence(t: string): TngResult | null {
     const amountMinor = tngMinor(m[2]);
     const merchant = tngCleanName(m[1]);
     return amountMinor !== null && merchant !== '' ? { type: 'pay', amountMinor, merchant } : null;
+  }
+  m = t.match(TNG_REMIT_OUT);
+  if (m) {
+    const amountMinor = tngMinor(m[1]);
+    const merchant = tngCleanName(m[2]);
+    return amountMinor !== null && merchant !== '' && tngRemitNameOk(merchant) ? { type: 'pay', amountMinor, merchant } : null;
   }
   return null;
 }
