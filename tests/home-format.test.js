@@ -283,13 +283,58 @@ test('CSS：飘字在标签那一行（眼睛左边），不压在结余数字�
   const blockOf = (src, marker) => { const i = src.indexOf(marker); assert.ok(i >= 0, marker); return src.slice(i, src.indexOf('}', i)); };
   const f = css.slice(css.indexOf('\n.home-card > .home-float {'));
   const body = f.slice(0, f.indexOf('}'));
-  // 改版 C：卡片上内距 22px、标签行高约 18px → 标签中线约 31px；飘字一行 22px（headline），top 20 → 中线 31，跟标签同一行
+  // 改版 C：卡片上内距 22px、标签行高 20px（样品 v3）→ 标签中线 32px；飘字一行 22px（headline），top 21 → 中线 32，跟标签同一行
   assert.match(blockOf(css, '\n.home-card {'), /padding:\s*22px 24px;/);
-  assert.match(body, /top:\s*20px/);
+  assert.match(body, /top:\s*21px/);
   assert.match(body, /right:\s*60px/);
   // 不压到眼睛：眼睛（44 宽）右距＋44 ≤ 飘字右距
   const eyeRight = Number(blockOf(css, '\n.home-card > .home-eye {').match(/\bright:\s*(\d+)px/)[1]);
   assert.ok(eyeRight + 44 <= 60, `眼睛右距 ${eyeRight}`);
+});
+
+// ---------- 阶段 4 样品对照（cmp4）：柠檬卡上半段跟样品 v3 一样（390×844、字级 17 时差 ≤0.25px） ----------
+const cmp4Css = async () => {
+  const { readFileSync } = await import('node:fs');
+  return readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+};
+const cmp4Block = (src, marker) => {
+  const i = src.indexOf(marker);
+  assert.ok(i >= 0, marker);
+  const j = src.indexOf('}', i);
+  assert.ok(j > i, `${marker} 没有结尾`);
+  return src.slice(i, j);
+};
+
+test('CSS：柠檬卡离月份列 8（＋月份列下距 4 ＝ 样品 12）；「本月结余」行高 20/17rem、眼睛 top 10（样品同一行置中）', async () => {
+  const css = await cmp4Css();
+  assert.match(cmp4Block(css, '\n.home-card-wrap {'), /margin-top:\s*8px;/);
+  assert.match(cmp4Block(css, '\n.month-switch {'), /margin-bottom:\s*4px;/);
+  const label = cmp4Block(css, '\n.home-card-label {');
+  const iFont = label.search(/font:\s*600 0\.8235rem /);
+  const iLh = label.search(/line-height:\s*calc\(1rem \* 20 \/ 17\);/);
+  assert.ok(iFont >= 0 && iLh > iFont, label);   // 行高写在 font 简写后面
+  assert.match(cmp4Block(css, '\n.home-card > .home-eye {'), /\btop:\s*10px;/);
+});
+
+test('CSS：结余金额字级 50/24（÷17 的 rem）、上限 56/27；窄屏一般档同倍数、上限 44/21；RM 不加字距；上距 9；超支负号 −6', async () => {
+  const css = await cmp4Css();
+  assert.match(cmp4Block(css, '\n.home-balance-int {'), /font:\s*600 min\(calc\(1rem \* 2\.9412\), 56px\)\/1 var\(--font-family\);/);
+  assert.match(cmp4Block(css, '\n.home-balance-dec {'), /font:\s*600 min\(calc\(1rem \* 1\.4118\), 27px\)\/1 var\(--font-family\);/);
+  const i = css.indexOf('@media (max-width: 359px) {');
+  assert.ok(i >= 0);
+  const narrow = css.slice(i, css.indexOf('\n}', i));
+  assert.match(narrow, /\n {2}\.home-balance-int \{ font-size: min\(calc\(1rem \* 2\.9412\), 44px\); \}/);
+  assert.match(narrow, /\n {2}\.home-balance-dec \{ font-size: min\(calc\(1rem \* 1\.4118\), 21px\); \}/);
+  assert.ok(!/letter-spacing/.test(cmp4Block(css, '\n.home-balance-cur {')), 'RM 不加字距（样品 normal）');
+  assert.match(cmp4Block(css, '\n.home-balance {'), /margin-top:\s*9px;/);
+  // 负号跟 RM 连在一起：抵掉 flex 间距 6px
+  assert.match(cmp4Block(css, '\n.home-balance {'), /column-gap:\s*6px;/);
+  assert.match(cmp4Block(css, '\n.home-balance-sign {'), /margin-right:\s*-6px;/);
+});
+
+test('CSS：结余的非数字段（逗号、小数点、••••）行高＝滚轮格高：隐藏金额时那一行不变矮、基线不跳', async () => {
+  const css = await cmp4Css();
+  assert.match(cmp4Block(css, '\n.home-balance .roll > span {'), /line-height:\s*var\(--roll-h\);/);
 });
 
 test('flipEnterable：只有「资料变动」的新列会滑入；显示更多、从背景回来、首次不会', () => {

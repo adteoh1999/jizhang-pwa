@@ -146,6 +146,12 @@ test('CSS：旧的大标题月份与旧空列表规则拿掉；.home-body 撑满
   assert.match(body, /flex:\s*1 0 auto/);
 });
 
+test('CSS：大标题对齐样品 v3（字距 −0.02em；上 14、左右 4、下 6；首页、统计、设置共用）', () => {
+  const t = rule('.large-title');
+  assert.match(t, /letter-spacing:\s*-0\.02em;/);
+  assert.match(t, /padding:\s*14px 4px 6px;/);
+});
+
 test('CSS：空白提示（日历图示框同分类图示淡框；标题 headline；说明 subhead 灰字、平均断行）', () => {
   const box = rule('.home-empty-state');
   assert.match(box, /flex-direction:\s*column/);

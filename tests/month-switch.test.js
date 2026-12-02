@@ -50,6 +50,22 @@ test('CSS：切换器改名 month-switch（按钮 44px、到头变灰），旧�
   assert.match(rule('.month-switch-title'), /font:\s*var\(--font-headline\)/);
 });
 
+test('CSS：月份列对齐样品 v3（左右各伸 6px、标题行高 22/17rem、‹ › 线宽 2.2、到头的 › 再淡到 .8）', () => {
+  const sw = rule('.month-switch');
+  assert.match(sw, /margin-left:\s*-6px;/);
+  assert.match(sw, /margin-right:\s*-6px;/);
+  // 行高写在 font 简写后面（font 会重设行高）；用 rem 写，大字级跟着放大；不动 --font-headline token
+  const t = rule('.month-switch-title');
+  const iFont = t.search(/font:\s*var\(--font-headline\);/);
+  const iLh = t.search(/line-height:\s*calc\(1rem \* 22 \/ 17\);/);
+  assert.ok(iFont >= 0 && iLh > iFont, t);
+  assert.match(css, /--font-headline:\s*600 1rem\/1\.294 var\(--font-family\);/);
+  // 线宽用 CSS 盖（icons.js 的预设 2 不动）
+  assert.match(rule('.month-switch-btn svg'), /stroke-width:\s*2\.2;/);
+  // 到头：颜色那条不动（--ink-3），图示另外再 .8（ink 40% × .8 ＝ 样品 ink 32%）
+  assert.match(rule('.month-switch-btn[aria-disabled="true"] svg'), /opacity:\s*0\.8;/);
+});
+
 // 行为：假元素（假 animate／finished）＋假计时器（Node 没有 matchMedia／CSS → 走「只淡出淡入」那条）
 function fakeBody() {
   const anims = [];

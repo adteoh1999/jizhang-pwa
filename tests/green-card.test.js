@@ -125,7 +125,7 @@ for (const theme of ['light', 'dark']) {
 // ---------- 首页卡版面 ----------
 test('首页卡：flex 直排、圆角 30；底部（收入支出＋圆环）沉底、放不下就换行；不能裁切（长金额、大字级会把卡撑高）', () => {
   const card = blockAfter(css, '\n.home-card {');
-  assert.match(card, /aspect-ratio:\s*1\.586/);   // 最矮是信用卡比例，内容多了由内容撑高
+  assert.match(card, /min-height:\s*246px/);   // 最矮 246（同样品 v3），内容多了由内容撑高
   assert.match(card, /display:\s*flex/);
   assert.match(card, /flex-direction:\s*column/);
   assert.match(card, /padding:\s*22px 24px;/);
@@ -146,8 +146,10 @@ test('首页卡：flex 直排、圆角 30；底部（收入支出＋圆环）沉
   assert.match(blockAfter(css, '\n.home-flow-item {'), /flex-wrap:\s*wrap/);   // 连「标签＋金额」都放不下：金额换到标签下面
   assert.match(blockAfter(css, '\n.rg-home {'), /margin-left:\s*auto/);
   assert.match(homeJs, /h\('div', \{ class: 'home-card-foot' \},\s*h\('div', \{ class: 'home-flow' \},[^;]*overNote\),\s*ring\.el\)\);/);
-  // 宽屏（iPad、桌面）不维持卡片比例，免得卡片太高
-  assert.match(css, /@media \(min-width: 600px\) \{\s*\.home-card \{ aspect-ratio: auto; \}/);
+  // 不用信用卡比例（样品 v3 没有）：有 aspect-ratio 时明写的 min-height 会取消「内容撑高」的下限，大字级内容会超出卡片
+  for (const r of rules().filter((x) => selList(x.sel).includes('.home-card'))) {
+    assert.ok(!/aspect-ratio/.test(r.body), `${r.sel} 不能有 aspect-ratio`);
+  }
 });
 
 test('圆环中间的字「只缩不放」：首页圆环的字级一律 min(rem, px)（大字级不撑出圆环，设计 §5.2）', () => {

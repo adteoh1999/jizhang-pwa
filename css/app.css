@@ -364,8 +364,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 
 .large-title {
   font: var(--font-large-title);
-  letter-spacing: 0.01em;
-  padding: 8px 0 8px;   /* 紧贴状态栏下方：安全区域（.shell 的 padding-top）＋ 8px */
+  letter-spacing: -0.02em;   /* 同样品 v3 */
+  padding: 14px 4px 6px;     /* 同样品 v3（离左 20、离上 14）：安全区域（.shell 的 padding-top）＋ 14px；首页、统计、设置共用 */
   text-align: left;
 }
 
@@ -1050,8 +1050,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 /* 月份切换器以下整块（v3.8）：换月份时一起滑动；照 .stats-body 撑满，抽屉才撑得到底（审核 I-2） */
 .home-body { display: flex; flex-direction: column; flex: 1 0 auto; }
 /* 首页卡后面叠两张（用户 2026-12-02 真机后改，设计 §5.1、样品 v3）：青露出 20px、左右各缩 22px；米露出 36px、左右各缩 42px；
-   两张都有投影。卡片下方留 42px（露出 36＋6）。位移只能加在伪元素上（包装层不能建层叠上下文） */
-.home-card-wrap { position: relative; margin-top: 14px; margin-bottom: 42px; }
+   两张都有投影。卡片下方留 42px（露出 36＋6）。位移只能加在伪元素上（包装层不能建层叠上下文）。
+   上距 8＋月份列下距 4 ＝ 样品 v3 的 12 */
+.home-card-wrap { position: relative; margin-top: 8px; margin-bottom: 42px; }
 .home-card-wrap::before,
 .home-card-wrap::after {
   content: "";
@@ -1062,23 +1063,22 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 }
 .home-card-wrap::before { z-index: -1; bottom: -20px; left: 22px; right: 22px; border-radius: 0 0 24px 24px; background: var(--aqua); }
 .home-card-wrap::after { z-index: -2; bottom: -36px; left: 42px; right: 42px; border-radius: 0 0 20px 20px; background: var(--peek-2); }
-/* 首页结余卡：最矮是信用卡比例；长金额、大字级时由内容撑高（不能设 height / overflow / contain，测试锁） */
+/* 首页结余卡：最矮 246px（同样品 v3）；长金额、大字级时由内容撑高（不能设 height / overflow / contain，测试锁）。
+   不要再加 aspect-ratio：有比例时明写的 min-height 会取消「内容撑高」的下限，大字级内容会超出卡片 */
 .home-card {
-  aspect-ratio: 1.586;
+  min-height: 246px;
   display: flex;
   flex-direction: column;
   padding: 22px 24px;
   border-radius: 30px;
 }
-@media (min-width: 600px) {
-  .home-card { aspect-ratio: auto; }   /* iPad、桌面：不维持比例，免得卡片太高 */
-}
 .home-card > * { position: relative; }
 /* 眼睛按钮：右上角 44×44 点击区，跟标签同一行（图示中心离卡片右缘 34px，照样品 v3）
+   top 10：样品是标签行（20 高）里置中、上下 −12 → 离卡顶 22＋(20−44)/2 ＝ 10
    （.home-card > .home-eye 优先级高于 .home-card > *，position 不会被盖掉） */
 .home-card > .home-eye {
   position: absolute;
-  top: 9px;
+  top: 10px;
   right: 12px;
   display: flex;
   align-items: center;
@@ -1089,9 +1089,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   color: var(--card-ink-2);   /* 次要控件：比金额轻一级 */
 }
 .home-card > .home-eye:focus-visible { outline-color: var(--card-ink); }   /* 全域焦点框是 --ink（深色模式是浅色），压在柠檬上看不见 */
-.home-card-label { padding-right: 36px; font: 600 0.8235rem/1.3 var(--font-family); letter-spacing: 0.04em; color: var(--card-ink-2); }
+/* 标签行高 20（同样品 v3：标签跟眼睛同一行置中，字的上缘离卡顶 23）；用 rem 写，大字级跟着放大 */
+.home-card-label { padding-right: 36px; font: 600 0.8235rem var(--font-family); line-height: calc(1rem * 20 / 17); letter-spacing: 0.04em; color: var(--card-ink-2); }
 .home-balance {
-  margin-top: 10px;
+  margin-top: 9px;   /* 样品 10：这 1px 是抵掉滚轮格 --roll-h: 1.05em 多出的高度（基线低约 1px），改格高时要一起看 */
   display: flex;
   flex-wrap: wrap;               /* 极端长度 / 大字级时宁可换行也不溢出 */
   align-items: baseline;
@@ -1100,18 +1101,21 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 }
 /* 金额：600 粗细、紧字距；字级用 rem＋上限（可随大字放大），is-long（≥RM 10,000）与窄屏的上限等于预设大小，只缩不放。
    上限不要随手调大，改了要重新用无头 Chrome 量（320/375/430 × 字级 17–23） */
-.home-balance-cur { font: 600 min(0.8824rem, 15px)/1 var(--font-family); letter-spacing: 0.02em; color: var(--card-ink-2); }
-.home-balance-sign { font: 600 min(0.8824rem, 15px)/1 var(--font-family); color: var(--card-ink-2); margin-right: -4px; }
+.home-balance-cur { font: 600 min(0.8824rem, 15px)/1 var(--font-family); color: var(--card-ink-2); }
+/* 负号：抵掉整个 column-gap 6px，「−RM」连在一起（同样品 v3） */
+.home-balance-sign { font: 600 min(0.8824rem, 15px)/1 var(--font-family); color: var(--card-ink-2); margin-right: -6px; }
 .home-balance-int {
-  font: 600 min(calc(1rem * 2.82), 56px)/1 var(--font-family);                     /* ≈48 */
+  font: 600 min(calc(1rem * 2.9412), 56px)/1 var(--font-family);                   /* 字级 17 时 50（同样品 v3） */
   letter-spacing: -0.055em;
   white-space: nowrap;
 }
 .home-balance-dec {
   margin-left: -4px;
-  font: 600 min(calc(1rem * 1.35), 27px)/1 var(--font-family);                     /* ≈23 */
+  font: 600 min(calc(1rem * 1.4118), 27px)/1 var(--font-family);                   /* 字级 17 时 24（同样品 v3） */
   color: var(--card-ink-dec);
 }
+/* 非数字段（逗号、小数点、隐藏时的 ••••）行高＝滚轮格高：隐藏金额时整行没有滚轮格，不然那一行变矮、基线往上跳 2px */
+.home-balance .roll > span { line-height: var(--roll-h); }
 .home-balance.is-long .home-balance-int { font-size: min(calc(1rem * 2.24), 38px); }  /* ≈38 */
 .home-balance.is-long .home-balance-dec { font-size: min(calc(1rem * 1.12), 19px); }  /* ≈19 */
 .home-balance.is-xlong .home-balance-int { font-size: min(calc(1rem * 1.82), 31px); } /* ≈31 */
@@ -1121,8 +1125,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 @media (max-width: 359px) {
   .home-balance-cur,
   .home-balance-sign { font-size: min(0.8824rem, 14px); }
-  .home-balance-int { font-size: min(calc(1rem * 2.82), 44px); }                       /* ≈44 */
-  .home-balance-dec { font-size: min(calc(1rem * 1.35), 21px); }                       /* ≈21 */
+  .home-balance-int { font-size: min(calc(1rem * 2.9412), 44px); }                     /* ≈44 */
+  .home-balance-dec { font-size: min(calc(1rem * 1.4118), 21px); }                     /* ≈21 */
   .home-balance.is-long .home-balance-int { font-size: min(calc(1rem * 1.94), 32px); }  /* ≈32 */
   .home-balance.is-long .home-balance-dec { font-size: min(calc(1rem * 1.06), 17px); }  /* ≈17 */
   .home-balance.is-xlong .home-balance-int { font-size: min(calc(1rem * 1.6), 27px); }  /* ≈27 */
@@ -1162,10 +1166,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .home-over-note { margin-top: 2px; font: 600 0.7647rem/1.2 var(--font-family); color: var(--over-text); }
 .rg-home { margin-left: auto; }   /* 圆环换到下一行时也靠右 */
 /* 记账飘字：在「本月结余」那一行、眼睛左边，往上飘（不压在结余数字上）；动画结束就移除（.home-card > * 的 position 要压过）。
-   top 20：卡片上内距 22、标签行高约 18 → 标签中线约 31，飘字一行 22 → 中线也是 31；right 60：眼睛右距 12＋44 宽再空 4 */
+   top 21：卡片上内距 22、标签行高 20 → 标签中线 32，飘字一行 22 → 中线也是 32；right 60：眼睛右距 12＋44 宽再空 4 */
 .home-card > .home-float {
   position: absolute;
-  top: 20px;
+  top: 21px;
   right: 60px;
   z-index: 2;
   font: var(--font-headline);
@@ -1448,8 +1452,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   align-items: center;
   justify-content: space-between;
   margin-bottom: 4px;
+  margin-left: -6px;    /* 同样品 v3：‹ › 往外伸 6px（‹ 图示离左 21） */
+  margin-right: -6px;
 }
-.month-switch-title { font: var(--font-headline); text-align: center; flex: 1; font-variant-numeric: tabular-nums; }
+/* 行高 22（同样品 v3）：token 的 1.294 算出 21.998，字的位置会被取整往上 1px；用 rem 写，大字级跟着放大（不改 --font-headline） */
+.month-switch-title { font: var(--font-headline); line-height: calc(1rem * 22 / 17); text-align: center; flex: 1; font-variant-numeric: tabular-nums; }
 .month-switch-btn {
   width: var(--hit);
   height: var(--hit);
@@ -1460,6 +1467,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   color: var(--ink);
 }
 .month-switch-btn[aria-disabled="true"] { color: var(--ink-3); }
+/* ‹ › 线宽同样品 v3（icon() 预设 2 不动，这里用 CSS 盖） */
+.month-switch-btn svg { stroke-width: 2.2; }
+/* 到头的 ›：ink-3 40% × .8 ＝ 样品 ink 32% */
+.month-switch-btn[aria-disabled="true"] svg { opacity: 0.8; }
 
 /* 摘要：一行三格（收入｜支出｜结余），格间 1px 细线（inset 阴影，不占宽度）；「RM」缩小当单位。
    金额字级有上限（同结余卡做法）：大字级时三格也放得下 RM 9,999.99；放不下的情况改三行（见下）。 */
