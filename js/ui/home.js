@@ -22,7 +22,7 @@ import { summarizeMonth, groupByDate } from '../stats.js';
 import { formatRM } from '../money.js';
 import { todayLocal, monthOf, shiftMonth, formatDayHeader } from '../dates.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
-import { ringView, mountRing } from './ring.js';
+import { ringView, mountRing, ringAnimMode } from './ring.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const ACTION_W = 80;         // 「删除」按钮宽度
@@ -450,7 +450,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     return { el, labelEl, netEl, ul, label: null, net: null };
   }
   const activeDrags = new Set(); // 拖动中的列 record
-  // reason：'data' 资料变动（会动画）、'wake' 从背景回来、'more' 显示更多、'month' 换月份（v3.8）。多次合并时 'data' 优先。
+  // reason：'data' 资料变动（会动画）、'wake' 从背景回来、'more' 显示更多、'month' 换月份（v3.8）、
+  // 'enter' 切回首页（改版 C：圆环从 0 转，§6.3；跟列表的进场模式 listAnim 'enter' 无关）。多次合并时 'data' 优先。
   // 有浮层（记一笔面板等）时延后到浮层关完、退场播完（whenIdle），动画才看得到。
   let pendingReason = null;
   let idleQueued = false;
@@ -483,10 +484,12 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   });
 
   // ---------- 结余卡（切换眼睛只重画这一块，不重排账单列表） ----------
-  let painted = false;    // 第一次画卡片不动画
+  let painted = false;    // 第一次画卡片数字不动画（圆环第一次画从 0 转，§6.3）
+  let ringTiming = null;  // updateCard 交给 paintCard 的圆环时机 { first, reason, moved }；paintCard 一进来就取走（眼睛切换不交，是 null）
+  let ringShown = null;   // 上一次画给圆环的 view（ringAnimMode 的 prev）
   // 重新算「正在看的月份」摘要并画卡片；资料变动时滚数字、飘字（本机刚新增的那笔）。不动 pendingReason（列表可能还没画）。
-  // 列表画时会再呼叫一次：rollTo 字串相同直接返回、圆环画面一样就不动，不会重播。回传全部交易给 render 用。
-  // 月份来自共用 viewMonth（跨月跟到新本月、超过上限拉回）；卡片的月份变了，数字直接换、不滚。
+  // 列表画时会再呼叫一次：rollTo 字串相同直接返回、圆环模式和比例都没变就回 none（不重播）。回传全部交易给 render 用。
+  // 月份来自共用 viewMonth（跨月跟到新本月、超过上限拉回）；卡片的月份变了，数字直接换、不滚，圆环从 0 转。
   function updateCard(reason) {
     today = todayLocal();
     const all = store.transactions();
@@ -500,6 +503,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const first = !painted;
     const anim = shouldAnimateCard({ first, hidden, reason });
     painted = true;
+    // 数字滚轮看 anim；圆环不跟它，时机交给 paintCard 用 ringAnimMode 决定（月份变了 moved：含存好后跳月、被上限拉回）
+    ringTiming = { first, reason, moved: cardMoved };
     paintCard(anim && !cardMoved);
     // 资料变动就取走飘字标记（隐藏金额时也取走，免得之后显示金额再有变动时飘出旧的一笔）；只有 anim 才真的飘
     const floats = !first && reason === 'data' ? takeFloats() : [];
@@ -510,6 +515,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     return all;
   }
   function paintCard(anim = false) {
+    const timing = ringTiming;   // 一进来就取走：提前 return 也不会留给下一次（例如眼睛切换）
+    ringTiming = null;
     const eye = eyeButtonState(hidden);
     if (eyeBtn.getAttribute('aria-label') !== eye.label) { // 状态变了才换图示，不必每次 render 重建 SVG
       eyeBtn.setAttribute('aria-label', eye.label);
@@ -529,9 +536,13 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       f.sr.textContent = d.sr;
       f.el.className = `home-flow-v ${d.cls}`.trim();
     }
-    // 圆环：动画时机（ringAnimMode）之后再接，现在一律直接画最终值。
-    // 画面跟上一次一样时 set 什么都不做（卡片会连画两次：先卡片、再列表）；不一样（例如眼睛切换）就取消动画、直接定格
-    ring.set(v.ring, { anim: 'none' });
+    // 圆环（§6.3）：不看 anim（数字滚轮的 shouldAnimateCard），用 updateCard 交来的时机经 ringAnimMode 决定；
+    // hidden 与 next 都取自上面这个 v（同一个 cardView），prev 是上一次画给圆环的 view
+    // （卡片会连画两次：先卡片、再列表；第二次模式和比例都没变 → none，set 什么都不做，正在播的照播）。
+    // 没有时机＝眼睛切换（setHidden）：直接不动、不经过 ringAnimMode（画面变了，set 会取消动画、直接定格）
+    if (timing) ring.set(v.ring, { anim: ringAnimMode({ ...timing, hidden: v.ring.mode === 'hidden', prev: ringShown, next: v.ring }) });
+    else ring.set(v.ring, { anim: 'none' });
+    ringShown = v.ring;
     overNote.hidden = v.ring.mode !== 'over';   // 隐藏金额时 mode 是 hidden：超支也不显示
   }
 
@@ -539,7 +550,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     hidden = next;
     writeHidden(storage, hidden);
     // 正在跑的滚动、飘字立刻停掉：切换眼睛本身不做动画，也不能露出金额（眼睛按钮自己的按压回弹不动）；
-    // 圆环由下面 paintCard 的 ring.set（画面变了）取消动画、直接定格
+    // 圆环：这里不交时机，paintCard 直接 set none（不经过 ringAnimMode）→ 画面变了就取消动画、直接定格
     for (const el of [balanceEl, income.el, expense.el]) cancelAnims(el, { subtree: true });
     for (const f of summary.querySelectorAll('.home-float')) f.remove();
     paintCard(false);
@@ -918,9 +929,12 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
 
   render();
 
-  // 切回首页（app.js 呼叫）：月份过期（例如 App 开着跨过午夜、统计页已跟到新月份）就重画
+  // 切回首页（app.js 呼叫）：月份过期（例如 App 开着跨过午夜、统计页已跟到新月份）就照换月份重画；
+  // 没过期就用 'enter' 重画一次：圆环从 0 转（§6.3）；数字不滚，列表照样重画但不补位、不进场（listAnim 回 none）。
+  // 浮层还在退场（不闲置）时不重播：那时卡片会先画、列表画时又画一次，圆环会从 0 连播两次
   function enter() {
     if (viewMonth.resolve(store.transactions()).month !== lastMonth) requestRender('month');
+    else if (isIdle()) requestRender('enter');
   }
   return { enter };
 }
