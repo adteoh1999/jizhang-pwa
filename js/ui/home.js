@@ -43,6 +43,13 @@ export function balanceSizeClass(minor) {
   return n >= 10 ? 'is-xlong' : n >= 6 ? 'is-long' : '';
 }
 
+/** 账单列的图示种类：TNG 自动记的账（via 'tng'）→ 'tng'（TNG App 图标）；其他 via 值照分类：
+ *  有效分类 → 'cat'，已删除 / 未分类 → 'muted'（跟 rowIconAttr 为 null 一致）。 */
+export function rowIconKind(tx, cat) {
+  if (tx && tx.via === 'tng') return 'tng';
+  return rowIconAttr(cat) === null ? 'muted' : 'cat';
+}
+
 /** 卡片里收入 / 支出金额：字串 ≥13 字元（RM 999,999.99 起）缩一级字。 */
 export function flowSizeClass(minor) {
   return formatRM(minor, { sign: 'none' }).length >= 13 ? 'is-small' : '';
@@ -377,7 +384,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
 
   // ---------- 列 ----------
   function rowSig(tx, cat) {
-    return [tx.kind, tx.amount_minor, tx.note, tx.category_id,
+    return [tx.kind, tx.amount_minor, tx.note, tx.category_id, tx.via,
       cat ? `${cat.name}|${cat.icon}|${cat.deleted}` : '-'].join('\u0001');
   }
 
@@ -410,14 +417,19 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     if (sig === rec.sig) return;
     rec.sig = sig;
     const name = cat ? cat.name : '未分类';
-    const iconAttr = rowIconAttr(cat); // null → 灰色（已删除 / 未分类）
+    const kind = rowIconKind(tx, cat); // tng → TNG App 图标；muted → 灰色（已删除 / 未分类）
     const amount = tx.kind === 'income'
       ? formatRM(tx.amount_minor, { sign: 'always' })
       : formatRM(-tx.amount_minor);
+    // TNG 图标纯装饰（alt 空、格子 aria-hidden），读屏靠名称前的 sr-only「TNG 自动记账，」；列标题照旧是分类名
+    const iconEl = kind === 'tng'
+      ? h('span', { class: 'home-row-icon is-tng', 'aria-hidden': 'true' },
+        h('img', { src: './icons/tng-ewallet.jpg', alt: '', width: 40, height: 40, decoding: 'async' }))
+      : h('span', { class: `home-row-icon${kind === 'muted' ? ' is-muted' : ''}`, 'data-icon': rowIconAttr(cat) }, icon(cat ? cat.icon : 'other', 22));
     rec.content.replaceChildren(
-      h('span', { class: `home-row-icon${iconAttr === null ? ' is-muted' : ''}`, 'data-icon': iconAttr }, icon(cat ? cat.icon : 'other', 22)),
+      iconEl,
       h('span', { class: 'home-row-text' },
-        h('span', { class: 'home-row-name' }, name),
+        h('span', { class: 'home-row-name' }, kind === 'tng' ? h('span', { class: 'sr-only' }, 'TNG 自动记账，') : null, name),
         tx.note ? h('span', { class: 'home-row-note' }, tx.note) : null),
       h('span', { class: `home-row-amount${tx.kind === 'income' ? ' is-income' : ''}` }, amount));
     rec.del.setAttribute('aria-label', `删除 ${name} ${amount}`);

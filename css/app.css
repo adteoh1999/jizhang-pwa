@@ -1369,6 +1369,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 }
 .home-row .home-row-icon { width: 40px; height: 40px; }
 .home-row-icon.is-muted { color: var(--ink-2); background: var(--fill); box-shadow: none; }   /* 已删除 / 未分类：灰实心底 */
+/* TNG 自动记的账：真实 TNG eWallet App 图标（用户 2026-12-02 定案）。圆角沿用上面的 12px（跟分类方块一样，不另设）；
+   拿掉淡框、没有底色／滤镜，浅深色一样；overflow 让图片跟着圆角裁。img 不吃指标事件：不挡左滑、不会被拖走 */
+.home-row-icon.is-tng { background: none; box-shadow: none; border: 0; padding: 0; overflow: hidden; }
+.home-row-icon.is-tng img { width: 100%; height: 100%; display: block; pointer-events: none; }
 .home-row-text {
   flex: 1;
   min-width: 0;
