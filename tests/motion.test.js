@@ -160,3 +160,86 @@ test('barWidth：与 slideX 同一个百分比（渐层铺满看得到的那段�
   assert.equal(barWidth(2, 6), 'max(6px, 100.00%)');
   assert.ok(slideX(0.41, 6).includes(barWidth(0.41, 6)));
 });
+
+// ---------- 数字滚轮：格宽＝目标数字自己的宽度（阶段 4 样品对照 cmp4 第 11 项：「2,215」不再变「2,21 5」） ----------
+// 最小假 DOM：只够 rollTo 用（createElement、classList、append、replaceChildren、childElementCount）
+function fakeRollHost() {
+  const mk = (tag) => {
+    const cls = new Set();
+    const el = {
+      tagName: tag.toUpperCase(), children: [], style: {}, textContent: '',
+      classList: { add: (...ns) => ns.forEach((n) => cls.add(n)), contains: (n) => cls.has(n) },
+      append(...cs) { this.children.push(...cs); },
+      replaceChildren(...cs) { this.children = cs; },
+      get childElementCount() { return this.children.length; },
+    };
+    Object.defineProperty(el, 'className', { get: () => [...cls].join(' '), set: (v) => { cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach((n) => cls.add(n)); } });
+    return el;
+  };
+  const host = mk('span');
+  host.ownerDocument = { createElement: mk };
+  return host;
+}
+/** 每一格（.reel）：[直条里有 roll-on 的数字…]，以及直条停在哪个数字（translateY）。 */
+function reelsOf(host) {
+  return host.children.filter((c) => c.className === 'reel').map((reel) => {
+    const col = reel.children[0];
+    assert.equal(col.className, 'roll-col');
+    assert.equal(col.children.length, 10);
+    const on = col.children.filter((s) => s.classList.contains('roll-on')).map((s) => s.textContent);
+    const at = Math.round(-parseFloat(col.style.transform.match(/translateY\((-?[\d.]+)%\)/)[1]) / 10) || 0;   // translateY(0%) 算出 −0
+    return { on, at };
+  });
+}
+
+test('rollTo：目标数字那一格加 roll-on（每条直条刚好一格，class 跟着数字走）', async () => {
+  const { rollTo } = await import('../js/ui/motion.js');
+  const host = fakeRollHost();
+  rollTo(host, '2,215');   // 第一次画（不动画）
+  assert.deepEqual(reelsOf(host), [{ on: ['2'], at: 2 }, { on: ['2'], at: 2 }, { on: ['1'], at: 1 }, { on: ['5'], at: 5 }]);
+  rollTo(host, '1,117', { animate: true });   // 每一位都从别的数字滚过来：class 给目标，不是起点
+  assert.deepEqual(reelsOf(host), [{ on: ['1'], at: 1 }, { on: ['1'], at: 1 }, { on: ['1'], at: 1 }, { on: ['7'], at: 7 }]);
+  const dec = fakeRollHost();
+  rollTo(dec, '.56');
+  rollTo(dec, '.07', { animate: true });
+  assert.deepEqual(reelsOf(dec), [{ on: ['0'], at: 0 }, { on: ['7'], at: 7 }]);
+});
+
+test('rollTo：重复 rollTo（同字串、动画中再 rollTo、隐藏 •••• 再显示、位数变）每条直条只有一格有 class', async () => {
+  const { rollTo } = await import('../js/ui/motion.js');
+  const host = fakeRollHost();
+  const check = (str) => {
+    const reels = reelsOf(host);
+    const digits = [...str].filter((c) => c >= '0' && c <= '9');
+    assert.equal(reels.length, digits.length, str);
+    reels.forEach((r, i) => assert.deepEqual(r, { on: [digits[i]], at: Number(digits[i]) }, `${str} 第 ${i} 格`));
+  };
+  rollTo(host, '7,171'); check('7,171');
+  rollTo(host, '7,171'); check('7,171');                       // 同字串：不重建
+  rollTo(host, '2,215', { animate: true }); check('2,215');
+  rollTo(host, '11', { animate: true }); check('11');           // 动画中途又 rollTo：整批换掉
+  rollTo(host, '••••'); check('••••');                          // 隐藏：没有直条
+  assert.equal(host.children.length, 1);
+  rollTo(host, '2,215'); check('2,215');                        // 再显示
+  rollTo(host, '1,117,171', { animate: true }); check('1,117,171');
+});
+
+test('CSS：滚轮格宽＝目标数字自己的宽度（直条里其他数字宽 0、置中溢出）；rollTo 不量宽度、不做宽度动画', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const i = css.indexOf('\n.roll-col > span:not(.roll-on) {');
+  assert.ok(i >= 0, '要有 .roll-col > span:not(.roll-on) 规则');
+  const r = css.slice(i, css.indexOf('}', i));
+  assert.match(r, /width:\s*0;/);
+  assert.match(r, /overflow:\s*visible;/);
+  // 宽 0 的盒子放在格子中线（margin auto），字从中线往两边溢出（滚动途中经过的数字跟目标数字置中对齐）
+  assert.match(r, /margin:\s*0 auto;/);
+  assert.match(r, /display:\s*flex;/);
+  assert.match(r, /justify-content:\s*center;/);
+  assert.ok(!/transition|animation/.test(r), '不做宽度动画');
+  const js = readFileSync(new URL('../js/ui/motion.js', import.meta.url), 'utf8');
+  const roll = js.slice(js.indexOf('export function rollTo('), js.indexOf('// ---------- FLIP'));
+  assert.ok(roll.length > 0);
+  assert.match(roll, /if \(d === to\) s\.className = 'roll-on';/);
+  assert.ok(!/width|getBoundingClientRect|offsetWidth|getComputedStyle/.test(roll), 'rollTo 不用 JS 量宽度、不设宽度');
+});

@@ -356,6 +356,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .roll > .reel { display: block; height: var(--roll-h); }
 .roll-col { display: block; }
 .roll-col > span { display: block; height: var(--roll-h); line-height: var(--roll-h); }
+/* 格宽＝目标数字自己的宽度（rollTo 给目标那格加 roll-on；比例字宽时「1」不再占「0」的宽，样品 v3 对照第 11 项）：
+   直条里其他数字宽 0、放在格子中线，字从中线往两边溢出（只在滚动途中看得到，左右不裁）。
+   宽度在建直条时就定了（rollTo 每次整批重建），不做宽度动画；滚动仍只动直条的 translateY */
+.roll-col > span:not(.roll-on) { width: 0; margin: 0 auto; display: flex; justify-content: center; overflow: visible; }
 
 .screen {
   padding-left: calc(var(--margin) + var(--safe-left));

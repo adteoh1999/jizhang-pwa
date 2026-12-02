@@ -183,9 +183,12 @@ export function rollTo(el, str, { animate: anim = false } = {}) {
     }
     const col = doc.createElement('span');
     col.className = 'roll-col';
+    // 目标数字那一格加 roll-on：CSS 让其他数字宽 0，格子就是目标数字自己的宽度（比例字宽的「1」不占「0」的宽）
+    const to = String(r.to);
     for (const d of COL_DIGITS) {
       const s = doc.createElement('span');
       s.textContent = d;
+      if (d === to) s.className = 'roll-on';
       col.append(s);
     }
     col.style.transform = `translateY(${-r.to * 10}%)`;
