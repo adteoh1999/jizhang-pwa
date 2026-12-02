@@ -27,12 +27,13 @@ const AT = '2026-12-01T11:59:30+08:00';                      // = NOW − 30 秒
 const AT_SEC = NOW - 30;
 const SRC = 'TNG eWallet';
 
-const MSG_KEY = '密钥不对，请到 App 重新拷贝';
-const MSG_LIMIT = '测试太多次，请一小时后再试';
-const MSG_NO_TG = '已连上服务器，但还没连接 Telegram：请先到 App 连好 Telegram，自动记账才会开始。';
-const MSG_PAUSED = '已连上，但自动记账暂停中：请到 App 按「继续」。';
+// 快捷指令测试回应（用户 2026-12-02 定稿，逐字）
+const MSG_KEY = '密钥不对。到 App 按「重新产生密钥」，再把新的贴进快捷指令。';
+const MSG_LIMIT = '测试太多次了，一小时后再试。';
+const MSG_NO_TG = '连上了，不过你还没连 Telegram。先到 App 连好，才会开始自动记。';
+const MSG_PAUSED = '连上了，不过自动记账现在暂停中，到 App 按「继续」就好。';
 const MSG_OK = '✅ 连上了。最后一步：打开自动化开关。';
-const MSG_DOWN = '暂时连不上，请稍后再试。';
+const MSG_DOWN = '暂时连不上，等一下再试。';
 const OK = { ok: true };
 
 const PAY2 = '您已支付了RM16.40给 FAKE KOPI SDN BHD。';

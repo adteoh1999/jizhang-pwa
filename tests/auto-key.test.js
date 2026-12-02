@@ -308,10 +308,10 @@ for (const [label, mod] of await loadBoth('auto-key')) {
     const cases = [
       ['create', 'exists', 409, { code: 'exists' }],
       ['create', 'none', 409, { code: 'none' }],
-      ['create', 'limited', 429, { error: '今天产生密钥太多次了，请明天再试' }],
+      ['create', 'limited', 429, { error: '密钥产生太多次了，明天这个时候再试。' }],
       ['reset', 'none', 409, { code: 'none' }],
       ['reset', 'exists', 409, { code: 'exists' }],
-      ['reset', 'limited', 429, { error: '今天产生密钥太多次了，请明天再试' }],
+      ['reset', 'limited', 429, { error: '密钥产生太多次了，明天这个时候再试。' }],
       ['create', 'replaced', 503, FAIL],
       ['reset', 'created', 503, FAIL],
       ['create', 'weird', 503, FAIL],

@@ -25,7 +25,7 @@ const AK_SRCS = ['tng'];         // 这次只认 TNG（以后 Apple Pay 共用�
 const AK_SET_REPLY: Record<string, [number, Record<string, string>]> = {
   exists: [409, { code: 'exists' }],
   none: [409, { code: 'none' }],
-  limited: [429, { error: '今天产生密钥太多次了，请明天再试' }],
+  limited: [429, { error: '密钥产生太多次了，明天这个时候再试。' }],   // 用户 2026-12-02 定稿；App 的 LIMIT_MESSAGES 同一句
 };
 
 const akLogFail = (step: string, detail: string) => console.error(`[auto-key] ${step}: ${detail}`);

@@ -173,6 +173,13 @@ test('README-tng.txt：两个档的来源、sha256、名称、开发者、取得
   ]) assert.ok(t.includes(s), `README 缺：${s}`);
 });
 
+test('README-tng.txt：上架前提醒的下一行是「网站一上线就公开」那句（用户 2026-12-02，逐字）', () => {
+  const lines = read(README).toString('utf8').split('\n');
+  const i = lines.findIndex((l) => l.includes('上架 App Store 前要先取得 TNG 同意或换回原创图示'));
+  assert.ok(i >= 0, '找不到上架前提醒');
+  assert.equal(lines[i + 1], '注意：网站一上线就公开（GitHub Pages 的公开仓库与网站），不用等上架；朋友打开 App 也看得到。');
+});
+
 // ---------- 离线快取 ----------
 test('sw.js ASSETS 有缩图、没有 512 原图', () => {
   const m = swSrc.match(/const ASSETS = \[([\s\S]*?)\];/);

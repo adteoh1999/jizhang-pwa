@@ -24,8 +24,9 @@ const CATS = BOT_DEFAULT_CATEGORIES.map((c) => ({ ...c }));   // 餐饮 food、�
 const PAY = '您已支付了RM16.40给 FAKE KOPI SDN BHD。';           // 已正规化（同步段交来的 text）
 const UNK = 'You paid RM16.40 to FAKE KOPI';                    // 认不出、像付款
 const TAIL = ' · TNG 自动';
-const MORE = '今天再有认不出的就不一则一则说了。';   // 整体审核 I-1：App 上没有认不出的数字，不叫用户去 App 看
-const LIMIT_WARN = 'TNG 自动记账收到太多次，如果不是你，请到 App 作废密钥。';
+// 用户 2026-12-02 定稿（逐字）：第 3 则提醒直接接这句；超限提醒
+const MORE = '接下来再有看不懂的，我先不一则一则说了。';
+const LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
 
 const TX = { id: TXID, kind: 'expense', amount_minor: 1640, category_id: 'other', occurred_on: TODAY, note: 'FAKE KOPI SDN BHD', deleted: false };
 const PEND = { id: PID, kind: 'expense', amount_minor: 120000, category_id: 'other', occurred_on: TODAY, note: 'FAKE MART CITY' };
@@ -188,7 +189,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     f = routes();
     const p = { ...PEND, amount_minor: 1640, note: 'FAKE KOPI SDN BHD' };
     await go(askJob({ reason: 'similar', pending: p, similar: { ...OLD_TX, category_id: 'food' }, who: 'FAKE KOPI SDN BHD' }), f, { cats: [] });
-    assert.deepEqual(texts(f), ['TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
   });
 
   test(`${label}：分类读得到但找不到那个 id → 内建有就用内建的名字，内建也没有才「未分类」`, async () => {
@@ -328,7 +329,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes();
     await go(askJob(), f);
     assert.deepEqual(sent(f), [{
-      chat_id: TG, text: 'TNG 付款 RM 1,200.00（FAKE MART CITY），金额比较大，要记吗？',
+      chat_id: TG, text: '今天 TNG 付款 RM 1,200.00（FAKE MART CITY），金额比较大，要记吗？',
       link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记'),
     }]);
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
@@ -339,21 +340,21 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const p = { ...PEND, amount_minor: 1640, note: 'FAKE KOPI SDN BHD' };
     let f = routes();
     await go(askJob({ reason: 'similar', pending: p, similar: OLD_TX, who: 'FAKE KOPI SDN BHD' }), f);
-    assert.deepEqual(texts(f), ['TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
     assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '还要记'));
     f = routes();
     await go(askJob({ reason: 'similar', pending: p, similar: null, who: 'FAKE KOPI SDN BHD' }), f);
-    assert.deepEqual(texts(f), ['TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。已经有一笔差不多的账。还要记这一笔吗？']);
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。已经有一笔差不多的账。还要记这一笔吗？']);
     f = routes();
     await go(askJob({ reason: 'similar', pending: p, similar: { ...OLD_TX, category_id: 'gone', occurred_on: YDAY }, who: 'FAKE KOPI SDN BHD' }), f);
-    assert.deepEqual(texts(f), ['TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。11月30日已经有一笔差不多的：未分类 RM 16.40（手动）。还要记这一笔吗？']);
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。11月30日已经有一笔差不多的：未分类 RM 16.40（手动）。还要记这一笔吗？']);
   });
 
   test(`${label}：转账问句逐字（+RM、名字）＋［要记］`, async () => {
     const f = routes();
     const p = { ...PEND, kind: 'income', amount_minor: 30000, category_id: 'other_income', note: 'AH FAKE' };
     await go(askJob({ reason: 'income', pending: p, who: 'AH FAKE' }), f);
-    assert.deepEqual(texts(f), ['收到转账 +RM 300.00（AH FAKE），要记成收入吗？']);
+    assert.deepEqual(texts(f), ['今天收到转账 +RM 300.00（AH FAKE），要记成收入吗？']);
     assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '要记'));
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
   });
@@ -361,30 +362,88 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：商家／名字是空的 → 不带括号；超过 30 字 → 截 30 字（显示前过 botCleanMerchant，同「AI 认出」）`, async () => {
     let f = routes();
     await go(askJob({ who: '' }), f);
-    assert.deepEqual(texts(f), ['TNG 付款 RM 1,200.00，金额比较大，要记吗？']);
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 1,200.00，金额比较大，要记吗？']);
     f = routes();
     await go(askJob({ who: 'FAKE' + 'X'.repeat(36) }), f);
-    assert.deepEqual(texts(f), [`TNG 付款 RM 1,200.00（FAKE${'X'.repeat(26)}），金额比较大，要记吗？`]);
+    assert.deepEqual(texts(f), [`今天 TNG 付款 RM 1,200.00（FAKE${'X'.repeat(26)}），金额比较大，要记吗？`]);
   });
 
   test(`${label}：整体审核 M-6：大额、相似、转账问句的商家／名字显示前过 botCleanMerchant（@名字、/指令、网址字元拿掉）；不改存的备注`, async () => {
     const who = 'FAKE MART @x /start a.example';
     let f = routes();
     await go(askJob({ who }), f);
-    assert.deepEqual(texts(f), ['TNG 付款 RM 1,200.00（FAKE MART x start a example），金额比较大，要记吗？']);
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 1,200.00（FAKE MART x start a example），金额比较大，要记吗？']);
     assert.deepEqual(f.calls.filter((c) => c.url.includes('/rpc/')).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_notified'], '背景不改账');
     f = routes();
     const p = { ...PEND, amount_minor: 1640, note: who };
     await go(askJob({ reason: 'similar', pending: p, similar: OLD_TX, who }), f);
-    assert.deepEqual(texts(f), ['TNG 付款 RM 16.40（FAKE MART x start a example）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 16.40（FAKE MART x start a example）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
     f = routes();
     const pi = { ...PEND, kind: 'income', amount_minor: 30000, category_id: 'other_income', note: 'AH FAKE @x /start a.example' };
     await go(askJob({ reason: 'income', pending: pi, who: 'AH FAKE @x /start a.example' }), f);
-    assert.deepEqual(texts(f), ['收到转账 +RM 300.00（AH FAKE x start a example），要记成收入吗？']);
+    assert.deepEqual(texts(f), ['今天收到转账 +RM 300.00（AH FAKE x start a example），要记成收入吗？']);
     // 清完是空的 → 不带括号
     f = routes();
     await go(askJob({ who: '@/#' }), f);
-    assert.deepEqual(texts(f), ['TNG 付款 RM 1,200.00，金额比较大，要记吗？']);
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 1,200.00，金额比较大，要记吗？']);
+  });
+
+  // ======================= 问句带日期（用户 2026-12-02） =======================
+  // 日期放最前面：那笔的日期等于 ctx.today（现在的马来西亚日期）→「今天」，否则「M月D日」（月日不补零）。
+  // 跨日：现在是 12-02、那笔是 12-01 →「12月1日」。
+  const D2 = '2026-12-02';
+  const D1 = '2026-12-01';
+
+  test(`${label}：问句带日期｜大额：今天 →「今天 TNG 付款…」；那笔 12-01、现在 12-02 →「12月1日 TNG 付款…」；月日不补零`, async () => {
+    let f = routes();
+    await go(askJob({ pending: { ...PEND, occurred_on: D2 } }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 1,200.00（FAKE MART CITY），金额比较大，要记吗？']);
+    f = routes();
+    await go(askJob({ pending: { ...PEND, occurred_on: D1 } }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['12月1日 TNG 付款 RM 1,200.00（FAKE MART CITY），金额比较大，要记吗？']);
+    f = routes();
+    await go(askJob({ pending: { ...PEND, occurred_on: '2026-11-05' } }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['11月5日 TNG 付款 RM 1,200.00（FAKE MART CITY），金额比较大，要记吗？']);
+  });
+
+  test(`${label}：问句带日期｜相似：开头跟那笔（pending）的日期，后面「今天／M月D日已经有…」跟旧账的日期`, async () => {
+    const p = { ...PEND, amount_minor: 1640, note: 'FAKE KOPI SDN BHD' };
+    let f = routes();
+    await go(askJob({ reason: 'similar', pending: { ...p, occurred_on: D2 }, similar: { ...OLD_TX, occurred_on: D2 }, who: 'FAKE KOPI SDN BHD' }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['今天 TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
+    f = routes();
+    await go(askJob({ reason: 'similar', pending: { ...p, occurred_on: D1 }, similar: { ...OLD_TX, occurred_on: D1 }, who: 'FAKE KOPI SDN BHD' }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['12月1日 TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。12月1日已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
+  });
+
+  test(`${label}：问句带日期｜转账：「今天收到转账…」／「12月1日收到转账…」（日期和「收到」之间没有空格）`, async () => {
+    const p = { ...PEND, kind: 'income', amount_minor: 30000, category_id: 'other_income', note: 'AH FAKE' };
+    let f = routes();
+    await go(askJob({ reason: 'income', pending: { ...p, occurred_on: D2 }, who: 'AH FAKE' }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['今天收到转账 +RM 300.00（AH FAKE），要记成收入吗？']);
+    f = routes();
+    await go(askJob({ reason: 'income', pending: { ...p, occurred_on: D1 }, who: 'AH FAKE' }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['12月1日收到转账 +RM 300.00（AH FAKE），要记成收入吗？']);
+  });
+
+  test(`${label}：问句带日期｜AI 认出：「今天有一则 TNG 通知…」／「12月1日有一则 TNG 通知…」（跟记进去的日期）`, async () => {
+    let f = routes();
+    await go(unkJob({ occurredOn: D2 }), f, { today: D2 });
+    assert.equal(bodies(f, 'svc_auto_record')[0].p_occurred_on, D2);
+    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKE KOPI），要记吗？']);
+    f = routes();
+    await go(unkJob({ occurredOn: D1 }), f, { today: D2 });
+    assert.equal(bodies(f, 'svc_auto_record')[0].p_occurred_on, D1);
+    assert.deepEqual(texts(f), ['12月1日有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKE KOPI），要记吗？']);
+  });
+
+  test(`${label}：问句带日期｜「已记」讯息不变：今天不带日期、不是今天才在后面带「 · M月D日」`, async () => {
+    let f = routes();
+    await go(recJob({ tx: { ...TX, occurred_on: D2 } }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
+    f = routes();
+    await go(recJob({ tx: { ...TX, occurred_on: D1 } }), f, { today: D2 });
+    assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD） · 12月1日' + TAIL]);
   });
 
   // ======================= 用途②：AI 认出（ai_unknown） =======================
@@ -400,7 +459,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       p_amount_minor: 1640, p_category_id: 'food', p_occurred_on: YDAY, p_note: 'FAKE KOPI', p_big_minor: 100000,
     }]);
     assert.deepEqual(sent(f), [{
-      chat_id: TG, text: '有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKE KOPI），要记吗？',
+      chat_id: TG, text: '11月30日有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKE KOPI），要记吗？',
       link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记'),
     }]);
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 43, p_ok: true }]);
@@ -416,7 +475,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(rec.p_category_id, 'other_income');
     assert.equal(rec.p_occurred_on, TODAY);
     assert.equal(rec.p_note, 'FAKE');
-    assert.deepEqual(texts(f), ['有一则 TNG 通知，看起来是其他收入 +RM 5.00（FAKE），要记吗？']);
+    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是其他收入 +RM 5.00（FAKE），要记吗？']);
   });
 
   test(`${label}：AI 的商家不是原文的一段 → 备注空的、问句不带括号；是原文的一段但有网址 → 过 tngSafeNote`, async () => {
@@ -424,7 +483,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ ai: () => aiReply(aiOut({ merchant })) });
       await go(unkJob(), f);
       assert.equal(bodies(f, 'svc_auto_record')[0].p_note, '', merchant);
-      assert.deepEqual(texts(f), ['有一则 TNG 通知，看起来是餐饮 RM 16.40，要记吗？'], merchant);
+      assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是餐饮 RM 16.40，要记吗？'], merchant);
     }
     const text = 'You paid RM16.40 to www.FAKE.example';
     const f = routes({ ai: () => aiReply(aiOut({ merchant: 'www.FAKE.example' })) });
@@ -437,12 +496,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes({ ai: () => aiReply(aiOut({ merchant: '@FAKE_KOPI /start www.FAKE.example' })) });
     await go(unkJob({ text }), f);
     assert.equal(bodies(f, 'svc_auto_record')[0].p_note, '@FAKE_KOPI /start FAKE.example');
-    assert.deepEqual(texts(f), ['有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKEKOPI start FAKE example），要记吗？']);
+    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKEKOPI start FAKE example），要记吗？']);
     // 清完是空的 → 不带括号
     const f2 = routes({ ai: () => aiReply(aiOut({ merchant: '@/#' })) });
     await go(unkJob({ text: 'You paid RM16.40 to @/#' }), f2);
     assert.equal(bodies(f2, 'svc_auto_record')[0].p_note, '@/#');
-    assert.deepEqual(texts(f2), ['有一则 TNG 通知，看起来是餐饮 RM 16.40，要记吗？']);
+    assert.deepEqual(texts(f2), ['今天有一则 TNG 通知，看起来是餐饮 RM 16.40，要记吗？']);
   });
 
   test(`${label}：用途② 不合格 → 不记、改发 notice：金额不在原文、数字在原文但不是 RM 金额、分类不在清单、收支不符、不是付款、外币`, async () => {
@@ -462,7 +521,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const what = text + ' ' + JSON.stringify(data);
       assert.equal(bodies(f, 'svc_auto_record').length, 0, what);
       assert.deepEqual(eventKinds(f), ['notice'], what);
-      assert.deepEqual(texts(f), ['有一则含 RM 16.40 的 TNG 通知认不出、没有记，可以截图传给我。'], what);
+      assert.deepEqual(texts(f), ['有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。'], what);
     }
   });
 
@@ -501,7 +560,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   });
 
   test(`${label}：修正 2：用途② record 出错／格式不对 → event 'error'（等 1500 毫秒）再改发提醒（notice，4000 毫秒）`, async () => {
-    const notice = '有一则含 RM 16.40 的 TNG 通知认不出、没有记，可以截图传给我。';
+    const notice = '有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。';
     for (const record of [
       () => jsonRes(500, { code: '55P03' }), () => jsonRes(200, { status: 'asked' }), () => jsonRes(200, null),
       () => jsonRes(200, { status: 'weird' }), () => { throw new Error('连不上'); },
@@ -517,7 +576,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   });
 
   test(`${label}：修正 2：record 出错后的提醒照 notice 规则（第 3 则加句、第 4 则起不发；error event 写不进去也照发）`, async () => {
-    const notice = '有一则含 RM 16.40 的 TNG 通知认不出、没有记，可以截图传给我。';
+    const notice = '有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。';
     for (const [n, want] of [[3, [notice + MORE]], [4, []]]) {
       const f = routes({ svc_auto_record: () => jsonRes(500, {}), svc_auto_event: (u, i, b) => jsonRes(200, b.p_kind === 'notice' ? n : 1) });
       await go(unkJob(), f);
@@ -551,7 +610,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   // ======================= 认不出的提醒（notice） =======================
 
   test(`${label}：notice 第 1、2 则照发；第 3 则加一句；第 4 则起不发（只记 event）`, async () => {
-    const base = '有一则含 RM 16.40 的 TNG 通知认不出、没有记，可以截图传给我。';
+    const base = '有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。';
     for (const [n, want] of [[1, [base]], [2, [base]], [3, [base + MORE]], [4, []], [9, []]]) {
       const f = routes({ svc_auto_event: () => jsonRes(200, n) });
       await go(noticeJob(), f);
@@ -567,11 +626,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：notice 金额照 job.rmMinor（千分位）；event 写不进去 → 照发（不加句）`, async () => {
     let f = routes();
     await go(noticeJob({ rmMinor: 123456 }), f);
-    assert.deepEqual(texts(f), ['有一则含 RM 1,234.56 的 TNG 通知认不出、没有记，可以截图传给我。']);
+    assert.deepEqual(texts(f), ['有一则 RM 1,234.56 的 TNG 通知我看不懂，没记到，截图传给我就好。']);
     for (const event of [() => jsonRes(500, {}), () => jsonRes(200, 'x'), () => new Response('', { status: 200 })]) {
       f = routes({ svc_auto_event: event });
       await go(noticeJob(), f);
-      assert.deepEqual(texts(f), ['有一则含 RM 16.40 的 TNG 通知认不出、没有记，可以截图传给我。']);
+      assert.deepEqual(texts(f), ['有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。']);
     }
   });
 

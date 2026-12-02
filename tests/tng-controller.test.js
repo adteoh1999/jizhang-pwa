@@ -54,12 +54,47 @@ test('tngRefreshAfterAction：操作成功 → normal（问不到就显示错误
 test('tngRegenConfirm：回来没密钥（不是 lost）→ 先确认（破坏性）；lost 画面不确认', () => {
   assert.deepEqual(tngRegenConfirm(false), {
     title: '重新产生密钥？',
-    message: '重新产生后，快捷指令里的旧密钥会马上失效，要把新的贴进去。确定吗？',
+    message: '重新产生后，快捷指令里的旧密钥马上就不能用了，要把新的贴进去。',
     confirmLabel: '重新产生',
     cancelLabel: '取消',
     destructive: true,
   });
   assert.equal(tngRegenConfirm(true), null);
+});
+
+test('有密钥的四种状态（waiting、on、paused 各种原因、tg）：画面有［重新产生密钥］，按下先弹确认（用户 2026-12-02）；lost 照旧不确认', async () => {
+  const want = {
+    title: '重新产生密钥？',
+    message: '重新产生后，快捷指令里的旧密钥马上就不能用了，要把新的贴进去。',
+    confirmLabel: '重新产生',
+    cancelLabel: '取消',
+    destructive: true,
+  };
+  for (const st of [
+    { ...ON, state: 'waiting', seen_at: null },
+    ON,
+    { ...ON, state: 'paused', paused: 'user' },
+    { ...ON, state: 'paused', paused: 'tg_blocked' },
+    { ...ON, state: 'paused', paused: 'x' },
+    { ...ON, state: 'tg', tg: false },
+  ]) {
+    const c = createTngController(depsOf(fakeByAction({ status: [res(200, st)] })));
+    await c.refresh();
+    const what = `${st.state} ${st.paused}`;
+    assert.equal(c.view().state, st.state, what);
+    const b = c.view().buttons;
+    assert.ok(b.includes('regen'), what);
+    assert.equal(b.indexOf('regen') + 1, b.indexOf('revoke'), `${what}：［重新产生密钥］紧接在［作废密钥］前面`);
+    // 画面（openTngPage 的 doKey）用 tngRegenConfirm(snapshot().lost) 决定要不要先确认
+    assert.equal(snap(c).lost, false, what);
+    assert.deepEqual(tngRegenConfirm(snap(c).lost), want, what);
+  }
+  // lost 画面：［重新产生密钥］不确认
+  const f = fakeByAction({ reset: [res(503, {})], status: [res(200, SETUP)] });
+  const c = createTngController(depsOf(f));
+  await c.keyAction('reset');
+  assert.deepEqual(c.view().buttons, ['regen', 'revoke']);
+  assert.equal(tngRegenConfirm(snap(c).lost), null);
 });
 
 test('TNG_COPY.aiUpdating：「正在更新…」', () => {
@@ -194,7 +229,7 @@ test('第 2 轮：手上有密钥、暂停中测试成功（tested_at 有值）�
   assert.equal(snap(c).key, KEY, '问不到状态不能丢密钥');
   await c.refresh();
   assert.equal(snap(c).key, null);
-  assert.deepEqual(c.view(), { state: 'paused', lines: [T.pausedUser], buttons: ['resume', 'revoke'] });
+  assert.deepEqual(c.view(), { state: 'paused', lines: [T.paused], buttons: ['resume', 'regen', 'revoke'] });
 });
 
 test('第 2 轮 (c)：lost＋状态 on 但 tested_at null（reset 真的换了钥匙）→ 还是 lost；tested_at 有值（旧密钥测试成功）→ lost 清掉', async () => {

@@ -16,3 +16,4 @@ tng-ewallet.jpg（App 实际显示用的缩图；在 sw.js 离线快取里）
   sha256：62521674980a4a8a146a77e3fb54a19f953ac533b3ebe5376bbeb5c848028e9c
 
 注意：这是 TNG 的 App 图标（商标）。上架 App Store 前要先取得 TNG 同意或换回原创图示。
+注意：网站一上线就公开（GitHub Pages 的公开仓库与网站），不用等上架；朋友打开 App 也看得到。

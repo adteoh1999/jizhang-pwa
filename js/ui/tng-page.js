@@ -21,7 +21,7 @@ export const TNG_COPY = Object.freeze({
   offIntro: '用 TNG 付完钱，账会自己记好，bot 也会跟你说一声记了什么；RM1,000 以上、同一天你已经自己记过一样金额的、或别人转钱给你，会先问你。iPhone 的快捷指令只会把 TNG 通知里有 RM 的那句、通知时间和来自哪个 App 传给记账服务器，服务器不会留着原文。要 iOS 27 以上，也要先连好 Telegram。',
   trial: '试用这段时间，你的通知原文会先留 14 天，拿来改进辨认，之后就删掉。',
   aiConsent: '有的 TNG 通知认不出来，或认得出但猜不到分类，就会把那整句通知和你的分类名称交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算在 bot 每人 24 小时 30 次 AI 记账里。',
-  // ---- 状态句草稿（Task 12 上传前整批给用户看）----
+  // ---- 状态句（用户 2026-12-02 看过定稿，逐字；③ 做母版时照真画面再定）----
   loading: '正在载入…',
   keyOnce: '这是你的密钥，只会显示这一次。',
   steps: Object.freeze([
@@ -30,34 +30,33 @@ export const TNG_COPY = Object.freeze({
     '③ 打开自动化的开关，锁屏时也要执行。',
   ]),
   keyGone: '密钥只会显示一次。如果还没贴进快捷指令，按［重新产生密钥］。',
-  lost: '可能已经产生了新密钥，但没收到。请按［重新产生密钥］，再把新的贴进快捷指令。',
-  waiting: '已连上，等第一则 TNG 通知。',
-  reminder: '关掉后记得到快捷指令关掉自动化。iOS 偶尔会漏跑，漏了就截图传给 bot。',
+  lost: '新密钥可能已经产生了，但没传到这里。按［重新产生密钥］，再把新的贴进快捷指令。',
+  waiting: '连上了，等第一则 TNG 通知进来。',
+  reminder: '不用了的话，记得也到快捷指令把自动化关掉。iPhone 偶尔会漏掉通知，发现漏了就截图传给 bot。',
   noTg: '还没连接 Telegram，连好后会自动恢复。',
-  pausedUser: '你按了暂停。',
-  pausedBlocked: 'bot 被封锁了，请到 Telegram 解除封锁，再回来按［继续］。',
-  pausedOther: '已暂停，按［继续］就会恢复。',
+  paused: '暂停中，TNG 付款不会自动记。', // 用户自己按的、不认得原因的暂停都用这句
+  pausedBlocked: '你把 bot 封锁了，到 Telegram 解除封锁，再回来按［继续］。',
   seen: (when) => `最近收到通知：${when}`,
   recorded: (when) => `最近一次自动记：${when}`,
   // 四个数字对上 SQL 的 received／recorded／asked／dropped（整体审核 I-1：先问的也要看得到，加起来才对得上）
   today: (received, recorded, asked, dropped) => `今天收到 ${received} 则、记了 ${recorded} 笔、先问 ${asked} 则、略过 ${dropped} 则`,
-  unsupported: (n) => `有 ${n} 则来源不认识（不是 TNG 的通知），没有处理`,
-  unnotified: (n) => `有 ${n} 笔记了但没通知到 bot，可以到账单看`,
+  unsupported: (n) => `有 ${n} 则通知认不出是不是 TNG 的，没处理。`,
+  unnotified: (n) => `有 ${n} 笔记好了，但 bot 没通知到你，可以到账单看。`,
   never: '还没有',
   aiTitle: '认不出的交给 AI？',
   aiAgree: '同意',
   aiUpdating: '正在更新…',
   regenTitle: '重新产生密钥？',
-  regenConfirm: '重新产生后，快捷指令里的旧密钥会马上失效，要把新的贴进去。确定吗？',
+  regenConfirm: '重新产生后，快捷指令里的旧密钥马上就不能用了，要把新的贴进去。',
   regenButton: '重新产生',
   cancel: '取消',
   aiNote: '作废密钥会一起取消 AI 同意，重新开启后要再同意一次。',
   revokeTitle: '作废密钥？',
-  revokeConfirm: '作废后快捷指令会失效，要重新开启才能再用。',
+  revokeConfirm: '作废后快捷指令就不能用了，要重新开启才能再用。',
   revokeButton: '作废',
   revoked: '已作废',
   copied: '已拷贝',
-  copyFail: '请长按密钥手动拷贝',
+  copyFail: '拷贝不了，长按密钥自己拷贝。',
   creating: '正在产生密钥…',
   keyFailTitle: '没能产生密钥',
   failTitle: '没能完成',
@@ -105,7 +104,7 @@ export function tngWhen(iso, now = new Date()) {
 }
 
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
-const pausedLine = (p) => (p === 'user' ? T.pausedUser : p === 'tg_blocked' ? T.pausedBlocked : T.pausedOther);
+const pausedLine = (p) => (p === 'tg_blocked' ? T.pausedBlocked : T.paused);
 
 /**
  * 画面要显示什么（纯函数）→ { state, lines, buttons[, ai] }。buttons 是 TNG_BUTTONS 的 id。
@@ -126,7 +125,7 @@ export function tngView(st, { owner = false, tgLinked = null, key = null, lost =
   // 以下都有钥匙
   if (lost) return { state: st.state, lines: [T.lost], buttons: ['regen', 'revoke'] };
   const t = st.today && typeof st.today === 'object' ? st.today : {};
-  // 来源不认识（不是 TNG 的通知）：setup、waiting、on 都显示（整体审核 I-2：第一次接通失败也看得到原因）
+  // 来源不认识（认不出是不是 TNG 的通知）：setup、waiting、on 都显示（整体审核 I-2：第一次接通失败也看得到原因）
   const unsupported = count(t.unsupported) > 0 ? [T.unsupported(count(t.unsupported))] : [];
   // 手上有新密钥：设定中、没连 Telegram、暂停中，或还没测过（tested_at 是 null；reset 后服务器可能因为旧的 seen_at
   // 说 on，第 2 轮）→ 显示密钥＋三步，让用户一定拷贝得到
@@ -139,11 +138,12 @@ export function tngView(st, { owner = false, tgLinked = null, key = null, lost =
     buttons.push('revoke');
     return { state: 'setup', lines, buttons };
   }
+  // 有密钥的画面都有［重新产生密钥］，紧接在［作废密钥］前面（用户 2026-12-02；按下先确认，见 tngRegenConfirm）
   switch (st.state) {
-    case 'tg': return { state: 'tg', lines: [T.noTg], buttons: ['tg-help', 'revoke'] };
-    case 'paused': return { state: 'paused', lines: [pausedLine(st.paused)], buttons: ['resume', 'revoke'] };
+    case 'tg': return { state: 'tg', lines: [T.noTg], buttons: ['tg-help', 'regen', 'revoke'] };
+    case 'paused': return { state: 'paused', lines: [pausedLine(st.paused)], buttons: ['resume', 'regen', 'revoke'] };
     case 'setup': return { state: 'setup', lines: [T.keyGone, ...T.steps, ...unsupported], buttons: ['regen', 'revoke'] };
-    case 'waiting': return { state: 'waiting', lines: [T.waiting, ...unsupported, T.reminder], buttons: ['revoke'] };
+    case 'waiting': return { state: 'waiting', lines: [T.waiting, ...unsupported, T.reminder], buttons: ['regen', 'revoke'] };
     default: {
       const lines = [
         T.seen(tngWhen(st.seen_at, now)),
@@ -154,9 +154,23 @@ export function tngView(st, { owner = false, tgLinked = null, key = null, lost =
       if (count(t.unnotified) > 0) lines.push(T.unnotified(count(t.unnotified)));
       lines.push(T.reminder);
       const ai = !!(st.ai_ok && typeof st.ai_ok === 'object' && st.ai_ok.tng === true);
-      return { state: 'on', lines, buttons: ['ai', 'pause', 'revoke'], ai };
+      return { state: 'on', lines, buttons: ['ai', 'pause', 'regen', 'revoke'], ai };
     }
   }
+}
+
+/**
+ * 按钮分组（纯函数；画面照这个由上往下画）：primary 大按钮 →（AI 开关另外画）→ rows 一般列 →
+ * key 密钥那组：［重新产生密钥］第一列（一般列，不是红字）、［作废密钥］（红字）在它下面（用户 2026-12-02）。
+ * 顺序照这里固定的排法，不照 buttons 的顺序；copy、ai 另外画，不在这里。
+ */
+export function tngButtonGroups(buttons) {
+  const pick = (ids) => ids.filter((id) => buttons.includes(id));
+  return {
+    primary: pick(['enable', 'tg-connect', 'retry']),
+    rows: pick(['tg-help', 'pause', 'resume']),
+    key: pick(['regen', 'revoke']),
+  };
 }
 
 export const TNG_POLL_MS = 5000;
@@ -185,7 +199,7 @@ export function createLatestGate() {
 
 const defaultOnline = () => (globalThis.navigator ? globalThis.navigator.onLine !== false : true);
 const fail = (reason, message) => ({ ok: false, reason, message });
-const LIMIT_MESSAGES = ['今天产生密钥太多次了，请明天再试']; // auto-key 429 的句子：只有这句原样显示
+const LIMIT_MESSAGES = ['密钥产生太多次了，明天这个时候再试。']; // auto-key 429 的句子：只有这句原样显示（用户 2026-12-02 定稿）
 const KEY_RE = /^jza_[A-Za-z0-9_-]{32}$/;
 
 /**
@@ -279,7 +293,10 @@ export async function simpleAction(deps, action) {
  */
 export const tngRefreshAfterAction = (r) => (r && r.ok ? 'normal' : 'quiet');
 
-/** ［重新产生密钥］要不要先确认（纯函数，审核 Minor 4）：回来没密钥的画面要（旧密钥会马上失效）；lost 画面不用。 */
+/**
+ * ［重新产生密钥］要不要先确认（纯函数，审核 Minor 4）：有密钥的画面（setup、waiting、on、paused、tg）都要
+ *（旧密钥会马上失效；用户 2026-12-02）；lost 画面不用。
+ */
 export function tngRegenConfirm(lost) {
   if (lost) return null;
   return { title: T.regenTitle, message: T.regenConfirm, confirmLabel: T.regenButton, cancelLabel: T.cancel, destructive: true };
@@ -431,8 +448,9 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
     const card = h('div', { class: 'info-card tng-card', tabindex: '-1' },
       view.buttons.includes('copy') && key ? [paras[0], ...keyBlock(key), ...paras.slice(1)] : paras);
     const has = (id) => view.buttons.includes(id);
-    const primary = ['enable', 'tg-connect', 'retry'].filter(has).map((id) => actButton(id, 'info-action tng-primary pressable'));
-    const rows = ['tg-help', 'regen', 'pause', 'resume'].filter(has).map((id) => {
+    const groups = tngButtonGroups(view.buttons);
+    const primary = groups.primary.map((id) => actButton(id, 'info-action tng-primary pressable'));
+    const rows = groups.rows.map((id) => {
       const b = actButton(id, 'inset-row is-action');
       if (id === 'tg-help') { // 推入说明页：列尾 chevron
         b.replaceChildren(h('span', { class: 'inset-row-label' }, TNG_BUTTONS[id]),
@@ -440,6 +458,8 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
       }
       return b;
     });
+    // 密钥那组：［重新产生密钥］一般列（按下先确认）在上、［作废密钥］红字在下
+    const keyRows = groups.key.map((id) => actButton(id, id === 'revoke' ? 'inset-row is-destructive' : 'inset-row is-action'));
     let aiGroup = null;
     if (has('ai')) {
       const noteId = `${uid}-ai-note`;
@@ -456,8 +476,7 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
       ...primary,
       aiGroup,
       rows.length ? h('section', { class: 'settings-section' }, h('div', { class: 'inset-group' }, rows)) : null,
-      has('revoke') ? h('section', { class: 'settings-section' },
-        h('div', { class: 'inset-group' }, actButton('revoke', 'inset-row is-destructive'))) : null,
+      keyRows.length ? h('section', { class: 'settings-section' }, h('div', { class: 'inset-group' }, keyRows)) : null,
     ].filter(Boolean));
     if (busy) markBusy(true);
     // 焦点：原本那颗按钮还在就放回去；不在了（例如按了「开启」）→ 放到说明卡，读屏从头念
@@ -494,7 +513,7 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
 
   function doKey(action) {
     return run(async () => {
-      // 回来没密钥时重新产生：旧密钥会马上失效，先确认（lost 画面不用）
+      // 重新产生：旧密钥会马上失效，先确认（lost 画面不用）
       const confirm = action === 'reset' ? tngRegenConfirm(ctl.snapshot().lost) : null;
       if (confirm && !(await confirmDialog(confirm))) return;
       const unblock = busyOverlay(T.creating); // 挡住画面：密钥只回一次，途中不能关页

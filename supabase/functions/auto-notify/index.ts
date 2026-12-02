@@ -89,12 +89,13 @@ const AN_SAMPLE_BAD = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uD
 
 const AN_MSG_METHOD = '只接受 POST';
 const AN_MSG_BAD = '看不懂这个请求';
-const AN_MSG_KEY = '密钥不对，请到 App 重新拷贝';
-const AN_MSG_LIMIT = '测试太多次，请一小时后再试';
-const AN_MSG_NO_TG = '已连上服务器，但还没连接 Telegram：请先到 App 连好 Telegram，自动记账才会开始。';
-const AN_MSG_PAUSED = '已连上，但自动记账暂停中：请到 App 按「继续」。';
+// 快捷指令测试回应（用户 2026-12-02 定稿，逐字）
+const AN_MSG_KEY = '密钥不对。到 App 按「重新产生密钥」，再把新的贴进快捷指令。';
+const AN_MSG_LIMIT = '测试太多次了，一小时后再试。';
+const AN_MSG_NO_TG = '连上了，不过你还没连 Telegram。先到 App 连好，才会开始自动记。';
+const AN_MSG_PAUSED = '连上了，不过自动记账现在暂停中，到 App 按「继续」就好。';
 const AN_MSG_OK = '✅ 连上了。最后一步：打开自动化开关。';
-const AN_MSG_DOWN = '暂时连不上，请稍后再试。';
+const AN_MSG_DOWN = '暂时连不上，等一下再试。';
 
 // ---- 背景（Task 7）----
 const AN_AI_MS = 8000;           // AI 硬上限：超过就用后备分类发讯息／改发提醒
@@ -107,8 +108,10 @@ const AN_AI_SITE_MAX = 200;      // 全站 24 小时：同 telegram-bot 的 TB_A
 const AN_NOTICE_MAX = 3;         // 「认不出」提醒每人 24 小时最多几则（第 3 则加一句，之后不发）
 const AN_TAIL = ' · TNG 自动';
 const AN_NAME_SHOW = 30;         // 问句里的商家／名字最多显示几个字（同 bot 显示备注）
-const AN_MSG_NOTICE_MORE = '今天再有认不出的就不一则一则说了。';   // App 上没有认不出的数字，不叫用户去 App 看（整体审核 I-1）
-const AN_MSG_LIMIT_WARN = 'TNG 自动记账收到太多次，如果不是你，请到 App 作废密钥。';
+// bot 讯息（用户 2026-12-02 定稿，逐字）。认不出：App 上没有认不出的数字，不叫用户去 App 看（整体审核 I-1）
+const anMsgNotice = (amt: string) => `有一则 ${amt} 的 TNG 通知我看不懂，没记到，截图传给我就好。`;
+const AN_MSG_NOTICE_MORE = '接下来再有看不懂的，我先不一则一则说了。';
+const AN_MSG_LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
 const AN_RESERVE_WHY = ['src', 'user', 'site'];   // 日志只记这几个认得的原因
 
 const anLog = (step: string, detail: string) => console.error(`[auto-notify] ${step}: ${detail}`);
@@ -540,6 +543,13 @@ async function anBgEvent(ctx: AnCtx, kind: string, ms = AN_RPC_MS): Promise<numb
 const anCatName = (cats: BotCat[], id: string) =>
   cats.find((c) => c.id === id)?.name ?? BOT_DEFAULT_CATEGORIES.find((c) => c.id === id)?.name ?? '未分类';
 
+// 问句开头的日期（用户 2026-12-02）：那笔的日期（YYYY-MM-DD）等于 today →「今天」，否则「M月D日」（月日不补零）
+function anDayLabel(day: string, today: string): string {
+  if (day === today) return '今天';
+  const [, m, d] = day.split('-');
+  return `${Number(m)}月${Number(d)}日`;
+}
+
 // 问句里的「（商家）」：空的就不带括号；太长截 30 字加「…」
 function anParen(name: string): string {
   const cp = [...name];
@@ -579,18 +589,20 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
   const amt = botFormatRM(p.amount_minor);
   // 商家／名字显示前再清一次（@名字、/指令、网址字元），同「AI 认出」那条（整体审核 M-6）；存的备注不变
   const who = anParen(botCleanMerchant(job.who));
+  const day = anDayLabel(p.occurred_on, ctx.today);   // 问句带日期、放最前面（用户 2026-12-02）
   let text: string;
   let markup: BotMarkup;
   if (job.reason === 'income') {
-    text = `收到转账 +${amt}${who}，要记成收入吗？`;
+    text = `${day}收到转账 +${amt}${who}，要记成收入吗？`;
     markup = botAskKeyboard(p.id, 'big');
   } else if (job.reason === 'similar') {
     // 分类名＝那笔旧账的分类；没有旧账（只有还没按的问句）→ 空字串（同 telegram-bot）
+    // 后半句的「今天／M月D日已经有…」是 botSimilarText 照旧账的日期写的
     const catName = job.similar ? anCatName(ctx.cats, job.similar.category_id) : '';
-    text = `TNG 付款 ${amt}${who}。` + botSimilarText(job.similar, catName, ctx.today, 'expense');
+    text = `${day} TNG 付款 ${amt}${who}。` + botSimilarText(job.similar, catName, ctx.today, 'expense');
     markup = botAskKeyboard(p.id, 'similar');
   } else {
-    text = `TNG 付款 ${amt}${who}，金额比较大，要记吗？`;
+    text = `${day} TNG 付款 ${amt}${who}，金额比较大，要记吗？`;
     markup = botAskKeyboard(p.id, 'big');
   }
   await anNotified(ctx, job.eventId, await anSend(ctx, text, markup));
@@ -623,7 +635,9 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
   }
   if (out.status === 'recorded') return await anSendRecorded(ctx, out.tx, undefined, out.eventId);   // 防御用：'ask' 不会直接记
   const p = out.pending;
-  const text = `有一则 TNG 通知，看起来是${anCatName(ctx.cats, p.category_id)} ${p.kind === 'income' ? '+' : ''}${botFormatRM(p.amount_minor)}`
+  // 开头的日期＝记进去的那天（p.occurred_on，就是 job.occurredOn）
+  const text = `${anDayLabel(p.occurred_on, ctx.today)}有一则 TNG 通知，看起来是${anCatName(ctx.cats, p.category_id)} `
+    + `${p.kind === 'income' ? '+' : ''}${botFormatRM(p.amount_minor)}`
     + `${anParen(botCleanMerchant(p.note))}，要记吗？`;   // 显示前再清一次（@名字、/指令、网址字元）；存的备注不变
   await anNotified(ctx, out.eventId, await anSend(ctx, text, botAskKeyboard(p.id, 'big')));
 }
@@ -634,7 +648,7 @@ async function anBgNotice(ctx: AnCtx, rmMinor: number): Promise<void> {
   const n = await anBgEvent(ctx, 'notice');
   if (n !== null && n > AN_NOTICE_MAX) return;
   const more = n === AN_NOTICE_MAX ? AN_MSG_NOTICE_MORE : '';
-  await anSend(ctx, `有一则含 ${botFormatRM(rmMinor)} 的 TNG 通知认不出、没有记，可以截图传给我。${more}`);
+  await anSend(ctx, anMsgNotice(botFormatRM(rmMinor)) + more);
 }
 
 // ---- AI ----

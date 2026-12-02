@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { callAutoKey } from '../js/auto-api.js';
 import {
   TNG_COPY, TNG_BUTTONS, tngView, tngWhen, autoCall, keyAction, setAi, simpleAction, loadStatus,
-  tngShouldPoll, TNG_POLL_MS, TNG_POLL_MAX_MS, createLatestGate,
+  tngShouldPoll, TNG_POLL_MS, TNG_POLL_MAX_MS, createLatestGate, tngButtonGroups,
 } from '../js/ui/tng-page.js';
 import { SUPABASE_URL, SUPABASE_KEY } from '../js/config.js';
 
@@ -79,23 +79,27 @@ test('TNG_COPY：未开启页、试用期、AI 同意三段定稿逐字', () => 
   assert.ok(Object.isFrozen(T));
 });
 
-test('TNG_COPY：brief 指定的状态句逐字', () => {
+test('TNG_COPY：状态句逐字（用户 2026-12-02 定稿）', () => {
   assert.equal(T.title, 'TNG 自动记账');
-  assert.equal(T.waiting, '已连上，等第一则 TNG 通知。');
-  assert.equal(T.revokeConfirm, '作废后快捷指令会失效，要重新开启才能再用。');
-  assert.equal(T.reminder, '关掉后记得到快捷指令关掉自动化。iOS 偶尔会漏跑，漏了就截图传给 bot。');
-  assert.equal(T.pausedUser, '你按了暂停。');
+  assert.equal(T.waiting, '连上了，等第一则 TNG 通知进来。');
+  assert.equal(T.revokeTitle, '作废密钥？');
+  assert.equal(T.revokeConfirm, '作废后快捷指令就不能用了，要重新开启才能再用。');
+  assert.equal(T.regenTitle, '重新产生密钥？');
+  assert.equal(T.regenConfirm, '重新产生后，快捷指令里的旧密钥马上就不能用了，要把新的贴进去。');
+  assert.equal(T.reminder, '不用了的话，记得也到快捷指令把自动化关掉。iPhone 偶尔会漏掉通知，发现漏了就截图传给 bot。');
+  // 用户自己按的暂停、不认得原因的暂停：同一句
+  assert.equal(T.paused, '暂停中，TNG 付款不会自动记。');
   assert.equal(T.noTg, '还没连接 Telegram，连好后会自动恢复。');
-  assert.equal(T.pausedBlocked, 'bot 被封锁了，请到 Telegram 解除封锁，再回来按［继续］。');
+  assert.equal(T.pausedBlocked, '你把 bot 封锁了，到 Telegram 解除封锁，再回来按［继续］。');
   assert.equal(T.keyGone, '密钥只会显示一次。如果还没贴进快捷指令，按［重新产生密钥］。');
-  assert.equal(T.lost, '可能已经产生了新密钥，但没收到。请按［重新产生密钥］，再把新的贴进快捷指令。');
-  assert.equal(T.copyFail, '请长按密钥手动拷贝');
+  assert.equal(T.lost, '新密钥可能已经产生了，但没传到这里。按［重新产生密钥］，再把新的贴进快捷指令。');
+  assert.equal(T.copyFail, '拷贝不了，长按密钥自己拷贝。');
   assert.equal(T.net, '暂时连不上，请稍后再试');
   assert.equal(T.never, '还没有');
   assert.equal(T.today(3, 2, 0, 1), '今天收到 3 则、记了 2 笔、先问 0 则、略过 1 则');
   assert.equal(T.today(9, 4, 3, 2), '今天收到 9 则、记了 4 笔、先问 3 则、略过 2 则');
-  assert.equal(T.unsupported(2), '有 2 则来源不认识（不是 TNG 的通知），没有处理');
-  assert.equal(T.unnotified(4), '有 4 笔记了但没通知到 bot，可以到账单看');
+  assert.equal(T.unsupported(2), '有 2 则通知认不出是不是 TNG 的，没处理。');
+  assert.equal(T.unnotified(4), '有 4 笔记好了，但 bot 没通知到你，可以到账单看。');
   assert.equal(T.steps.length, 3);
   assert.match(T.steps[0], /^① .*贴上密钥/);
   assert.match(T.steps[1], /^② 在快捷指令 App 按「TNG 记账」的 ▶.*「始终允许」.*「✅ 连上了」/);
@@ -183,22 +187,24 @@ test('tngView setup：离开再回来没有密钥 →「密钥只会显示一次
 });
 
 test('tngView tg：有钥匙但没连 Telegram → 那句＋［打开说明］；手上有密钥时照样显示密钥与步骤', () => {
-  assert.deepEqual(tngView({ ...ST_ON, state: 'tg', tg: false }), { state: 'tg', lines: [T.noTg], buttons: ['tg-help', 'revoke'] });
+  assert.deepEqual(tngView({ ...ST_ON, state: 'tg', tg: false }), { state: 'tg', lines: [T.noTg], buttons: ['tg-help', 'regen', 'revoke'] });
   assert.deepEqual(tngView({ ...ST_ON, state: 'tg', tg: false, tested_at: null }, { key: KEY }),
     { state: 'setup', lines: [T.keyOnce, ...T.steps, T.noTg], buttons: ['copy', 'tg-help', 'revoke'] });
 });
 
-test('tngView paused：user／tg_blocked 各自的原因句＋［继续］；不认得的原因用通用句', () => {
-  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'user' }), { state: 'paused', lines: [T.pausedUser], buttons: ['resume', 'revoke'] });
-  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'tg_blocked' }), { state: 'paused', lines: [T.pausedBlocked], buttons: ['resume', 'revoke'] });
-  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'x' }).lines, [T.pausedOther]);
+test('tngView paused：bot 被封锁有自己的句子；用户自己按的、不认得的原因用同一句「暂停中…」＋［继续］', () => {
+  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'user' }), { state: 'paused', lines: [T.paused], buttons: ['resume', 'regen', 'revoke'] });
+  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'tg_blocked' }), { state: 'paused', lines: [T.pausedBlocked], buttons: ['resume', 'regen', 'revoke'] });
+  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'x' }).lines, [T.paused]);
+  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: null }).lines, ['暂停中，TNG 付款不会自动记。']);
+  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'tg_blocked' }).lines, ['你把 bot 封锁了，到 Telegram 解除封锁，再回来按［继续］。']);
   // 暂停中按了重新产生（reset 不动 paused）：密钥＋步骤＋原因＋［继续］
   assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'user', tested_at: null }, { key: KEY }),
-    { state: 'setup', lines: [T.keyOnce, ...T.steps, T.pausedUser], buttons: ['copy', 'resume', 'revoke'] });
+    { state: 'setup', lines: [T.keyOnce, ...T.steps, T.paused], buttons: ['copy', 'resume', 'revoke'] });
 });
 
 test('tngView waiting：已连上等第一则＋提醒；手上的密钥不再显示', () => {
-  const v = { state: 'waiting', lines: [T.waiting, T.reminder], buttons: ['revoke'] };
+  const v = { state: 'waiting', lines: [T.waiting, T.reminder], buttons: ['regen', 'revoke'] };
   assert.deepEqual(tngView({ ...ST_ON, state: 'waiting' }), v);
   assert.deepEqual(tngView({ ...ST_ON, state: 'waiting' }, { key: KEY }), v);
 });
@@ -209,7 +215,7 @@ test('tngView on：最近收到／最近一次自动记、今天数字、AI 开�
   assert.deepEqual(tngView(st, { now, key: KEY }), {
     state: 'on',
     lines: ['最近收到通知：今天 20:15', '最近一次自动记：昨天 08:00', '今天收到 3 则、记了 2 笔、先问 0 则、略过 1 则', T.reminder],
-    buttons: ['ai', 'pause', 'revoke'],
+    buttons: ['ai', 'pause', 'regen', 'revoke'],
     ai: false,
   });
   assert.equal(tngView({ ...st, ai_ok: { tng: true } }, { now }).ai, true);
@@ -229,8 +235,8 @@ test('tngView on：unsupported／unnotified > 0 才多一行；数字不对当 0
   const st = { ...ST_ON, today: { received: 5, recorded: 2, asked: 1, dropped: 1, unsupported: 2, unnotified: 1 } };
   assert.deepEqual(tngView(st, { now }).lines.slice(2), [
     '今天收到 5 则、记了 2 笔、先问 1 则、略过 1 则',
-    '有 2 则来源不认识（不是 TNG 的通知），没有处理',
-    '有 1 笔记了但没通知到 bot，可以到账单看',
+    '有 2 则通知认不出是不是 TNG 的，没处理。',
+    '有 1 笔记好了，但 bot 没通知到你，可以到账单看。',
     T.reminder,
   ]);
   const bad = { ...ST_ON, today: { received: -1, recorded: '2', asked: 'x', dropped: null, unsupported: 'x', unnotified: 1.5 } };
@@ -240,7 +246,7 @@ test('tngView on：unsupported／unnotified > 0 才多一行；数字不对当 0
 
 test('tngView：「来源不认识」那句在 setup（有或没有密钥）、waiting 也显示（整体审核 I-2：第一次接通失败也看得到原因）', () => {
   const today = { received: 2, recorded: 0, asked: 0, dropped: 0, unsupported: 2, unnotified: 0 };
-  const U = '有 2 则来源不认识（不是 TNG 的通知），没有处理';
+  const U = '有 2 则通知认不出是不是 TNG 的，没处理。';
   // setup、手上有密钥：密钥＋三步＋那句
   assert.deepEqual(tngView({ ...ST_ON, state: 'setup', tested_at: null, seen_at: null, today }, { key: KEY }),
     { state: 'setup', lines: [T.keyOnce, ...T.steps, U], buttons: ['copy', 'revoke'] });
@@ -249,7 +255,7 @@ test('tngView：「来源不认识」那句在 setup（有或没有密钥）、w
     { state: 'setup', lines: [T.keyGone, ...T.steps, U], buttons: ['regen', 'revoke'] });
   // waiting：在提醒之前
   assert.deepEqual(tngView({ ...ST_ON, state: 'waiting', seen_at: null, today }),
-    { state: 'waiting', lines: [T.waiting, U, T.reminder], buttons: ['revoke'] });
+    { state: 'waiting', lines: [T.waiting, U, T.reminder], buttons: ['regen', 'revoke'] });
   assert.deepEqual(tngView({ ...ST_ON, state: 'waiting', seen_at: null, today }, { key: KEY }).lines, [T.waiting, U, T.reminder]);
   // 0、数字不对、没有 today → 不显示
   assert.deepEqual(tngView({ ...ST_ON, state: 'waiting', today: { ...today, unsupported: 0 } }).lines, [T.waiting, T.reminder]);
@@ -268,7 +274,7 @@ test('tngView 第 2 轮：手上有新密钥而 tested_at 是 null → 不管服
   // 来源不认识那句照样显示
   const today = { received: 2, recorded: 0, asked: 0, dropped: 0, unsupported: 2, unnotified: 0 };
   assert.deepEqual(tngView({ ...ST_ON, state: 'on', tested_at: null, seen_at: seenAt, today }, { key: KEY }).lines,
-    [T.keyOnce, ...T.steps, '有 2 则来源不认识（不是 TNG 的通知），没有处理']);
+    [T.keyOnce, ...T.steps, '有 2 则通知认不出是不是 TNG 的，没处理。']);
   // 没有密钥 → 照服务器的 state（I-2：没测过但收过通知 → 已开启画面）
   assert.equal(tngView({ ...ST_ON, state: 'on', tested_at: null, seen_at: seenAt }).state, 'on');
   // tested_at 有值 → 已开启画面，手上的密钥不显示
@@ -301,11 +307,90 @@ test('openTngPage 轮询把手上有没有密钥交给 tngShouldPoll（读原始
   assert.match(body, /tngShouldPoll\(st, \{ hidden: document\.hidden, elapsedMs: Date\.now\(\) - pollStart, lost, key: !!key \}\)/);
 });
 
-test('tngView lost：create／reset 没拿到密钥而状态不是 off →「可能已经产生了新密钥…」＋［重新产生密钥］', () => {
+test('tngView lost：create／reset 没拿到密钥而状态不是 off →「新密钥可能已经产生了…」＋［重新产生密钥］', () => {
   for (const state of ['setup', 'waiting', 'on', 'tg', 'paused']) {
     assert.deepEqual(tngView({ ...ST_ON, state, paused: state === 'paused' ? 'user' : null }, { lost: true }),
       { state, lines: [T.lost], buttons: ['regen', 'revoke'] }, state);
   }
+});
+
+// ---------------- 有密钥的画面都有［重新产生密钥］（用户 2026-12-02） ----------------
+
+test('tngView：有密钥的四种画面（waiting、on、paused 各种原因、tg）都有［重新产生密钥］，紧接在［作废密钥］前面', () => {
+  const now = new Date(2026, 11, 2, 21, 0);
+  for (const [st, want] of [
+    [{ ...ST_ON, state: 'waiting' }, ['regen', 'revoke']],
+    [{ ...ST_ON }, ['ai', 'pause', 'regen', 'revoke']],
+    [{ ...ST_ON, state: 'paused', paused: 'user' }, ['resume', 'regen', 'revoke']],
+    [{ ...ST_ON, state: 'paused', paused: 'tg_blocked' }, ['resume', 'regen', 'revoke']],
+    [{ ...ST_ON, state: 'paused', paused: 'x' }, ['resume', 'regen', 'revoke']],
+    [{ ...ST_ON, state: 'tg', tg: false }, ['tg-help', 'regen', 'revoke']],
+  ]) {
+    const v = tngView(st, { now });
+    assert.equal(v.state, st.state);
+    assert.deepEqual(v.buttons, want, `${st.state} ${st.paused}`);
+  }
+  // 没钥匙（off）、载入中、错误：没有［重新产生密钥］
+  for (const st of [{ state: 'off' }, null, { state: 'error' }]) {
+    assert.ok(!tngView(st, { tgLinked: true }).buttons.includes('regen'), JSON.stringify(st));
+  }
+  // 手上正显示新密钥的画面不变（还是［拷贝密钥］…［作废密钥］）
+  assert.deepEqual(tngView({ ...ST_ON, state: 'tg', tg: false, tested_at: null }, { key: KEY }).buttons, ['copy', 'tg-help', 'revoke']);
+});
+
+test('tngButtonGroups：画面由上往下的分组（大按钮 → 一般列 → 密钥那组），［重新产生密钥］是密钥那组第一列、［作废密钥］在它下面', () => {
+  assert.deepEqual(tngButtonGroups(['ai', 'pause', 'regen', 'revoke']), { primary: [], rows: ['pause'], key: ['regen', 'revoke'] });
+  assert.deepEqual(tngButtonGroups(['resume', 'regen', 'revoke']), { primary: [], rows: ['resume'], key: ['regen', 'revoke'] });
+  assert.deepEqual(tngButtonGroups(['tg-help', 'regen', 'revoke']), { primary: [], rows: ['tg-help'], key: ['regen', 'revoke'] });
+  assert.deepEqual(tngButtonGroups(['regen', 'revoke']), { primary: [], rows: [], key: ['regen', 'revoke'] });
+  assert.deepEqual(tngButtonGroups(['copy', 'tg-help', 'resume', 'revoke']), { primary: [], rows: ['tg-help', 'resume'], key: ['revoke'] });
+  assert.deepEqual(tngButtonGroups(['enable']), { primary: ['enable'], rows: [], key: [] });
+  assert.deepEqual(tngButtonGroups(['tg-connect']), { primary: ['tg-connect'], rows: [], key: [] });
+  assert.deepEqual(tngButtonGroups(['retry']), { primary: ['retry'], rows: [], key: [] });
+  // 顺序照固定的排法，不照传进来的顺序
+  assert.deepEqual(tngButtonGroups(['revoke', 'regen']).key, ['regen', 'revoke']);
+  // 每个按钮（拷贝、AI 开关另外画）都刚好在一组里
+  for (const id of Object.keys(TNG_BUTTONS).filter((x) => x !== 'copy' && x !== 'ai')) {
+    const g = tngButtonGroups([id]);
+    assert.equal(g.primary.length + g.rows.length + g.key.length, 1, id);
+  }
+});
+
+test('openTngPage render：照 tngButtonGroups 由上往下画；密钥那组整组在最后，［重新产生密钥］一般列、［作废密钥］红字（读原始码）', () => {
+  const src = read('../js/ui/tng-page.js');
+  const start = src.indexOf('  function render() {');
+  assert.ok(start >= 0, '找不到 render');
+  const end = src.indexOf('  function markBusy(on) {', start);
+  assert.ok(end > start, '找不到 render 结尾');
+  const body = src.slice(start, end);
+  assert.match(body, /const groups = tngButtonGroups\(view\.buttons\);/);
+  assert.match(body, /const primary = groups\.primary\.map\(/);
+  assert.match(body, /const rows = groups\.rows\.map\(/);
+  assert.match(body, /const keyRows = groups\.key\.map\(\(id\) => actButton\(id, id === 'revoke' \? 'inset-row is-destructive' : 'inset-row is-action'\)\);/);
+  const rcStart = body.indexOf('body.replaceChildren(...[');
+  assert.ok(rcStart >= 0, '找不到 replaceChildren');
+  const rcEnd = body.indexOf('].filter(Boolean));', rcStart);
+  assert.ok(rcEnd > rcStart, '找不到 replaceChildren 结尾');
+  const rc = body.slice(rcStart, rcEnd);
+  const order = ['      card,', '      ...primary,', '      aiGroup,', '      rows.length ?', '      keyRows.length ?'].map((s) => rc.indexOf(s));
+  assert.ok(order.every((i) => i >= 0), String(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, '顺序：说明卡 → 大按钮 → AI → 一般列 → 密钥那组');
+  assert.ok(!rc.includes("has('revoke')"), '［作废密钥］不再单独一组');
+});
+
+test('openTngPage：［重新产生密钥］→ reset；先用 tngRegenConfirm 弹确认，按了［重新产生］才挡画面、叫服务器（读原始码）', () => {
+  const src = read('../js/ui/tng-page.js');
+  assert.match(src, /if \(id === 'regen'\) \{ doKey\('reset'\); return; \}/);
+  const start = src.indexOf('  function doKey(action) {');
+  assert.ok(start >= 0, '找不到 doKey');
+  const end = src.indexOf('  function onAct(id) {', start);
+  assert.ok(end > start, '找不到 doKey 结尾');
+  const body = src.slice(start, end);
+  const a = body.indexOf("const confirm = action === 'reset' ? tngRegenConfirm(ctl.snapshot().lost) : null;");
+  const b = body.indexOf('if (confirm && !(await confirmDialog(confirm))) return;');
+  const c = body.indexOf('busyOverlay(T.creating)');
+  const d = body.indexOf('await ctl.keyAction(action)');
+  assert.ok(a >= 0 && b > a && c > b && d > c, [a, b, c, d].join(','));
 });
 
 test('tngShouldPoll：设定中、页面看得到、3 分钟内、没有 lost 才每 5 秒问一次', () => {
@@ -419,7 +504,7 @@ test('autoCall：409 → conflict＋code；429 → 服务器那句（只认白�
   const one = async (reply) => autoCall(depsOf(fakeAk([reply])).deps, 'create');
   assert.deepEqual(await one(res(409, { code: 'exists' })), { ok: false, reason: 'conflict', code: 'exists', message: T.net });
   assert.deepEqual(await one(res(409, {})), { ok: false, reason: 'conflict', code: null, message: T.net });
-  assert.deepEqual(await one(res(429, { error: '今天产生密钥太多次了，请明天再试' })), { ok: false, reason: 'limited', message: '今天产生密钥太多次了，请明天再试' });
+  assert.deepEqual(await one(res(429, { error: '密钥产生太多次了，明天这个时候再试。' })), { ok: false, reason: 'limited', message: '密钥产生太多次了，明天这个时候再试。' });
   assert.deepEqual(await one(res(429, { error: '<b>乱句</b>' })), { ok: false, reason: 'limited', message: T.net });
   assert.deepEqual(await one(res(503, { error: '暂时无法连接，请稍后再试' })), { ok: false, reason: 'net', message: T.net });
   assert.deepEqual(await one(res(500)), { ok: false, reason: 'net', message: T.net });
@@ -482,8 +567,8 @@ test('keyAction：409（exists／none）→ 只重新整理，不弹说明；429
   assert.deepEqual(await keyAction(depsOf(f).deps, 'create'), { key: null, lost: false, st: SETUP, message: null });
   const g = fakeAk([res(409, { code: 'none' }), res(200, { state: 'off' })]);
   assert.deepEqual(await keyAction(depsOf(g).deps, 'reset'), { key: null, lost: false, st: { state: 'off' }, message: null });
-  const h = fakeAk([res(429, { error: '今天产生密钥太多次了，请明天再试' }), res(200, { state: 'off' })]);
-  assert.deepEqual(await keyAction(depsOf(h).deps, 'create'), { key: null, lost: false, st: { state: 'off' }, message: '今天产生密钥太多次了，请明天再试' });
+  const h = fakeAk([res(429, { error: '密钥产生太多次了，明天这个时候再试。' }), res(200, { state: 'off' })]);
+  assert.deepEqual(await keyAction(depsOf(h).deps, 'create'), { key: null, lost: false, st: { state: 'off' }, message: '密钥产生太多次了，明天这个时候再试。' });
 });
 
 test('keyAction：离线 → 根本没送出，不是 lost', async () => {
