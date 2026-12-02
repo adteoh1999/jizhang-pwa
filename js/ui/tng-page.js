@@ -45,6 +45,11 @@ export const TNG_COPY = Object.freeze({
   never: '还没有',
   aiTitle: '认不出的交给 AI？',
   aiAgree: '同意',
+  aiUpdating: '正在更新…',
+  regenTitle: '重新产生密钥？',
+  regenConfirm: '重新产生后，快捷指令里的旧密钥会马上失效，要把新的贴进去。确定吗？',
+  regenButton: '重新产生',
+  cancel: '取消',
   aiNote: '作废密钥会一起取消 AI 同意，重新开启后要再同意一次。',
   revokeTitle: '作废密钥？',
   revokeConfirm: '作废后快捷指令会失效，要重新开启才能再用。',
@@ -150,6 +155,7 @@ export function tngView(st, { owner = false, tgLinked = null, key = null, lost =
 
 export const TNG_POLL_MS = 5000;
 export const TNG_POLL_MAX_MS = 3 * 60 * 1000;
+export const TNG_STATUS_AFTER_FAIL_MS = 5000; // create／reset 失败后马上问的 status 逾时
 
 /** 要不要再问一次状态（纯函数）：设定中、页面看得到、离开始不到 3 分钟、不是 lost（要用户先重新产生）。 */
 export function tngShouldPoll(st, { hidden = false, elapsedMs = 0, lost = false } = {}) {
@@ -236,7 +242,8 @@ export async function keyAction(deps, action, opts = {}) {
   } else if (r.reason !== 'conflict') {
     message = r.message;
   }
-  const s = await loadStatus(deps, opts);
+  // 失败后马上问的 status 只等 5 秒（审核 Minor 5：用户已经等过一次，不要再卡 15 秒）
+  const s = await loadStatus(deps, key ? opts : { timeoutMs: TNG_STATUS_AFTER_FAIL_MS });
   let st;
   if (s.ok) st = s.st;
   else st = key ? { state: 'setup' } : { state: 'error', message: s.message };
@@ -255,6 +262,100 @@ export async function simpleAction(deps, action) {
   return autoCall(deps, action);
 }
 
+/**
+ * 操作（暂停／继续／作废／AI）之后怎么再问状态（纯函数，审核 Important 1）：
+ * 成功 → 'normal'（问不到就显示错误页，不假装成功）；失败 → 'quiet'（问不到就保留原画面——
+ * 画面上可能正显示只出现一次的密钥，不能换成错误页）。
+ */
+export const tngRefreshAfterAction = (r) => (r && r.ok ? 'normal' : 'quiet');
+
+/** ［重新产生密钥］要不要先确认（纯函数，审核 Minor 4）：回来没密钥的画面要（旧密钥会马上失效）；lost 画面不用。 */
+export function tngRegenConfirm(lost) {
+  if (lost) return null;
+  return { title: T.regenTitle, message: T.regenConfirm, confirmLabel: T.regenButton, cancelLabel: T.cancel, destructive: true };
+}
+
+/**
+ * TNG 页的状态机（不碰 DOM，审核 Important 2：竞速保护要有 repo 测试）。持有最新状态 st、这次拿到的密钥 key、lost。
+ *   refresh({quiet})：问状态，只用最后发出的那个（createLatestGate）；quiet 问不到就保留原画面。有结果就叫 onChange。
+ *   keyAction(action)：开启／重新产生；先作废在路上的查询，再套用结果（不叫 onChange：呼叫的人关掉遮罩后自己重画）。
+ *   act(action)：暂停／继续／作废；ai(on)：AI 开关（送出前念「正在更新…」）。都先作废在路上的查询，
+ *     再照 tngRefreshAfterAction 一般或安静地再问一次；回 autoCall 的结果（失败说明由画面弹）。
+ *   view({owner, tgLinked, now})：tngView 的结果；snapshot()：{st, key, lost}；inflight()：在路上的查询数；
+ *   dispose()：关页——丢掉密钥，之后的结果都不再通知。
+ * 密钥只放在这个闭包里：不写进 console、储存、网址。
+ */
+export function createTngController(deps, { announce = () => {}, onChange = () => {} } = {}) {
+  let st = null;
+  let key = null;
+  let lost = false;
+  let inflight = 0;
+  let disposed = false;
+  const gate = createLatestGate();
+
+  // 收到新状态：没钥匙 → 密钥、lost 都清掉；测试成功（等第一则／已开启）→ 密钥用不到了
+  function apply(next) {
+    st = next;
+    if (st && st.state === 'off') { key = null; lost = false; }
+    if (st && (st.state === 'waiting' || st.state === 'on')) key = null;
+  }
+
+  async function refresh({ quiet = false } = {}) {
+    if (disposed) return;
+    const my = gate.begin();
+    inflight += 1;
+    let s;
+    try {
+      s = await loadStatus(deps);
+    } finally {
+      inflight -= 1;
+    }
+    if (disposed || !gate.isLatest(my)) return;
+    if (s.ok) apply(s.st);
+    else if (!quiet || !st || st.state === 'error') apply({ state: 'error', message: s.message });
+    onChange();
+  }
+
+  async function doKey(action) {
+    gate.invalidate(); // 按下之前发出的背景查询晚到（例如旧的 off），不能冲掉等一下拿到的密钥
+    const r = await keyAction(deps, action);
+    if (disposed) return { message: null };
+    if (r.key) { key = r.key; lost = false; } else if (r.lost) { key = null; lost = true; }
+    apply(r.st);
+    return { message: r.message };
+  }
+
+  async function afterAction(r) {
+    if (!disposed) await refresh({ quiet: tngRefreshAfterAction(r) === 'quiet' });
+    return r;
+  }
+
+  async function act(action) {
+    if (!['pause', 'resume', 'revoke'].includes(action)) throw new Error('只接受 pause／resume／revoke');
+    gate.invalidate();
+    const r = await simpleAction(deps, action);
+    if (r.ok && action === 'revoke' && !disposed) { key = null; lost = false; }
+    return afterAction(r);
+  }
+
+  async function ai(on) {
+    gate.invalidate();
+    announce(T.aiUpdating); // 审核 Minor 7：开关画面要等回应才变，先让读屏知道在处理
+    return afterAction(await setAi(deps, on));
+  }
+
+  return {
+    refresh,
+    keyAction: doKey,
+    act,
+    ai,
+    view: (opts = {}) => tngView(st, { ...opts, key, lost }),
+    snapshot: () => ({ st, key, lost }),
+    inflight: () => inflight,
+    dispose: () => { disposed = true; key = null; gate.invalidate(); },
+  };
+}
+
 // ======================= 画面（DOM；Task 11 headless 截图确认） =======================
 
 let seq = 0;
@@ -267,20 +368,16 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
   const opener = document.activeElement;
   const uid = `tngpage-${++seq}`;
   const userId = session ? session.user_id : null;
-  const deps = { store, fetchFn, userId };
   let closed = false;
-  let st = null;        // 最新状态（null＝载入中）
-  let key = null;       // 这次 create／reset 拿到的密钥：只放在这里，关页就丢
-  let lost = false;
   let owner = false;
   let tgLinked = telegram ? true : null;
   let busy = false;
-  let inflight = 0;     // 在路上的状态查询（轮询不叠着发）
-  const gate = createLatestGate();
   let pollStart = Date.now();
   let lastSig = '';
   let view = tngView(null);
   let copyTimer = null;
+  // 状态、密钥、竞速保护都在控制器里（有 repo 测试）；这里只管画面
+  const ctl = createTngController({ store, fetchFn, userId }, { announce, onChange: () => render() });
 
   const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
     h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
@@ -291,18 +388,11 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
   const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, bar, body);
   trapFocus(page, page);
 
-  // 收到新状态：没钥匙 → 密钥、lost 都清掉；测试成功（等第一则／已开启）→ 密钥用不到了
-  function applyStatus(next) {
-    st = next;
-    if (st && st.state === 'off') { key = null; lost = false; }
-    if (st && (st.state === 'waiting' || st.state === 'on')) key = null;
-  }
-
   const actButton = (id, cls, extra = {}) => h('button', {
     type: 'button', class: cls, 'data-act': id, on: { click: () => onAct(id) }, ...extra,
   }, TNG_BUTTONS[id]);
 
-  function keyBlock() {
+  function keyBlock(key) {
     // 等宽字、可长按选取（同邀请码）；复制不了时选起来让用户自己拷贝
     const keyText = h('p', { class: 'tng-key', translate: 'no' }, key);
     const hint = h('p', { class: 'tng-key-hint', hidden: true });
@@ -313,7 +403,8 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
 
   function render() {
     if (closed) return;
-    const next = tngView(st, { owner, tgLinked, key, lost, now: new Date() });
+    const { key } = ctl.snapshot();
+    const next = ctl.view({ owner, tgLinked, now: new Date() });
     const sig = JSON.stringify([next, !!key]);
     if (sig === lastSig) return;
     const prevState = view.state;
@@ -325,7 +416,7 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
 
     const paras = view.lines.map((t) => h('p', { class: 'info-para' }, t));
     const card = h('div', { class: 'info-card tng-card', tabindex: '-1' },
-      view.buttons.includes('copy') && key ? [paras[0], ...keyBlock(), ...paras.slice(1)] : paras);
+      view.buttons.includes('copy') && key ? [paras[0], ...keyBlock(key), ...paras.slice(1)] : paras);
     const has = (id) => view.buttons.includes(id);
     const primary = ['enable', 'tg-connect', 'retry'].filter(has).map((id) => actButton(id, 'info-action tng-primary pressable'));
     const rows = ['tg-help', 'regen', 'pause', 'resume'].filter(has).map((id) => {
@@ -372,28 +463,9 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
     }
   }
 
-  // quiet：背景再问（轮询、回到前景）：问不到就维持原画面（不能把密钥换成错误画面）。
-  // 同时有好几个在路上：只用最后发出的那个；按了动作（run）之前发的全部作废
-  async function refresh({ quiet = false } = {}) {
-    if (closed) return;
-    const my = gate.begin();
-    inflight += 1;
-    let s;
-    try {
-      s = await loadStatus(deps);
-    } finally {
-      inflight -= 1;
-    }
-    if (closed || !gate.isLatest(my)) return;
-    if (s.ok) applyStatus(s.st);
-    else if (!quiet || !st || st.state === 'error') applyStatus({ state: 'error', message: s.message });
-    render();
-  }
-
   async function run(fn) {
     if (busy || closed) return;
     busy = true;
-    gate.invalidate();
     markBusy(true);
     try {
       await fn();
@@ -409,17 +481,18 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
 
   function doKey(action) {
     return run(async () => {
+      // 回来没密钥时重新产生：旧密钥会马上失效，先确认（lost 画面不用）
+      const confirm = action === 'reset' ? tngRegenConfirm(ctl.snapshot().lost) : null;
+      if (confirm && !(await confirmDialog(confirm))) return;
       const unblock = busyOverlay(T.creating); // 挡住画面：密钥只回一次，途中不能关页
       let r;
       try {
-        r = await keyAction(deps, action);
+        r = await ctl.keyAction(action);
       } finally {
         unblock();
       }
-      if (r.key) { key = r.key; lost = false; } else if (r.lost) { key = null; lost = true; }
-      applyStatus(r.st);
       pollStart = Date.now();
-      render();
+      render(); // 遮罩关了才重画：焦点先回到原本的按钮，按钮不在了就移到说明卡
       if (r.message) await messageDialog({ title: T.keyFailTitle, message: r.message });
     });
   }
@@ -429,14 +502,14 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
     if (id === 'copy') return; // keyBlock 另外接
     if (id === 'tg-connect' || id === 'tg-help') { openInfoPage('telegram', { from: T.title }); return; }
     if (busy) return;
-    if (id === 'retry') { run(() => refresh()); return; }
+    if (id === 'retry') { run(() => ctl.refresh()); return; }
     if (id === 'enable') { doKey('create'); return; }
     if (id === 'regen') { doKey('reset'); return; }
     if (id === 'pause' || id === 'resume') {
+      // 控制器先再问一次状态（失败时安静地问：问不到就保留原画面），再说明失败原因
       run(async () => {
-        const r = await simpleAction(deps, id);
+        const r = await ctl.act(id);
         if (!r.ok) await showFail(r);
-        await refresh();
       });
       return;
     }
@@ -444,9 +517,8 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
       run(async () => {
         const ok = await confirmDialog({ title: T.revokeTitle, message: T.revokeConfirm, confirmLabel: T.revokeButton, destructive: true });
         if (!ok) return;
-        const r = await simpleAction(deps, 'revoke');
-        if (r.ok) { key = null; lost = false; announce(T.revoked); } else await showFail(r);
-        await refresh();
+        const r = await ctl.act('revoke');
+        if (r.ok) announce(T.revoked); else await showFail(r);
       });
       return;
     }
@@ -455,15 +527,14 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
       run(async () => {
         // 打开前一定先看同意文字（定稿逐字）；关掉直接关
         if (on && !(await confirmDialog({ title: T.aiTitle, message: T.aiConsent, confirmLabel: T.aiAgree }))) return;
-        const r = await setAi(deps, on);
+        const r = await ctl.ai(on);
         if (!r.ok && r.reason !== 'conflict') await showFail(r); // 409 none：钥匙不在了，重新整理就会看到
-        await refresh();
       });
     }
   }
 
   async function onCopy(btn, keyText, hint) {
-    const k = key;
+    const k = ctl.snapshot().key;
     if (!k || closed) return;
     let ok = false;
     try {
@@ -495,13 +566,14 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
 
   // 设定中：页面看得到时每 5 秒问一次、最多 3 分钟；从快捷指令 App 回来（看得到了）重新算 3 分钟并马上问一次
   const pollTimer = setInterval(() => {
-    if (closed || busy || inflight > 0) return;
-    if (tngShouldPoll(st, { hidden: document.hidden, elapsedMs: Date.now() - pollStart, lost })) refresh({ quiet: true });
+    if (closed || busy || ctl.inflight() > 0) return;
+    const { st, lost } = ctl.snapshot();
+    if (tngShouldPoll(st, { hidden: document.hidden, elapsedMs: Date.now() - pollStart, lost })) ctl.refresh({ quiet: true });
   }, TNG_POLL_MS);
   const onVisible = () => {
     if (closed || document.hidden) return;
     pollStart = Date.now();
-    if (!busy) refresh({ quiet: true });
+    if (!busy) ctl.refresh({ quiet: true });
   };
   document.addEventListener('visibilitychange', onVisible);
 
@@ -509,7 +581,7 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
     element: page,
     onClose: () => {
       closed = true;
-      key = null;
+      ctl.dispose(); // 密钥丢掉
       clearInterval(pollTimer);
       clearTimeout(copyTimer);
       document.removeEventListener('visibilitychange', onVisible);
@@ -543,7 +615,7 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
         .then((v) => { if (v && !closed) { tgLinked = v.linked; render(); } })
         .catch(() => {});
     }
-    await refresh();
+    await ctl.refresh();
   })().catch((e) => console.warn(`[tng] 载入出错：${e && e.name ? e.name : '未知'}`));
 
   return { close };
