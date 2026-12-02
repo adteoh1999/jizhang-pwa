@@ -426,17 +426,23 @@ for (const [label, mod] of await loadBoth('auto-key')) {
     assert.deepEqual(f.callsTo('/rpc/svc_auto_key_status').map((c) => c.body), [{ p_user: UID }]);
   });
 
-  test(`${label}：status 照顺序决定 state：tg false → tg；paused → paused；没 tested_at → setup；没 seen_at → waiting；其他 → on`, async () => {
+  test(`${label}：status 照顺序决定 state：tg false → tg；paused → paused；没 tested_at 也没 seen_at → setup；没 seen_at → waiting；其他 → on`, async () => {
     const cases = [
       // tg 最先：没连 Telegram 时，就算暂停、没测过，也是 tg
       [{ ...ST_ON, tg: false, paused: 'user', tested_at: null, seen_at: null }, 'tg'],
       [{ ...ST_ON, tg: false }, 'tg'],
+      [{ ...ST_ON, tg: false, tested_at: null }, 'tg'],
       // paused 第二：暂停而且没测过 → paused
       [{ ...ST_ON, paused: 'user', tested_at: null, seen_at: null }, 'paused'],
       [{ ...ST_ON, paused: 'tg_blocked' }, 'paused'],
-      // 没测过：就算 seen_at 有值也是 setup（reset 会清 tested_at）
-      [{ ...ST_ON, tested_at: null }, 'setup'],
+      [{ ...ST_ON, paused: 'user', tested_at: null }, 'paused'],
+      // 没测过也没收过认得的通知 → setup
       [{ ...ST_ON, tested_at: null, seen_at: null, recorded_at: null }, 'setup'],
+      [{ ...ST_ON, tested_at: null, seen_at: null }, 'setup'],
+      // 整体审核 I-2：没测过但已经收过认得的通知（seen_at 有值）→ 直接 on（第一次接通就看得到今天的数字与原因）
+      [{ ...ST_ON, tested_at: null }, 'on'],
+      [{ ...ST_ON, tested_at: null, recorded_at: null }, 'on'],
+      // 测过、还没收过 → waiting
       [{ ...ST_ON, seen_at: null, recorded_at: null }, 'waiting'],
       [ST_ON, 'on'],
     ];

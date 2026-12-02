@@ -24,7 +24,7 @@ const CATS = BOT_DEFAULT_CATEGORIES.map((c) => ({ ...c }));   // 餐饮 food、�
 const PAY = '您已支付了RM16.40给 FAKE KOPI SDN BHD。';           // 已正规化（同步段交来的 text）
 const UNK = 'You paid RM16.40 to FAKE KOPI';                    // 认不出、像付款
 const TAIL = ' · TNG 自动';
-const MORE = '今天再有认不出的就不一则一则说了，可以到 App 的 TNG 页看。';
+const MORE = '今天再有认不出的就不一则一则说了。';   // 整体审核 I-1：App 上没有认不出的数字，不叫用户去 App 看
 const LIMIT_WARN = 'TNG 自动记账收到太多次，如果不是你，请到 App 作废密钥。';
 
 const TX = { id: TXID, kind: 'expense', amount_minor: 1640, category_id: 'other', occurred_on: TODAY, note: 'FAKE KOPI SDN BHD', deleted: false };
@@ -174,10 +174,35 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f2), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
   });
 
-  test(`${label}：分类读不到（ctx.cats 空的）→ 显示「未分类」`, async () => {
-    const f = routes();
-    await go(recJob(), f, { cats: [] });
+  test(`${label}：整体审核 M-2：分类读不到（ctx.cats 空的，U-2）→ 用内建分类的名字（other →「其他」、other_income →「其他收入」）；内建也没有才「未分类」`, async () => {
+    let f = routes();
+    await go(recJob(), f, { cats: [] });   // 同步段读不到分类时就是记在 'other'
+    assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
+    f = routes();
+    await go(recJob({ tx: { ...TX, kind: 'income', amount_minor: 30000, category_id: 'other_income', note: 'AH FAKE' } }), f, { cats: [] });
+    assert.deepEqual(texts(f), ['✅ 已记收入：其他收入 +RM 300.00（AH FAKE）' + TAIL]);
+    f = routes();
+    await go(recJob({ tx: { ...TX, category_id: 'gone' } }), f, { cats: [] });
     assert.deepEqual(texts(f), ['✅ 已记：未分类 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
+    // 相似问句的旧账分类也一样
+    f = routes();
+    const p = { ...PEND, amount_minor: 1640, note: 'FAKE KOPI SDN BHD' };
+    await go(askJob({ reason: 'similar', pending: p, similar: { ...OLD_TX, category_id: 'food' }, who: 'FAKE KOPI SDN BHD' }), f, { cats: [] });
+    assert.deepEqual(texts(f), ['TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
+  });
+
+  test(`${label}：分类读得到但找不到那个 id → 内建有就用内建的名字，内建也没有才「未分类」`, async () => {
+    const cats = CATS.filter((c) => c.id !== 'other');
+    let f = routes();
+    await go(recJob(), f, { cats });
+    assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
+    f = routes();
+    await go(recJob({ tx: { ...TX, category_id: 'gone' } }), f, { cats });
+    assert.deepEqual(texts(f), ['✅ 已记：未分类 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
+    // 自己改过名字的分类：用服务器的名字（ctx.cats 优先）
+    f = routes();
+    await go(recJob(), f, { cats: CATS.map((c) => (c.id === 'other' ? { ...c, name: '杂项' } : c)) });
+    assert.deepEqual(texts(f), ['✅ 已记：杂项 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
   });
 
   // ======================= 用途①：AI 猜分类 =======================
@@ -333,13 +358,33 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
   });
 
-  test(`${label}：商家／名字是空的 → 不带括号；超过 30 字 → 截 30 字加「…」`, async () => {
+  test(`${label}：商家／名字是空的 → 不带括号；超过 30 字 → 截 30 字（显示前过 botCleanMerchant，同「AI 认出」）`, async () => {
     let f = routes();
     await go(askJob({ who: '' }), f);
     assert.deepEqual(texts(f), ['TNG 付款 RM 1,200.00，金额比较大，要记吗？']);
     f = routes();
     await go(askJob({ who: 'FAKE' + 'X'.repeat(36) }), f);
-    assert.deepEqual(texts(f), [`TNG 付款 RM 1,200.00（FAKE${'X'.repeat(26)}…），金额比较大，要记吗？`]);
+    assert.deepEqual(texts(f), [`TNG 付款 RM 1,200.00（FAKE${'X'.repeat(26)}），金额比较大，要记吗？`]);
+  });
+
+  test(`${label}：整体审核 M-6：大额、相似、转账问句的商家／名字显示前过 botCleanMerchant（@名字、/指令、网址字元拿掉）；不改存的备注`, async () => {
+    const who = 'FAKE MART @x /start a.example';
+    let f = routes();
+    await go(askJob({ who }), f);
+    assert.deepEqual(texts(f), ['TNG 付款 RM 1,200.00（FAKE MART x start a example），金额比较大，要记吗？']);
+    assert.deepEqual(f.calls.filter((c) => c.url.includes('/rpc/')).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_notified'], '背景不改账');
+    f = routes();
+    const p = { ...PEND, amount_minor: 1640, note: who };
+    await go(askJob({ reason: 'similar', pending: p, similar: OLD_TX, who }), f);
+    assert.deepEqual(texts(f), ['TNG 付款 RM 16.40（FAKE MART x start a example）。今天已经有一笔差不多的：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
+    f = routes();
+    const pi = { ...PEND, kind: 'income', amount_minor: 30000, category_id: 'other_income', note: 'AH FAKE @x /start a.example' };
+    await go(askJob({ reason: 'income', pending: pi, who: 'AH FAKE @x /start a.example' }), f);
+    assert.deepEqual(texts(f), ['收到转账 +RM 300.00（AH FAKE x start a example），要记成收入吗？']);
+    // 清完是空的 → 不带括号
+    f = routes();
+    await go(askJob({ who: '@/#' }), f);
+    assert.deepEqual(texts(f), ['TNG 付款 RM 1,200.00，金额比较大，要记吗？']);
   });
 
   // ======================= 用途②：AI 认出（ai_unknown） =======================

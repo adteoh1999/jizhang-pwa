@@ -14,7 +14,7 @@
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
 import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts } from '../_shared/tng-parse.ts';
-import { botMergeCategories, type BotCat } from '../_shared/bot-categories.ts';
+import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botParseKeywords, botApplyKeyword } from '../_shared/bot-keywords.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
@@ -107,7 +107,7 @@ const AN_AI_SITE_MAX = 200;      // 全站 24 小时：同 telegram-bot 的 TB_A
 const AN_NOTICE_MAX = 3;         // 「认不出」提醒每人 24 小时最多几则（第 3 则加一句，之后不发）
 const AN_TAIL = ' · TNG 自动';
 const AN_NAME_SHOW = 30;         // 问句里的商家／名字最多显示几个字（同 bot 显示备注）
-const AN_MSG_NOTICE_MORE = '今天再有认不出的就不一则一则说了，可以到 App 的 TNG 页看。';
+const AN_MSG_NOTICE_MORE = '今天再有认不出的就不一则一则说了。';   // App 上没有认不出的数字，不叫用户去 App 看（整体审核 I-1）
 const AN_MSG_LIMIT_WARN = 'TNG 自动记账收到太多次，如果不是你，请到 App 作废密钥。';
 const AN_RESERVE_WHY = ['src', 'user', 'site'];   // 日志只记这几个认得的原因
 
@@ -535,7 +535,10 @@ async function anBgEvent(ctx: AnCtx, kind: string, ms = AN_RPC_MS): Promise<numb
   }
 }
 
-const anCatName = (cats: BotCat[], id: string) => cats.find((c) => c.id === id)?.name ?? '未分类';
+// 分类名：先找这个人的分类（ctx.cats）；找不到就用内建分类的名字（整体审核 M-2：同步段读不到分类时 ctx.cats 是空的，
+// 账其实记在 'other'／'other_income'，讯息要写「其他」「其他收入」）；内建也没有才「未分类」
+const anCatName = (cats: BotCat[], id: string) =>
+  cats.find((c) => c.id === id)?.name ?? BOT_DEFAULT_CATEGORIES.find((c) => c.id === id)?.name ?? '未分类';
 
 // 问句里的「（商家）」：空的就不带括号；太长截 30 字加「…」
 function anParen(name: string): string {
@@ -574,18 +577,20 @@ async function anSendRecorded(ctx: AnCtx, tx: AnTx, keyword: string | undefined,
 async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Promise<void> {
   const p = job.pending;
   const amt = botFormatRM(p.amount_minor);
+  // 商家／名字显示前再清一次（@名字、/指令、网址字元），同「AI 认出」那条（整体审核 M-6）；存的备注不变
+  const who = anParen(botCleanMerchant(job.who));
   let text: string;
   let markup: BotMarkup;
   if (job.reason === 'income') {
-    text = `收到转账 +${amt}${anParen(job.who)}，要记成收入吗？`;
+    text = `收到转账 +${amt}${who}，要记成收入吗？`;
     markup = botAskKeyboard(p.id, 'big');
   } else if (job.reason === 'similar') {
     // 分类名＝那笔旧账的分类；没有旧账（只有还没按的问句）→ 空字串（同 telegram-bot）
     const catName = job.similar ? anCatName(ctx.cats, job.similar.category_id) : '';
-    text = `TNG 付款 ${amt}${anParen(job.who)}。` + botSimilarText(job.similar, catName, ctx.today, 'expense');
+    text = `TNG 付款 ${amt}${who}。` + botSimilarText(job.similar, catName, ctx.today, 'expense');
     markup = botAskKeyboard(p.id, 'similar');
   } else {
-    text = `TNG 付款 ${amt}${anParen(job.who)}，金额比较大，要记吗？`;
+    text = `TNG 付款 ${amt}${who}，金额比较大，要记吗？`;
     markup = botAskKeyboard(p.id, 'big');
   }
   await anNotified(ctx, job.eventId, await anSend(ctx, text, markup));

@@ -129,6 +129,39 @@ test('控制器 keyAction：503 而状态不是 off → lost；之后 refresh �
   assert.equal(c.view().state, 'off');
 });
 
+test('控制器：lost 之后状态回到 waiting／on（旧密钥其实还能用）→ lost 清掉、画面不是 lost（Task 10 遗留）', async () => {
+  const WAITING = { ...SETUP, state: 'waiting', tested_at: '2026-12-01T10:00:00.000Z' };
+  for (const back of [ON, WAITING]) {
+    // 从快捷指令 App 回来（visibilitychange）再问一次：用旧密钥测试成功了
+    const f = fakeByAction({ reset: [res(503, {})], status: [res(200, SETUP), res(200, back)] });
+    const c = createTngController(depsOf(f));
+    await c.keyAction('reset');
+    assert.equal(snap(c).lost, true);
+    assert.deepEqual(c.view().lines, [T.lost]);
+    await c.refresh({ quiet: true });
+    assert.equal(snap(c).lost, false, back.state);
+    assert.equal(c.view().state, back.state);
+    assert.ok(!c.view().lines.includes(T.lost), back.state);
+    // reset 没拿到回应、马上问到的状态就是 waiting／on → 一开始就不是 lost
+    const f2 = fakeByAction({ reset: [res(503, {})], status: [res(200, back)] });
+    const c2 = createTngController(depsOf(f2));
+    await c2.keyAction('reset');
+    assert.equal(snap(c2).lost, false, back.state);
+    assert.equal(c2.view().state, back.state);
+  }
+});
+
+test('控制器：lost 之后状态还是 setup／tg／paused → lost 留着（还不知道旧密钥能不能用）', async () => {
+  for (const back of [SETUP, PAUSED, { ...SETUP, state: 'tg', tg: false }]) {
+    const f = fakeByAction({ reset: [res(503, {})], status: [res(200, SETUP), res(200, back)] });
+    const c = createTngController(depsOf(f));
+    await c.keyAction('reset');
+    await c.refresh({ quiet: true });
+    assert.equal(snap(c).lost, true, back.state);
+    assert.deepEqual(c.view().lines, [T.lost], back.state);
+  }
+});
+
 // ---------------- 竞速：旧状态晚到不能冲掉刚拿到的密钥（原本只有 headless 验，现在 node 就能测） ----------------
 
 test('竞速：回到前景的背景 status（旧的 off）还在路上，用户按「开启」拿到密钥 → 旧回应晚到被丢掉，密钥还在', async () => {

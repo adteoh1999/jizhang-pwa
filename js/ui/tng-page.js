@@ -39,7 +39,8 @@ export const TNG_COPY = Object.freeze({
   pausedOther: '已暂停，按［继续］就会恢复。',
   seen: (when) => `最近收到通知：${when}`,
   recorded: (when) => `最近一次自动记：${when}`,
-  today: (received, recorded, dropped) => `今天收到 ${received} 则、记了 ${recorded} 笔、略过 ${dropped} 则`,
+  // 四个数字对上 SQL 的 received／recorded／asked／dropped（整体审核 I-1：先问的也要看得到，加起来才对得上）
+  today: (received, recorded, asked, dropped) => `今天收到 ${received} 则、记了 ${recorded} 笔、先问 ${asked} 则、略过 ${dropped} 则`,
   unsupported: (n) => `有 ${n} 则来源不认识（不是 TNG 的通知），没有处理`,
   unnotified: (n) => `有 ${n} 笔记了但没通知到 bot，可以到账单看`,
   never: '还没有',
@@ -124,9 +125,13 @@ export function tngView(st, { owner = false, tgLinked = null, key = null, lost =
   }
   // 以下都有钥匙
   if (lost) return { state: st.state, lines: [T.lost], buttons: ['regen', 'revoke'] };
+  const t = st.today && typeof st.today === 'object' ? st.today : {};
+  // 来源不认识（不是 TNG 的通知）：setup、waiting、on 都显示（整体审核 I-2：第一次接通失败也看得到原因）
+  const unsupported = count(t.unsupported) > 0 ? [T.unsupported(count(t.unsupported))] : [];
   if (key && (st.state === 'setup' || st.state === 'tg' || st.state === 'paused')) {
     const lines = [T.keyOnce, ...T.steps];
     const buttons = ['copy'];
+    if (st.state === 'setup') lines.push(...unsupported);
     if (st.state === 'tg') { lines.push(T.noTg); buttons.push('tg-help'); }
     if (st.state === 'paused') { lines.push(pausedLine(st.paused)); buttons.push('resume'); }
     buttons.push('revoke');
@@ -135,16 +140,15 @@ export function tngView(st, { owner = false, tgLinked = null, key = null, lost =
   switch (st.state) {
     case 'tg': return { state: 'tg', lines: [T.noTg], buttons: ['tg-help', 'revoke'] };
     case 'paused': return { state: 'paused', lines: [pausedLine(st.paused)], buttons: ['resume', 'revoke'] };
-    case 'setup': return { state: 'setup', lines: [T.keyGone, ...T.steps], buttons: ['regen', 'revoke'] };
-    case 'waiting': return { state: 'waiting', lines: [T.waiting, T.reminder], buttons: ['revoke'] };
+    case 'setup': return { state: 'setup', lines: [T.keyGone, ...T.steps, ...unsupported], buttons: ['regen', 'revoke'] };
+    case 'waiting': return { state: 'waiting', lines: [T.waiting, ...unsupported, T.reminder], buttons: ['revoke'] };
     default: {
-      const t = st.today && typeof st.today === 'object' ? st.today : {};
       const lines = [
         T.seen(tngWhen(st.seen_at, now)),
         T.recorded(tngWhen(st.recorded_at, now)),
-        T.today(count(t.received), count(t.recorded), count(t.dropped)),
+        T.today(count(t.received), count(t.recorded), count(t.asked), count(t.dropped)),
+        ...unsupported,
       ];
-      if (count(t.unsupported) > 0) lines.push(T.unsupported(count(t.unsupported)));
       if (count(t.unnotified) > 0) lines.push(T.unnotified(count(t.unnotified)));
       lines.push(T.reminder);
       const ai = !!(st.ai_ok && typeof st.ai_ok === 'object' && st.ai_ok.tng === true);
@@ -293,11 +297,12 @@ export function createTngController(deps, { announce = () => {}, onChange = () =
   let disposed = false;
   const gate = createLatestGate();
 
-  // 收到新状态：没钥匙 → 密钥、lost 都清掉；测试成功（等第一则／已开启）→ 密钥用不到了
+  // 收到新状态：没钥匙 → 密钥、lost 都清掉；已连上（等第一则／已开启：测试成功或已经收到通知）→ 密钥用不到了，
+  // lost 也清掉（旧密钥其实还能用，不要叫用户重新产生；Task 10 遗留）
   function apply(next) {
     st = next;
     if (st && st.state === 'off') { key = null; lost = false; }
-    if (st && (st.state === 'waiting' || st.state === 'on')) key = null;
+    if (st && (st.state === 'waiting' || st.state === 'on')) { key = null; lost = false; }
   }
 
   async function refresh({ quiet = false } = {}) {

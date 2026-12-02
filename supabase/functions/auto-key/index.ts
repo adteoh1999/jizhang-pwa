@@ -163,12 +163,13 @@ async function akFlow(req: Request, deps: AkDeps, reply: AkReply): Promise<Respo
   return reply(400, { error: '看不懂这个请求' });
 }
 
-// 状态页的 state（顺序要紧）：没连 Telegram → tg；暂停（user／tg_blocked）→ paused；没测过 → setup；
-// 测过但还没收到认得的通知 → waiting；其他 → on
+// 状态页的 state（顺序要紧）：没连 Telegram → tg；暂停（user／tg_blocked）→ paused；没测过也没收过认得的通知 → setup；
+// 测过但还没收到认得的通知 → waiting；其他 → on（整体审核 I-2：没测过、但已经收过认得的通知，也直接 on，
+// 第一次接通就看得到今天的数字与原因，不会一直停在「设定中」）
 function akState(s: { tg: boolean; paused?: unknown; tested_at?: unknown; seen_at?: unknown }): string {
   if (s.tg === false) return 'tg';
   if (s.paused != null && s.paused !== '') return 'paused';
-  if (!s.tested_at) return 'setup';
+  if (!s.tested_at && !s.seen_at) return 'setup';
   if (!s.seen_at) return 'waiting';
   return 'on';
 }
