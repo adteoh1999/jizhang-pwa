@@ -1,6 +1,8 @@
-// 首页结余卡右下角的圆环（改版 C §5.4、§6.3）：这里只放纯函数（显示什么、怎么动、转几度、动画取样），不碰 DOM。
+// 首页结余卡右下角的圆环（改版 C §5.4、§6.3）：纯函数（显示什么、怎么动、转几度、动画取样）＋ mountRing 元件。
 // meterText 也放这里：home.js 会 import ring.js，为了不互相 import，由 home.js 转出（旧的 import 照样能用）。
 import { spendMeter, formatPercent } from '../stats.js';
+import { h } from './dom.js';
+import { animate, cancelAnims, fade, reducedMotion, DUR } from './motion.js';
 
 /** 比例线文案（输入 spendMeter 的结果）。word：「本月」或「11 月」（v3.8：读屏在别的月份不再念「本月」）。 */
 export function meterText(m, word = '本月') {
@@ -46,7 +48,7 @@ export function ringAnimMode({ first, reason, moved, hidden, prev, next }) {
   return 'fromOld';
 }
 
-/** 两个半圆窗口要转的角度（deg）：一半以内只转右窗；超过一半右窗转满 180、左窗转剩下的。fill 0–1。 */
+/** 两个半圆窗口要转的角度（deg）：一半以内只转右窗；超过一半右窗转满 180、左窗转剩下的。不夹范围：呼叫端保证 fill 在 0–1。 */
 export function ringAngles(fill) {
   return { right: Math.min(fill, 0.5) * 360, left: Math.max(fill - 0.5, 0) * 360 };
 }
@@ -57,4 +59,90 @@ export function ringFrames(from, to, n = 40) {
   for (let i = 0; i <= n; i++) out.push(from + (to - from) * (1 - (1 - i / n) ** 4));
   out[n] = to;
   return out;
+}
+
+// ---------- 元件（结构与手感照样品 v3：docs/redesign-c/proto/c-sample-v3.html） ----------
+const OVER_FADE = 300;                              // 超支红层交叉淡入淡出：DUR.ring 的前 300ms（设计 §5.4）
+const TEXT_DUR = 420, TEXT_DELAY = 160;             // 中间字淡入上移（样品 v3）
+const EASE_TEXT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+
+/** 某个 fill 时五个旋转层的角度（deg）：两个窗口转 ringAngles；窗口里的圆环反向补正（窗口＋圆环＝总角度，渐变跟着圆头）；圆头转总角度。 */
+function spinAngles(fill) {
+  const t = fill * 360;
+  const { right, left } = ringAngles(fill);
+  return { rotR: right, conR: t - right, rotL: left, conL: t - left, head: t };
+}
+
+/**
+ * 圆环元件。size／stroke：px；variant：'home'（首页结余卡）或 'stats'（统计小圆环，Task 13 再加它的颜色）。
+ * 回传 { el, set(view, { anim }) }：view 是 ringView 的结果；anim 是 ringAnimMode 的结果（none／from0／fromOld）。
+ * 只用 transform 转：渐变只写在 CSS，set 时设一次 --rg-a（目前角度）固定渐变范围，动画中只转窗口。
+ * 状态 class 只有两个：is-empty（fill 为 0：一般 0%、收入 0、隐藏都一样）、is-over（超支）。
+ * 超支是另一层整圈红：跟一般层之间用 opacity 交叉淡入淡出；一般层同时转到满格。
+ * fromOld 从上一次 set 的值转（还没有旧值就从 0）；动画中又 set：从上一次的目标值接着转。减少动态效果：直接最终值、中间字淡入。
+ */
+export function mountRing({ size, stroke, variant }) {
+  const half = (side) => {
+    const con = h('span', { class: 'rg-con' });
+    const rot = h('span', { class: 'rg-rot' }, h('span', { class: 'rg-win' }, con));
+    return { el: h('span', { class: `rg-half ${side}` }, rot), rot, con };
+  };
+  const r = half('r'), l = half('l');
+  const cap = h('span', { class: 'rg-dot rg-cap' });
+  const head = h('span', { class: 'rg-head' }, h('span', { class: 'rg-dot' }));
+  const fillLayer = h('span', { class: 'rg-fill' }, r.el, l.el, cap, head);
+  const over = h('span', { class: 'rg-over' }, h('span', { class: 'rg-dot' }));
+  const big = h('b'), small = h('small');
+  const mid = h('span', { class: 'rg-mid', 'aria-hidden': 'true' }, big, small);
+  const el = h('span', { class: `rg rg-${variant} is-empty`, role: 'img' }, h('span', { class: 'rg-track' }), fillLayer, over, mid);
+  el.style.setProperty('--rg-s', `${size}px`);
+  el.style.setProperty('--rg-w', `${stroke}px`);
+  const spin = { rotR: r.rot, conR: r.con, rotL: l.rot, conL: l.con, head };
+  let last = null;   // 上一次 set 的 view
+
+  function set(view, { anim = 'none' } = {}) {
+    cancelAnims(el, { id: 'ring', subtree: true });
+    const prev = anim === 'fromOld' ? last : null;   // from0、还没有旧值的 fromOld：都从空圈开始
+    last = view;
+    const from = prev ? prev.fill : 0;
+    const to = view.fill;
+    const isOver = view.mode === 'over';
+    const wasOver = prev ? prev.mode === 'over' : false;
+    const textChanged = !prev || prev.big !== view.big || prev.small !== view.small;
+
+    el.setAttribute('aria-label', view.label);
+    big.textContent = view.big;
+    small.textContent = view.small;
+    el.classList.toggle('is-empty', to === 0);
+    el.classList.toggle('is-over', isOver);
+    el.style.setProperty('--rg-a', `${to * 360}deg`);
+    const end = spinAngles(to);
+    for (const k of Object.keys(spin)) spin[k].style.transform = `rotate(${end[k]}deg)`;
+
+    if (anim === 'none') return;
+    if (reducedMotion()) {
+      if (textChanged) fade(mid, 'in', { id: 'ring' });
+      return;
+    }
+    // fill 0 时一般层整个藏起来（is-empty），没有东西可转
+    if (to > 0 && from !== to) {
+      const frames = ringFrames(from, to, 40).map(spinAngles);
+      const opt = { duration: DUR.ring, easing: 'linear', id: 'ring' };
+      for (const k of Object.keys(spin)) animate(spin[k], frames.map((a) => ({ transform: `rotate(${a[k]}deg)` })), opt);
+      // 起点圆点：从空圈转出来时，起点颜色要等转到后段才是 --ring-from，所以后段才淡入
+      if (from === 0) animate(cap, [{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], opt);
+    }
+    if (wasOver !== isOver) {
+      const opt = { duration: OVER_FADE, easing: 'ease', id: 'ring' };
+      animate(over, isOver ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], opt);
+      // 红层在上面：淡入期间一般层先留着（两层都半透明会露出底圈），淡完才由 .is-over 藏起来
+      if (isOver) animate(fillLayer, [{ opacity: 1 }, { opacity: 1 }], opt);
+    }
+    if (textChanged) {
+      animate(mid, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+        { duration: TEXT_DUR, delay: TEXT_DELAY, easing: EASE_TEXT, id: 'ring' });
+    }
+  }
+
+  return { el, set };
 }

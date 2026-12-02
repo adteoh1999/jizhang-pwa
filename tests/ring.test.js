@@ -1,10 +1,13 @@
-// 首页结余卡圆环的纯函数（改版 C §5.4、§6.3）：ringView、ringAnimMode、ringAngles、ringFrames
+// 首页结余卡圆环（改版 C §5.4、§6.3）：纯函数 ringView、ringAnimMode、ringAngles、ringFrames；元件 mountRing（Task 6）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { ringView, ringAnimMode, ringAngles, ringFrames, meterText } from '../js/ui/ring.js';
 import { meterText as homeMeterText } from '../js/ui/home.js';
+import { DUR } from '../js/ui/motion.js';
+import { css, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
-test('ringView 一般：formatPercent、已花、读屏沿用 meterText', () => {
+test('ringView 一般：formatPercent、已花、读屏跟画面同字串', () => {
   assert.deepEqual(ringView(300000, 100000, false), { mode: 'ratio', fill: 1 / 3, big: '33%', small: '已花', label: '已花掉收入的 33%' });
   assert.equal(ringView(100000, 99999, false).big, '99%');   // 沿用 formatPercent，不显示 100%
   assert.equal(ringView(100000, 100000, false).big, '100%');
@@ -127,4 +130,311 @@ test('ringFrames：可以指定格数 n（长度 n+1）', () => {
 test('meterText 搬进 ring.js，home.js 照样转出同一个函数', () => {
   assert.equal(homeMeterText, meterText);
   assert.equal(meterText({ state: 'ratio', pct: 68 }), '已花掉收入的 68%');
+});
+
+// ---------------- mountRing（Task 6）----------------
+// 测试没有 DOM：用最小的假 DOM（只够 h() 与 mountRing 用，照 tests/tg-gone.test.js 的做法），
+// 把每次 el.animate 的 keyframes、选项记下来检查；cancel 过的不算。
+class FakeNode {}
+function fakeDom() {
+  const anims = [];   // 依呼叫顺序
+  const props = [];   // style.setProperty 的纪录 [元素, 名, 值]
+  const mk = (tag) => {
+    const el = new FakeNode();
+    const cls = new Set();
+    const own = [];
+    let text = '';
+    Object.assign(el, {
+      tagName: tag.toUpperCase(), attrs: {}, children: [],
+      style: { transform: '', setProperty(k, v) { props.push([el, k, v]); this[k] = v; } },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      removeAttribute(k) { delete this.attrs[k]; },
+      append(...cs) { this.children.push(...cs); },
+      classList: {
+        toggle: (n, on = !cls.has(n)) => { if (on) cls.add(n); else cls.delete(n); return on; },
+        add: (...ns) => ns.forEach((n) => cls.add(n)),
+        remove: (...ns) => ns.forEach((n) => cls.delete(n)),
+        contains: (n) => cls.has(n),
+      },
+      animate(keyframes, options) {
+        const a = { el, keyframes, options, id: '', cancelled: false, cancel() { this.cancelled = true; } };
+        own.push(a); anims.push(a);
+        return a;
+      },
+      getAnimations({ subtree = false } = {}) {
+        const mine = own.filter((a) => !a.cancelled);
+        return subtree ? [...mine, ...this.children.filter((c) => c instanceof FakeNode).flatMap((c) => c.getAnimations({ subtree: true }))] : mine;
+      },
+    });
+    Object.defineProperty(el, 'className', { get: () => [...cls].join(' '), set: (v) => { cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach((n) => cls.add(n)); } });
+    Object.defineProperty(el, 'textContent', { get: () => text, set: (v) => { text = String(v); } });
+    return el;
+  };
+  return { document: { createElement: mk }, anims, props };
+}
+
+/** 换上假 DOM（reduced：减少动态效果）跑 fn(ring, dom)，结束还原全域。 */
+async function withRing(fn, { reduced = false, opts = { size: 108, stroke: 11, variant: 'home' } } = {}) {
+  const keep = { document: globalThis.document, Node: globalThis.Node, matchMedia: globalThis.matchMedia };
+  const dom = fakeDom();
+  globalThis.document = dom.document;
+  globalThis.Node = FakeNode;
+  if (reduced) globalThis.matchMedia = (q) => ({ matches: q === '(prefers-reduced-motion: reduce)' });
+  try {
+    const { mountRing } = await import('../js/ui/ring.js');
+    await fn(mountRing(opts), dom);
+  } finally {
+    for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete globalThis[k]; else globalThis[k] = v; }
+  }
+}
+
+const tree = (el) => [el, ...el.children.filter((c) => c instanceof FakeNode).flatMap(tree)];
+const hasAll = (el, ...names) => names.every((n) => el.classList.contains(n));
+function find(root, ...names) {
+  const hit = tree(root).filter((e) => hasAll(e, ...names));
+  assert.equal(hit.length, 1, `.${names.join('.')} 应该刚好一个`);
+  return hit[0];
+}
+// 五个旋转层：右窗、右窗里的圆环、左窗、左窗里的圆环、圆头
+function spinParts(el) {
+  const r = find(el, 'rg-half', 'r'), l = find(el, 'rg-half', 'l');
+  return { rotR: find(r, 'rg-rot'), conR: find(r, 'rg-con'), rotL: find(l, 'rg-rot'), conL: find(l, 'rg-con'), head: find(el, 'rg-head') };
+}
+// 某个 fill 时五层的角度：窗口转 ringAngles；窗口里的圆环反向补正（窗口＋圆环＝总角度）；圆头转总角度
+const angles = (f) => { const t = f * 360, { right, left } = ringAngles(f); return { rotR: right, conR: t - right, rotL: left, conL: t - left, head: t }; };
+const animsOf = (dom, el) => dom.anims.filter((a) => a.el === el && !a.cancelled);
+const live = (dom) => dom.anims.filter((a) => !a.cancelled);
+const RING_SRC = readFileSync(new URL('../js/ui/ring.js', import.meta.url), 'utf8');
+const V = {
+  r30: ringView(100000, 30000, false), r33: ringView(300000, 100000, false), r50: ringView(100000, 50000, false),
+  r75: ringView(100000, 75000, false), r80: ringView(100000, 80000, false), r100: ringView(100000, 100000, false),
+  r0: ringView(100000, 0, false), tiny: ringView(10000000, 1, false),
+  over: ringView(100000, 107000, false), zero: ringView(0, 5000, false), hidden: ringView(100000, 107000, true),
+};
+
+test('mountRing：role=img、aria-label＝读屏句子、中间字 aria-hidden；大小线宽走 --rg-s／--rg-w，variant 只加 class', async () => {
+  await withRing((ring) => {
+    const { el } = ring;
+    assert.equal(el.attrs.role, 'img');
+    assert.ok(hasAll(el, 'rg', 'rg-home'));
+    assert.equal(el.style['--rg-s'], '108px');
+    assert.equal(el.style['--rg-w'], '11px');
+    ring.set(V.r33, { anim: 'none' });
+    assert.equal(el.attrs['aria-label'], '已花掉收入的 33%');
+    const mid = find(el, 'rg-mid');
+    assert.equal(mid.attrs['aria-hidden'], 'true');
+    assert.deepEqual(mid.children.map((c) => c.textContent), ['33%', '已花']);
+    ring.set(V.hidden, { anim: 'none' });
+    assert.equal(el.attrs['aria-label'], '花费比例已隐藏');
+    assert.deepEqual(mid.children.map((c) => c.textContent), ['••%', '已花']);
+  });
+  await withRing(({ el }) => {
+    assert.ok(hasAll(el, 'rg', 'rg-stats'));
+    assert.ok(!el.classList.contains('rg-home'));
+    assert.equal(el.style['--rg-s'], '50px');
+    assert.equal(el.style['--rg-w'], '4.5px');
+  }, { opts: { size: 50, stroke: 4.5, variant: 'stats' } });
+});
+
+// 「keyframes 只有 transform」照主控裁定解读：旋转那几层（两个窗口、窗口里的圆环、圆头）只动 transform；
+// 超支红层交叉淡入淡出、起点圆点淡入、中间字淡入用 opacity（全局限制允许 transform／opacity）。
+test('mountRing：只用 rotate 转窗口、不重画渐变', async () => {
+  assert.ok(!/conic-gradient/.test(RING_SRC), '渐变只写在 CSS，ring.js 不拼渐变字串');
+  assert.ok(!/\.background\b/.test(RING_SRC), 'ring.js 不改背景');
+  await withRing((ring, dom) => {
+    const spin = new Set(Object.values(spinParts(ring.el)));
+    const fadeOK = new Set(['rg-over', 'rg-fill', 'rg-cap', 'rg-mid'].map((c) => find(ring.el, c)));
+    const before = dom.props.length;
+    const seq = [[V.r33, 'from0'], [V.over, 'fromOld'], [V.r50, 'fromOld'], [V.zero, 'fromOld'], [V.hidden, 'none'], [V.r75, 'from0'], [V.r30, 'fromOld']];
+    for (const [v, anim] of seq) ring.set(v, { anim });
+    // set 只设 --rg-a（每次一个，固定渐变范围），不碰别的自订属性
+    assert.deepEqual(dom.props.slice(before).map(([el, k]) => [el === ring.el, k]), seq.map(() => [true, '--rg-a']));
+    assert.ok(dom.anims.some((a) => spin.has(a.el)), '有转动画');
+    for (const a of dom.anims) {
+      for (const kf of a.keyframes) {
+        const keys = Object.keys(kf).filter((k) => k !== 'offset');
+        if (spin.has(a.el)) {
+          assert.deepEqual(keys, ['transform'], '旋转层只动 transform');
+          assert.match(kf.transform, /^rotate\(-?[\d.e+-]+deg\)$/);
+        } else {
+          assert.ok(keys.every((k) => k === 'opacity' || k === 'transform'), `只动 transform／opacity：${keys}`);
+          if (keys.includes('opacity')) assert.ok(fadeOK.has(a.el), `opacity 只给红层、一般层、起点圆点、中间字：${a.el.className}`);
+        }
+      }
+    }
+  });
+  // 渐变只写在 CSS：一般层吃 --rg-a 固定范围；红层是整圈
+  const rule = (sel) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((s) => s.trim()).includes(sel)).map((m) => m[2]).join('\n');
+  assert.match(rule('.rg-con'), /background:\s*conic-gradient\(var\(--ring-from\) calc\(360deg - var\(--rg-a\)\), var\(--ring-to\)\)/);
+  assert.match(rule('.rg-over'), /background:\s*conic-gradient\(var\(--over-from\), var\(--over-to\)\)/);
+});
+
+test('mountRing：class 只看 fill 与 over（隐藏、收入 0 的 class 完全一样）', async () => {
+  const names = [...RING_SRC.matchAll(/classList\.(?:toggle|add|remove)\(\s*['"`]([^'"`]+)['"`]/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(names)].sort(), ['is-empty', 'is-over']);
+  assert.ok(!/is-\$\{/.test(RING_SRC), '不能依 mode 拼 class');
+  await withRing((ring) => {
+    const snap = () => tree(ring.el).slice(1).map((e) => e.className);
+    const inner = snap();
+    const seen = {};
+    for (const [key, v] of Object.entries(V)) {
+      for (const anim of ['none', 'from0', 'fromOld']) {
+        ring.set(v, { anim });
+        const want = ['rg', 'rg-home', ...(v.fill === 0 ? ['is-empty'] : []), ...(v.mode === 'over' ? ['is-over'] : [])];
+        assert.deepEqual(ring.el.className.split(' ').sort(), want.sort(), `${key} ${anim}`);
+        assert.deepEqual(snap(), inner, `${key} ${anim}：里面的元素不加减 class`);
+        seen[key] = tree(ring.el).map((e) => e.className);
+      }
+    }
+    assert.deepEqual(seen.hidden, seen.zero, '隐藏与收入 0：整棵的 class 一样');
+    assert.deepEqual(seen.hidden, seen.r0, '隐藏与一般 0%：整棵的 class 一样');
+  });
+});
+
+test('mountRing set none：直接画最终角度（ringAngles）、--rg-a 固定渐变范围、不播动画、取消旧动画', async () => {
+  await withRing((ring, dom) => {
+    ring.set(V.r33, { anim: 'from0' });
+    assert.ok(live(dom).length > 0);
+    ring.set(V.r75, { anim: 'none' });
+    assert.deepEqual(live(dom), [], '旧动画取消、不播新的');
+    const p = spinParts(ring.el), want = angles(0.75);
+    for (const k of Object.keys(p)) assert.equal(p[k].style.transform, `rotate(${want[k]}deg)`, k);
+    assert.deepEqual(want, { rotR: 180, conR: 90, rotL: 90, conL: 180, head: 270 });
+    assert.equal(ring.el.style['--rg-a'], '270deg');
+    ring.set(V.r30, { anim: 'none' });
+    assert.equal(p.rotR.style.transform, 'rotate(108deg)');
+    assert.equal(p.rotL.style.transform, 'rotate(0deg)');
+    assert.equal(p.conL.style.transform, 'rotate(108deg)');
+    assert.equal(ring.el.style['--rg-a'], '108deg');
+  });
+});
+
+test('mountRing from0：从 0 转，ringFrames 40 格、linear、DUR.ring；起点圆点后段淡入；中间字淡入上移', async () => {
+  await withRing((ring, dom) => {
+    ring.set(V.r75, { anim: 'from0' });
+    const p = spinParts(ring.el), frames = ringFrames(0, 0.75, 40);
+    for (const k of Object.keys(p)) {
+      const [a, ...more] = animsOf(dom, p[k]);
+      assert.equal(more.length, 0, k);
+      assert.equal(a.keyframes.length, 41, k);
+      assert.deepEqual(a.keyframes.map((kf) => kf.transform), frames.map((f) => `rotate(${angles(f)[k]}deg)`), k);
+      assert.equal(a.options.duration, DUR.ring);
+      assert.equal(a.options.easing, 'linear');
+      assert.equal(a.options.delay, 0);
+      assert.equal(p[k].style.transform, `rotate(${angles(0.75)[k]}deg)`, `${k} 最终值`);
+    }
+    assert.equal(animsOf(dom, p.head)[0].keyframes[0].transform, 'rotate(0deg)');
+    const [cap] = animsOf(dom, find(ring.el, 'rg-cap'));
+    assert.deepEqual(cap.keyframes, [{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }]);
+    assert.equal(cap.options.duration, DUR.ring);
+    const [mid] = animsOf(dom, find(ring.el, 'rg-mid'));
+    assert.deepEqual(mid.keyframes, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }]);
+    assert.ok(mid.options.delay > 0 && mid.options.delay + mid.options.duration < DUR.ring);
+    assert.ok(!ring.el.classList.contains('is-empty'));
+    // fill 0：没有东西可转，直接空圈；中间字照样淡入
+    ring.set(V.zero, { anim: 'from0' });
+    assert.deepEqual(Object.values(p).flatMap((e) => animsOf(dom, e)), []);
+    assert.equal(animsOf(dom, find(ring.el, 'rg-mid')).length, 1);
+  });
+});
+
+test('mountRing fromOld：从上一次的值转；还没有旧值（第一次 set）时从 0 起转；字没变不重淡入', async () => {
+  await withRing((ring, dom) => {
+    ring.set(V.r30, { anim: 'none' });
+    ring.set(V.r50, { anim: 'fromOld' });
+    const p = spinParts(ring.el);
+    const head = animsOf(dom, p.head)[0].keyframes;
+    assert.equal(head[0].transform, 'rotate(108deg)');
+    assert.equal(head[40].transform, 'rotate(180deg)');
+    assert.deepEqual(animsOf(dom, find(ring.el, 'rg-cap')), [], '起点圆点本来就在，不重淡入');
+    assert.equal(animsOf(dom, find(ring.el, 'rg-mid')).length, 1, '30% → 50% 字变了');
+    // 往回转（花的比例变小）：同一套，从旧值转回来
+    ring.set(V.r30, { anim: 'fromOld' });
+    assert.equal(animsOf(dom, p.head)[0].keyframes[0].transform, 'rotate(180deg)');
+    assert.equal(animsOf(dom, p.head)[0].keyframes[40].transform, 'rotate(108deg)');
+    // 比例变了但字一样（33.1% → 33.4%）：只转、字不重淡入
+    ring.set(ringView(1000000, 331000, false), { anim: 'none' });
+    ring.set(ringView(1000000, 334000, false), { anim: 'fromOld' });
+    assert.equal(animsOf(dom, p.head).length, 1);
+    assert.deepEqual(animsOf(dom, find(ring.el, 'rg-mid')), []);
+  });
+  await withRing((ring, dom) => {
+    ring.set(V.r50, { anim: 'fromOld' });
+    assert.equal(animsOf(dom, spinParts(ring.el).head)[0].keyframes[0].transform, 'rotate(0deg)');
+    assert.equal(animsOf(dom, find(ring.el, 'rg-cap')).length, 1, '从 0 起转：起点圆点后段淡入');
+  });
+});
+
+test('mountRing 超支切换：红层 opacity 交叉淡入淡出（DUR.ring 前 300ms），一般层同时转', async () => {
+  await withRing((ring, dom) => {
+    const over = find(ring.el, 'rg-over'), fill = find(ring.el, 'rg-fill'), { head } = spinParts(ring.el);
+    ring.set(V.r80, { anim: 'none' });
+    ring.set(V.over, { anim: 'fromOld' });
+    let [o] = animsOf(dom, over);
+    assert.deepEqual(o.keyframes, [{ opacity: 0 }, { opacity: 1 }]);
+    assert.equal(o.options.duration, 300);
+    assert.equal(o.options.delay, 0);
+    assert.ok(300 < DUR.ring);
+    assert.deepEqual(animsOf(dom, fill).map((a) => [a.keyframes, a.options.duration]), [[[{ opacity: 1 }, { opacity: 1 }], 300]],
+      '红层淡入期间一般层先留着，淡完才藏（CSS .is-over 藏）');
+    assert.equal(animsOf(dom, head)[0].keyframes[40].transform, 'rotate(360deg)', '一般层同时转到满格');
+    ring.set(V.r80, { anim: 'fromOld' });
+    [o] = animsOf(dom, over);
+    assert.deepEqual(o.keyframes, [{ opacity: 1 }, { opacity: 0 }]);
+    assert.equal(o.options.duration, 300);
+    assert.deepEqual(animsOf(dom, fill), []);
+    assert.equal(animsOf(dom, head)[0].keyframes[0].transform, 'rotate(360deg)');
+    // 刚好花完 → 超支：fill 都是 1，只淡红层、不转
+    ring.set(V.r100, { anim: 'none' });
+    ring.set(V.over, { anim: 'fromOld' });
+    assert.deepEqual(animsOf(dom, head), []);
+    assert.equal(animsOf(dom, over).length, 1);
+    // 超支 → 收入 0：红层淡出、直接空圈
+    ring.set(V.zero, { anim: 'fromOld' });
+    assert.deepEqual(animsOf(dom, over)[0].keyframes, [{ opacity: 1 }, { opacity: 0 }]);
+    assert.deepEqual(animsOf(dom, head), []);
+    assert.ok(ring.el.classList.contains('is-empty'));
+    // 从 0 转进超支：红层也从空淡入；不动（none）就直接显示
+    ring.set(V.over, { anim: 'from0' });
+    assert.deepEqual(animsOf(dom, over)[0].keyframes, [{ opacity: 0 }, { opacity: 1 }]);
+    ring.set(V.over, { anim: 'none' });
+    assert.deepEqual(live(dom), []);
+    // 超支 → 超支（fromOld）：红层不重淡
+    ring.set(V.over, { anim: 'fromOld' });
+    assert.deepEqual(animsOf(dom, over), []);
+  });
+});
+
+test('mountRing 减少动态效果：直接最终值，只有中间字 fade', async () => {
+  await withRing((ring, dom) => {
+    ring.set(V.r80, { anim: 'none' });
+    ring.set(V.over, { anim: 'fromOld' });
+    ring.set(V.r50, { anim: 'from0' });
+    const mid = find(ring.el, 'rg-mid');
+    assert.deepEqual(live(dom).map((a) => a.el), [mid], '只有中间字');
+    const [a] = live(dom);
+    assert.deepEqual(a.keyframes, [{ opacity: 0 }, { opacity: 1 }]);
+    assert.equal(a.options.duration, DUR.fade);
+    const p = spinParts(ring.el);
+    for (const k of Object.keys(p)) assert.equal(p[k].style.transform, `rotate(${angles(0.5)[k]}deg)`, k);
+  }, { reduced: true });
+});
+
+test('CSS .rg.is-empty 藏起填色、圆头、起点圆点（底圈、中间字照常）', () => {
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(',').map((s) => s.trim()), body: m[2] }));
+  for (const sel of ['.rg.is-empty .rg-half', '.rg.is-empty .rg-head', '.rg.is-empty .rg-cap']) {
+    assert.ok(rules.some((r) => r.sels.includes(sel) && /display:\s*none/.test(r.body)), sel);
+  }
+  const hides = rules.filter((r) => /display:\s*none|opacity:\s*0\b|visibility:\s*hidden/.test(r.body)).flatMap((r) => r.sels);
+  assert.ok(!hides.some((s) => /is-empty/.test(s) && /rg-track|rg-mid/.test(s)), '空圈仍要看得到底圈和中间字');
+});
+
+test('圆环 token：--ring-*、--over-* 在三块都有（卡片浅深都是柠檬，三块同值）', () => {
+  const want = {
+    '--ring-from': '#BFE8EC', '--ring-to': '#282828', '--ring-track': 'rgba(40, 40, 40, 0.12)',
+    '--over-from': '#F6C3C9', '--over-to': '#C42B41', '--over-text': '#A11F33',
+  };
+  for (const [name, t] of [['浅色', light], ['系统深色', mediaDark], ['data-theme 深色', attrDark]]) {
+    assert.deepEqual(Object.fromEntries(Object.keys(want).map((n) => [n, t[n]])), want, name);
+  }
 });

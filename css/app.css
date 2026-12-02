@@ -77,6 +77,9 @@
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 1px rgba(6, 35, 26, 0.2),
     0 14px 24px -12px rgba(6, 35, 26, 0.45), 0 34px 56px -30px rgba(6, 35, 26, 0.6);
   --card-glow: rgba(9, 131, 84, 0.16);            /* 卡后一团淡深绿 */
+  /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
+  --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
+  --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   /* 中性白面板（走势图卡、欢迎页账单小卡）的柔和投影 */
   --panel-shadow: 0 10px 24px -16px rgba(10, 12, 18, 0.25);
   /* 统计页分类条：轨道、每条「金头 → 绿尾」（v3.7；尾端深绿对白 6.57 决定长度）。
@@ -138,6 +141,8 @@
     --meter-from: #86D2AB; --meter-to: var(--gold); --meter-over-from: #FFC2CF; --meter-over-to: #FF8AA5;
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(196, 230, 214, 0.1), 0 20px 40px -20px rgba(0, 0, 0, 0.8);
     --card-glow: rgba(9, 131, 84, 0.22);
+    --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
+    --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
     --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4; --chart-dot: var(--gold);
     --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12);
@@ -172,6 +177,8 @@
   --meter-from: #86D2AB; --meter-to: var(--gold); --meter-over-from: #FFC2CF; --meter-over-to: #FF8AA5;
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(196, 230, 214, 0.1), 0 20px 40px -20px rgba(0, 0, 0, 0.8);
   --card-glow: rgba(9, 131, 84, 0.22);
+  --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
+  --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
   --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4; --chart-dot: var(--gold);
   --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12);
@@ -1237,6 +1244,52 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   .wl-card::before,
   .wl-hero::before { display: none; }
 }
+
+/* ---------- 圆环（改版 C §5.4；js/ui/ring.js 的 mountRing，结构照样品 v3） ----------
+   只用 transform 转：两个半圆窗口（.rg-rot）旋转露出画好的渐变圆环（.rg-con）；窗口里的圆环反向补正，窗口＋圆环＝圆头角度；圆头（.rg-head）跟着转。
+   渐变只写在这里、贴着圆头：圆头那端 --ring-to，往回 --rg-a 度到 --ring-from，再往回都是 --ring-from（从旧值往回转时尾巴不缺一块）。
+   --rg-a 由 mountRing 在 set 时设一次（＝目前角度），动画中不改；--rg-s／--rg-w（大小、线宽）也由它设。
+   超支是另一层整圈红（.rg-over），跟一般层（.rg-fill）用 opacity 交叉淡入淡出。is-empty（fill 为 0）藏起填色、圆头、起点圆点。 */
+.rg { position: relative; display: block; flex: none; width: var(--rg-s); height: var(--rg-s); }
+.rg-track,
+.rg-con,
+.rg-over {
+  border-radius: 50%;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--rg-w) - 0.6px), #000 calc(100% - var(--rg-w)));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--rg-w) - 0.6px), #000 calc(100% - var(--rg-w)));
+}
+.rg-track, .rg-fill, .rg-over, .rg-head, .rg-mid { position: absolute; inset: 0; }
+.rg-track { background: var(--ring-track); }
+.rg-half { position: absolute; top: 0; width: 50%; height: 100%; overflow: hidden; }
+.rg-half.r { left: 50%; }
+.rg-half.l { left: 0; }
+.rg-rot, .rg-con { position: absolute; top: 0; width: 200%; height: 100%; transform-origin: 50% 50%; }
+.rg-win { position: absolute; top: 0; width: 50%; height: 100%; overflow: hidden; }
+.rg-half.r .rg-rot { left: -100%; }
+.rg-half.l .rg-rot { left: 0; }
+.rg-half.r .rg-win { left: 0; }
+.rg-half.l .rg-win { left: 50%; }
+.rg-half.r .rg-con { left: 0; }
+.rg-half.l .rg-con { left: -100%; }
+.rg-con { background: conic-gradient(var(--ring-from) calc(360deg - var(--rg-a)), var(--ring-to)); }
+.rg-head { transform-origin: 50% 50%; }
+.rg-dot { position: absolute; left: 50%; top: 0; width: var(--rg-w); height: var(--rg-w); margin-left: calc(var(--rg-w) / -2); border-radius: 50%; }
+.rg-cap { background: var(--ring-from); }
+.rg-head .rg-dot { background: var(--ring-to); }
+.rg.is-empty .rg-half,
+.rg.is-empty .rg-head,
+.rg.is-empty .rg-cap { display: none; }
+.rg-over { opacity: 0; background: conic-gradient(var(--over-from), var(--over-to)); }
+.rg-over .rg-dot { background: var(--over-to); }
+.rg.is-over .rg-over { opacity: 1; }
+.rg.is-over .rg-fill { opacity: 0; }
+.rg-mid { display: grid; place-content: center; gap: 1px; text-align: center; }
+/* 首页（108px、线宽 11）：中间字「只缩不放」min(rem, px)，大字级不撑出圆环；大字跟卡片字色，超支时大字小字都用 --over-text */
+.rg-home .rg-mid b { font: 650 min(1.2941rem, 22px)/1 var(--font-family); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.rg-home .rg-mid small { font: 500 min(0.6471rem, 11px)/1.3 var(--font-family); letter-spacing: 0.04em; color: var(--card-ink-2); }
+.rg.is-over .rg-mid b,
+.rg.is-over .rg-mid small { color: var(--over-text); }
+
 /* ---------- 首页「记一笔」 ---------- */
 .home-add {
   display: flex;
