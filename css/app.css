@@ -207,7 +207,7 @@
   --tabbar-h: 62px;     /* T1 墨绿小岛高度 */
   --tabbar-gap: 12px;   /* 胶囊下方间距 */
   --navbar-h: 44px;
-  --margin: 16px;       /* iPhone 版面边距 */
+  --margin: 16px;       /* iPhone 版面边距；宽屏也是 16（样品 v3，用户 2026-12-02 决定 d） */
 
   --tabbar-total: calc(var(--tabbar-h) + var(--tabbar-gap) + var(--safe-bottom));
   /* Telegram 全屏时 js/tg-chrome.js 才写 --jz-inset-*（系统＋Telegram 按钮的安全区）；PWA 永远没有 → 等于 env() */
@@ -224,9 +224,6 @@
      时长调到 0.4s 以上时，记得一起调 sheet.js 的 endEntering 后备（450ms） */
   --sheet-in-dur: 0.32s;
   --sheet-in-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-@media (min-width: 414px) {
-  :root { --margin: 20px; }
 }
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -1032,24 +1029,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
     linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%);
   box-shadow: var(--card-shadow);
 }
-/* 反光边：1px 的框，左上白 → 透明；用 mask 挖空中间，垫在内容下面 */
-@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
-  .home-card::before,
-  .stats-summary::before,
-  .wl-card::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    padding: 1px;
-    border-radius: inherit;
-    pointer-events: none;
-    background: linear-gradient(160deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 40%);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  }
-}
+/* 没有左上 1px 反光边（样品 v3 没有；用户 2026-12-02 决定 a 拿掉） */
 
 /* 月份切换器以下整块（v3.8）：换月份时一起滑动；照 .stats-body 撑满，抽屉才撑得到底（审核 I-2） */
 .home-body { display: flex; flex-direction: column; flex: 1 0 auto; }
@@ -1194,13 +1174,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   .home-card .rg-home .rg-mid b { font-size: min(0.9412rem, 16px); }
 }
 
-/* 增加对比度 / 降低透明度：拿掉反光边与后叠两张（两张一起，不会只剩一张）；卡片本来就是不透明柠檬，不用改 */
+/* 增加对比度 / 降低透明度：拿掉后叠两张（两张一起，不会只剩一张）与欢迎页光晕；卡片本来就是不透明柠檬，不用改 */
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
   .home-card-wrap::before,
   .home-card-wrap::after,
-  .home-card::before,
-  .stats-summary::before,
-  .wl-card::before,
   .wl-hero::before { display: none; }
 }
 

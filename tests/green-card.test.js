@@ -84,7 +84,7 @@ test('深色 --card-shadow 不含彩色：只有 rgba(0, 0, 0, …) 投影与白
 });
 
 // ---------- 共用外观 ----------
-test('三张卡共用一条柠檬规则：右上白光＋170deg 三段柠檬、字色 --card-ink、--card-shadow；反光边左上白 → 透明；没有细纹', () => {
+test('三张卡共用一条柠檬规则：右上白光＋170deg 三段柠檬、字色 --card-ink、--card-shadow；没有反光边、没有细纹', () => {
   const base = rules().find((r) => CARD_SEL.every((s) => selList(r.sel).includes(s)) && /linear-gradient\(170deg/.test(r.body));
   assert.ok(base, '找不到三张卡共用的柠檬规则');
   assert.match(base.body, /radial-gradient\(120% 100% at 100% 0%, rgba\(255, 255, 255, 0\.45\), transparent 50%\)/);
@@ -98,9 +98,11 @@ test('三张卡共用一条柠檬规则：右上白光＋170deg 三段柠檬、�
   assert.match(base.body, /box-shadow:\s*var\(--card-shadow\)/);
   assert.match(base.body, /isolation:\s*isolate/);
   assert.ok(!/repeating-/.test(css), '卡片不要细纹');
-  const edge = rules().find((r) => ['.home-card::before', '.stats-summary::before', '.wl-card::before'].every((s) => selList(r.sel).includes(s)) && /mask/.test(r.body));
-  assert.ok(edge, '三卡共用的反光边规则');
-  assert.match(edge.body, /background:\s*linear-gradient\(160deg, rgba\(255, 255, 255, 0\.9\), rgba\(255, 255, 255, 0\) 40%\);/);
+  // 左上 1px 白亮边拿掉，跟样品 v3 一样（用户 2026-12-02 决定 a）：三张卡都不再有 ::before
+  const EDGE_SEL = ['.home-card::before', '.stats-summary::before', '.wl-card::before'];
+  const hits = rules().filter((r) => selList(r.sel).some((s) => EDGE_SEL.includes(s)));
+  assert.equal(hits.length, 0, `还有反光边规则：${hits.map((r) => r.sel).join(' | ')}`);
+  assert.ok(!/mask-composite/.test(css), '反光边的 mask 挖空也拿掉');
 });
 
 test('反向扫描：卡片家族的规则只用 --card-* 的字色，不混进页面的黑字／蓝字／细线', () => {
@@ -207,12 +209,13 @@ test('首页卡后叠两张（用户 2026-12-02 真机后改，设计 §5.1）�
 });
 
 // ---------- 增加对比度 / 降低透明度 ----------
-test('增加对比度／降低透明度：光晕与反光边关掉，卡片维持深绿（不改成 --glass）', () => {
+test('增加对比度／降低透明度：后叠两张与欢迎页光晕关掉，卡片维持柠檬（不改成 --glass）', () => {
   const marker = '@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {\n  .home-card-wrap::before';
   const i = css.indexOf(marker);
   assert.ok(i >= 0, 'fallback block');
   const block = css.slice(i, css.indexOf('\n}', i));
-  for (const s of ['.home-card-wrap::before', '.home-card::before', '.stats-summary::before', '.wl-card::before', '.wl-hero::before']) {
+  // 三张卡的反光边已拿掉（决定 a），这里只剩后叠两张与光晕
+  for (const s of ['.home-card-wrap::before', '.home-card-wrap::after', '.wl-hero::before']) {
     assert.ok(block.includes(s), s);
   }
   assert.match(block, /display:\s*none/);

@@ -305,6 +305,12 @@ const cmp4Block = (src, marker) => {
   return src.slice(i, j);
 };
 
+test('CSS：版面左右边距一律 16（样品 v3；用户 2026-12-02 决定 d），宽屏不再改成 20', async () => {
+  const css = await cmp4Css();
+  const decls = [...css.matchAll(/--margin:\s*([^;]+);/g)].map((m) => m[1].trim());
+  assert.deepEqual(decls, ['16px'], `--margin 只宣告一次、值 16px：${decls.join(', ')}`);
+});
+
 test('CSS：柠檬卡离月份列 8（＋月份列下距 4 ＝ 样品 12）；「本月结余」行高 20/17rem、眼睛 top 10（样品同一行置中）', async () => {
   const css = await cmp4Css();
   assert.match(cmp4Block(css, '\n.home-card-wrap {'), /margin-top:\s*8px;/);
