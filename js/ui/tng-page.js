@@ -1,0 +1,550 @@
+// TNG 自动记账子画面（Task 10，试用期只有站主看得到）：设置 › 管理 ›「TNG 自动记账」。
+// 开启（产生密钥，只显示这一次）、看状态、测试说明、暂停／继续、作废密钥、「认不出的交给 AI」开关。
+// 跟服务器说话的部分（autoCall、loadStatus、keyAction、setAi、simpleAction）与画面文字（tngView、tngWhen）
+// 是纯函数或只靠注入的 fetch，测试直接叫；画面（openTngPage）只做接线，照邀请码页、关键词页的导航推入。
+// 密钥只放在 openTngPage 里的一个变数：不写进 console、localStorage、IndexedDB、网址；关页就丢。
+import { h } from './dom.js';
+import { icon } from './icons.js';
+import { pushLayer } from './nav.js';
+import { confirmDialog, messageDialog, busyOverlay, trapFocus } from './dialogs.js';
+import { announce } from './announce.js';
+import { openInfoPage } from './info-page.js';
+import { callAutoKey } from '../auto-api.js';
+import { getValidSession } from '../auth.js';
+import { readOwnerFlag } from '../owner-check.js';
+import { readTgStatus, refreshTgStatus } from '../tg-status.js';
+
+export const TNG_COPY = Object.freeze({
+  title: 'TNG 自动记账',
+  back: '设置',
+  // ---- 用户 2026-12-01 夜定稿（Global Constraints，逐字；改字要先问用户）----
+  offIntro: '用 TNG 付完钱，账会自己记好，bot 也会跟你说一声记了什么；RM1,000 以上、同一天你已经自己记过一样金额的、或别人转钱给你，会先问你。iPhone 的快捷指令只会把 TNG 通知里有 RM 的那句、通知时间和来自哪个 App 传给记账服务器，服务器不会留着原文。要 iOS 27 以上，也要先连好 Telegram。',
+  trial: '试用这段时间，你的通知原文会先留 14 天，拿来改进辨认，之后就删掉。',
+  aiConsent: '有的 TNG 通知认不出来，或认得出但猜不到分类，就会把那整句通知和你的分类名称交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算在 bot 每人 24 小时 30 次 AI 记账里。',
+  // ---- 状态句草稿（Task 12 上传前整批给用户看）----
+  loading: '正在载入…',
+  keyOnce: '这是你的密钥，只会显示这一次。',
+  steps: Object.freeze([
+    '① 添加快捷指令时，贴上密钥。',
+    '② 在快捷指令 App 按「TNG 记账」的 ▶，出现「允许」时选「始终允许」，看到「✅ 连上了」就好。',
+    '③ 打开自动化的开关，锁屏时也要执行。',
+  ]),
+  keyGone: '密钥只会显示一次。如果还没贴进快捷指令，按［重新产生密钥］。',
+  lost: '可能已经产生了新密钥，但没收到。请按［重新产生密钥］，再把新的贴进快捷指令。',
+  waiting: '已连上，等第一则 TNG 通知。',
+  reminder: '关掉后记得到快捷指令关掉自动化。iOS 偶尔会漏跑，漏了就截图传给 bot。',
+  noTg: '还没连接 Telegram，连好后会自动恢复。',
+  pausedUser: '你按了暂停。',
+  pausedBlocked: 'bot 被封锁了，请到 Telegram 解除封锁，再回来按［继续］。',
+  pausedOther: '已暂停，按［继续］就会恢复。',
+  seen: (when) => `最近收到通知：${when}`,
+  recorded: (when) => `最近一次自动记：${when}`,
+  today: (received, recorded, dropped) => `今天收到 ${received} 则、记了 ${recorded} 笔、略过 ${dropped} 则`,
+  unsupported: (n) => `有 ${n} 则来源不认识（不是 TNG 的通知），没有处理`,
+  unnotified: (n) => `有 ${n} 笔记了但没通知到 bot，可以到账单看`,
+  never: '还没有',
+  aiTitle: '认不出的交给 AI？',
+  aiAgree: '同意',
+  aiNote: '作废密钥会一起取消 AI 同意，重新开启后要再同意一次。',
+  revokeTitle: '作废密钥？',
+  revokeConfirm: '作废后快捷指令会失效，要重新开启才能再用。',
+  revokeButton: '作废',
+  revoked: '已作废',
+  copied: '已拷贝',
+  copyFail: '请长按密钥手动拷贝',
+  creating: '正在产生密钥…',
+  keyFailTitle: '没能产生密钥',
+  failTitle: '没能完成',
+  net: '暂时连不上，请稍后再试',
+  relogin: '登录已过期，请先在设置页「同步」那一列重新登录。',
+  switched: '账号已更换，请重新整理。',
+});
+const T = TNG_COPY;
+
+/** 按钮 id → 文字（tngView 回传的 buttons 用 id）。 */
+export const TNG_BUTTONS = Object.freeze({
+  enable: '开启',
+  'tg-connect': '先连接 Telegram',
+  'tg-help': '打开说明',
+  copy: '拷贝密钥',
+  regen: '重新产生密钥',
+  pause: '暂停',
+  resume: '继续',
+  revoke: '作废密钥',
+  ai: '认不出的交给 AI',
+  retry: '重试',
+});
+
+// auto-key 的 state（supabase/functions/auto-key/index.ts akState）
+const STATES = ['off', 'tg', 'paused', 'setup', 'waiting', 'on'];
+
+// ======================= 纯函数 =======================
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/**
+ * 时间显示（装置本地时间）：null／坏字串 →「还没有」；同一天 →「今天 20:15」；前一天 →「昨天 20:15」；
+ * 其他 →「12月1日 20:15」（不同年份前面加「2025年」）。
+ */
+export function tngWhen(iso, now = new Date()) {
+  if (typeof iso !== 'string' || iso === '') return T.never;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return T.never;
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  if (sameDay(d, now)) return `今天 ${hm}`;
+  if (sameDay(d, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return `昨天 ${hm}`;
+  const md = `${d.getMonth() + 1}月${d.getDate()}日`;
+  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}年${md} ${hm}`;
+}
+
+const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
+const pausedLine = (p) => (p === 'user' ? T.pausedUser : p === 'tg_blocked' ? T.pausedBlocked : T.pausedOther);
+
+/**
+ * 画面要显示什么（纯函数）→ { state, lines, buttons[, ai] }。buttons 是 TNG_BUTTONS 的 id。
+ * st：auto-key status 的回传（null＝载入中；{state:'error', message}＝问不到）。
+ * key：这次 create／reset 拿到的密钥（只决定显不显示密钥区，lines 里不放密钥）。
+ * lost：create／reset 没拿到回应而状态不是 off（可能已经换了密钥，要用户重新产生）。
+ * tgLinked：只给未开启页用（有钥匙时以服务器的 state 'tg' 为准）；null＝还不知道，先让他开启。
+ */
+export function tngView(st, { owner = false, tgLinked = null, key = null, lost = false, now = new Date() } = {}) {
+  if (!st) return { state: 'loading', lines: [T.loading], buttons: [] };
+  if (st.state === 'error' || !STATES.includes(st.state)) {
+    const msg = st.state === 'error' && typeof st.message === 'string' && st.message ? st.message : T.net;
+    return { state: 'error', lines: [msg], buttons: ['retry'] };
+  }
+  if (st.state === 'off') {
+    return { state: 'off', lines: owner ? [T.offIntro, T.trial] : [T.offIntro], buttons: [tgLinked === false ? 'tg-connect' : 'enable'] };
+  }
+  // 以下都有钥匙
+  if (lost) return { state: st.state, lines: [T.lost], buttons: ['regen', 'revoke'] };
+  if (key && (st.state === 'setup' || st.state === 'tg' || st.state === 'paused')) {
+    const lines = [T.keyOnce, ...T.steps];
+    const buttons = ['copy'];
+    if (st.state === 'tg') { lines.push(T.noTg); buttons.push('tg-help'); }
+    if (st.state === 'paused') { lines.push(pausedLine(st.paused)); buttons.push('resume'); }
+    buttons.push('revoke');
+    return { state: 'setup', lines, buttons };
+  }
+  switch (st.state) {
+    case 'tg': return { state: 'tg', lines: [T.noTg], buttons: ['tg-help', 'revoke'] };
+    case 'paused': return { state: 'paused', lines: [pausedLine(st.paused)], buttons: ['resume', 'revoke'] };
+    case 'setup': return { state: 'setup', lines: [T.keyGone, ...T.steps], buttons: ['regen', 'revoke'] };
+    case 'waiting': return { state: 'waiting', lines: [T.waiting, T.reminder], buttons: ['revoke'] };
+    default: {
+      const t = st.today && typeof st.today === 'object' ? st.today : {};
+      const lines = [
+        T.seen(tngWhen(st.seen_at, now)),
+        T.recorded(tngWhen(st.recorded_at, now)),
+        T.today(count(t.received), count(t.recorded), count(t.dropped)),
+      ];
+      if (count(t.unsupported) > 0) lines.push(T.unsupported(count(t.unsupported)));
+      if (count(t.unnotified) > 0) lines.push(T.unnotified(count(t.unnotified)));
+      lines.push(T.reminder);
+      const ai = !!(st.ai_ok && typeof st.ai_ok === 'object' && st.ai_ok.tng === true);
+      return { state: 'on', lines, buttons: ['ai', 'pause', 'revoke'], ai };
+    }
+  }
+}
+
+export const TNG_POLL_MS = 5000;
+export const TNG_POLL_MAX_MS = 3 * 60 * 1000;
+
+/** 要不要再问一次状态（纯函数）：设定中、页面看得到、离开始不到 3 分钟、不是 lost（要用户先重新产生）。 */
+export function tngShouldPoll(st, { hidden = false, elapsedMs = 0, lost = false } = {}) {
+  return !!st && st.state === 'setup' && !hidden && !lost && elapsedMs <= TNG_POLL_MAX_MS;
+}
+
+/**
+ * 只用最新一次的结果：begin() 拿号码、isLatest(号码) 看是不是最新；invalidate() 让之前拿的号码全部作废
+ *（按了动作时叫：在路上的背景查询晚到，不能把刚拿到的密钥或新状态盖回旧的）。
+ */
+export function createLatestGate() {
+  let n = 0;
+  return { begin: () => { n += 1; return n; }, invalidate: () => { n += 1; }, isLatest: (k) => k === n };
+}
+
+// ======================= 跟服务器说话（不碰画面） =======================
+
+const defaultOnline = () => (globalThis.navigator ? globalThis.navigator.onLine !== false : true);
+const fail = (reason, message) => ({ ok: false, reason, message });
+const LIMIT_MESSAGES = ['今天产生密钥太多次了，请明天再试']; // auto-key 429 的句子：只有这句原样显示
+const KEY_RE = /^jza_[A-Za-z0-9_-]{32}$/;
+
+/**
+ * 叫 auto-key（每个动作共用）：离线先挡 → 拿可用的 session（必须是 userId）→ 叫 → 401 换新一次再叫。
+ * 回 {ok:true, data} 或 {ok:false, reason, message[, code]}。reason：
+ *   offline（没送出：离线、拿不到登录）| net（送出了但没有明确答案：逾时、网络、5xx、2xx 内容不对）
+ *   | relogin | switched | conflict（409，code 'exists'／'none'）| limited（429）| error（其他，例如 403、400）。
+ * 401／403／5xx 的画面文字一律「暂时连不上」（401 换不到新登录才说重新登录）。不会 reject。
+ * deps：store、fetchFn、userId、isOnline；测试可注入 getSession(failedToken)。
+ */
+export async function autoCall(deps, action, args = {}, { timeoutMs } = {}) {
+  const { store, fetchFn, userId, isOnline = defaultOnline } = deps;
+  const getSession = deps.getSession || ((failedToken) => getValidSession(store, fetchFn, { failedToken }));
+  if (!isOnline()) return fail('offline', T.net);
+  let token = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let got;
+    try {
+      got = await getSession(token);
+    } catch {
+      return fail('offline', T.net);
+    }
+    if (!got || got.invalid) return fail('relogin', T.relogin);
+    if (!got.session) return fail('offline', T.net);
+    if (got.session.user_id !== userId) return fail('switched', T.switched);
+    token = got.session.access_token;
+    const r = await callAutoKey(fetchFn, token, action, args, timeoutMs === undefined ? {} : { timeoutMs });
+    if (r.status >= 200 && r.status < 300) return r.body ? { ok: true, data: r.body } : fail('net', T.net);
+    if (r.status === 401) continue;
+    if (r.status === 409) return { ok: false, reason: 'conflict', code: r.body && typeof r.body.code === 'string' ? r.body.code : null, message: T.net };
+    if (r.status === 429) return fail('limited', r.body && LIMIT_MESSAGES.includes(r.body.error) ? r.body.error : T.net);
+    if (r.status === 0 || r.status >= 500) return fail('net', T.net);
+    return fail('error', T.net);
+  }
+  return fail('relogin', T.relogin);
+}
+
+/** 问状态：{ok:true, st} 或 {ok:false, reason, message}；state 不认得当 net。 */
+export async function loadStatus(deps, opts = {}) {
+  const r = await autoCall(deps, 'status', {}, opts);
+  if (!r.ok) return fail(r.reason, r.message);
+  return STATES.includes(r.data.state) ? { ok: true, st: r.data } : fail('net', T.net);
+}
+
+/**
+ * 开启（create）或重新产生（reset）密钥，然后马上再问一次状态。回 { key, lost, st, message }：
+ *   key：拿到的密钥（只这一次）或 null；
+ *   lost：送出了却没拿到密钥（逾时／5xx／格式不对），而状态不是 off → 资料库可能已经换了（交接 Task 5）；
+ *         状态也问不到时先当 lost（重试问到 off 再清）；
+ *   st：最新状态；问不到 → 拿到密钥时先当 {state:'setup'}（密钥不能丢），否则 {state:'error', message}；
+ *   message：要弹出的说明（409 只重新整理、不说明；没拿到回应而状态是 off →「暂时连不上」）。
+ */
+export async function keyAction(deps, action, opts = {}) {
+  if (action !== 'create' && action !== 'reset') throw new Error('只接受 create／reset');
+  const r = await autoCall(deps, action, {}, opts);
+  let key = null;
+  let maybe = false;
+  let message = null;
+  if (r.ok) {
+    if (typeof r.data.key === 'string' && KEY_RE.test(r.data.key)) key = r.data.key;
+    else maybe = true;
+  } else if (r.reason === 'net') {
+    maybe = true;
+  } else if (r.reason !== 'conflict') {
+    message = r.message;
+  }
+  const s = await loadStatus(deps, opts);
+  let st;
+  if (s.ok) st = s.st;
+  else st = key ? { state: 'setup' } : { state: 'error', message: s.message };
+  if (maybe && st.state === 'off') message = T.net;
+  return { key, lost: maybe && st.state !== 'off', st, message };
+}
+
+/** 「认不出的交给 AI」：打开／关掉（ai-consent，这次只有 tng）。回 autoCall 的结果。 */
+export function setAi(deps, on) {
+  return autoCall(deps, 'ai-consent', { src: 'tng', on: on === true });
+}
+
+/** 暂停／继续／作废。回 autoCall 的结果。 */
+export async function simpleAction(deps, action) {
+  if (!['pause', 'resume', 'revoke'].includes(action)) throw new Error('只接受 pause／resume／revoke');
+  return autoCall(deps, action);
+}
+
+// ======================= 画面（DOM；Task 11 headless 截图确认） =======================
+
+let seq = 0;
+
+/**
+ * openTngPage(store, session, { telegram?, fetchFn? }) → { close }：从设置页推入，返回键「‹ 设置」。
+ * telegram：在 Telegram Mini App 里（一定连着 Telegram）。
+ */
+export function openTngPage(store, session, { telegram = false, fetchFn = (url, init) => fetch(url, init) } = {}) {
+  const opener = document.activeElement;
+  const uid = `tngpage-${++seq}`;
+  const userId = session ? session.user_id : null;
+  const deps = { store, fetchFn, userId };
+  let closed = false;
+  let st = null;        // 最新状态（null＝载入中）
+  let key = null;       // 这次 create／reset 拿到的密钥：只放在这里，关页就丢
+  let lost = false;
+  let owner = false;
+  let tgLinked = telegram ? true : null;
+  let busy = false;
+  let inflight = 0;     // 在路上的状态查询（轮询不叠着发）
+  const gate = createLatestGate();
+  let pollStart = Date.now();
+  let lastSig = '';
+  let view = tngView(null);
+  let copyTimer = null;
+
+  const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
+    h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
+    h('span', null, T.back));
+  const bar = h('header', { class: 'nav-page-bar' },
+    backBtn, h('h2', { class: 'nav-page-title', id: `${uid}-title` }, T.title), h('span', { 'aria-hidden': 'true' }));
+  const body = h('div', { class: 'nav-page-body tng-body' });
+  const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, bar, body);
+  trapFocus(page, page);
+
+  // 收到新状态：没钥匙 → 密钥、lost 都清掉；测试成功（等第一则／已开启）→ 密钥用不到了
+  function applyStatus(next) {
+    st = next;
+    if (st && st.state === 'off') { key = null; lost = false; }
+    if (st && (st.state === 'waiting' || st.state === 'on')) key = null;
+  }
+
+  const actButton = (id, cls, extra = {}) => h('button', {
+    type: 'button', class: cls, 'data-act': id, on: { click: () => onAct(id) }, ...extra,
+  }, TNG_BUTTONS[id]);
+
+  function keyBlock() {
+    // 等宽字、可长按选取（同邀请码）；复制不了时选起来让用户自己拷贝
+    const keyText = h('p', { class: 'tng-key', translate: 'no' }, key);
+    const hint = h('p', { class: 'tng-key-hint', hidden: true });
+    const copyBtn = actButton('copy', 'invite-action pressable');
+    copyBtn.addEventListener('click', () => onCopy(copyBtn, keyText, hint));
+    return [keyText, h('div', { class: 'invite-actions tng-key-actions' }, copyBtn), hint];
+  }
+
+  function render() {
+    if (closed) return;
+    const next = tngView(st, { owner, tgLinked, key, lost, now: new Date() });
+    const sig = JSON.stringify([next, !!key]);
+    if (sig === lastSig) return;
+    const prevState = view.state;
+    lastSig = sig;
+    view = next;
+    const a = document.activeElement;
+    const hadFocus = body.contains(a);
+    const act = hadFocus && a.dataset ? a.dataset.act : undefined;
+
+    const paras = view.lines.map((t) => h('p', { class: 'info-para' }, t));
+    const card = h('div', { class: 'info-card tng-card', tabindex: '-1' },
+      view.buttons.includes('copy') && key ? [paras[0], ...keyBlock(), ...paras.slice(1)] : paras);
+    const has = (id) => view.buttons.includes(id);
+    const primary = ['enable', 'tg-connect', 'retry'].filter(has).map((id) => actButton(id, 'info-action tng-primary pressable'));
+    const rows = ['tg-help', 'regen', 'pause', 'resume'].filter(has).map((id) => {
+      const b = actButton(id, 'inset-row is-action');
+      if (id === 'tg-help') { // 推入说明页：列尾 chevron
+        b.replaceChildren(h('span', { class: 'inset-row-label' }, TNG_BUTTONS[id]),
+          h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
+      }
+      return b;
+    });
+    let aiGroup = null;
+    if (has('ai')) {
+      const noteId = `${uid}-ai-note`;
+      const sw = h('button', {
+        type: 'button', class: 'inset-row tng-switch-row', role: 'switch', 'aria-checked': view.ai ? 'true' : 'false',
+        'aria-describedby': noteId, 'data-act': 'ai', on: { click: () => onAct('ai') },
+      }, h('span', { class: 'inset-row-label' }, TNG_BUTTONS.ai), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
+      aiGroup = h('section', { class: 'settings-section' },
+        h('div', { class: 'inset-group' }, sw), h('p', { class: 'settings-footer', id: noteId }, T.aiNote));
+    }
+    // replaceChildren 会把 null 当成文字「null」：先滤掉
+    body.replaceChildren(...[
+      card,
+      ...primary,
+      aiGroup,
+      rows.length ? h('section', { class: 'settings-section' }, h('div', { class: 'inset-group' }, rows)) : null,
+      has('revoke') ? h('section', { class: 'settings-section' },
+        h('div', { class: 'inset-group' }, actButton('revoke', 'inset-row is-destructive'))) : null,
+    ].filter(Boolean));
+    if (busy) markBusy(true);
+    // 焦点：原本那颗按钮还在就放回去；不在了（例如按了「开启」）→ 放到说明卡，读屏从头念
+    if (hadFocus) {
+      const again = act ? body.querySelector(`[data-act="${act}"]`) : null;
+      (again || card).focus({ preventScroll: true });
+    }
+    // 状态变了（例如测试成功）：念第一句，不打断（第一次载入不念）
+    if (prevState !== 'loading' && prevState !== view.state && !hadFocus) announce(view.lines[0]);
+  }
+
+  function markBusy(on) {
+    for (const b of body.querySelectorAll('[data-act]')) {
+      if (b.dataset.act === 'copy') continue; // 拷贝不跟服务器说话
+      if (on) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+    }
+  }
+
+  // quiet：背景再问（轮询、回到前景）：问不到就维持原画面（不能把密钥换成错误画面）。
+  // 同时有好几个在路上：只用最后发出的那个；按了动作（run）之前发的全部作废
+  async function refresh({ quiet = false } = {}) {
+    if (closed) return;
+    const my = gate.begin();
+    inflight += 1;
+    let s;
+    try {
+      s = await loadStatus(deps);
+    } finally {
+      inflight -= 1;
+    }
+    if (closed || !gate.isLatest(my)) return;
+    if (s.ok) applyStatus(s.st);
+    else if (!quiet || !st || st.state === 'error') applyStatus({ state: 'error', message: s.message });
+    render();
+  }
+
+  async function run(fn) {
+    if (busy || closed) return;
+    busy = true;
+    gate.invalidate();
+    markBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      console.warn(`[tng] 出错：${e && e.name ? e.name : '未知'}`);
+    } finally {
+      busy = false;
+      if (!closed) markBusy(false);
+    }
+  }
+
+  const showFail = (r) => messageDialog({ title: T.failTitle, message: r.message });
+
+  function doKey(action) {
+    return run(async () => {
+      const unblock = busyOverlay(T.creating); // 挡住画面：密钥只回一次，途中不能关页
+      let r;
+      try {
+        r = await keyAction(deps, action);
+      } finally {
+        unblock();
+      }
+      if (r.key) { key = r.key; lost = false; } else if (r.lost) { key = null; lost = true; }
+      applyStatus(r.st);
+      pollStart = Date.now();
+      render();
+      if (r.message) await messageDialog({ title: T.keyFailTitle, message: r.message });
+    });
+  }
+
+  function onAct(id) {
+    if (closed) return;
+    if (id === 'copy') return; // keyBlock 另外接
+    if (id === 'tg-connect' || id === 'tg-help') { openInfoPage('telegram', { from: T.title }); return; }
+    if (busy) return;
+    if (id === 'retry') { run(() => refresh()); return; }
+    if (id === 'enable') { doKey('create'); return; }
+    if (id === 'regen') { doKey('reset'); return; }
+    if (id === 'pause' || id === 'resume') {
+      run(async () => {
+        const r = await simpleAction(deps, id);
+        if (!r.ok) await showFail(r);
+        await refresh();
+      });
+      return;
+    }
+    if (id === 'revoke') {
+      run(async () => {
+        const ok = await confirmDialog({ title: T.revokeTitle, message: T.revokeConfirm, confirmLabel: T.revokeButton, destructive: true });
+        if (!ok) return;
+        const r = await simpleAction(deps, 'revoke');
+        if (r.ok) { key = null; lost = false; announce(T.revoked); } else await showFail(r);
+        await refresh();
+      });
+      return;
+    }
+    if (id === 'ai') {
+      const on = !view.ai;
+      run(async () => {
+        // 打开前一定先看同意文字（定稿逐字）；关掉直接关
+        if (on && !(await confirmDialog({ title: T.aiTitle, message: T.aiConsent, confirmLabel: T.aiAgree }))) return;
+        const r = await setAi(deps, on);
+        if (!r.ok && r.reason !== 'conflict') await showFail(r); // 409 none：钥匙不在了，重新整理就会看到
+        await refresh();
+      });
+    }
+  }
+
+  async function onCopy(btn, keyText, hint) {
+    const k = key;
+    if (!k || closed) return;
+    let ok = false;
+    try {
+      const cb = globalThis.navigator && globalThis.navigator.clipboard;
+      if (cb && typeof cb.writeText === 'function') { await cb.writeText(k); ok = true; }
+    } catch {
+      ok = false;
+    }
+    if (closed) return;
+    clearTimeout(copyTimer);
+    if (ok) {
+      btn.textContent = T.copied;
+      announce(T.copied);
+      copyTimer = setTimeout(() => { btn.textContent = TNG_BUTTONS.copy; }, 2000);
+      return;
+    }
+    // 拷贝不了（Telegram 里、权限被拒）：选起画面上的密钥，让用户长按拷贝
+    const sel = globalThis.getSelection && globalThis.getSelection();
+    if (sel) {
+      const range = document.createRange();
+      range.selectNodeContents(keyText);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    hint.textContent = T.copyFail;
+    hint.hidden = false;
+    announce(T.copyFail);
+  }
+
+  // 设定中：页面看得到时每 5 秒问一次、最多 3 分钟；从快捷指令 App 回来（看得到了）重新算 3 分钟并马上问一次
+  const pollTimer = setInterval(() => {
+    if (closed || busy || inflight > 0) return;
+    if (tngShouldPoll(st, { hidden: document.hidden, elapsedMs: Date.now() - pollStart, lost })) refresh({ quiet: true });
+  }, TNG_POLL_MS);
+  const onVisible = () => {
+    if (closed || document.hidden) return;
+    pollStart = Date.now();
+    if (!busy) refresh({ quiet: true });
+  };
+  document.addEventListener('visibilitychange', onVisible);
+
+  const handle = pushLayer({
+    element: page,
+    onClose: () => {
+      closed = true;
+      key = null;
+      clearInterval(pollTimer);
+      clearTimeout(copyTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      page.classList.remove('is-visible');
+      const remove = () => page.remove();
+      page.addEventListener('transitionend', (e) => { if (e.target === page) remove(); });
+      setTimeout(remove, 450); // 后备
+      if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus({ preventScroll: true });
+    },
+  });
+  function close() { handle.close(); }
+
+  render();
+  document.body.append(page);
+  backBtn.focus({ preventScroll: true });
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) page.classList.add('is-visible'); }));
+
+  // 先读本机的站主快取与 Telegram 状态（快），再问服务器
+  (async () => {
+    try {
+      owner = await readOwnerFlag(store, userId);
+    } catch {
+      owner = false;
+    }
+    if (!telegram) {
+      try {
+        const v = await readTgStatus(store, userId);
+        if (v) tgLinked = v.linked;
+      } catch { /* 不知道就先让他开启 */ }
+      refreshTgStatus(store, { fetchFn, userId })
+        .then((v) => { if (v && !closed) { tgLinked = v.linked; render(); } })
+        .catch(() => {});
+    }
+    await refresh();
+  })().catch((e) => console.warn(`[tng] 载入出错：${e && e.name ? e.name : '未知'}`));
+
+  return { close };
+}

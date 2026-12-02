@@ -1,7 +1,7 @@
 // 3b-10：设置页的 Telegram 列（纯函数）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountRows, adminRows, envText, tgRowDetail, tgStatusText } from '../js/ui/settings.js';
+import { accountRows, adminRows, adminRowTarget, envText, tgRowDetail, tgStatusText } from '../js/ui/settings.js';
 
 const S = { user_id: 'u-A', email: 'me@x.invalid' };
 const kinds = (rows) => rows.map((r) => r.kind);
@@ -38,10 +38,23 @@ test('tgRowDetail：有名字显示名字；名字空 → 「已连接」；没�
   assert.equal(tgRowDetail(null), '已连接');
 });
 
-test('adminRows：站主多「设定 Telegram bot」', () => {
-  assert.deepEqual(adminRows(true).map((r) => r.kind), ['invites', 'tg-setup', 'tg-status', 'tg-pause']);
-  assert.equal(adminRows(true)[1].label, '设定 Telegram bot');
+test('adminRows：站主多「设定 Telegram bot」；Task 10：「TNG 自动记账」固定在最前面', () => {
+  assert.deepEqual(adminRows(true).map((r) => r.kind), ['tng-auto', 'invites', 'tg-setup', 'tg-status', 'tg-pause']);
+  assert.equal(adminRows(true)[0].label, 'TNG 自动记账');
+  assert.equal(adminRows(true)[2].label, '设定 Telegram bot');
   assert.deepEqual(adminRows(false), []);
+});
+
+// Task 10 r2：「管理」区每一列开什么，明确对应（不再「不是 tg- 开头就当邀请码页」）
+test('adminRowTarget：invites → 邀请码页；tng-auto → TNG 页；tg-* → bot 动作；不认得 → null', () => {
+  assert.equal(adminRowTarget('invites'), 'invites');
+  assert.equal(adminRowTarget('tng-auto'), 'tng');
+  for (const k of ['tg-setup', 'tg-status', 'tg-pause']) assert.equal(adminRowTarget(k), 'tg', k);
+  assert.equal(adminRowTarget('tg-other'), null);
+  assert.equal(adminRowTarget('other'), null);
+  assert.equal(adminRowTarget(''), null);
+  // 每一列都有去处
+  for (const r of adminRows(true)) assert.notEqual(adminRowTarget(r.kind), null, r.kind);
 });
 
 test('envText：PWA／浏览器／Telegram · 平台 · 版本', () => {

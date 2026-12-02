@@ -11,6 +11,8 @@ const ASSETS = [
   './js/owner-check.js',
   './js/invite-format.js',
   './js/ui/invites-page.js',
+  './js/auto-api.js',
+  './js/ui/tng-page.js',
   './js/app.js',
   './js/auth.js',
   './js/chart.js',

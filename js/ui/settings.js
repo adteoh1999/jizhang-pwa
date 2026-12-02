@@ -1,5 +1,5 @@
 // 设置页（iOS inset grouped 列表）：账号（2d：邮箱、登出；3b-10：Telegram 列、解除连接）、
-// 管理（2f-3：只有站主看得到的邀请码管理；3b-10：设定 Telegram bot）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）、
+// 管理（2f-3：只有站主看得到的邀请码管理；3b-10：设定 Telegram bot；Task 10：TNG 自动记账，试用期只给站主）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）、
 // 删除账号（2f，最下面）。Telegram 模式没有「登出」，改成「解除连接」（spec §8.6、R2）。
 // 导出在 export-csv.js（提醒对话框也用）。
 import { h } from './dom.js';
@@ -23,6 +23,7 @@ import { refreshOwnerFlag, readOwnerFlag } from '../owner-check.js';
 import { openInvitesPage } from './invites-page.js';
 import { runSignOut, SIGNOUT_TEXT } from './sign-out.js';
 import { openInfoPage } from './info-page.js';
+import { openTngPage } from './tng-page.js';
 
 /**
  * 设置页「同步」列的文字（纯函数）。回 {text, action}；action：可点时做什么（'relogin' | 'errors' | 'start' | 'reload'），不能点为 null。
@@ -140,12 +141,25 @@ export function accountRows(session, { platform = 'pwa', tg = null } = {}) {
   return rows;
 }
 
-/** 「管理」区的列（纯函数）：只有站主有（快取只决定显不显示，权限由服务器判断）。 */
+/**
+ * 「管理」区的列（纯函数）：只有站主有（快取只决定显不显示，权限由服务器判断）。
+ * Task 10：「TNG 自动记账」试用期只给站主，固定放最前面（推入子画面的两列在上、bot 动作列在下）。
+ */
 export function adminRows(isOwner) {
   return isOwner ? [
+    { kind: 'tng-auto', label: 'TNG 自动记账' },
     { kind: 'invites', label: '邀请码管理' }, { kind: 'tg-setup', label: '设定 Telegram bot' },
     { kind: 'tg-status', label: '检查 Telegram bot' }, { kind: 'tg-pause', label: '暂停 Telegram bot' },
   ] : [];
+}
+
+const TG_ADMIN_KINDS = ['tg-setup', 'tg-status', 'tg-pause'];
+/** 「管理」区每一列按了做什么（纯函数，Task 10 r2：明确对应）：'invites' 邀请码页｜'tng' TNG 页｜'tg' bot 动作｜null 不显示。 */
+export function adminRowTarget(kind) {
+  if (kind === 'invites') return 'invites';
+  if (kind === 'tng-auto') return 'tng';
+  if (TG_ADMIN_KINDS.includes(kind)) return 'tg';
+  return null;
 }
 
 export { tgStatusText };
@@ -483,22 +497,32 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
       }
     },
   });
-  const adminSection = section('管理', adminRows(true).map((r) => (r.kind.startsWith('tg-')
-    ? (() => {
-      const label = h('span', { class: 'inset-row-label' }, r.label);
-      const btn = h('button', { type: 'button', class: 'inset-row is-action', on: { click: () => { tgAdmin.click(r.kind); } } }, label);
-      tgAdminRows[r.kind] = { btn, label, idle: r.label };
-      return btn;
-    })()
-    : buttonRow(r.label, () => openInvitesPage(store, {
-    userId: session.user_id,
-    onOwnerChanged: () => { renderAdmin().catch(() => {}); },
-    // 那一列被藏起来了（服务器说没有权限）：关页时焦点放到设置页大标题
-    restoreFocus: () => {
-      const t = root.closest('.screen') && root.closest('.screen').querySelector('.large-title');
-      if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); }
-    },
-  }), { chevron: true }))));
+  // 每一列明确对应（Task 10 r2）：invites → 邀请码页；tng-auto → TNG 自动记账页；tg-* → bot 动作
+  const adminRowEl = (r) => {
+    switch (adminRowTarget(r.kind)) {
+      case 'tg': {
+        const label = h('span', { class: 'inset-row-label' }, r.label);
+        const btn = h('button', { type: 'button', class: 'inset-row is-action', on: { click: () => { tgAdmin.click(r.kind); } } }, label);
+        tgAdminRows[r.kind] = { btn, label, idle: r.label };
+        return btn;
+      }
+      case 'invites':
+        return buttonRow(r.label, () => openInvitesPage(store, {
+          userId: session.user_id,
+          onOwnerChanged: () => { renderAdmin().catch(() => {}); },
+          // 那一列被藏起来了（服务器说没有权限）：关页时焦点放到设置页大标题
+          restoreFocus: () => {
+            const t = root.closest('.screen') && root.closest('.screen').querySelector('.large-title');
+            if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); }
+          },
+        }), { chevron: true });
+      case 'tng':
+        return buttonRow(r.label, () => openTngPage(store, session, { telegram: !!telegram, fetchFn }), { chevron: true });
+      default:
+        return null;
+    }
+  };
+  const adminSection = section('管理', adminRows(true).map(adminRowEl).filter(Boolean));
   adminSection.hidden = true;
   const renderAdmin = async () => {
     adminSection.hidden = !(session && adminRows(await readOwnerFlag(store, session.user_id)).length);
