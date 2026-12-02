@@ -166,6 +166,39 @@ test('增加对比度时，账单分类圆标照旧有实线框（灰色已删�
   assert.ok(found > css.indexOf('\n.home-row .home-row-icon {'), '要排在基础规则之后');
 });
 
+// ---------- Task 9 审核留下的两个小问题（Task 10 一并修） ----------
+test('圆标底色不靠运气：已删除灰底、TNG 无底色两条规则写在 40px 圆标规则之后（同优先度 0,2,0，后写的赢）', () => {
+  const base = css.indexOf('\n.home-row .home-row-icon {');
+  assert.ok(base >= 0, '找不到 .home-row .home-row-icon');
+  assert.equal(css.split('\n.home-row .home-row-icon {').length - 1, 1);
+  for (const sel of ['.home-row-icon.is-muted', '.home-row-icon.is-tng']) {
+    const marker = `\n${sel} {`;
+    assert.equal(css.split(marker).length - 1, 1, `${sel} 应该刚好有一条规则`);
+    assert.ok(css.indexOf(marker) > base, `${sel} 要写在 .home-row .home-row-icon 之后，不然会被圆标底色盖掉`);
+  }
+});
+
+test('键盘焦点框不被卡片圆角裁：列内容只在 :focus-visible 时跟卡片同圆角（平常不加，滑开时右缘才不会缺角）', () => {
+  const f = rule('.home-row-content:focus-visible');
+  assert.match(f, /outline-offset:\s*-2px;/);
+  assert.match(f, /border-radius:\s*inherit;/);
+  for (const r of allRules) {
+    if (!/border-radius/.test(r.body)) continue;
+    for (const p of r.sel.split(',').map((s) => s.trim())) {
+      if (!/\.home-row-content(?![\w-])/.test(p)) continue;
+      assert.ok(p.includes(':focus-visible'), `「${p}」让列内容平常就有圆角`);
+    }
+  }
+});
+
+test('删除钮焦点框：右侧两角（贴着卡片圆角的那两角）跟卡片同圆角；左侧两角在卡片里面，不用圆', () => {
+  const d = rule('.home-row-delete:focus-visible');
+  assert.match(d, /border-top-right-radius:\s*inherit;/);
+  assert.match(d, /border-bottom-right-radius:\s*inherit;/);
+  assert.doesNotMatch(d, /border-radius\s*:|left-radius/);
+  assert.match(d, /outline-offset:\s*-4px;/);
+});
+
 test('「显示更多」跟卡片同宽（账单区不再满版，不用再扣安全区）', () => {
   const m = rule('.home-more');
   assert.match(m, /width:\s*100%;/);

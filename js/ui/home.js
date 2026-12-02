@@ -30,6 +30,11 @@ const OPEN_MIN = 40;         // 放开时滑超过这个距离 → 停在打开
 const FULL_RATIO = 0.6;      // 滑过列宽 60% → 直接删除
 const LOCK_DIST = 10;        // 判断方向前要移动的距离
 const LOST_GRACE = 150;      // 失去 pointer capture 后等多久才当作手势中断（ms）
+// 账单卡按下反馈（设计 §5.3，用户 2026-12-02 真机定）
+const PRESS_DELAY = 90;      // 按下多久才显示（ms）：iOS 原生列表也是这样，从卡片上开始捲动不会闪一下
+const PRESS_FLASH = 120;     // 快点（还没到 PRESS_DELAY 就放开、手指没移动）时闪一下多久（ms）
+const SCROLL_QUIET = 150;    // 离最后一次捲动不到这么久就按下＝轻点停住惯性捲动 → 这一下不按（ms）
+const PRESS_SLOP = 8;        // 按住时手指移动超过这个距离 → 收起（px）
 
 /** 结余数字拆成整数与「.角」；负数在整数前加 U+2212（「RM」另外显示）。 */
 export function balanceParts(minor) {
@@ -193,6 +198,14 @@ export function paintCardEarly({ depth: d, pendingReason }) {
 /** 有还没画上去的变动（面板正在退场、首页延后重画）时不处理点列：列上还是旧资料。 */
 export function rowTapAllowed(pendingReason) {
   return pendingReason === null;
+}
+
+/**
+ * 账单卡按下反馈能不能启动（设计 §5.3）：这一下是为了关别列（closingGesture）、这列删除中、
+ * 这列自己滑开着（点一下只是关它）→ 都不缩。不看 openRow 是否为空：document capture 阶段已先把别列关掉。
+ */
+export function pressAllowed({ closingGesture, deleting, selfOpen }) {
+  return !closingGesture && !deleting && !selfOpen;
 }
 
 /** 眼睛按钮的读屏标签与图示：标签说「按了会怎样」。 */
@@ -800,6 +813,63 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     });
   }
 
+  // ---------- 按下反馈（设计 §5.3、样品 v3） ----------
+  // 按下 PRESS_DELAY 后 li 才加 .is-pressed（CSS：单独的 scale 属性缩 0.98＋淡墨色遮罩；不碰 FLIP／滑出用的 transform）。
+  // 移动超过 PRESS_SLOP、进入左滑、pointercancel（直向捲动）、捲动、第二根手指都收起。
+  // 快点（计时器还没到就放开、手指没移动）→ 立刻加、PRESS_FLASH 后拿掉；刚捲动过（< SCROLL_QUIET）的按下不启动。
+  let press = null;              // 这一下：{ rec, pid, x0, y0, timer }
+  let flash = null;              // 快点时的闪光：{ rec, timer }
+  let lastScrollAt = -Infinity;
+
+  function clearFlash() {
+    if (!flash) return;
+    clearTimeout(flash.timer);
+    flash.rec.el.classList.remove('is-pressed');
+    flash = null;
+  }
+
+  function cancelPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press.rec.el.classList.remove('is-pressed');
+    press = null;
+  }
+
+  function startPress(rec, e) {
+    cancelPress();
+    clearFlash();
+    if (!pressAllowed({ closingGesture, deleting: rec.deleting, selfOpen: openRow === rec })) return;
+    if (performance.now() - lastScrollAt < SCROLL_QUIET) return;
+    const p = { rec, pid: e.pointerId, x0: e.clientX, y0: e.clientY, timer: 0 };
+    p.timer = setTimeout(() => { p.timer = 0; if (press === p) rec.el.classList.add('is-pressed'); }, PRESS_DELAY);
+    press = p;
+  }
+
+  function movePress(e) {
+    if (press && e.pointerId === press.pid
+      && Math.hypot(e.clientX - press.x0, e.clientY - press.y0) > PRESS_SLOP) cancelPress();
+  }
+
+  function releasePress(e) {
+    if (!press || e.pointerId !== press.pid) return;
+    const p = press;
+    press = null;
+    if (p.timer) {   // 还没显示就放开（移动过的已被收起）→ 闪一下
+      clearTimeout(p.timer);
+      p.rec.el.classList.add('is-pressed');
+      flash = { rec: p.rec, timer: setTimeout(clearFlash, PRESS_FLASH) };
+      return;
+    }
+    p.rec.el.classList.remove('is-pressed');   // 已显示 → 拿掉，CSS 用 --spring 回弹
+  }
+
+  // 文件层 capture：滑鼠移出列外放开也收得到；touch 直向捲动时浏览器发 pointercancel
+  document.addEventListener('pointermove', movePress, true);
+  document.addEventListener('pointerup', releasePress, true);
+  document.addEventListener('pointercancel', cancelPress, true);
+  document.addEventListener('pointerdown', (e) => { if (press && e.pointerId !== press.pid) cancelPress(); }, true);
+  window.addEventListener('scroll', () => { lastScrollAt = performance.now(); cancelPress(); }, { passive: true });
+
   // ---------- 左滑手势（pointer events，垂直滚动优先） ----------
   // 拖动状态必须成对：每次 dragging += 1 都只能由 finish() 减回来一次。
   // 拖动中的列登记在 activeDrags；新的主要指标按下、或指标在列外放开时，由文件层的后备逻辑收尾，
@@ -838,6 +908,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || rec.deleting) return;
       finish(g, true); // 上一个手势没收到 pointerup（例如失去 capture）→ 先收尾，计数保持配对
       g = { pid: e.pointerId, x0: e.clientX, y0: e.clientY, base: rec.offset, state: 'pending', lostTimer: 0 };
+      startPress(rec, e);
     });
 
     c.addEventListener('pointermove', (e) => {
@@ -850,6 +921,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
         if (Math.abs(dy) >= Math.abs(dx)) { g = null; return; } // 偏垂直 → 放弃，让页面滚动
         if (dx > 0 && g.base === 0) { g = null; return; }      // 关着的列往右滑：不处理
         g.state = 'drag';
+        cancelPress();   // 进入左滑：不缩
         rec.dragging = true;
         dragging += 1;
         activeDrags.add(rec);

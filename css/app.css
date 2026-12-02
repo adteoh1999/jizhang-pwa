@@ -1351,7 +1351,23 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   border-radius: 20px;
   background: var(--drawer);
   box-shadow: var(--row-shadow);
+  transition: scale 420ms var(--spring);   /* 放开：回弹（单独的 scale 属性，不碰 FLIP／滑出／stagger 用的 transform） */
 }
+/* 按下反馈（设计 §5.3、样品 v3）：home.js 按下 90ms 后加 .is-pressed → 卡片缩 0.98＋一层淡墨色遮罩。
+   遮罩跟卡片同圆角、盖在列内容（z-index 1）上面、不挡点按；阴影在 li 上，跟着一起缩 */
+.home-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+.home-row.is-pressed { scale: 0.98; transition: scale 140ms ease-out; }
+.home-row.is-pressed::after { opacity: 0.05; transition-duration: 100ms; }
 /* 版面照样品 .row：最小高 66、内距 10/16/10/12、图示与文字间距 12。
    内容层没滑开时透明：卡片上缘的亮边（--row-shadow 的 inset）才不会被盖住；滑开时才铺米白，盖住底下的红色删除钮 */
 .home-row-content {
@@ -1369,8 +1385,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   -webkit-touch-callout: none;
 }
 .home-row.is-revealed .home-row-content { background: var(--drawer); }
-.home-row-content:active { background: var(--press-bg); }
-.home-row-content:focus-visible { outline-offset: -2px; }
+/* 键盘焦点框：内缩 2px；只在聚焦时跟卡片同圆角（不然四角被卡片裁掉）。平常不加圆角：滑开时右缘跟删除钮之间会缺角 */
+.home-row-content:focus-visible { outline-offset: -2px; border-radius: inherit; }
 .home-row-icon {
   flex: none;
   width: 36px;
@@ -1440,7 +1456,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .home-row-delete:focus { opacity: 1; }
 /* 没滑开时不接受点按（键盘 / VoiceOver 仍可到达；聚焦时列会滑开） */
 .home-row:not(.is-revealed) .home-row-delete { pointer-events: none; }
-.home-row-delete:focus-visible { outline: 2px solid var(--on-red); outline-offset: -4px; }
+/* 右侧两角贴着卡片圆角，焦点框跟着圆（不然被裁）；左侧两角在卡片里面，照旧方角 */
+.home-row-delete:focus-visible { outline: 2px solid var(--on-red); outline-offset: -4px; border-top-right-radius: inherit; border-bottom-right-radius: inherit; }
 .home-row-content.is-animating { transition: transform 0.2s var(--ease-out); }
 .home-row-delete.is-animating { transition: width 0.2s var(--ease-out); }
 
@@ -1457,9 +1474,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 }
 .home-more:active { background: var(--ink-sel); }
 
-/* Reduce Motion：左滑放开后直接定位，不做弹回动画 */
+/* Reduce Motion：左滑放开后直接定位，不做弹回动画；按下不缩放，只留遮罩淡入淡出（样品 v3 第 346 行） */
 @media (prefers-reduced-motion: reduce) {
   .home-row-content.is-animating, .home-row-delete.is-animating { transition: none; }
+  .home-row.is-pressed { scale: none; }
 }
 
 /* =====================================================================
