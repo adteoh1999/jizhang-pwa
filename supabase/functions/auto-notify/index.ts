@@ -18,7 +18,7 @@ import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_sha
 import { botParseKeywords, botApplyKeyword } from '../_shared/bot-keywords.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
-import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botSimilarText, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
+import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
 import { tgBotTokenOk, tgBotCallResult } from '../_shared/telegram.ts';
 
 export type AnDeps = {
@@ -557,6 +557,15 @@ function anParen(name: string): string {
   return `（${cp.length > AN_NAME_SHOW ? cp.slice(0, AN_NAME_SHOW).join('') + '…' : name}）`;
 }
 
+// 相似问句的后半句（用户 2026-12-02 定稿加「账」；只给 TNG 用，telegram-bot 的 botSimilarText 不动）。只有支出。
+// 旧账日期是今天 →「今天」，否则「M月D日」；金额用旧账的；备注同 bot 的显示规则（空的不带括号、超过 30 字截 30 加「…」）。
+// 没有旧账（只对上还没按的问句）→「已经有一笔差不多的账。」
+function anSimilarText(similar: AnTx | null, catName: string, today: string): string {
+  if (!similar) return '已经有一笔差不多的账。还要记这一笔吗？';
+  return `${anDayLabel(similar.occurred_on, today)}已经有一笔差不多的账：${catName} ${botFormatRM(similar.amount_minor)}`
+    + `${anParen(similar.note)}。还要记这一笔吗？`;
+}
+
 // ---- 已记 ----
 async function anBgRecorded(job: Extract<AnJob, { kind: 'recorded' }>, ctx: AnCtx): Promise<void> {
   let tx = job.tx;
@@ -597,9 +606,9 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
     markup = botAskKeyboard(p.id, 'big');
   } else if (job.reason === 'similar') {
     // 分类名＝那笔旧账的分类；没有旧账（只有还没按的问句）→ 空字串（同 telegram-bot）
-    // 后半句的「今天／M月D日已经有…」是 botSimilarText 照旧账的日期写的
+    // 后半句的「今天／M月D日已经有…的账」照旧账的日期写（anSimilarText）
     const catName = job.similar ? anCatName(ctx.cats, job.similar.category_id) : '';
-    text = `${day} TNG 付款 ${amt}${who}。` + botSimilarText(job.similar, catName, ctx.today, 'expense');
+    text = `${day} TNG 付款 ${amt}${who}。` + anSimilarText(job.similar, catName, ctx.today);
     markup = botAskKeyboard(p.id, 'similar');
   } else {
     text = `${day} TNG 付款 ${amt}${who}，金额比较大，要记吗？`;
