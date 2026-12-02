@@ -27,13 +27,15 @@ const AT = '2026-12-01T11:59:30+08:00';                      // = NOW − 30 秒
 const AT_SEC = NOW - 30;
 const SRC = 'TNG eWallet';
 
-// 快捷指令测试回应（用户 2026-12-02 定稿，逐字）
+// 快捷指令测试回应（用户 2026-12-02 定稿，逐字）；Task 13 起回纯文字（body 就是这句话）
 const MSG_KEY = '密钥不对。到 App 按「重新产生密钥」，再把新的贴进快捷指令。';
 const MSG_LIMIT = '测试太多次了，一小时后再试。';
 const MSG_NO_TG = '连上了，不过你还没连 Telegram。先到 App 连好，才会开始自动记。';
 const MSG_PAUSED = '连上了，不过自动记账现在暂停中，到 App 按「继续」就好。';
 const MSG_OK = '✅ 连上了。最后一步：打开自动化开关。';
 const MSG_DOWN = '暂时连不上，等一下再试。';
+const MSG_METHOD = '只接受 POST';
+const MSG_BAD = '看不懂这个请求';
 const OK = { ok: true };
 
 const PAY2 = '您已支付了RM16.40给 FAKE KOPI SDN BHD。';
@@ -172,6 +174,16 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   const assertOk = (r, what) => {
     assert.equal(r.status, 200, what);
     assert.equal(r.text, '{"ok":true}', what);
+    assert.equal(r.res.headers.get('Content-Type'), 'application/json', what);   // 通知回应照旧 JSON
+    assert.equal(r.res.headers.get('Cache-Control'), 'no-store', what);
+  };
+  // 讯息回应（Task 13）：纯文字，body 就是那句话本身（逐字）、不是 JSON；照旧 no-store
+  const assertMsg = (r, msg, what = msg) => {
+    assert.equal(r.res.headers.get('Content-Type'), 'text/plain; charset=utf-8', what);
+    assert.equal(r.text, msg, what);
+    assert.ok(!r.text.startsWith('{'), what);
+    assert.equal(r.body, null, what);   // 不能被当 JSON 解析
+    assert.equal(r.res.headers.get('Cache-Control'), 'no-store', what);
   };
 
   // ======================= 入口检查（不查资料库） =======================
@@ -181,7 +193,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes();
       const r = await run(TEST_BODY, f, { method });
       assert.equal(r.status, 405, method);
-      assert.deepEqual(r.body, { msg: '只接受 POST' });
+      assertMsg(r, MSG_METHOD);
       assert.equal(f.calls.length, 0);
     }
   });
@@ -191,13 +203,13 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes();
       const r = await run(TEST_BODY, f, { ctype });
       assert.equal(r.status, 400, String(ctype));
-      assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+      assertMsg(r, MSG_BAD);
       assert.equal(f.calls.length, 0, String(ctype));
     }
     for (const ctype of ['application/json; charset=utf-8', 'Application/JSON']) {
       const r = await run(TEST_BODY, routes(), { ctype });
       assert.equal(r.status, 200, ctype);
-      assert.deepEqual(r.body, { msg: MSG_OK });
+      assertMsg(r, MSG_OK);
     }
   });
 
@@ -206,7 +218,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes();
       const r = await run(null, f, { raw });
       assert.equal(r.status, 400, JSON.stringify(raw));
-      assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+      assertMsg(r, MSG_BAD);
       assert.equal(f.calls.length, 0);
     }
   });
@@ -216,12 +228,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const tail = Buffer.from('b"}');
     // 对照组：没有 0xFF 就是合格的测试请求
     const ok = await run(null, routes(), { raw: new Uint8Array(Buffer.concat([head, tail])) });
-    assert.deepEqual(ok.body, { msg: MSG_OK });
+    assertMsg(ok, MSG_OK);
     for (const bad of [[0xff], [0xc3], [0xed, 0xa0, 0x80]]) {   // 0xFF、截断的两字节字、编码过的代理字元
       const f = routes();
       const r = await run(null, f, { raw: new Uint8Array(Buffer.concat([head, Buffer.from(bad), tail])) });
       assert.equal(r.status, 400, bad.join());
-      assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+      assertMsg(r, MSG_BAD);
       assert.equal(f.calls.length, 0);
     }
   });
@@ -244,7 +256,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f3 = routes();
     const fit = await run(null, f3, { raw: sized(2048) });
     assert.equal(fit.status, 200);
-    assert.deepEqual(fit.body, { msg: MSG_OK });
+    assertMsg(fit, MSG_OK);
     assert.equal(f3.callsTo('/rpc/svc_auto_begin').length, 1);
     // 中文字（每字 3 bytes）也照 bytes 算，不照字数
     const zh = JSON.stringify({ ...TEST_BODY, pad: '甲'.repeat(700) });
@@ -260,7 +272,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
         const f = routes();
         const r = await run({ ...base, v }, f);
         assert.equal(r.status, 400, `v=${JSON.stringify(v)}`);
-        assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+        assertMsg(r, MSG_BAD);
         assert.equal(f.calls.length, 0);
       }
     }
@@ -271,11 +283,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes();
       const r = await run(note(t), f);
       assert.equal(r.status, 400, String(JSON.stringify(t)));
-      assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+      assertMsg(r, MSG_BAD);
       assert.equal(f.calls.length, 0);
     }
     const r = await run({ ...TEST_BODY, t: 5 }, routes());
-    assert.deepEqual(r.body, { msg: MSG_OK });
+    assertMsg(r, MSG_OK);
   });
 
   test(`${label}：test 不是 boolean → 400；test false 当通知`, async () => {
@@ -284,7 +296,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
         const f = routes();
         const r = await run({ ...base, test: t }, f);
         assert.equal(r.status, 400, String(JSON.stringify(t)));
-        assert.deepEqual(r.body, { msg: '看不懂这个请求' });
+        assertMsg(r, MSG_BAD);
         assert.equal(f.calls.length, 0);
       }
     }
@@ -302,7 +314,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
         const f = routes();
         const r = await run({ ...base, k }, f);
         assert.equal(r.status, 401, String(JSON.stringify(k)));
-        assert.deepEqual(r.body, { msg: MSG_KEY });
+        assertMsg(r, MSG_KEY);
         assert.equal(f.calls.length, 0, String(JSON.stringify(k)));
         assertCleanLogs(r.logs, '坏密钥');
       }
@@ -314,7 +326,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ begin: () => jsonRes(200, null) });
       const r = await run(base, f);
       assert.equal(r.status, 401);
-      assert.deepEqual(r.body, { msg: MSG_KEY });
+      assertMsg(r, MSG_KEY);
       assert.equal(rpcCalls(f).length, 1, '只叫 begin');
       const b = bodiesOf(f, 'svc_auto_begin')[0];
       assert.deepEqual(b, { p_key_hash: sha256(AKEY), p_test: base === TEST_BODY, p_src: 'tng' });
@@ -339,7 +351,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f1 = routes();
       const t = await run(TEST_BODY, f1, { env });
       assert.equal(t.status, 503);
-      assert.deepEqual(t.body, { msg: MSG_DOWN });
+      assertMsg(t, MSG_DOWN);
       assert.equal(f1.calls.length, 0);
       const f2 = routes();
       assertOk(await run(note(PAY2), f2, { env }), '缺设定');
@@ -357,12 +369,37 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       await run(TEST_BODY, routes({ begin: beginWith({ limited: true }) })),
       await run(TEST_BODY, routes({ begin: () => jsonRes(500, {}) })),
     ];
-    for (const o of outs) {
+    for (const [i, o] of outs.entries()) {
       const names = [...o.res.headers.keys()];
       assert.ok(names.length >= 1);
       assert.deepEqual(names.filter((n) => n.toLowerCase().startsWith('access-control-')), [], String(o.status));
-      assert.equal(o.res.headers.get('Content-Type'), 'application/json', String(o.status));
+      // 只有第 2 个（通知）是 JSON，其他都是讯息回应（纯文字）
+      assert.equal(o.res.headers.get('Content-Type'), i === 1 ? 'application/json' : 'text/plain; charset=utf-8', String(o.status));
     }
+  });
+
+  test(`${label}：回应格式（Task 13）——讯息回应一律纯文字逐字（各状态码），通知回应照旧 JSON {"ok":true}`, async () => {
+    const cases = [
+      [await run(TEST_BODY, routes()), 200, MSG_OK],
+      [await run(TEST_BODY, routes({ begin: beginWith({ tg: null }) })), 200, MSG_NO_TG],
+      [await run(TEST_BODY, routes({ begin: beginWith({ paused: 'user' }) })), 200, MSG_PAUSED],
+      [await run(TEST_BODY, routes({ begin: beginWith({ limited: true }) })), 429, MSG_LIMIT],
+      [await run(TEST_BODY, routes({ begin: () => jsonRes(500, { code: '55P03' }) })), 503, MSG_DOWN],
+      [await run({ ...TEST_BODY, k: 'bad' }, routes()), 401, MSG_KEY],
+      [await run(TEST_BODY, routes({ begin: () => jsonRes(200, null) })), 401, MSG_KEY],
+      [await run(TEST_BODY, routes(), { ctype: 'text/plain' }), 400, MSG_BAD],
+      [await run(TEST_BODY, routes(), { method: 'GET' }), 405, MSG_METHOD],
+    ];
+    for (const [r, status, msg] of cases) {
+      assert.equal(r.status, status, msg);
+      assertMsg(r, msg);
+    }
+    assertOk(await run(note(PAY2), routes()), '通知');
+    assertOk(await run(note(PAY2), routes({ begin: () => jsonRes(500, {}) })), '通知 begin 出错');
+    // 通知带坏密钥 → 401 讯息（纯文字），不是 {ok:true}
+    const bad = await run({ ...note(PAY2), k: 'bad' }, routes());
+    assert.equal(bad.status, 401);
+    assertMsg(bad, MSG_KEY);
   });
 
   // ======================= 测试（快捷指令手动按 ▶） =======================
@@ -379,7 +416,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ begin: beginWith(o) });
       const r = await run(TEST_BODY, f);
       assert.equal(r.status, 200, msg);
-      assert.deepEqual(r.body, { msg });
+      assertMsg(r, msg);
       assert.deepEqual(bodiesOf(f, 'svc_auto_begin'), [{ p_key_hash: sha256(AKEY), p_test: true, p_src: 'tng' }]);
       assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'test', p_src_raw: null }]);
       for (const n of ['svc_auto_record', 'svc_auto_claim', 'svc_bot_categories', 'svc_bot_keywords', 'svc_auto_sample']) {
@@ -393,7 +430,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes({ begin: beginWith({ limited: true, paused: 'user' }) });
     const r = await run(TEST_BODY, f);
     assert.equal(r.status, 429);
-    assert.deepEqual(r.body, { msg: MSG_LIMIT });
+    assertMsg(r, MSG_LIMIT);
     assert.equal(rpcCalls(f).length, 1);
     assert.equal(r.jobs.length, 0);
   });
@@ -414,7 +451,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ begin });
       const r = await run(TEST_BODY, f);
       assert.equal(r.status, 503);
-      assert.deepEqual(r.body, { msg: MSG_DOWN });
+      assertMsg(r, MSG_DOWN);
       assert.equal(rpcCalls(f).length, 1);
       assertCleanLogs(r.logs, 'begin 出错');
     }
@@ -423,7 +460,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：测试的 'test' event 写失败 → 照样回句子`, async () => {
     const r = await run(TEST_BODY, routes({ event: () => jsonRes(500, { code: '55P03' }) }));
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { msg: MSG_OK });
+    assertMsg(r, MSG_OK);
   });
 
   // ======================= 通知：认人之后的闸门 =======================
@@ -1056,7 +1093,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertCleanLogs(r1.logs, '意外错误', ['boom']);
     const r2 = await run(TEST_BODY, routes(), { env: boom });
     assert.equal(r2.status, 503);
-    assert.deepEqual(r2.body, { msg: MSG_DOWN });
+    assertMsg(r2, MSG_DOWN);
     assertCleanLogs(r2.logs, '意外错误', ['boom']);
     const r3 = await run(note(PAY2), routes(), { env: boom });
     assertOk(r3, 'env 出错');

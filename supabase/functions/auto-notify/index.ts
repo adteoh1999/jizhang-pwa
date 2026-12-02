@@ -4,9 +4,10 @@
 // 回应：
 //   入口不合格（不查资料库）：不是 POST → 405；Content-Type 不是 JSON、body 太大、不是 JSON 物件、v 不是 1、
 //     test 不是 boolean、通知的 t 不是字串 → 400
-//   密钥格式不对、或 begin 查不到钥匙 → 401 { msg }
-//   测试：太多次 → 429；暂时连不上（begin 出错，包括 55P03 锁超时）→ 503；其他 → 200 { msg }（快捷指令显示 msg）
-//   通知：一律 200 { ok: true }（不透露结果：记了、问了、重复、丢掉、暂停、出错都一样）
+//   密钥格式不对、或 begin 查不到钥匙 → 401
+//   测试：太多次 → 429；暂时连不上（begin 出错，包括 55P03 锁超时）→ 503；其他 → 200（快捷指令直接显示这句话）
+//   以上讯息回应一律纯文字（text/plain，body 就是那句话本身）：iOS 快捷指令不好拆 JSON（Task 13）
+//   通知：一律 200 JSON { ok: true }（不透露结果：记了、问了、重复、丢掉、暂停、出错都一样）
 // 同步做完（认人、限流、比对、记账或建问句、样本）才回；AI 与 bot 讯息交给背景（waitUntil，不等它做完）。
 // 日志只记「步骤＋rpc 固定文字」，绝不记原文、商家、名字、密钥（明文与 hash）、user id、telegram id。
 // 不回 CORS 头（只给快捷指令叫，不给网页叫）。
@@ -119,8 +120,11 @@ const anLog = (step: string, detail: string) => console.error(`[auto-notify] ${s
 const anErr = (e: unknown) => (e instanceof Error && e.message.startsWith('rpc ') ? e.message : '失败');
 const anReply = (status: number, obj: unknown) => json(status, obj, { 'Cache-Control': 'no-store' });
 const anOk = () => anReply(200, { ok: true });
+// 讯息回应：纯文字，body 就是那句话本身（快捷指令「显示提醒」直接显示）；照旧 no-store、不回 CORS 头
+const anMsg = (status: number, msg: string) =>
+  new Response(msg, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 // 暂时连不上：测试告诉用户；通知照样固定回应
-const anDown = (isTest: boolean) => (isTest ? anReply(503, { msg: AN_MSG_DOWN }) : anOk());
+const anDown = (isTest: boolean) => (isTest ? anMsg(503, AN_MSG_DOWN) : anOk());
 const anNowSec = () => Math.floor(Date.now() / 1000);
 const anSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const anCut = (s: string, n: number) => [...s].slice(0, n).join('');
@@ -137,16 +141,16 @@ export async function handleAutoNotify(req: Request, deps: AnDeps): Promise<Resp
 
 async function anFlow(req: Request, deps: AnDeps, mode: { test: boolean }): Promise<Response> {
   // ---- 入口检查（不查资料库）----
-  if (req.method !== 'POST') return anReply(405, { msg: AN_MSG_METHOD });
-  if (!anIsJson(req.headers.get('Content-Type'))) return anReply(400, { msg: AN_MSG_BAD });
+  if (req.method !== 'POST') return anMsg(405, AN_MSG_METHOD);
+  if (!anIsJson(req.headers.get('Content-Type'))) return anMsg(400, AN_MSG_BAD);
   const input = await anReadJson(req);
-  if (!input || input.v !== 1) return anReply(400, { msg: AN_MSG_BAD });
-  if (input.test !== undefined && typeof input.test !== 'boolean') return anReply(400, { msg: AN_MSG_BAD });
+  if (!input || input.v !== 1) return anMsg(400, AN_MSG_BAD);
+  if (input.test !== undefined && typeof input.test !== 'boolean') return anMsg(400, AN_MSG_BAD);
   const isTest = input.test === true;
-  if (!isTest && typeof input.t !== 'string') return anReply(400, { msg: AN_MSG_BAD });
+  if (!isTest && typeof input.t !== 'string') return anMsg(400, AN_MSG_BAD);
   mode.test = isTest;
   // 密钥格式不对 → 401，不叫任何 rpc（autoKeyHash 只在格式对了才叫）
-  if (!autoKeyOk(input.k)) return anReply(401, { msg: AN_MSG_KEY });
+  if (!autoKeyOk(input.k)) return anMsg(401, AN_MSG_KEY);
 
   let base: string;
   let key: string;
@@ -172,7 +176,7 @@ async function anFlow(req: Request, deps: AnDeps, mode: { test: boolean }): Prom
   let who: AnWho | null;
   try {
     const r = await call('svc_auto_begin', { p_key_hash: await autoKeyHash(input.k), p_test: isTest, p_src: src });
-    if (r === null) return anReply(401, { msg: AN_MSG_KEY });
+    if (r === null) return anMsg(401, AN_MSG_KEY);
     who = anWhoOf(r);
     if (!who) throw new Error('rpc svc_auto_begin 失败：回传格式不对');
   } catch (e) {
@@ -191,10 +195,10 @@ async function anFlow(req: Request, deps: AnDeps, mode: { test: boolean }): Prom
 
   // ---- 测试 ----
   if (isTest) {
-    if (who.limited) return anReply(429, { msg: AN_MSG_LIMIT });   // 'limited' event 由 begin 写
+    if (who.limited) return anMsg(429, AN_MSG_LIMIT);   // 'limited' event 由 begin 写
     await anEvent(s, 'test');
     const msg = who.tg === null ? AN_MSG_NO_TG : who.paused !== null ? AN_MSG_PAUSED : AN_MSG_OK;
-    return anReply(200, { msg });
+    return anMsg(200, msg);
   }
 
   // ---- 通知 ----
