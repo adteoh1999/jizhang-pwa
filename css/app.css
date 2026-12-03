@@ -564,13 +564,17 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   box-shadow: inset 0 0.5px 0 var(--separator);
 }
 .alert-buttons.is-stacked { flex-direction: column; }
+/* 上下内距跟着字级算：17px 时 11（＋行高 22＝44，外观不变）；字大了钮跟着长高，内缩 10 的焦点框才不会压到字
+   （钮高固定 44 时 23px 字的行框上下各压进框 2.88px）。字小也不少于 11：长标签折成两行时框也不压字 */
 .alert-button {
   flex: 1 1 0;
   min-height: var(--hit);
-  padding: 0 8px;
+  padding: max(11px, calc(1rem * 11 / 17)) 8px;
   font: var(--font-body);
   color: var(--ink);
 }
+/* 直排时主轴是直的：flex: 1 1 0 的 0 会变成高度起点，钮高卡在 44、大字级的字掉出钮外；照内容长高 */
+.alert-buttons.is-stacked .alert-button { flex: none; }
 .alert-buttons:not(.is-stacked) .alert-button + .alert-button { box-shadow: inset 0.5px 0 0 var(--separator); }
 .alert-buttons.is-stacked .alert-button + .alert-button { box-shadow: inset 0 0.5px 0 var(--separator); }
 .alert-button.is-bold { font-weight: 600; }
@@ -694,7 +698,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .overlay-blocking { z-index: 300; opacity: 1; }   /* 底色：整页晨雾渐变（与 .sky 共用，见 §3 .sky 规则），不透明 */
 .overlay-blocking .alert-buttons { box-shadow: none; padding: 0 16px 16px; }
 .overlay-blocking .alert-button:focus-visible { outline-offset: 2px; } /* 黑色药丸四周有留白：焦点框画在外面才看得到 */
-.overlay-blocking .alert-button { border-radius: 999px; background: var(--btn-bg); color: var(--btn-fg); }
+.overlay-blocking .alert-button { border-radius: 999px; background: var(--btn-bg); color: var(--btn-fg); padding: 0 8px; } /* 焦点框在外面：不用跟着字级长高，照旧 44 */
 .overlay-blocking .alert-button:active:not(:disabled) { background: var(--btn-bg); opacity: 0.7; }
 
 /* ---------- 11. 开库失败画面 ---------- */

@@ -62,6 +62,64 @@ test('对话框底部按钮的焦点框内缩 10px：外缘内缩 8 ≥ 圆角 2
   assert.equal(Number(m[1]), 10);
 });
 
+// 审核后补量（⚠️3）：焦点框画在钮里面（内缩 10），钮高固定 44 时，23px 字的行框（29.76）上下各压进框 2.88px（无头 Chrome 量过）。
+// 上下内距跟着字级算——17px 时 11（钮高照旧 44，外观不变），字大了钮跟着长高；窄钮的长标签在大字级会折成两行（例如「仍要解除连接」），两行也要够。
+// 17px（以及更小）只锁「不重叠」：17px 现在离框 1px，要不要到 2px 等主控决定（会改到 17px 的样子）
+test('对话框按钮上下内距跟着字级算：17px 钮高照旧 44；19／21／23／28px 字的行框离焦点框内缘 ≥ 2px（一行、两行都是）', () => {
+  const b = blockAfter(css, '\n.alert-button {');
+  assert.match(b, /min-height:\s*var\(--hit\);/);
+  // 「上下 左右」：只在括号外的空白切（max(…, calc(…)) 里的空白不切）
+  const splitTop = (s) => {
+    const out = [''];
+    let depth = 0;
+    for (const ch of s.trim()) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (/\s/.test(ch) && depth === 0) { if (out[out.length - 1]) out.push(''); } else out[out.length - 1] += ch;
+    }
+    return out;
+  };
+  const pad = splitTop(b.match(/(?:^|;)\s*padding:\s*([^;]+);/)[1]);
+  assert.equal(pad.length, 2, `padding 要写「上下 左右」两个值：${pad.join(' ')}`);
+  assert.equal(pad[1], '8px', '左右内距照旧 8px');
+  const padAt = (v, r) => {
+    const mx = v.match(/^max\((.+?),\s*(.+)\)$/);
+    if (mx) return Math.max(padAt(mx[1], r), padAt(mx[2], r));
+    let m = v.match(/^calc\(1rem \* (\d+(?:\.\d+)?) \/ (\d+(?:\.\d+)?)\)$/);
+    if (m) return (r * Number(m[1])) / Number(m[2]);
+    m = v.match(/^(\d+(?:\.\d+)?)rem$/);
+    if (m) return r * Number(m[1]);
+    m = v.match(/^(\d+(?:\.\d+)?)(?:px)?$/);
+    if (m) return Number(m[1]);
+    return assert.fail(`看不懂的上下内距：${v}`);
+  };
+  const lhK = Number(css.match(/--font-body:\s*400 1rem\/([\d.]+)/)[1]);   // 行高＝字级 × 1.294
+  const hit = Number(css.match(/--hit:\s*(\d+)px;/)[1]);
+  const inset = Number(css.match(/\n\.alert-button:focus-visible \{ outline-offset: -(\d+)px; \}/)[1]);   // 焦点框内缘离钮边
+  const height = (r, lines) => Math.max(hit, lines * lhK * r + 2 * padAt(pad[0], r));
+  const gap = (r, lines) => (height(r, lines) - lines * lhK * r) / 2 - inset;   // 钮里的字（行框）上下置中
+  assert.equal(height(17, 1), 44, '17px 一行：钮高要照旧 44');
+  for (const r of [14, 15, 16, 17]) {
+    for (const lines of [1, 2]) assert.ok(gap(r, lines) >= 0, `${r}px ${lines} 行：字的行框压进焦点框 ${(-gap(r, lines)).toFixed(2)}px`);
+  }
+  for (const r of [19, 21, 23, 28]) {
+    for (const lines of [1, 2]) assert.ok(gap(r, lines) >= 2, `${r}px ${lines} 行：字的行框离焦点框内缘 ${gap(r, lines).toFixed(2)}px（要 ≥ 2）`);
+  }
+});
+
+// 直排时主轴是直的：沿用 .alert-button 的 flex: 1 1 0，0 就变成高度的起点，钮高卡在 min-height 44，
+// 内距长大后 23px 的字会掉出钮外（无头 Chrome 量到行框底超出焦点框 10.62px）。直排的钮要照内容长高
+test('直排（三个以上）对话框按钮：flex: none，钮高跟着内容（不沿用 flex: 1 1 0）', () => {
+  const m = css.match(/\n\.alert-buttons\.is-stacked \.alert-button \{([^}]*)\}/);
+  assert.ok(m, '要有 .alert-buttons.is-stacked .alert-button 规则');
+  assert.match(m[1], /(?:^|;)\s*flex:\s*none;/);
+});
+
+test('阻挡画面的黑色药丸（也是 .alert-button）：焦点框画在外面，不跟着长高——上下内距照旧 0、左右 8', () => {
+  const b = blockAfter(css, '\n.overlay-blocking .alert-button {');
+  assert.match(b, /(?:^|;)\s*padding:\s*0 8px;/);
+});
+
 // ---------- 底部选单（裁定 10） ----------
 test('底部选单：选项组与取消钮圆角 22；选项组用 --sheet-material、取消钮用 --sheet-cancel-bg', () => {
   const g = blockAfter(css, '\n.sheet-group {');
