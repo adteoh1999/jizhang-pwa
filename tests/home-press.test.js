@@ -20,6 +20,8 @@ function bodyOf(src, marker) {
   assert.ok(b.length > 0, `${marker} 的内容是空的`);
   return b;
 }
+// 比语句时先拿掉行尾 // 注释（home.js 的引号字串里没有 //：tests/home-ring.test.js 的守卫锁着）
+const noComments = (s) => s.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
 // CSS：选择器单独一条、写在行首，而且只有一条
 function rule(sel) {
   const marker = `\n${sel} {`;
@@ -127,7 +129,50 @@ test('接线：列按下就启动；锁定水平方向（进入左滑）那一�
   assert.match(js, /\n {2}document\.addEventListener\('pointercancel', cancelPress, true\);/);
   assert.match(js, /\n {2}document\.addEventListener\('pointerdown', \(e\) => \{ if \(press && e\.pointerId !== press\.pid\) cancelPress\(\); \}, true\);/,
     '第二根手指按下 → 收起');
-  assert.match(js, /\n {2}window\.addEventListener\('scroll', \(\) => \{ lastScrollAt = performance\.now\(\); cancelPress\(\); \}, \{ passive: true \}\);/);
+  // Task 18 C5（裁定 21）改：捲动监听改成具名的 noteScroll（另一个 scroll 监听是关滑开的列，开头字一样，没法唯一定位）。
+  // 照旧 passive、照旧每次都收起按压；真的捲动才更新 lastScrollAt（首页重画自己还原捲动位置那次不算，见 isOwnScroll）
+  assert.match(js, /\n {2}window\.addEventListener\('scroll', noteScroll, \{ passive: true \}\);/);
+  assert.match(noComments(bodyOf(js, 'function noteScroll() {')),
+    /^\s*const own = isOwnScroll\(scrollMark, window\.scrollY, performance\.now\(\)\);\s*scrollMark = null;\s*if \(!own\) lastScrollAt = performance\.now\(\);\s*cancelPress\(\);\s*$/,
+    '先判断是不是自己捲的 → 记号只给这一个事件用 → 不是自己捲的才算刚捲动过 → 一律收起按压');
+});
+
+// ---------- Task 18 C5（裁定 21）：首页重画自己还原捲动位置（render 的 window.scrollTo）不算「刚捲动过」 ----------
+// 做法是「预期位置」：scrollTo 前记下目标 y 与时间；scroll 事件当下 scrollY 刚好等于它（约 100ms 内）就只清掉记号。
+// 不用「下一个 scroll 事件一律略过」的旗标：位置没变时不会有事件，旗标会留着吃掉下一次真的捲动。
+test('isOwnScroll（纯函数）：有记号、scrollY 刚好等于目标、离记下不超过 SCROLL_MARK_TTL（100ms）才算首页自己捲的', () => {
+  const { isOwnScroll } = home;
+  assert.equal(typeof isOwnScroll, 'function');
+  assert.match(js, /\nconst SCROLL_MARK_TTL = 100;/);
+  const m = { y: 500, at: 1000 };
+  assert.equal(isOwnScroll(m, 500, 1000), true, '同一刻');
+  assert.equal(isOwnScroll(m, 500, 1016), true, '下一帧');
+  assert.equal(isOwnScroll(m, 500, 1100), true, '刚好 100ms 还算');
+  assert.equal(isOwnScroll(m, 500, 1101), false, '超过 100ms 作废（事件没来时，记号不会吃掉之后真的捲动）');
+  assert.equal(isOwnScroll(m, 499, 1016), false, '位置对不上（使用者同一帧也在捲、或目标超出可捲范围被夹住）→ 当成真的捲动');
+  assert.equal(isOwnScroll(m, 501, 1016), false);
+  assert.equal(isOwnScroll({ y: 0, at: 1000 }, 0, 1016), true, '换月份回顶端');
+  assert.equal(isOwnScroll(null, 500, 1016), false, '没有记号');
+});
+
+test('markScroll：只在位置真的会变时记（不变就不会有 scroll 事件）；记号跟 lastScrollAt 放一起', () => {
+  assert.match(js, /\n {2}let lastScrollAt = -Infinity;\n(?: {2}\/\/[^\n]*\n)* {2}let scrollMark = null;/);
+  assert.match(noComments(bodyOf(js, 'function markScroll(y) {')),
+    /^\s*if \(window\.scrollY !== y\) scrollMark = \{ y, at: performance\.now\(\) \};\s*$/);
+});
+
+test('render：每个 window.scrollTo 的上一行先记号（同样的条件、同样的目标）；scrollTo 那几行逐字照旧', () => {
+  const code = noComments(js);
+  const a = code.indexOf("function render(reason = 'data') {");
+  const b = code.indexOf('function setOffset(', a);
+  assert.ok(a >= 0 && b > a, 'render 的范围');
+  const r = code.slice(a, b);
+  // 空月份：回顶端那行之前
+  assert.match(r, /\n {6}if \(monthChanged && !list\.closest\('\[hidden\]'\)\) markScroll\(0\);\s*\n {6}if \(monthChanged && !list\.closest\('\[hidden\]'\)\) window\.scrollTo\(0, 0\);/);
+  // 一般：回顶端或还原原本位置，目标跟下面两行一样
+  assert.match(r, /\n {4}markScroll\(monthChanged && !list\.closest\('\[hidden\]'\) \? 0 : scrollY\);\s*\n {4}if \(monthChanged && !list\.closest\('\[hidden\]'\)\) window\.scrollTo\(0, 0\);\s*\n {4}else if \(window\.scrollY !== scrollY\) window\.scrollTo\(0, scrollY\);/);
+  assert.equal((code.match(/window\.scrollTo\(/g) || []).length, 3, 'home.js 只有这三处 scrollTo（都在 render）');
+  assert.equal((r.match(/markScroll\(/g) || []).length, 2, '两处记号');
 });
 
 // ---------- CSS ----------

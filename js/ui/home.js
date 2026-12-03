@@ -36,6 +36,7 @@ const PRESS_DELAY = 90;      // 按下多久才显示（ms）：iOS 原生列表
 const PRESS_FLASH = 120;     // 快点（还没到 PRESS_DELAY 就放开、手指没移动）时闪一下多久（ms）
 const SCROLL_QUIET = 150;    // 离最后一次捲动不到这么久就按下＝轻点停住惯性捲动 → 这一下不按（ms）
 const PRESS_SLOP = 8;        // 按住时手指移动超过这个距离 → 收起（px）
+const SCROLL_MARK_TTL = 100; // 首页重画自己还原捲动位置时留的记号多久作废（ms）：scroll 事件下一帧就到，没来就当没这回事
 
 /** 结余数字拆成整数与「.角」；负数在整数前加 U+2212（「RM」另外显示）。 */
 export function balanceParts(minor) {
@@ -207,6 +208,15 @@ export function rowTapAllowed(pendingReason) {
  */
 export function pressAllowed({ closingGesture, deleting, selfOpen }) {
   return !closingGesture && !deleting && !selfOpen;
+}
+
+/**
+ * 这个 scroll 事件是不是首页重画自己还原捲动位置造成的（纯函数，Task 18 C5）：render 呼叫 window.scrollTo 前
+ * 记下 mark＝{ y 目标位置, at 时间 }；事件当下 scrollY 刚好等于目标、离记下不超过 SCROLL_MARK_TTL → 是自己捲的，
+ * 不算「刚捲动过」（不然重画后马上按卡片会没反应）。位置对不上（使用者同一帧也在捲、目标超出可捲范围被夹住）一律当成真的捲动。
+ */
+export function isOwnScroll(mark, y, now) {
+  return !!mark && y === mark.y && now - mark.at <= SCROLL_MARK_TTL;
 }
 
 /** 眼睛按钮的读屏标签与图示：标签说「按了会怎样」。 */
@@ -659,6 +669,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       list.replaceChildren(emptyState());
       if (hadFocus) addBtn.focus({ preventScroll: true });   // 删掉这个月最后一笔：焦点不掉到 body（审核 Minor 7）
       moreBtn.hidden = true;
+      if (monthChanged && !list.closest('[hidden]')) markScroll(0);   // 自己捲回顶端：不算「刚捲动过」（C5）
       if (monthChanged && !list.closest('[hidden]')) window.scrollTo(0, 0);
       revealList(stagger, () => [...list.children]);   // 空白提示当一个进场对象
       return;
@@ -721,7 +732,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const newDays = newDayKeys(days, lastDays);
     lastDays = days;
 
-    // 保持滚动位置与焦点（重排列节点会让焦点掉到 body）；月份变了回顶端（首页不在画面上时由 app.js 清掉记住的位置）
+    // 保持滚动位置与焦点（重排列节点会让焦点掉到 body）；月份变了回顶端（首页不在画面上时由 app.js 清掉记住的位置）。
+    // 先记下要捲到哪（跟下面两行同样的目标）：这次 scroll 事件不算「刚捲动过」（C5）
+    markScroll(monthChanged && !list.closest('[hidden]') ? 0 : scrollY);
     if (monthChanged && !list.closest('[hidden]')) window.scrollTo(0, 0);
     else if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
     if (hadFocus && document.contains(hadFocus)) {
@@ -857,6 +870,21 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   let press = null;              // 这一下：{ rec, pid, x0, y0, timer }
   let flash = null;              // 快点时的闪光：{ rec, timer }
   let lastScrollAt = -Infinity;
+  // 首页重画自己还原捲动位置的记号（isOwnScroll，Task 18 C5）：render 呼叫 window.scrollTo 前用 markScroll 记
+  let scrollMark = null;
+
+  // 只在位置真的会变时记：不变就不会有 scroll 事件（记号留着也会在 SCROLL_MARK_TTL 后作废）
+  function markScroll(y) {
+    if (window.scrollY !== y) scrollMark = { y, at: performance.now() };
+  }
+
+  // 捲动：首页重画自己还原捲动位置那次不算「刚捲动过」；记号只给这一个事件用；一律收起按压
+  function noteScroll() {
+    const own = isOwnScroll(scrollMark, window.scrollY, performance.now());
+    scrollMark = null;
+    if (!own) lastScrollAt = performance.now();
+    cancelPress();
+  }
 
   function clearFlash() {
     if (!flash) return;
@@ -905,7 +933,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   document.addEventListener('pointerup', releasePress, true);
   document.addEventListener('pointercancel', cancelPress, true);
   document.addEventListener('pointerdown', (e) => { if (press && e.pointerId !== press.pid) cancelPress(); }, true);
-  window.addEventListener('scroll', () => { lastScrollAt = performance.now(); cancelPress(); }, { passive: true });
+  window.addEventListener('scroll', noteScroll, { passive: true });
 
   // ---------- 左滑手势（pointer events，垂直滚动优先） ----------
   // 拖动状态必须成对：每次 dragging += 1 都只能由 finish() 减回来一次。
