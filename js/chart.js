@@ -1,21 +1,19 @@
-// 走势图纯函数：单调三次曲线、逐日吸附、标签文案；统计页每月面积图的资料（每月总额、座标、曲线上的 y）。不碰 DOM。
+// 统计页每月面积图的纯函数：每月总额、座标、单调三次曲线（路径与曲线上的 y）、泡泡字与位置、说明句、读屏句子、进场取样。不碰 DOM。
 import { formatRM } from './money.js';
-import { monthOf, shiftMonth } from './dates.js';
+import { monthOf, shiftMonth, formatMonthTitle } from './dates.js';
 
-/** 走势图的座标系（SVG viewBox 0 0 W H；上方留 PT 给黑色标签）。 */
-export const CHART = { W: 340, H: 170, PL: 6, PR: 6, PT: 40, PB: 10 };
+/**
+ * 面积图的座标系：SVG viewBox 0 0 W H、preserveAspectRatio none——横向跟着卡片宽度伸缩，直向 1:1
+ * （H＝图高 156px，上下的距离直接是 px）。上方留 PT 给金额泡泡，下方留 PB；左右留 PL、PR 给圆点。
+ */
+export const CHART = { W: 340, H: 156, PL: 16, PR: 16, PT: 44, PB: 10 };
 
-/** 第 day 天（1 起）在 viewBox 里的 x。 */
-export function dayX(day, days) {
-  return CHART.PL + ((day - 1) / Math.max(1, days - 1)) * (CHART.W - CHART.PL - CHART.PR);
-}
-
-/** 走势线揭开到哪里（占图宽的 %）：对到最后有值那天的 x，夹在 0–100。 */
-export function revealPercent(xLast, W) {
-  return Math.min(100, Math.max(0, (xLast / W) * 100));
-}
+/** 最多画最近几个月。 */
+const MAX_MONTHS = 12;
 
 const f1 = (n) => n.toFixed(1);
+const kindWord = (kind) => (kind === 'income' ? '收入' : '支出');
+const rm = (minor) => formatRM(minor, { sign: 'none' });
 
 /**
  * 单调三次插值的切线（monotonePath 与 curveYAt 共用这一份）。points 至少 2 个、x 递增。
@@ -61,55 +59,15 @@ export function monotonePath(points) {
   return d;
 }
 
-/**
- * 指标位置 → 吸附到最近的一天，夹在 1..lastDay（不会跑到今天之后或月份以外）。
- * px：相对于图表盒子左缘的 CSS px；boxWidth：盒子宽（0 = 还没排版 → 回传 lastDay）。
- */
-export function snapDay(px, boxWidth, days, lastDay) {
-  if (!(boxWidth > 0)) return lastDay;
-  const x = (px / boxWidth) * CHART.W;
-  const d = Math.round(((x - CHART.PL) / (CHART.W - CHART.PL - CHART.PR)) * (days - 1)) + 1;
-  return Math.min(Math.max(1, d), lastDay);
-}
-
-/**
- * 走势图状态（单一来源：hasRecords = 这个月这一类有没有记录，由 byCategory 判断）。
- * values：cumulativeByDay 的结果。回传 { mode: 'empty'|'dot'|'line', lastDay, total, ys }。
- * - 没有记录 → empty（图卡显示空状态文字）。
- * - 有记录但到今天累计仍是 0（只有未来日期的记录）→ 贴底的平线，不是空状态。
- * ys：每一天（1..lastDay）在 viewBox 里的 y；total 为 0 时一律贴底（不除以 0）。
- */
-export function trendState(values, hasRecords) {
-  let lastDay = 0;
-  for (let i = 0; i < values.length; i++) if (values[i] !== null) lastDay = i + 1;
-  const total = lastDay ? values[lastDay - 1] : 0;
-  const base = CHART.H - CHART.PB;
-  const ys = values.slice(0, lastDay)
-    .map((v) => (total > 0 ? CHART.PT + (1 - v / total) * (base - CHART.PT) : base));
-  const mode = !hasRecords || !lastDay ? 'empty' : lastDay === 1 ? 'dot' : 'line';
-  return { mode, lastDay, total, ys };
-}
-
-/** 走势图空状态文字：future＝未来月份而且这一类有记录（日期还没到，线画不出来）。 */
-export function trendEmptyText(kind, future) {
-  if (future) return '还没到这个月';
-  return kind === 'income' ? '这个月还没有收入记录' : '这个月还没有支出记录';
-}
-
-/** 标签 / aria-valuetext：「11月18日 累计 RM 528.00」。 */
-export function trendLabel(month, day, minor) {
-  return `${Number(month.slice(5, 7))}月${day}日 累计 ${formatRM(minor, { sign: 'none' })}`;
-}
-
 // ── 每月面积图（统计页）：每个点＝那个月自己的总额（不是累计）──
 
 /**
  * 这一类每个月的总额（sen 整数）：从这一类第一笔记录的月份开始，到 endMonth（含）为止，
  * 最多最后 max 个月；中间没记账的月份 total 0；endMonth 之后的记录不算。
  * 这一类没有记录、或第一笔在 endMonth 之后 → []。txs：未删除的账（呼叫端已过滤）。
- * 只用 'YYYY-MM' 字串比较与 shiftMonth，不用 Date：哪个时区结果都一样。
+ * endMonth 必须是 'YYYY-MM'。只用 'YYYY-MM' 字串比较与 shiftMonth，不用 Date：哪个时区结果都一样。
  */
-export function monthlySeries(txs, kind, endMonth, max = 12) {
+export function monthlySeries(txs, kind, endMonth, max = MAX_MONTHS) {
   const totals = new Map();
   let first = null;
   for (const t of txs) {
@@ -156,7 +114,7 @@ export function monthPoints(series) {
 /**
  * 曲线在 x 处的 y（带路小圆点用）：跟 monotonePath 同一套切线（monotoneTangents）与控制点。
  * 每段用自己的 dx（不假设等距）；控制点 x 在三等分处，所以 x(t) 是直线，t＝(x − x_i) / dx_i。
- * x 超出两端就夹到两端；0 个点 → 底线（H−PB）；1 个点 → 那个点的 y。
+ * x 必须是有限数（NaN 会回 NaN）；超出两端就夹到两端；0 个点 → 底线（H−PB）；1 个点 → 那个点的 y。
  */
 export function curveYAt(points, x) {
   const n = points.length;
@@ -175,4 +133,69 @@ export function curveYAt(points, x) {
   const c1 = y0 + t[i] * h3;
   const c2 = y1 - t[i + 1] * h3;
   return u * u * u * y0 + 3 * u * u * s * c1 + 3 * u * s * s * c2 + s * s * s * y1;
+}
+
+/** 金额泡泡的字：「12 月 · RM 5,484.44」（「月」前有空格；金额不带正负号）。 */
+export function trendTipText(month, minor) {
+  return `${Number(month.slice(5, 7))} 月 · ${rm(minor)}`;
+}
+
+/**
+ * 泡泡放哪里（全用百分比，不量宽度）：x（viewBox）在前 1/3 → 泡泡左缘贴图左缘；后 1/3 → 右缘贴图右缘；
+ * 中间 → 置中在 x。outer：跟图一样宽的外层往右移图宽的几 %；inner：泡泡自己往左移自身宽的几 %（0／−50／−100）。
+ */
+export function trendTipPlace(x) {
+  const { W } = CHART;
+  if (x < W / 3) return { outer: 0, inner: 0 };
+  if (x > (2 * W) / 3) return { outer: 100, inner: -100 };
+  return { outer: (x / W) * 100, inner: -50 };
+}
+
+/**
+ * 图下方（或图卡里）的一句话；一般情况回 ''（不写字）。
+ * - 这一类从来没记录（series 空）→「还没有支出记录」（图卡只写这一句，不画图）。
+ * - 看的月份比窗口最后一个月早 12 个月以上 →「这个月不在最近 12 个月里」。
+ * - 看的月份在 12 个月内、但早于这一类第一笔 →「那时候还没开始记支出」。
+ * - 每个月都是 0（更早有记录）→「最近 12 个月都没有支出」。
+ */
+export function trendNote(series, month, kind) {
+  const word = kindWord(kind);
+  if (series.length === 0) return `还没有${word}记录`;
+  if (month < shiftMonth(series[series.length - 1].month, -(MAX_MONTHS - 1))) return '这个月不在最近 12 个月里';
+  if (month < series[0].month) return `那时候还没开始记${word}`;
+  if (series.every((s) => s.total === 0)) return `最近 12 个月都没有${word}`;
+  return '';
+}
+
+/**
+ * 图的读屏摘要（role="group" 的 aria-label）：用实际数字、月份写全，不用「大幅」「略」这类字。
+ * 最高、最低同额时取最近的月份；每个月一样 →「都是 RM x」。
+ */
+export function trendSummary(series, kind) {
+  const word = kindWord(kind);
+  if (series.length === 0) return `还没有${word}记录`;
+  const first = series[0];
+  if (series.length === 1) return `每月${word}，只有 ${formatMonthTitle(first.month)}，${rm(first.total)}`;
+  const span = `每月${word}，${formatMonthTitle(first.month)}到 ${formatMonthTitle(series[series.length - 1].month)}`;
+  if (series.every((s) => s.total === first.total)) return `${span}都是 ${rm(first.total)}`;
+  let hi = first;
+  let lo = first;
+  for (const s of series) {
+    if (s.total >= hi.total) hi = s;
+    if (s.total <= lo.total) lo = s;
+  }
+  return `${span}，最高 ${formatMonthTitle(hi.month)} ${rm(hi.total)}，最低 ${formatMonthTitle(lo.month)} ${rm(lo.total)}`;
+}
+
+/** 每个月按钮的读屏句子：「2026 年 11 月，支出 RM 1,234.00」。 */
+export function trendMonthLabel(month, kind, minor) {
+  return `${formatMonthTitle(month)}，${kindWord(kind)} ${rm(minor)}`;
+}
+
+/** 进场取样（照样品 v3）：n 格（n＋1 个点），t 均分 0–1，e＝easeOutCubic(t)；动画用 linear 走这些点。 */
+export function drawSteps(n = 40) {
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n;
+    return { t, e: 1 - (1 - t) ** 3 };
+  });
 }

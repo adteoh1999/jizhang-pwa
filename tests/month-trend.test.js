@@ -1,10 +1,17 @@
-// 统计页「每月面积图」的纯函数（改版 C 阶段 6）：monthlySeries、trendMode、monthPoints、curveYAt。
+// 统计页「每月面积图」的纯函数（改版 C 阶段 6）：monthlySeries、trendMode、monthPoints、curveYAt（Task 11）；
+// 泡泡字与位置、说明句、读屏句子、进场取样（Task 12：trendTipText、trendTipPlace、trendNote、trendSummary、
+// trendMonthLabel、drawSteps），分类区的月份空状态字（stats.js 的 monthEmptyText）。
 // 另外锁住 monotonePath 把切线抽成共用 helper 前后的输出（金标准，逐字相同）。
 // 跟座标有关的期望值一律用 CHART 写（Task 12 可能微调边距）；金标准与曲线测试用的点是字面值，不跟 CHART 走。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CHART, monotonePath, monthlySeries, trendMode, monthPoints, curveYAt } from '../js/chart.js';
+import {
+  CHART, monotonePath, monthlySeries, trendMode, monthPoints, curveYAt,
+  trendTipText, trendTipPlace, trendNote, trendSummary, trendMonthLabel, drawSteps,
+} from '../js/chart.js';
+import { monthEmptyText } from '../js/stats.js';
+import { shiftMonth } from '../js/dates.js';
 
 const BASE = CHART.H - CHART.PB;               // 底线：0 的位置
 const SPAN = CHART.W - CHART.PL - CHART.PR;    // 可画的宽度
@@ -294,4 +301,100 @@ test('monotonePath 金标准：切线抽成共用 helper 前后，输出逐字�
   assert.equal(monotonePath(FALL), 'M0.0 40.0 C1.7 46.7 3.3 59.8 5.0 60.0 C11.7 60.8 18.3 60.0 25.0 61.0 C25.3 61.0 25.7 127.0 26.0 160.0');
   assert.equal(monotonePath(FLAT), 'M6.0 160.0 C60.7 160.0 115.3 160.0 170.0 160.0 C224.7 160.0 279.3 160.0 334.0 160.0');
   assert.equal(monotonePath(FRAC), 'M0.1 10.3 C1.2 7.2 2.3 1.1 3.4 1.1 C4.7 1.1 6.1 9.9 7.5 9.9 C7.5 9.9 7.5 3.6 7.5 0.3');
+});
+
+// ── Task 11 审核 Minor 1：窗口里没有钱、更早有记录（锁现况，用变异证明它抓得到「窗口里没钱就回 []」）──
+
+test('monthlySeries＋trendMode：第一笔在 13 个月以前、之后都没记录 → 12 个 0、zeros（不是 []）', () => {
+  const s = monthlySeries([tx('2025-01-20', 'expense', 9900)], 'expense', '2026-02');
+  assert.deepEqual(s.map((m) => m.month), [
+    '2025-03', '2025-04', '2025-05', '2025-06', '2025-07', '2025-08',
+    '2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02',
+  ]);
+  assert.ok(s.every((m) => m.total === 0), '窗口外的钱不算进来');
+  assert.equal(trendMode(s), 'zeros');
+});
+
+// ── Task 12：泡泡、说明句、读屏句子、进场取样、分类区空状态字 ──
+
+// 从 start 起连续的月份（'YYYY-MM'）
+const run = (start, ...totals) => totals.map((total, i) => ({ month: shiftMonth(start, i), total }));
+
+test('trendTipText：「12 月 · RM 5,484.44」（月前有空格、金额不带正负号、千分位）', () => {
+  assert.equal(trendTipText('2026-12', 548444), '12 月 · RM 5,484.44');
+  assert.equal(trendTipText('2026-01', 0), '1 月 · RM 0.00');
+  assert.equal(trendTipText('2025-10', 123456789), '10 月 · RM 1,234,567.89');
+});
+
+test('trendTipPlace：x 在前 1/3 → 泡泡左缘贴图左缘；后 1/3 → 右缘贴图右缘；中间 → 置中在 x（全用百分比）', () => {
+  const { W } = CHART;
+  const at = (x) => { const p = trendTipPlace(x); return [+p.outer.toFixed(3), p.inner]; };
+  assert.deepEqual(at(CHART.PL), [0, 0]);
+  assert.deepEqual(at(W / 3 - 0.01), [0, 0]);
+  assert.deepEqual(at(W / 3), [+(100 / 3).toFixed(3), -50]);
+  assert.deepEqual(at(W / 2), [50, -50]);
+  assert.deepEqual(at((2 * W) / 3), [+(200 / 3).toFixed(3), -50]);
+  assert.deepEqual(at((2 * W) / 3 + 0.01), [100, -100]);
+  assert.deepEqual(at(W - CHART.PR), [100, -100]);
+  // 12 个月：前 4 个靠左、中间 4 个置中、后 4 个靠右
+  const xs = monthPoints(run('2026-01', ...Array(12).fill(1))).map(([x]) => x);
+  assert.deepEqual(xs.map((x) => trendTipPlace(x).inner), [0, 0, 0, 0, -50, -50, -50, -50, -100, -100, -100, -100]);
+});
+
+test('trendNote：从来没记录、最近 12 个月全是 0、看更早的月份、早于这一类第一笔；一般不写字', () => {
+  // 这一类从来没记录 → 图卡只写一句（不画图）
+  assert.equal(trendNote([], '2026-12', 'expense'), '还没有支出记录');
+  assert.equal(trendNote([], '2026-12', 'income'), '还没有收入记录');
+  // 一般：看的月份在窗口里 → 不写字
+  const line = run('2026-08', 500, 0, 1200, 300, 800);   // 2026-08..2026-12
+  assert.equal(trendNote(line, '2026-12', 'expense'), '');
+  assert.equal(trendNote(line, '2026-08', 'expense'), '');
+  // 早于这一类第一笔、但还在 endMonth 往前 12 个月内（2026-01..2026-07）→ 不能说「不在最近 12 个月里」
+  assert.equal(trendNote(line, '2026-07', 'expense'), '那时候还没开始记支出');
+  assert.equal(trendNote(line, '2026-01', 'income'), '那时候还没开始记收入');
+  // 真的在 12 个月之前 → 设计原字
+  assert.equal(trendNote(line, '2025-12', 'expense'), '这个月不在最近 12 个月里');
+  // 最近 12 个月全是 0（更早有记录）
+  const zeros = run('2025-03', ...Array(12).fill(0));   // 2025-03..2026-02
+  assert.equal(trendNote(zeros, '2026-02', 'expense'), '最近 12 个月都没有支出');
+  assert.equal(trendNote(zeros, '2025-03', 'income'), '最近 12 个月都没有收入');
+  assert.equal(trendNote(zeros, '2025-02', 'expense'), '这个月不在最近 12 个月里');
+  // 只有 1 个月（新用户）
+  const dot = run('2026-12', 52800);
+  assert.equal(trendNote(dot, '2026-12', 'expense'), '');
+  assert.equal(trendNote(dot, '2026-11', 'expense'), '那时候还没开始记支出');
+  assert.equal(trendNote(dot, '2025-12', 'expense'), '这个月不在最近 12 个月里');
+});
+
+test('trendSummary：图的读屏摘要用实际数字、月份写全（不用「大幅」「略」这类字）；同额取最近的月份', () => {
+  const s = run('2025-12', 120000, 0, 548444, 548444, 0, 30000);   // 2025-12..2026-05
+  assert.equal(trendSummary(s, 'expense'),
+    '每月支出，2025 年 12 月到 2026 年 5 月，最高 2026 年 3 月 RM 5,484.44，最低 2026 年 4 月 RM 0.00');
+  assert.equal(trendSummary(run('2026-12', 52800), 'income'), '每月收入，只有 2026 年 12 月，RM 528.00');
+  assert.equal(trendSummary(run('2025-03', ...Array(12).fill(0)), 'expense'), '每月支出，2025 年 3 月到 2026 年 2 月都是 RM 0.00');
+  assert.equal(trendSummary([], 'income'), '还没有收入记录');
+});
+
+test('trendMonthLabel：每个月按钮的读屏句子「2026 年 11 月，支出 RM 1,234.00」（月份写全）', () => {
+  assert.equal(trendMonthLabel('2026-11', 'expense', 123400), '2026 年 11 月，支出 RM 1,234.00');
+  assert.equal(trendMonthLabel('2026-04', 'income', 0), '2026 年 4 月，收入 RM 0.00');
+});
+
+test('drawSteps：进场取样 40 格（41 个点）、easeOutCubic、头尾精确是 0 和 1、递增', () => {
+  const st = drawSteps();
+  assert.equal(st.length, 41);
+  assert.deepEqual(st[0], { t: 0, e: 0 });
+  assert.deepEqual(st[40], { t: 1, e: 1 });
+  for (let i = 0; i <= 40; i++) {
+    assert.ok(near(st[i].t, i / 40), `t[${i}]=${st[i].t}`);
+    assert.ok(near(st[i].e, 1 - (1 - i / 40) ** 3), `e[${i}]=${st[i].e}`);
+    if (i) assert.ok(st[i].t > st[i - 1].t && st[i].e >= st[i - 1].e, `递增 ${i}`);
+  }
+  assert.ok(near(st[20].e, 0.875));
+  assert.equal(drawSteps(4).length, 5);
+});
+
+test('monthEmptyText：分类区的月份空状态字（定稿字「这个月还没有支出记录」，不改）', () => {
+  assert.equal(monthEmptyText('expense'), '这个月还没有支出记录');
+  assert.equal(monthEmptyText('income'), '这个月还没有收入记录');
 });

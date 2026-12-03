@@ -66,7 +66,7 @@ const ASSETS = [
   './js/ui/sync-prompt.js',
   './js/ui/tabbar.js',
   './js/ui/toast.js',
-  './js/ui/trend-chart.js',
+  './js/ui/month-trend.js',
   './js/update.js',
   './js/uuid.js',
   './js/version.js',

@@ -59,9 +59,8 @@
   --card-ink-2: rgba(40, 40, 40, 0.72);           /* 卡上次要字、眼睛 */
   --card-ink-dec: rgba(40, 40, 40, 0.72);         /* 金额小数（审核 R5：原 .55 对比不够） */
   --card-track: rgba(255, 255, 255, 0.14);        /* 欢迎页示意卡的假比例线轨道（欢迎页改版时拿掉） */
-  /* v3.7 金色：首页已换柠檬卡，剩下统计摘要「结余」、欢迎页示意卡、走势图圆点、分类条开头还在用（统计页、欢迎页改版时拿掉） */
+  /* v3.7 金色：首页已换柠檬卡，剩下统计摘要「结余」、欢迎页示意卡、分类条开头还在用（统计页、欢迎页改版时拿掉） */
   --gold: #D9B45A;                                /* 深色底上的金线、金点 */
-  --gold-deep: #A98327;                           /* 白底上的金点（对白 3.52 ≥3） */
   --card-gold: #EACF85;                           /* 统计摘要「结余」、欢迎页示意卡标签的金字 */
   --meter-to: var(--gold);                        /* 欢迎页示意卡假比例线 */
   --card-line: rgba(255, 255, 255, 0.14);         /* 统计摘要卡格间分隔线 */
@@ -77,13 +76,15 @@
   /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
-  /* 中性白面板（走势图卡、欢迎页账单小卡）的柔和投影 */
+  /* 中性白面板（「记一笔」次要按钮、欢迎页账单小卡）的柔和投影 */
   --panel-shadow: 0 10px 24px -16px rgba(10, 12, 18, 0.25);
   /* 统计页分类条：轨道、每条「金头 → 绿尾」（v3.7；尾端深绿对白 6.57 决定长度）。
      开头用 #D7B157 而不是 --gold：#D9B45A 对白 1.98，差一点到「每条开头 ≥2」的自订下限，肉眼看不出差别 */
   --stats-track: rgba(10, 12, 18, 0.07);
   --bar-from: #D7B157; --bar-to: #076B44;
-  --chart-dot: var(--gold-deep);                  /* 走势图圆点（滑杆标记） */
+  /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
+     面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
+  --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
   /* B 改版中性元件：单色分类图示、iOS 原生分段控件滑块、首页「记一笔」次要按钮、深绿字（只放纯白底上，4.79） */
   --icon-ink: #2F3431;
   --icon-line: rgba(10, 12, 18, 0.1);
@@ -133,7 +134,7 @@
     --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
     --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
     --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(255, 255, 255, 0.14);
-    --gold: #D9B45A; --gold-deep: #A98327; --card-gold: #EACF85;
+    --gold: #D9B45A; --card-gold: #EACF85;
     --meter-to: var(--gold);
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
     --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
@@ -142,7 +143,8 @@
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
-    --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4; --chart-dot: var(--gold);
+    --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4;
+    --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
     --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #E7FE54;
@@ -169,7 +171,7 @@
   --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
   --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
   --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(255, 255, 255, 0.14);
-  --gold: #D9B45A; --gold-deep: #A98327; --card-gold: #EACF85;
+  --gold: #D9B45A; --card-gold: #EACF85;
   --meter-to: var(--gold);
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
   --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
@@ -178,7 +180,8 @@
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
-  --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4; --chart-dot: var(--gold);
+  --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4;
+  --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
   --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #E7FE54;
@@ -1483,10 +1486,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 }
 
 /* =====================================================================
-   15. Stats 统计页 — js/ui/stats-view.js、js/ui/trend-chart.js
-   - 顺序：月份切换 → 摘要深绿卡（一行三格）→ 分段控件 → 累计走势图白面板 → 分类抽屉。
-   - [dataviz] 走势图单色 ink；比例条用分类色，但每列都有名称 + 金额 + 百分比文字，条本身 aria-hidden。
-   - 效能：深绿卡、白面板、单色分类条全是静态底色与阴影（无 backdrop-filter、无新动画）；分类列不加阴影；拖动只改标记与标签属性。
+   15. Stats 统计页 — js/ui/stats-view.js、js/ui/month-trend.js
+   - 顺序：月份切换 → 摘要卡（一行三格）→ 分段控件 → 每月面积图卡 → 分类抽屉。
+   - [dataviz] 面积图一条线（渐层只分深浅，不分类别）＋淡填；每个月的金额有泡泡与读屏按钮。比例条每列都有名称 + 金额 + 百分比文字，条本身 aria-hidden。
+   - 效能：摘要卡、面积图卡、分类条全是静态底色与阴影（无 backdrop-filter）；分类列不加阴影；面积图换月只动标记的 transform。
    ===================================================================== */
 .month-switch {
   display: flex;
@@ -1551,106 +1554,136 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 }
 
 .stats-summary + .segmented { margin: 16px 0 0; }
-/* 走势图卡 */
+/* 每月面积图卡（改版 C Task 12，设计 §5.6；样子照样品 v3 .trend-card）——js/ui/month-trend.js
+   - 线与面积是固定座标的 SVG（viewBox 340×156、preserveAspectRatio none）：横向跟着卡片伸缩、直向 1:1（.trend-box 高＝viewBox 高 156）；
+     线用 non-scaling-stroke，横向拉伸也不会变粗。
+   - 圆点、虚线、泡泡、带路点各包在跟图一样大的 .trend-at 里，用百分比 translate 定位（不量宽度）；换月只动 transform。
+   - [hig-components-content] 图是一个 group（一句摘要），每个月一个按钮（选中的 aria-current）；不挡页面上下捲动。 */
 .trend-card {
-  margin-top: 12px;
-  padding: 16px 14px 12px;
-  border-radius: 20px;
+  margin-top: 16px;
+  padding: 16px 12px 10px;
+  border-radius: 28px;
   background: var(--drawer);
-  box-shadow: 0 0 0 1px var(--hairline), var(--panel-shadow);   /* B 改版：中性白面板（这页的深绿重点是摘要卡） */
+  box-shadow: var(--row-shadow);
 }
 .trend-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 12px;
-  padding: 0 4px 6px;
+  gap: 2px 12px;
+  margin: 0 8px 4px;
 }
-.trend-title { font: var(--font-subhead); font-weight: 600; }
-.trend-total {
-  font: var(--font-footnote);
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.trend-box { position: relative; }
-.trend-svg {
-  position: relative;   /* v2.3：叠在走势线揭开层上面（拖动、键盘都在这一层） */
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-  touch-action: pan-y;           /* 上下滑交给页面滚动，水平拖动给图表 */
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: crosshair;
-}
-/* v2.3 走势线揭开层：在滑杆 SVG 底下、同大小；四边多 4px 才不会切到线的圆头。
-   内距放在里层：外层与里层要同宽，translateX 的百分比才相等（否则线会漂移） */
-.trend-reveal {
-  position: absolute;
-  inset: -4px;
-  overflow: hidden;
-  pointer-events: none;
-}
-.trend-reveal-in { padding: 4px; }
-.trend-art { display: block; width: 100%; height: auto; overflow: visible; }
-.trend-mdot, .trend-single { transform-box: fill-box; transform-origin: center; }   /* 画完后圆点从中心弹出 */
-.trend-svg:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 8px; }
-.trend-base { stroke: var(--hairline); stroke-width: 1; }
-.trend-future { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 4; }
+.trend-title { margin: 0; font: var(--font-subhead); font-weight: 600; }
+.trend-sub { font: var(--font-footnote); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.trend-box { position: relative; height: 156px; }
+/* 进场：窗口（裁切）从左边外面推进来、里层反向补正 → 线由左往右露出（两层同大小，百分比才相等） */
+.trend-win, .trend-inner { position: absolute; inset: 0; }
+.trend-win { overflow: hidden; }
+.trend-svg { display: block; width: 100%; height: 100%; }
+.trend-base { stroke: var(--hairline); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.trend-area { stroke: none; }
 .trend-line {
   fill: none;
-  stroke: var(--ink);
-  stroke-width: 2;
+  stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
-.trend-area { stroke: none; }
-.trend-stop0 { stop-color: var(--ink); stop-opacity: 0.12; }
-.trend-stop1 { stop-color: var(--ink); stop-opacity: 0; }
-.trend-single { fill: var(--chart-dot); }   /* v3.7 金点 */
-.trend-mline { stroke: var(--ink-3); stroke-width: 1; }
-.trend-mdot { fill: var(--chart-dot); stroke: var(--drawer); stroke-width: 2.5; }   /* v3.7 线尾金点（浅色深一阶的金，白底 3.52） */
+.trend-lg0 { stop-color: var(--trend-from); }
+.trend-lg1 { stop-color: var(--trend-to); }
+.trend-ag0 { stop-color: var(--trend-fill); }
+.trend-ag1 { stop-color: var(--trend-fill); stop-opacity: 0; }
+/* 标记层：四边比图多 12px（卡片左右内距）再裁切——.trend-at 移到右边时不会把页面撑出横向捲动，圆点的投影也不会被切到 */
+.trend-marks { position: absolute; inset: -12px; overflow: hidden; pointer-events: none; }
+.trend-at { position: absolute; inset: 12px; }
+.trend-focus-at, .trend-guide-at, .trend-tip-at, .trend-tip {
+  transition: transform 460ms cubic-bezier(0.3, 1.15, 0.5, 1), opacity 200ms ease;
+}
+.trend-focus {
+  position: absolute;
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--trend-to);
+  box-shadow: 0 0 0 3px var(--drawer), 0 3px 8px rgba(0, 0, 0, 0.25);
+}
+.trend-pen, .trend-single {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--trend-to);
+  box-shadow: 0 0 0 3px var(--drawer);
+}
+.trend-pen-at { opacity: 0; }   /* 带路点只在进场动画里出现 */
+/* 虚线：从泡泡下面到底线（bottom＝CHART.PB）。3px 线、3px 空（同样品 v3）；
+   用一格 6px 的渐层重复铺，不用 repeating-gradient（tests/green-card 锁整份 CSS 没有细纹写法） */
+.trend-guide {
+  position: absolute;
+  top: 30px;
+  bottom: 10px;
+  left: -0.5px;
+  width: 1px;
+  background: linear-gradient(to bottom, var(--ink-3) 50%, transparent 50%) 0 0 / 1px 6px;
+}
+/* 金额泡泡：固定在最上面一排（不压到曲线）；靠左／置中／靠右由 JS 给百分比 translate */
 .trend-tip {
   position: absolute;
-  top: 0;
   left: 0;
-  padding: 6px 10px;
+  top: 2px;
+  padding: 5px 10px;
   border-radius: 12px;
   background: var(--toast-bg);
   color: var(--toast-fg);
-  font: var(--font-caption);
-  font-weight: 600;
-  line-height: 1;
+  font: 600 min(0.7647rem, 13px)/16px var(--font-family);   /* 13/17；大字级不放大（泡泡要放得进图里） */
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  pointer-events: none;
 }
-.trend-axis {
-  position: relative;
-  height: calc(0.6471rem * 1.333 + 6px);   /* 11/17 字级的一行 + 上方间距 */
-  margin-top: 6px;
-  font: 400 0.6471rem/1.333 var(--font-family);   /* 11/17 */
+/* 每个月一个按钮：盖满整个图高，左右连成一片 */
+.trend-hit { position: absolute; inset: 0; }
+.trend-hit button { position: absolute; top: 0; bottom: 0; border-radius: 12px; }
+.trend-hit button:active { background: rgba(127, 127, 127, 0.08); }
+.trend-hit button:focus-visible { outline-offset: -2px; }
+.trend-axis { position: relative; height: 20px; }
+.trend-axis span {
+  position: absolute;
+  top: 3px;
+  width: 32px;
+  margin-left: -16px;
+  text-align: center;
+  font: 500 min(0.6471rem, 11px)/14px var(--font-family);   /* 11/17；大字级不放大（12 个月要排得下） */
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
-.trend-tick { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-.trend-tick:first-child { transform: none; }          /* 「1 日」靠左对齐，不超出卡片 */
-.trend-tick:last-child { transform: translateX(-100%); }
+.trend-axis span.on { color: var(--ink); font-weight: 700; }
+.trend-note { margin: 2px 8px 4px; font: var(--font-footnote); color: var(--ink-2); }
 .trend-empty {
-  padding: 40px 8px 44px;
+  margin: 0;
+  padding: 26px 8px 30px;
   text-align: center;
   font: var(--font-subhead);
   color: var(--ink-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .trend-focus-at, .trend-guide-at, .trend-tip-at, .trend-tip { transition: opacity 200ms ease; }
 }
 
 /* 分类抽屉（底板样式见上方 .stats-drawer） */
 .stats-drawer { margin-top: 18px; }
 .stats-group { list-style: none; margin: 0; padding: 6px 0 0; }
+/* 这个月这一类没有记录：分类区照样显示，写一句（改版 C Task 12；这一类从来没记录时整个分类区藏起来） */
+.stats-empty {
+  margin: 0;
+  padding: 20px calc(20px + var(--safe-right)) 26px calc(20px + var(--safe-left));
+  text-align: center;
+  font: var(--font-subhead);
+  color: var(--ink-2);
+}
 /* 分类列（v2.4）：两行——名称 … 金额；渐层粗条 … 百分比胶囊。data-icon 挂在列上，图标、条、胶囊都继承分类色。
    分隔线从文字起点开始（图标 44 + 间距 14），保留安全区 */
 .stats-row {

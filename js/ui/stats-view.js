@@ -1,13 +1,14 @@
-// 统计页：月份切换器（后面挂淡蓝光晕）、摘要玻璃卡（一行三格）、黑色胶囊支出/收入切换、累计走势图、
+// 统计页：月份切换器（后面挂淡蓝光晕）、摘要玻璃卡（一行三格）、黑色胶囊支出/收入切换、每月面积图（改版 C）、
 // 分类占比抽屉（两行：名称＋金额、渐层比例条＋百分比胶囊）。
 // 选中的类型只存在记忆体（切换分页时保留）；月份用与首页共用的 viewMonth（v3.8，用户 2026-12-01 选 A：两页连动）。
 import { h } from './dom.js';
 import { icon, rowIconAttr } from './icons.js';
 import { kindSegmented } from './components.js';
-import { mountTrendChart } from './trend-chart.js';
-import { summarizeMonth, byCategory, formatPercent, cumulativeByDay, summaryIsLong } from '../stats.js';
+import { mountMonthTrend } from './month-trend.js';
+import { summarizeMonth, byCategory, formatPercent, summaryIsLong, monthEmptyText } from '../stats.js';
+import { monthlySeries } from '../chart.js';
 import { formatRM, rmParts } from '../money.js';
-import { todayLocal, shiftMonth } from '../dates.js';
+import { shiftMonth } from '../dates.js';
 import { animate, fade, cancelAnims, reducedMotion, slideX, barWidth, DUR } from './motion.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 
@@ -47,22 +48,23 @@ export function mountStats(root, store, { viewMonth }) {
     if (k === kind) return;
     kind = k;
     render();
+    chart.playDraw();   // 换支出／收入：面积图重画进场（设计 §6.4）
   }
 
   const chartSlot = h('div', { class: 'stats-chart' });
   const list = h('ul', { class: 'stats-group', role: 'list' });
   const drawerTotal = h('span', { class: 'home-drawer-count' }); // 整个月该类合计（可能含今天之后的记录）
+  const drawerEmpty = h('p', { class: 'stats-empty' });           // 这个月这一类没有记录时的一句
   const drawer = h('section', { class: 'stats-drawer', 'aria-labelledby': 'stats-drawer-title' },
     h('div', { class: 'home-drawer-head' },
       h('h2', { class: 'home-drawer-title', id: 'stats-drawer-title' }, '分类'), drawerTotal),
-    list);
+    list, drawerEmpty);
   // 月份列以下整块包起来：换月份时一起滑动
   const body = h('div', { class: 'stats-body' }, summary, seg.element, chartSlot, drawer);
   root.replaceChildren(switcher.element, body);
-  const chart = mountTrendChart(chartSlot);
+  const chart = mountMonthTrend(chartSlot, { onPick: (m) => goToMonth(m) });
 
   function render() {
-    const today = todayLocal();
     const all = store.transactions();
     // 跨月：原本看着本月 → 跟到新的本月；超过上限（本月与最晚记录月份取大）→ 拉回
     const { month, cur, max } = viewMonth.resolve(all);
@@ -78,12 +80,15 @@ export function mountStats(root, store, { viewMonth }) {
 
     seg.set(kind);
 
-    // 单一来源：这个月这一类有没有记录 = byCategory 有没有列。
-    // 没有 → 空状态文字只在走势图卡里显示，分类抽屉整个隐藏（不重复）；
-    // 有（即使只有今天之后的日期）→ 走势图照画（到今天为 0 时是贴底的平线）。
+    // 每月面积图：窗口的最后一个月＝切换器能到的最晚月份 max（设计 §5.6）。
+    // 这一类从来没记录 → 图卡只写一句，分类区整个藏起来（不重复）；
+    // 这个月这一类没记录（byCategory 没有列）→ 分类区照样显示，写一句定稿字。
     const rows = byCategory(all, month, kind);
-    chart.update({ values: cumulativeByDay(all, month, kind, today), month, kind, hasRecords: rows.length > 0, future: month > cur });
-    drawer.hidden = rows.length === 0;
+    const series = monthlySeries(all, kind, max);
+    chart.update({ series, month, kind });
+    drawer.hidden = series.length === 0;
+    drawerEmpty.hidden = rows.length > 0;
+    drawerEmpty.textContent = monthEmptyText(kind);
     drawerTotal.textContent = `共 ${formatRM(rows.reduce((sum, r) => sum + r.total, 0), { sign: 'none' })}`;
     list.replaceChildren(...rows.map((r) => {
       const cat = store.categoryById(r.category_id);
@@ -120,17 +125,25 @@ export function mountStats(root, store, { viewMonth }) {
   // 换月份：标题立刻变；内容滑走、换资料、再滑进（动画在 month-switch.js）
   const slide = createMonthSlide(body, render);
   function goMonth(delta) {
-    viewMonth.set(shiftMonth(viewMonth.get(), delta), 'stats');
+    goToMonth(shiftMonth(viewMonth.get(), delta));
+  }
+  // ‹ › 与点面积图上的月份都走这里：设月份（来源 stats，首页跟着变；统计页自己的订阅会略过，所以要自己滑动重画）、
+  // 标题马上更新、内容滑走换资料。点到正在看的月份不做事；滑动只当方向（隔几个月都是一格）
+  function goToMonth(next) {
+    const from = viewMonth.get();
+    if (next === from) return;
+    const delta = next < from ? -1 : 1;
+    viewMonth.set(next, 'stats');
     const { month, max } = viewMonth.resolve(store.transactions());
     switcher.set(month, month >= max);
     slide(delta);
   }
 
-  // 进入统计页（app.js 切分页时呼叫）：走势线画出、分类条依序滑入。资料更新、换月份时不播
+  // 进入统计页（app.js 切分页时呼叫）：面积图从左画到右、分类条依序滑入。资料更新、换月份时不播
   // 月份过期（例如 App 开着跨过午夜、首页已跟到新月份）就先重画（审核 Minor 1）
   function enter() {
     if (viewMonth.resolve(store.transactions()).month !== lastMonth) render();
-    chart.playReveal();
+    chart.playDraw();
     list.querySelectorAll('.stats-bar-fill').forEach((bar, i) => {
       cancelAnims(bar);
       if (reducedMotion()) fade(bar, 'in', { delay: DUR.barDelay });

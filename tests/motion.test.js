@@ -89,7 +89,7 @@ test('reducedMotion：Node 没有 matchMedia 时为 false', () => {
 test('DUR：spec 的时长', () => {
   assert.deepEqual(DUR, {
     roll: 250, bar: 250, rowMove: 220, rowIn: 200, rowOut: 180, pop: 180,
-    tab: 200, draw: 250, dot: 180, monthOut: 100, monthIn: 200,
+    tab: 200, draw: 900, dot: 180, monthOut: 100, monthIn: 200,
     fade: 200, float: 800, barStagger: 20, barDelay: 40, digitStagger: 12,
     ring: 950,
   });

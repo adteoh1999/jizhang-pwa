@@ -26,9 +26,10 @@ export const EASE_DRAW = 'cubic-bezier(0.3, 0, 0.2, 1)';             // 走势�
 // v2.3.1：用户实测嫌慢 → 大部分 0.15–0.25 秒，飘字 0.8 秒
 export const DUR = {
   roll: 250, bar: 250, rowMove: 220, rowIn: 200, rowOut: 180, pop: 180,
-  tab: 200, draw: 250, dot: 180, monthOut: 100, monthIn: 200,
+  tab: 200, draw: 900, dot: 180, monthOut: 100, monthIn: 200,
   fade: 200, float: 800, barStagger: 20, barDelay: 40, digitStagger: 12,
   ring: 950,   // 改版 C：圆环进场／从旧值转（设计 §6.3，约 950ms）
+  // draw：改版 C 每月面积图从左画到右（照样品 v3 的 900ms，设计 §6.5）；dot：只有 1 个月时那个点弹出
 };
 
 /** 支不支援 overflow-x: clip（iOS 16 起）；不支援时横向滑动会短暂出现横向滚动，只用淡入淡出。 */
