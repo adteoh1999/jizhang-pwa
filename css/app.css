@@ -1315,7 +1315,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: var(--icon-bg);
+  /* 用户 2026-12-03 选 ㊳ B1：米白圆底＋账单卡阴影（浅深都一样；--icon-bg 压在页面底上几乎看不见） */
+  background: var(--drawer);
+  box-shadow: var(--row-shadow);
   color: var(--ink);
 }
 .home-empty-title { font: var(--font-headline); color: var(--ink); }

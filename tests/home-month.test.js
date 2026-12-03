@@ -160,11 +160,14 @@ test('CSS：空白提示（日历图示圆底，同账单分类圆标；标题 h
   const ic = rule('.home-empty-icon');
   assert.match(ic, /width:\s*56px/);
   assert.match(ic, /height:\s*56px/);
-  // 改版 C（Task 9，设计 §5.3）：淡框改圆底（--icon-bg、字形 --ink、没有框）
+  // 改版 C（Task 9，设计 §5.3）：淡框改圆底、字形 --ink、没有框（icon-line）
+  // 用户 2026-12-03 选 ㊳ B1：浅色、深色都用米白圆底（--drawer）＋账单卡阴影（--row-shadow）；--icon-bg 压在页面底上几乎看不见
   assert.match(ic, /border-radius:\s*50%/);
-  assert.match(ic, /background:\s*var\(--icon-bg\)/);
+  assert.match(ic, /background:\s*var\(--drawer\)/);
+  assert.doesNotMatch(ic, /--icon-bg/);
+  assert.match(ic, /box-shadow:\s*var\(--row-shadow\)/);
   assert.match(ic, /color:\s*var\(--ink\)/);
-  assert.doesNotMatch(ic, /box-shadow|icon-line/);
+  assert.doesNotMatch(ic, /icon-line/);
   assert.match(rule('.home-empty-title'), /font:\s*var\(--font-headline\)/);
   const sub = rule('.home-empty-sub');
   assert.match(sub, /font:\s*var\(--font-subhead\)/);
