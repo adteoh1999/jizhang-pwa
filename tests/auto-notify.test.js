@@ -50,9 +50,10 @@ const UNK_RM_ONLY = 'FAKE 商店 欢迎光临 RM5';                 // 有 RM、
 const AD_PAYLIKE = '用 TNG 支付满 RM50 送 FAKE 礼物';            // 像付款的广告（Task 3 交接）→ unknown、moneyish
 const REMIT = 'RM 26.00已成功汇款到 FAKE PERSON。';                // 汇款（2026-12-02）→ 付款
 
-// TNG 付款一律记进这个分类（2026-12-02 方案 r2）。§6 Q6：用户定了别的名字 → 只改这里与 index.ts 的 AN_CAT_NAME
+// TNG 付款一律记进这个分类（2026-12-02 方案 r2）。名字用户 2026-12-03 定「TNG 自动」（Q6）；
+// 要换名字 → 只改这里与 index.ts 的 AN_CAT_NAME
 const CAT_ID = 'auto_tng';
-const CAT_NAME = 'TNG 自动记账';
+const CAT_NAME = 'TNG 自动';
 const CAT_ICON = 'phone';
 // svc_auto_category 的回传（已经建好、没删）
 const AUTO_CAT = { id: CAT_ID, name: CAT_NAME, kind: 'expense', sort: 6, deleted: false, created: false };

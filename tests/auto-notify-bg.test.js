@@ -161,19 +161,57 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(eventKinds(f).length, 0);
   });
 
-  test(`${label}：TNG 付款记进新分类（auto_tng，ctx.cats 有它）→ 已记讯息逐字「✅ 已记：〈新分类名〉 RM 26.00（FAKE PERSON） · TNG 自动」＋［改分类］［撤销］；没叫 AI`, async () => {
+  // 结尾「 · TNG 自动」（用户 2026-12-03 Q7）：记进 TNG 专用分类（id auto_tng）而且名字没改过（trim 后等于 AN_CAT_NAME）
+  // → 不加（分类名已经说了是 TNG）；其他一律加（记到「其他」、后备分类、改了名、别的分类刚好同名）
+  const REMIT_TX = { ...TX, amount_minor: 2600, category_id: 'auto_tng', note: 'FAKE PERSON' };
+  const autoCat = (name) => ({ id: 'auto_tng', kind: 'expense', name, sort: 6 });
+
+  test(`${label}：TNG 付款记进专用分类（auto_tng、名字没改过）→ 已记讯息逐字「✅ 已记：〈AN_CAT_NAME〉 RM 26.00（FAKE PERSON）」不带结尾＋［改分类］［撤销］；没叫 AI`, async () => {
+    assert.ok(AN_CAT_NAME.length > 0, '找不到 index.ts 的 AN_CAT_NAME 常数');   // 名字本身由 auto-notify.test.js 的原始码测试逐字锁住
     const f = routes();
-    const tx = { ...TX, amount_minor: 2600, category_id: 'auto_tng', note: 'FAKE PERSON' };
-    await go(recJob({ tx, merchant: 'FAKE PERSON', text: 'RM 26.00已成功汇款到 FAKE PERSON。' }), f,
-      { cats: [...CATS, { id: 'auto_tng', kind: 'expense', name: AN_CAT_NAME, sort: 6 }] });
+    await go(recJob({ tx: REMIT_TX, merchant: 'FAKE PERSON', text: 'RM 26.00已成功汇款到 FAKE PERSON。' }), f,
+      { cats: [...CATS, autoCat(AN_CAT_NAME)] });
     assert.deepEqual(sent(f), [{
-      chat_id: TG, text: `✅ 已记：${AN_CAT_NAME} RM 26.00（FAKE PERSON）` + TAIL,
+      chat_id: TG, text: `✅ 已记：${AN_CAT_NAME} RM 26.00（FAKE PERSON）`,
       link_preview_options: { is_disabled: true }, reply_markup: kbRecorded(TXID),
     }]);
-    assert.ok(AN_CAT_NAME.length > 0, '找不到 index.ts 的 AN_CAT_NAME 常数');   // 名字本身由 auto-notify.test.js 的原始码测试逐字锁住
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: true }]);
     assert.equal(bodies(f, 'svc_auto_ai_reserve').length, 0);
     assert.equal(aiCalls(f).length, 0);
+  });
+
+  test(`${label}：结尾｜专用分类名字前后多了空白（trim 后等于 AN_CAT_NAME）→ 也不带结尾；不是今天的账照带日期`, async () => {
+    let f = routes();
+    await go(recJob({ tx: REMIT_TX }), f, { cats: [...CATS, autoCat(` ${AN_CAT_NAME} `)] });
+    assert.deepEqual(texts(f), [`✅ 已记： ${AN_CAT_NAME}  RM 26.00（FAKE PERSON）`]);
+    f = routes();
+    await go(recJob({ tx: { ...REMIT_TX, occurred_on: YDAY } }), f, { cats: [...CATS, autoCat(AN_CAT_NAME)] });
+    assert.deepEqual(texts(f), [`✅ 已记：${AN_CAT_NAME} RM 26.00（FAKE PERSON） · 11月30日`]);
+  });
+
+  test(`${label}：结尾｜TNG 付款记到「其他」（专用分类被删、新函数失败）或后备分类 → 照加结尾`, async () => {
+    let f = routes();
+    await go(recJob({ tx: { ...REMIT_TX, category_id: 'other' } }), f, { cats: [...CATS, autoCat(AN_CAT_NAME)] });
+    assert.deepEqual(texts(f), ['✅ 已记：其他 RM 26.00（FAKE PERSON）' + TAIL]);
+    f = routes();
+    await go(recJob({ tx: { ...REMIT_TX, category_id: 'zz' } }), f, { cats: [{ id: 'zz', kind: 'expense', name: '杂项', sort: -1 }] });
+    assert.deepEqual(texts(f), ['✅ 已记：杂项 RM 26.00（FAKE PERSON）' + TAIL]);
+  });
+
+  test(`${label}：结尾｜专用分类用户改了名 → 照加结尾；ctx.cats 找不到它（「未分类」）→ 也照加`, async () => {
+    let f = routes();
+    await go(recJob({ tx: REMIT_TX }), f, { cats: [...CATS, autoCat('假改过的名字')] });
+    assert.deepEqual(texts(f), ['✅ 已记：假改过的名字 RM 26.00（FAKE PERSON）' + TAIL]);
+    f = routes();
+    await go(recJob({ tx: REMIT_TX }), f, { cats: CATS });
+    assert.deepEqual(texts(f), ['✅ 已记：未分类 RM 26.00（FAKE PERSON）' + TAIL]);
+  });
+
+  test(`${label}：结尾｜别的分类（id 不是 auto_tng）刚好也叫 AN_CAT_NAME → 照加结尾（用 id 判断专用分类）`, async () => {
+    const f = routes();
+    await go(recJob({ tx: { ...REMIT_TX, category_id: 'c_fake1' } }), f,
+      { cats: [...CATS, { id: 'c_fake1', kind: 'expense', name: AN_CAT_NAME, sort: 7 }] });
+    assert.deepEqual(texts(f), [`✅ 已记：${AN_CAT_NAME} RM 26.00（FAKE PERSON）` + TAIL]);
   });
 
   test(`${label}：已记＋关键词 → 「 · 关键词 xxx」再接尾巴；不叫 AI`, async () => {

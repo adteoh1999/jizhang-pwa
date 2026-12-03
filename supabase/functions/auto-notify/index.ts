@@ -86,9 +86,10 @@ const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）�
 const AN_SRC = 'tng';            // 这次只认 TNG
 // TNG 付款（支付、汇款）一律记进这个分类（2026-12-02）：服务器第一次用到时替这个人建（svc_auto_category，
 // 05-auto-category.sql），之后用户在 App 改名、换图示、删掉都照用户的。名字与图示只在第一次建时用。
-// §6 Q6：名字先用用户原本要的；定了别的名字只改 AN_CAT_NAME（测试 tests/auto-notify.test.js 的 CAT_NAME 跟着改）。
+// 名字用户 2026-12-03 定「TNG 自动」（Q6）；要换只改 AN_CAT_NAME（测试 tests/auto-notify.test.js 的 CAT_NAME 跟着改）。
+// 「已记」讯息：记进这个分类而且名字没改过 → 不加结尾 AN_TAIL（Q7，anSendRecorded）。
 const AN_CAT_ID = 'auto_tng';
-const AN_CAT_NAME = 'TNG 自动记账';
+const AN_CAT_NAME = 'TNG 自动';
 const AN_CAT_ICON = 'phone';     // App 的 18 个图示名之一（js/ui/icons.js），旧版 App 认得
 // 样本原文拿掉 Postgres 存不了的：NUL、落单的代理字元（成对的表情符号照留）
 const AN_SAMPLE_BAD = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
@@ -605,11 +606,15 @@ async function anBgRecorded(job: Extract<AnJob, { kind: 'recorded' }>, ctx: AnCt
   await anSendRecorded(ctx, tx, job.keyword, job.eventId);
 }
 
+// 结尾「 · TNG 自动」（用户 2026-12-03 Q7）：记进 TNG 专用分类（用 id 判断）而且它现在的名字（trim 后）还是 AN_CAT_NAME
+// → 不加（分类名已经说了）；其他一律加（记到「其他」、后备分类、用户改了名、找不到名字「未分类」）
 async function anSendRecorded(ctx: AnCtx, tx: AnTx, keyword: string | undefined, eventId: number): Promise<void> {
+  const categoryName = anCatName(ctx.cats, tx.category_id);
+  const tail = tx.category_id === AN_CAT_ID && categoryName.trim() === AN_CAT_NAME ? '' : AN_TAIL;
   const text = botRecordedText({
-    kind: tx.kind, amountMinor: tx.amount_minor, categoryName: anCatName(ctx.cats, tx.category_id), note: tx.note,
+    kind: tx.kind, amountMinor: tx.amount_minor, categoryName, note: tx.note,
     occurredOn: tx.occurred_on, today: ctx.today, keyword,
-  }) + AN_TAIL;
+  }) + tail;
   await anNotified(ctx, eventId, await anSend(ctx, text, botRecordedKeyboard(tx.id)));
 }
 
