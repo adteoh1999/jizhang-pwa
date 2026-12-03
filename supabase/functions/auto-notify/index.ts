@@ -35,7 +35,7 @@ export type AnPending = { id: string; kind: string; amount_minor: number; catego
 
 // 交给背景的工作。'asked' 的 reason：'big'／'similar' 照 rpc；'income' 是转账（Edge 自己定的显示值，rpc 存的是 'big'）
 export type AnJob =
-  | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string; keyword?: string; aiFrom?: string; text: string }
+  | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string }
   | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income'; pending: AnPending; similar: AnTx | null; who: string }
   | { kind: 'ai_unknown'; user: string; tg: number; text: string; rmMinor: number; hash: string; window: number; occurredOn: string }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number }
@@ -105,7 +105,7 @@ const AN_MSG_OK = '✅ 连上了。最后一步：打开自动化开关。';
 const AN_MSG_DOWN = '暂时连不上，等一下再试。';
 
 // ---- 背景（Task 7）----
-const AN_AI_MS = 8000;           // AI 硬上限：超过就用后备分类发讯息／改发提醒
+const AN_AI_MS = 8000;           // AI 硬上限：超过就改发「认不出」提醒
 const AN_SEND_MS = 5000;         // 每次 sendMessage
 const AN_SEND_GAP_MS = 1000;     // 重试前等：第 2 次前 1 秒、第 3 次前 2 秒（每次多 1 秒）
 const AN_SEND_TRIES = 3;         // 暂时失败（连不上／逾时、429、5xx）最多试几次（含第一次）
@@ -274,8 +274,7 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
     if (out.status === 'gone') return await anGone(s, out.why);
     const ctx = anCtxOf(s, tg, cats, today);
     if (out.status === 'recorded') {
-      // 不带 keyword、aiFrom（背景的 AI 猜分类分支留着，但同步段不再送这种工作）
-      anHandOff(s, { kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant, text: norm }, ctx);
+      anHandOff(s, { kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant }, ctx);
     } else {
       anHandOff(s, { kind: 'asked', user: who.user, tg, eventId: out.eventId, reason: out.reason, pending: out.pending, similar: out.similar, who: merchant }, ctx);
     }
@@ -306,7 +305,7 @@ async function anNotify(s: AnState, t: string, at: unknown): Promise<void> {
       anHandOff(s, { kind: 'asked', user: who.user, tg, eventId: out.eventId, reason: 'income', pending: out.pending, similar: out.similar, who: name }, ctx);
     } else {
       // 防御用：'ask' 模式 SQL 一律先问、不会回 recorded；万一回了照「已记」交背景（不无声消失）
-      anHandOff(s, { kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant: name, text: norm }, ctx);
+      anHandOff(s, { kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant: name }, ctx);
     }
     if (who.keep_samples) await anSample(s, t, atSec, 'transfer_in');
     return;
@@ -527,7 +526,7 @@ function anWaitUntil(p: Promise<unknown>): void {
   else p.catch(() => {});
 }
 
-// ======================= 背景（Task 7）：AI 猜分类／认出、bot 讯息、超限提醒 =======================
+// ======================= 背景（Task 7）：AI 认出（认不出的通知）、bot 讯息、超限提醒 =======================
 // 永不 throw（出错只记日志）。日志同样只记步骤＋固定文字，绝不记原文、商家、名字、id。
 // 日期：账的日期在 job 里（tx／pending 的 occurred_on、ai_unknown 的 occurredOn）；ctx.today 是「现在」，
 // 只给讯息（不是今天的账才带日期）与 AI 提示的「今天」。来源一律用 ctx.src。
@@ -589,31 +588,17 @@ function anSimilarText(similar: AnTx | null, catName: string, today: string): st
 
 // ---- 已记 ----
 async function anBgRecorded(job: Extract<AnJob, { kind: 'recorded' }>, ctx: AnCtx): Promise<void> {
-  let tx = job.tx;
-  if (job.aiFrom !== undefined) {
-    // 用途①：先用后备分类记好了，AI 猜出别的支出分类再改（改不成就照原分类发）
-    // （2026-12-02 起同步段不再送 aiFrom：TNG 付款一律记专用分类。这段先留着，背景测试照旧有效）
-    const to = await anGuessCategory(ctx, job.text, job.aiFrom);
-    if (to !== null) {
-      try {
-        const r = await anBgRpc(ctx, 'svc_auto_set_ai_category', { p_user: ctx.user, p_tx: tx.id, p_from: job.aiFrom, p_to: to });
-        if (r === 'done') tx = { ...tx, category_id: to };
-      } catch (e) {
-        anLog('set_ai_category', anErr(e));
-      }
-    }
-  }
-  await anSendRecorded(ctx, tx, job.keyword, job.eventId);
+  await anSendRecorded(ctx, job.tx, job.eventId);
 }
 
 // 结尾「 · TNG 自动」（用户 2026-12-03 Q7）：记进 TNG 专用分类（用 id 判断）而且它现在的名字（trim 后）还是 AN_CAT_NAME
 // → 不加（分类名已经说了）；其他一律加（记到「其他」、后备分类、用户改了名、找不到名字「未分类」）
-async function anSendRecorded(ctx: AnCtx, tx: AnTx, keyword: string | undefined, eventId: number): Promise<void> {
+async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number): Promise<void> {
   const categoryName = anCatName(ctx.cats, tx.category_id);
   const tail = tx.category_id === AN_CAT_ID && categoryName.trim() === AN_CAT_NAME ? '' : AN_TAIL;
   const text = botRecordedText({
     kind: tx.kind, amountMinor: tx.amount_minor, categoryName, note: tx.note,
-    occurredOn: tx.occurred_on, today: ctx.today, keyword,
+    occurredOn: tx.occurred_on, today: ctx.today,
   }) + tail;
   await anNotified(ctx, eventId, await anSend(ctx, text, botRecordedKeyboard(tx.id)));
 }
@@ -668,7 +653,7 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
     if (kind !== null) await anBgEvent(ctx, kind);
     return;
   }
-  if (out.status === 'recorded') return await anSendRecorded(ctx, out.tx, undefined, out.eventId);   // 防御用：'ask' 不会直接记
+  if (out.status === 'recorded') return await anSendRecorded(ctx, out.tx, out.eventId);   // 防御用：'ask' 不会直接记
   const p = out.pending;
   // 开头的日期＝记进去的那天（p.occurred_on，就是 job.occurredOn）
   const text = `${anDayLabel(p.occurred_on, ctx.today)}有一则 TNG 通知，看起来是${anCatName(ctx.cats, p.category_id)} `
@@ -733,19 +718,6 @@ async function anRefund(ctx: AnCtx, useId: unknown, botUseId: unknown): Promise<
   } catch (e) {
     anLog('refund', anErr(e));
   }
-}
-
-// 用途①（付款已记、关键词没对上）：只要分类。合格＝AI 说是支出、分类在清单而且是支出、跟原分类不同；金额不比（r2 I-10）。
-// 合格回新分类 id，否则 null（维持后备分类）
-async function anGuessCategory(ctx: AnCtx, text: string, from: string): Promise<string | null> {
-  const ai = await anAskAi(ctx, text);
-  if (ai === null) return null;
-  const d = ai.data;
-  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
-  const o = d as Record<string, unknown>;
-  const cat = ctx.cats.find((c) => c.id === o.category_id);
-  if (o.is_payment === false || !cat || cat.kind !== 'expense' || o.kind !== 'expense' || cat.id === from) return null;
-  return cat.id;
 }
 
 // 用途②（认不出）：botCheckExtraction 合格之外再加——金额要是原文里的「RM＋数字」、分类要在清单而且收支跟 AI 说的相同

@@ -1,4 +1,4 @@
-// Task 7：auto-notify 背景（anBackground）：AI 猜分类／认出、bot 讯息、重试、403 暂停、notified、notice 上限。
+// Task 7：auto-notify 背景（anBackground）：AI 认出（认不出的通知）、bot 讯息、重试、403 暂停、notified、notice 上限。
 // 直接叫 anBackground(job, ctx)（原始档与打包档都跑）；所有网络都是假的（fakeFetch，没设定的网址会 throw）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +21,6 @@ const TODAY = '2026-12-01';
 const YDAY = '2026-11-30';
 const CATS = BOT_DEFAULT_CATEGORIES.map((c) => ({ ...c }));   // 餐饮 food、交通 transport…其他 other；工资 salary…其他收入 other_income
 
-const PAY = '您已支付了RM16.40给 FAKE KOPI SDN BHD。';           // 已正规化（同步段交来的 text）
 const UNK = 'You paid RM16.40 to FAKE KOPI';                    // 认不出、像付款
 const TAIL = ' · TNG 自动';
 // 用户 2026-12-02 定稿（逐字）：第 3 则提醒直接接这句；超限提醒
@@ -32,8 +31,7 @@ const TX = { id: TXID, kind: 'expense', amount_minor: 1640, category_id: 'other'
 const PEND = { id: PID, kind: 'expense', amount_minor: 120000, category_id: 'other', occurred_on: TODAY, note: 'FAKE MART CITY' };
 const OLD_TX = { id: OLDID, kind: 'expense', amount_minor: 1640, category_id: 'food', occurred_on: TODAY, note: '手动', deleted: false };
 
-const recJob = (o = {}) => ({ kind: 'recorded', user: UID, tg: TG, eventId: 41, tx: TX, merchant: 'FAKE KOPI SDN BHD', text: PAY, ...o });
-const aiJob = (o = {}) => ({ kind: 'recorded', user: UID, tg: TG, eventId: 41, tx: TX, merchant: 'FAKE KOPI SDN BHD', text: PAY, aiFrom: 'other', ...o });
+const recJob = (o = {}) => ({ kind: 'recorded', user: UID, tg: TG, eventId: 41, tx: TX, merchant: 'FAKE KOPI SDN BHD', ...o });
 const askJob = (o = {}) => ({ kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'big', pending: PEND, similar: null, who: 'FAKE MART CITY', ...o });
 const unkJob = (o = {}) => ({ kind: 'ai_unknown', user: UID, tg: TG, text: UNK, rmMinor: 1640, hash: 'a'.repeat(64), window: 172800, occurredOn: TODAY, ...o });
 const noticeJob = (o = {}) => ({ kind: 'notice', user: UID, tg: TG, rmMinor: 1640, ...o });
@@ -56,7 +54,6 @@ function routes(o = {}) {
   return fakeFetch([
     rpc('svc_auto_ai_reserve', () => jsonRes(200, { ok: true, use_id: 11, bot_use_id: 22 })),
     rpc('svc_auto_ai_refund', () => jsonRes(204)),
-    rpc('svc_auto_set_ai_category', () => jsonRes(200, 'done')),
     rpc('svc_auto_record', askedRes),
     rpc('svc_auto_notified', () => jsonRes(204)),
     rpc('svc_auto_tg_blocked', () => jsonRes(204)),
@@ -169,7 +166,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：TNG 付款记进专用分类（auto_tng、名字没改过）→ 已记讯息逐字「✅ 已记：〈AN_CAT_NAME〉 RM 26.00（FAKE PERSON）」不带结尾＋［改分类］［撤销］；没叫 AI`, async () => {
     assert.ok(AN_CAT_NAME.length > 0, '找不到 index.ts 的 AN_CAT_NAME 常数');   // 名字本身由 auto-notify.test.js 的原始码测试逐字锁住
     const f = routes();
-    await go(recJob({ tx: REMIT_TX, merchant: 'FAKE PERSON', text: 'RM 26.00已成功汇款到 FAKE PERSON。' }), f,
+    await go(recJob({ tx: REMIT_TX, merchant: 'FAKE PERSON' }), f,
       { cats: [...CATS, autoCat(AN_CAT_NAME)] });
     assert.deepEqual(sent(f), [{
       chat_id: TG, text: `✅ 已记：${AN_CAT_NAME} RM 26.00（FAKE PERSON）`,
@@ -214,10 +211,10 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f), [`✅ 已记：${AN_CAT_NAME} RM 26.00（FAKE PERSON）` + TAIL]);
   });
 
-  test(`${label}：已记＋关键词 → 「 · 关键词 xxx」再接尾巴；不叫 AI`, async () => {
+  test(`${label}：「已记」不写关键词（TNG 付款不套关键词；工作里多带了旧格式的 keyword 也不理）；不叫 AI`, async () => {
     const f = routes();
     await go(recJob({ tx: { ...TX, category_id: 'food' }, keyword: 'kopi' }), f);
-    assert.deepEqual(texts(f), ['✅ 已记：餐饮 RM 16.40（FAKE KOPI SDN BHD） · 关键词 kopi' + TAIL]);
+    assert.deepEqual(texts(f), ['✅ 已记：餐饮 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
     assert.equal(aiCalls(f).length, 0);
   });
 
@@ -261,117 +258,54 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f), ['✅ 已记：杂项 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
   });
 
-  // ======================= 用途①：AI 猜分类 =======================
+  // ======================= AI 占次数、退次数、用量 =======================
+  // r3 方案 9 删了「已记」后叫 AI 猜分类（用途①）；原本挂在它下面、测 anAskAi 本身的这 4 条改用认不出（ai_unknown）那条路：
+  // AI 用不了 → 改发「认不出」提醒（以前是照发原分类）
+  const NOTICE_1640 = '有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。';
 
-  test(`${label}：AI 合格 → 先占次数、送整句＋今天＋分类、set_ai_category 在发讯息之前、讯息用新分类`, async () => {
-    const f = routes();
-    await go(aiJob(), f);
-    assert.deepEqual(bodies(f, 'svc_auto_ai_reserve'), [{ p_user: UID, p_src: 'tng', p_src_max: 10, p_user_max: 30, p_site_max: 200 }]);
-    assert.equal(aiCalls(f).length, 1);
-    const prompt = aiCalls(f)[0].body.messages[0].content[0].text;
-    assert.ok(prompt.includes(JSON.stringify(PAY)), '要送整句');
-    assert.ok(prompt.includes(`今天：${TODAY}`));
-    assert.ok(prompt.includes('"id":"food"') && prompt.includes('"name":"餐饮"'));
-    assert.equal(aiCalls(f)[0].init.headers['x-api-key'], AIKEY);
-    assert.deepEqual(bodies(f, 'svc_auto_set_ai_category'), [{ p_user: UID, p_tx: TXID, p_from: 'other', p_to: 'food' }]);
-    const order = f.calls.map((c) => c.url);
-    const iSet = order.findIndex((u) => u.includes('svc_auto_set_ai_category'));
-    const iSend = order.findIndex((u) => u.includes('/sendMessage'));
-    assert.ok(iSet >= 0 && iSend > iSet, '先改分类再发讯息');
-    assert.deepEqual(texts(f), ['✅ 已记：餐饮 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
-    assert.deepEqual(sent(f)[0].reply_markup, kbRecorded(TXID));
-    assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: true }]);
-    assert.equal(bodies(f, 'svc_auto_ai_refund').length, 0);
-  });
-
-  test(`${label}：AI 的「今天」用 ctx.today（现在），来源用 ctx.src（不写死）`, async () => {
-    const f = routes();
-    await go(aiJob({ tx: { ...TX, occurred_on: YDAY } }), f, { src: 'tngx' });
-    assert.ok(aiCalls(f)[0].body.messages[0].content[0].text.includes(`今天：${TODAY}`));
-    assert.equal(bodies(f, 'svc_auto_ai_reserve')[0].p_src, 'tngx');
-  });
-
-  test(`${label}：用途① 金额不比（r2 I-10）：AI 金额跟通知不同，分类合格照改`, async () => {
-    const f = routes({ ai: () => aiReply(aiOut({ amount: '99.99' })) });
-    await go(aiJob(), f);
-    assert.deepEqual(bodies(f, 'svc_auto_set_ai_category').map((b) => b.p_to), ['food']);
-    assert.deepEqual(texts(f), ['✅ 已记：餐饮 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
-  });
-
-  test(`${label}：用途① AI 结果不合格（分类不在清单、收入分类、kind 不是 expense、跟原分类一样、不是物件）→ 不改分类、照发原分类`, async () => {
-    const bad = [
-      aiOut({ is_payment: false }),                                         // 修正 3：AI 说不是付款 → 不改
-      aiOut({ category_id: 'nope' }), aiOut({ category_id: 'salary', kind: 'income' }), aiOut({ category_id: 'salary' }),
-      aiOut({ kind: 'income' }), aiOut({ category_id: 'other' }), 'food', ['food'], null, 5,
-    ];
-    for (const data of bad) {
-      const f = routes({ ai: () => aiReply(data) });
-      await go(aiJob(), f);
-      assert.equal(bodies(f, 'svc_auto_set_ai_category').length, 0, JSON.stringify(data));
-      assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL], JSON.stringify(data));
-      assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: true }]);
-    }
-  });
-
-  test(`${label}：set_ai_category 回 skip、出错、回空的 → 用原分类照发`, async () => {
-    for (const set of [() => jsonRes(200, 'skip'), () => jsonRes(500, {}), () => new Response('', { status: 200 }), () => { throw new Error('x'); }]) {
-      const f = routes({ svc_auto_set_ai_category: set });
-      await go(aiJob(), f);
-      assert.equal(bodies(f, 'svc_auto_set_ai_category').length, 1);
-      assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
-      assert.deepEqual(bodies(f, 'svc_auto_notified')[0].p_ok, true);
-    }
-  });
-
-  test(`${label}：AI 逾时 → 不退次数（I-9）、照发原分类`, async () => {
-    const f = routes({ ai: aiTimeout });
-    await go(aiJob(), f);
-    assert.equal(aiCalls(f).length, 1);
-    assert.equal(bodies(f, 'svc_auto_ai_refund').length, 0);
-    assert.equal(bodies(f, 'svc_auto_set_ai_category').length, 0);
-    assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
-  });
-
-  test(`${label}：AI 回 HTTP 500／连不上 → 退次数（两个 id）、照发原分类；refusal 不退`, async () => {
+  test(`${label}：AI 回 HTTP 500／连不上 → 退次数（两个 id）、不记、改发提醒；refusal 不退`, async () => {
     for (const ai of [() => jsonRes(500, { error: { type: 'api_error' } }), () => { throw new Error('连不上'); }]) {
       const f = routes({ ai });
-      await go(aiJob(), f);
+      await go(unkJob(), f);
       assert.deepEqual(bodies(f, 'svc_auto_ai_refund'), [{ p_user: UID, p_use_id: 11, p_bot_use_id: 22 }]);
-      assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
+      assert.equal(bodies(f, 'svc_auto_record').length, 0);
+      assert.deepEqual(texts(f), [NOTICE_1640]);
     }
     const f = routes({ ai: () => jsonRes(200, { model: 'claude-haiku-5-5', stop_reason: 'refusal', content: [] }) });
-    await go(aiJob(), f);
+    await go(unkJob(), f);
     assert.equal(bodies(f, 'svc_auto_ai_refund').length, 0);
-    assert.equal(texts(f).length, 1);
+    assert.deepEqual(texts(f), [NOTICE_1640]);
   });
 
-  test(`${label}：reserve 回 why 'src'／'user'／'site'、出错、格式不对 → 不叫 AI、不退次数、照发原分类`, async () => {
+  test(`${label}：reserve 回 why 'src'／'user'／'site'、出错、格式不对 → 不叫 AI、不退次数、不记、改发提醒`, async () => {
     for (const reserve of [
       () => jsonRes(200, { ok: false, why: 'src' }), () => jsonRes(200, { ok: false, why: 'user' }), () => jsonRes(200, { ok: false, why: 'site' }),
       () => jsonRes(500, {}), () => jsonRes(200, null), () => jsonRes(200, 'ok'),
     ]) {
       const f = routes({ svc_auto_ai_reserve: reserve });
-      await go(aiJob(), f);
+      await go(unkJob(), f);
       assert.equal(bodies(f, 'svc_auto_ai_reserve').length, 1);
       assert.equal(aiCalls(f).length, 0);
       assert.equal(bodies(f, 'svc_auto_ai_refund').length, 0);
-      assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
+      assert.equal(bodies(f, 'svc_auto_record').length, 0);
+      assert.deepEqual(texts(f), [NOTICE_1640]);
     }
   });
 
-  test(`${label}：AI key 没设或不合格 → 不占次数、不叫 AI、照发`, async () => {
+  test(`${label}：AI key 没设或不合格 → 不占次数、不叫 AI、不记、改发提醒`, async () => {
     for (const aiKey of [undefined, '', 'sk-ant-short', 'not-a-key-' + 'x'.repeat(40)]) {
       const f = routes();
-      await go(aiJob(), f, { aiKey });
+      await go(unkJob(), f, { aiKey });
       assert.equal(bodies(f, 'svc_auto_ai_reserve').length, 0);
       assert.equal(aiCalls(f).length, 0);
-      assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD）' + TAIL]);
+      assert.equal(bodies(f, 'svc_auto_record').length, 0);
+      assert.deepEqual(texts(f), [NOTICE_1640]);
     }
   });
 
   test(`${label}：AI 成功有 usage → console.log 一行「AI 用量」（只有两个数字）`, async () => {
     const f = routes({ ai: () => aiReply(aiOut(), { usage: { input_tokens: 321, output_tokens: 45 } }) });
-    const r = await go(aiJob(), f);
+    const r = await go(unkJob(), f);
     const i = r.logs.findIndex((l) => l.includes('AI 用量'));
     assert.ok(i >= 0, r.logs.join('\n'));
     assert.equal(r.levels[i], 'log');
@@ -797,15 +731,16 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  test(`${label}：逾时：AI 8000、送讯息 5000、rpc 4000 毫秒`, async () => {
+  test(`${label}：逾时：AI 8000、送讯息 5000、rpc 4000 毫秒（认不出那条路：占次数、AI、记账、送讯息、notified）`, async () => {
     const f = routes();
-    const seen = await withTimeouts(() => go(aiJob(), f));
+    const seen = await withTimeouts(() => go(unkJob(), f));
     assert.equal(seen.length, f.calls.length);
     f.calls.forEach((c, i) => {
       const want = c.url.includes('anthropic') ? 8000 : c.url.includes('/sendMessage') ? 5000 : 4000;
       assert.equal(seen[i], want, c.url.replace(BOT, 'BOT'));
     });
     assert.ok(f.calls.some((c) => c.url.includes('anthropic')) && f.calls.some((c) => c.url.includes('sendMessage')));
+    assert.ok(f.calls.some((c) => c.url.includes('svc_auto_record')) && f.calls.some((c) => c.url.includes('svc_auto_ai_reserve')));
   });
 
   // ======================= 永不 throw、日志 =======================
@@ -813,11 +748,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：任何 rpc throw／回 500 都不往外丢（每一种 job）`, async () => {
     const boom = () => { throw new Error('FAKE KOPI boom'); };
     const all = (h) => routes({
-      svc_auto_ai_reserve: h, svc_auto_ai_refund: h, svc_auto_set_ai_category: h, svc_auto_record: h,
+      svc_auto_ai_reserve: h, svc_auto_ai_refund: h, svc_auto_record: h,
       svc_auto_notified: h, svc_auto_tg_blocked: h, svc_auto_event: h,
     });
     for (const h of [boom, () => jsonRes(500, {})]) {
-      for (const job of [recJob(), aiJob(), askJob(), unkJob(), noticeJob(), warnJob()]) {
+      for (const job of [recJob(), askJob(), unkJob(), noticeJob(), warnJob()]) {
         const f = all(h);
         await go(job, f);            // go 会确认回 undefined、没 throw
       }
@@ -828,7 +763,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
 
   test(`${label}：fetch 本身同步 throw、ctx 或 job 坏掉 → 照样不 throw`, async () => {
     const f = () => { throw new Error('FAKE sync'); };
-    for (const job of [recJob(), aiJob(), askJob(), unkJob(), noticeJob(), warnJob()]) {
+    for (const job of [recJob(), askJob(), unkJob(), noticeJob(), warnJob()]) {
       const { r } = await quiet(() => mod.anBackground(job, ctxOf(f)));
       assert.equal(r, undefined);
     }
@@ -854,10 +789,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：日志不含原文、商家、名字、key、id（各种出错路径一起收）`, async () => {
     const allLogs = [];
     const scenarios = [
-      [aiJob(), { ai: () => jsonRes(500, { error: { type: 'api_error', message: 'FAKE KOPI' } }) }],
-      [aiJob(), { ai: aiTimeout }],
-      [aiJob(), { svc_auto_ai_reserve: () => jsonRes(200, { ok: false, why: 'FAKE KOPI' }) }],
-      [aiJob(), { svc_auto_set_ai_category: () => jsonRes(500, {}) }],
+      [unkJob(), { ai: () => jsonRes(500, { error: { type: 'api_error', message: 'FAKE KOPI' } }) }],
+      [unkJob(), { ai: aiTimeout }],
+      [unkJob(), { svc_auto_ai_reserve: () => jsonRes(200, { ok: false, why: 'FAKE KOPI' }) }],
       [unkJob(), { svc_auto_record: () => jsonRes(500, {}) }],
       [unkJob(), { svc_auto_record: () => jsonRes(200, { status: 'gone', why: 'FAKE KOPI' }) }],
       [askJob({ reason: 'income', who: 'AH FAKE' }), { send: tgErr(403) }],
