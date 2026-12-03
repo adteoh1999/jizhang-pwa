@@ -901,6 +901,36 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(keysOf(j2), ASK_KEYS, '先问的工作只带固定几项（同意 AI 也一样）');
   });
 
+  // r3 G ③（上一轮审核 Minor ③）：汇款跟支付一样会先问——大额、同金额；分类照样是 TNG 专用分类
+  test(`${label}：汇款 RM 1,200 → asked big（record 参数与 pending 分类 auto_tng、who＝名字）；汇款同金额 → asked similar（带旧账）`, async () => {
+    const t = 'RM 1,200.00已成功汇款到 FAKE PERSON。';
+    const f = routes({ record: asked('big') });
+    const r = await run(note(t), f);
+    assertOk(r, 'big');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+      p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(t, AT_SEC), p_window_sec: 172800,
+      p_mode: 'auto', p_kind: 'expense', p_amount_minor: 120000, p_category_id: CAT_ID, p_occurred_on: '2026-12-01',
+      p_note: 'FAKE PERSON', p_big_minor: 100000,
+    }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_category'), [{ p_user: UID, p_id: CAT_ID, p_name: CAT_NAME, p_icon: CAT_ICON }]);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{
+      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'big',
+      pending: { id: PID, kind: 'expense', amount_minor: 120000, category_id: CAT_ID, occurred_on: '2026-12-01', note: 'FAKE PERSON' },
+      similar: null, who: 'FAKE PERSON',
+    }]);
+    const old = { ...OLD_TX, amount_minor: 2600 };
+    const f2 = routes({ record: asked('similar', old), begin: beginWith({ ai_ok: true }) });
+    const r2 = await run(note(REMIT), f2);
+    assertOk(r2, 'similar');
+    assert.deepEqual(bodiesOf(f2, 'svc_auto_record').map((b) => [b.p_mode, b.p_amount_minor, b.p_category_id]), [['auto', 2600, CAT_ID]]);
+    assert.deepEqual(r2.jobs.map((j) => j.job), [{
+      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'similar',
+      pending: { id: PID, kind: 'expense', amount_minor: 2600, category_id: CAT_ID, occurred_on: '2026-12-01', note: 'FAKE PERSON' },
+      similar: old, who: 'FAKE PERSON',
+    }]);
+    assert.equal(f2.callsTo('svc_auto_claim').length, 0, '汇款是认得出的付款：不走认不出那条（同意 AI 也一样）');
+  });
+
   test(`${label}：商家过 tngSafeNote（备注、job 的 merchant／who 都是）`, async () => {
     const t = '您已支付了RM5.00给 FAKE www.SHOP.example://x。';
     const f = routes();
@@ -1258,6 +1288,21 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(f.callsTo('svc_auto_sample').length, 1);
     assert.equal(f.callsTo('svc_auto_event').length, 0);
     assert.equal(f.callsTo('svc_bot_categories').length, 1);
+  });
+
+  // r3 G ④（上一轮审核 Minor ④）：认不出、claim 回 dup → 不建 TNG 专用分类（同意 AI、没同意都一样）
+  test(`${label}：认不出 claim 回 dup → svc_auto_category 0 次、不记、不读分类、没有 job`, async () => {
+    for (const o of [{ ai_ok: true }, {}]) {
+      const f = routes({ begin: beginWith(o), claim: () => jsonRes(200, { status: 'dup' }) });
+      const r = await run(note(UNK_MONEY), f);
+      const what = JSON.stringify(o);
+      assertOk(r, what);
+      assert.equal(f.callsTo('svc_auto_claim').length, 1, what);
+      assert.equal(f.callsTo('svc_auto_category').length, 0, what);
+      assert.equal(f.callsTo('svc_auto_record').length, 0, what);
+      assert.equal(f.callsTo('svc_bot_categories').length, 0, what);
+      assert.equal(r.jobs.length, 0, what);
+    }
   });
 
   test(`${label}：认不出 claim 回 gone → 照 why 写 event；claim 出错 → event 'error'；都不交背景`, async () => {
