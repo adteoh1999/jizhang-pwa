@@ -45,7 +45,7 @@
   --btn-bg: #282828;               /* 主按钮：浅色深底米白字、深色柠檬底深字 */
   --btn-fg: #FAFBF5;
   --toast-bg: #282828;             /* 提示条、走势图数字泡泡：深色胶囊（深色模式浅底） */
-  --toast-fg: #FFFFFF;
+  --toast-fg: #FAFBF5;             /* 字色照改版定稿（浅米白、深 #282828；cmp7 第 49 项） */
   --on-red: #FFFFFF;                /* 红底上的字（滑动删除等），各主题都是白 */
   --red-text: #D70015;              /* 红字专用（底色为抽屉 / ink-tint 时 ≥4.5:1） */
   /* 登录页（2d）：输入框底、错误字（直接压在晨雾上，--red-text 只有 4.07，另设较深的红） */
@@ -130,7 +130,7 @@
     --ink: #F1F3E6; --ink-2: rgba(241, 243, 230, 0.72); --ink-3: rgba(241, 243, 230, 0.4);
     --glass: rgba(255, 255, 255, 0.07); --glass-edge: rgba(255, 255, 255, 0.16); --glass-shade: rgba(0, 0, 0, 0.35);
     --drawer: #1B1C18; --hairline: rgba(241, 243, 230, 0.08);
-    --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #0A0A0B; --on-red: #FFFFFF; --red-text: #FF6B6F;
+    --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #282828; --on-red: #FFFFFF; --red-text: #FF6B6F;
     --income: #C3DD6A; --red: rgb(255, 66, 69);
     --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
     --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
@@ -169,7 +169,7 @@
   --ink: #F1F3E6; --ink-2: rgba(241, 243, 230, 0.72); --ink-3: rgba(241, 243, 230, 0.4);
   --glass: rgba(255, 255, 255, 0.07); --glass-edge: rgba(255, 255, 255, 0.16); --glass-shade: rgba(0, 0, 0, 0.35);
   --drawer: #1B1C18; --hairline: rgba(241, 243, 230, 0.08);
-  --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #0A0A0B; --on-red: #FFFFFF; --red-text: #FF6B6F;
+  --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #282828; --on-red: #FFFFFF; --red-text: #FF6B6F;
   --income: #C3DD6A; --red: rgb(255, 66, 69);
   --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
   --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
@@ -1526,7 +1526,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
-.stats-sum-v small { font: 600 min(0.6471rem, 11px)/1 var(--font-family); letter-spacing: 0; color: var(--card-ink-2); }
+/* 小 RM 跟数字隔 2（样品 .sum-v small 右距 2px，不用空格；cmp7 第 53 项）：跟金额字级一样只缩不放 */
+.stats-sum-v small { font: 600 min(0.6471rem, 11px)/1 var(--font-family); margin-right: min(calc(2rem / 17), 2px); letter-spacing: 0; color: var(--card-ink-2); }
 /* 金额上万（数字连负号超过 8 字元，JS 加 is-long）或窄屏：改成三行，名称在左、金额在右 */
 .stats-summary.is-long { grid-template-columns: 1fr; padding: 4px 18px; }
 .stats-summary.is-long .stats-sum-item {
@@ -1565,7 +1566,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   gap: 2px 12px;
   margin: 0 8px 4px;
 }
-.trend-title { margin: 0; font: var(--font-subhead); font-weight: 600; }
+/* 标题行高 20（样品 .trend-title 15px/20px）：token 的 1.333 只有 19.996，字会被取整往上 1px；副标跟着标题基线走（cmp7 第 45 项，token 不动） */
+.trend-title { margin: 0; font: var(--font-subhead); font-weight: 600; line-height: calc(1rem * 20 / 17); }
 .trend-sub { font: var(--font-footnote); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .trend-box { position: relative; height: 156px; }
 /* 进场：窗口（裁切）从左边外面推进来、里层反向补正 → 线由左往右露出（两层同大小，百分比才相等） */
@@ -1652,7 +1654,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   font-variant-numeric: tabular-nums;
 }
 .trend-axis span.on { color: var(--ink); font-weight: 700; }
-.trend-note { margin: 2px 8px 4px; font: var(--font-footnote); color: var(--ink-2); }
+/* 说明句行高 1.3（样品 .trend-note 继承 body 的 1.3 → 16.9；token 的 1.385 是 18，图卡会高 1.09px；cmp7 第 48 项，token 不动） */
+.trend-note { margin: 2px 8px 4px; font: var(--font-footnote); line-height: 1.3; color: var(--ink-2); }
 .trend-empty {
   margin: 0;
   padding: 26px 8px 30px;
@@ -1681,12 +1684,15 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 /* 每列一张半白小卡，列间距 8（样品 .cat-rows）；版面数值 px ÷ 17 写成 rem（大字级跟着放大，同账单列）。
    栏宽锁在卡内：不写的话 auto 栏会被列的最小宽度撑开，320 宽＋大字级时列超出分类卡（Task 13 量测） */
 .stats-group { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(8rem / 17); }
-/* 这个月这一类没有记录：分类卡照样显示，写一句（Task 12；这一类从来没记录时整张卡藏起来）；样子照样品 .empty */
+/* 这个月这一类没有记录：分类卡照样显示，写一句（Task 12；这一类从来没记录时整张卡藏起来）；样子照样品 .empty。
+   样品那句是 <p>：浏览器预设上下外距 1em、行高继承 body 的 1.3（cmp7 第 47 项）。
+   前面是空的 ul.stats-group（grid、高 0、不藏起来），外距不会穿过它合并：标题行下距 10＋这里 1em 都算（实量卡高 166.5，同样品） */
 .stats-empty {
-  margin: 0;
+  margin: 1em 0;
   padding: calc(26rem / 17) 10px;
   text-align: center;
   font: var(--font-subhead);
+  line-height: 1.3;
   color: var(--ink-2);
 }
 /* 一列（样品 .cat-row）：小圆环（.rg-stats，见圆环那节）→ 名称＋百分比 → 金额；半白底、圆角 20。
@@ -1731,7 +1737,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.stats-row-amount small { font: 600 0.6471rem/1 var(--font-family); letter-spacing: 0; color: var(--ink-2); }
+/* 小 RM：行高跟金额一样（样品 .cat-amt small 没写行高 → 金额行框 24、基线离列 40；cmp7 第 46 项）。
+   font 简写会把行高重设成 normal，所以 line-height: inherit 写在后面；跟数字隔 3（样品右距 3px，不用空格；cmp7 第 53 项） */
+.stats-row-amount small { font: 600 0.6471rem var(--font-family); line-height: inherit; margin-right: calc(3rem / 17); letter-spacing: 0; color: var(--ink-2); }
 .stats-body { display: flex; flex-direction: column; flex: 1 0 auto; }   /* 换月份时整块滑动 */
 
 /* =====================================================================

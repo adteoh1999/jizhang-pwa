@@ -227,3 +227,47 @@ test('统计小圆环 CSS（样品 .sm-ring）：.rg-stats 换上 --ring-s-* 渐
   assert.match(muted, /background:\s*var\(--fill\);/);
   assert.match(muted, /color:\s*var\(--ink-2\);/);
 });
+
+// ---------------- cmp7 对照修正（第 46、47、53 项）：分类卡、摘要金额照样品 v3 ----------------
+// line-height 刚好一条，回传 [值, 位置]；要写在 font 简写之后（简写会把行高重设成 normal）
+function lineHeightIn(body) {
+  const all = [...body.matchAll(/line-height:\s*([^;]+);/g)];
+  assert.equal(all.length, 1, `line-height 应该刚好一条：${body}`);
+  return [all[0][1].trim(), all[0].index];
+}
+
+test('分类列金额的小「RM」（cmp7 第 46 项）：行高跟金额一样（样品 .cat-amt small 没写行高、继承 22px → 金额行框 24、基线离列 40）；font 简写不带「/行高」，line-height: inherit 写在后面', () => {
+  const s = rule('.stats-row-amount small');
+  const iFont = s.search(/font:\s*600 0\.6471rem var\(--font-family\);/);
+  const [lh, iLh] = lineHeightIn(s);
+  assert.equal(lh, 'inherit');
+  assert.ok(iFont >= 0 && iLh > iFont, s);
+  assert.match(s, /color:\s*var\(--ink-2\);/);
+});
+
+test('空月份那句（cmp7 第 47 项）：上下外距 1em、行高 1.3（样品 <p class="empty">：浏览器预设外距 1em、继承 body 的 1.3）；内距照旧；前面空的分类列表不藏起来', () => {
+  const e = rule('.stats-empty');
+  assert.deepEqual(e.match(/\bmargin[\w-]*:\s*[^;]+;/g), ['margin: 1em 0;']);
+  const iFont = e.search(/font:\s*var\(--font-subhead\);/);
+  const [lh, iLh] = lineHeightIn(e);
+  assert.equal(lh, '1.3');
+  assert.ok(iFont >= 0 && iLh > iFont, e);
+  assert.match(e, new RegExp(`padding:\\s*${rem(26)} 10px;`));
+  // 外距不合并的前提（实量：标题行下距 10＋这句上距 1em 都算，同样品）：这句前面是空的 ul.stats-group（grid，空的时候高 0）。
+  // 列表要是藏起来，这句的上距会跟标题行下距合并、卡矮 10
+  assert.match(rule('.stats-group'), /display:\s*grid;/);
+  assert.doesNotMatch(statsJs, /\blist\.hidden\b/, '分类列表不能藏起来');
+});
+
+test('「RM」跟数字之间（cmp7 第 53 项）：不用空格字元，改用小字右距（样品 .sum-v small 2px、.cat-amt small 3px）；读屏照旧读 formatRM 的完整金额', () => {
+  const set = fnSrc('  function setMoney(el, sr, minor, sign) {');
+  assert.match(set, /el\.replaceChildren\(p\.sign, h\('small', \{\}, 'RM'\), p\.num\);/);
+  assert.match(set, /sr\.textContent = formatRM\(minor, \{ sign \}\);/);
+  const row = fnSrc('  function catRow(r) {');
+  assert.match(row, /h\('span', \{ class: 'stats-row-amount', 'aria-hidden': 'true' \}, h\('small', \{\}, 'RM'\), amt\.num\),\n\s*h\('span', \{ class: 'sr-only' \}, formatRM\(r\.total, \{ sign: 'none' \}\)\)\);/);
+  // 整个档案：小「RM」后面不再接空白开头的字串
+  assert.doesNotMatch(statsJs, /h\('small', \{\}, 'RM'\),\s*[`'"]\s/);
+  // 右距：摘要金额只缩不放（照它字级的 min() 写法）；分类列跟着大字级放大（÷17 rem）
+  assert.match(rule('.stats-sum-v small'), /margin-right:\s*min\(calc\(2rem \/ 17\), 2px\);/);
+  assert.match(rule('.stats-row-amount small'), /margin-right:\s*calc\(3rem \/ 17\);/);
+});

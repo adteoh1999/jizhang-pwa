@@ -590,3 +590,41 @@ test('泡泡与横轴：泡泡 --toast-bg／--toast-fg、内距 5/10、圆角 12
   assert.ok(rules.length >= 15, `面积图规则 ${rules.length} 条`);
   for (const [, sel, body] of rules) assert.doesNotMatch(body, /touch-action/, sel);
 });
+
+// ---------------- cmp7 对照修正（第 45、48 项）：行高照样品 v3 ----------------
+// 只在元件上另写行高，共用字型 token 不动（--font-subhead、--font-footnote 很多地方在用；同 cmp4 月份标题的修法）。
+// 规则：选择器写在行首、整份 CSS（已去掉注释）刚好一条；line-height 刚好一条，而且写在 font 简写之后（简写会把行高重设成 normal）
+function onlyRule(sel) {
+  const marker = `\n${sel} {`;
+  const a = css.indexOf(marker);
+  assert.ok(a >= 0, `找不到 ${sel}`);
+  assert.equal(css.indexOf(marker, a + 1), -1, `${sel} 应该只有一条`);
+  const b = css.indexOf('}', a + marker.length);
+  assert.ok(b > a + marker.length, `${sel} 没有结尾`);
+  return css.slice(a + marker.length, b);
+}
+function lineHeightOf(body) {
+  const all = [...body.matchAll(/line-height:\s*([^;]+);/g)];
+  assert.equal(all.length, 1, `line-height 应该刚好一条：${body}`);
+  return [all[0][1].trim(), all[0].index];
+}
+
+test('面积图卡标题（cmp7 第 45 项）：行高 20/17rem（样品 .trend-title 15px/20px；token 的 1.333 只有 19.996，字被取整往上 1px）；写在 font 简写之后，token 不动', () => {
+  const t = onlyRule('.trend-title');
+  const iFont = t.search(/font:\s*var\(--font-subhead\);/);
+  const [lh, iLh] = lineHeightOf(t);
+  assert.equal(lh, 'calc(1rem * 20 / 17)');
+  assert.ok(iFont >= 0 && iLh > iFont, t);
+  assert.match(t, /font-weight:\s*600;/);
+  assert.match(css, /--font-subhead:\s*400 0\.8824rem\/1\.333 var\(--font-family\);/);
+});
+
+test('面积图下面的说明句（cmp7 第 48 项）：行高 1.3（样品 .trend-note 继承 body 的 1.3 → 16.9；token 的 1.385 是 18，图卡高 1.09px）；写在 font 简写之后，token 不动', () => {
+  const n = onlyRule('.trend-note');
+  const iFont = n.search(/font:\s*var\(--font-footnote\);/);
+  const [lh, iLh] = lineHeightOf(n);
+  assert.equal(lh, '1.3');
+  assert.ok(iFont >= 0 && iLh > iFont, n);
+  assert.match(n, /margin:\s*2px 8px 4px;/);
+  assert.match(css, /--font-footnote:\s*400 0\.7647rem\/1\.385 var\(--font-family\);/);
+});

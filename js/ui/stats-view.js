@@ -55,7 +55,7 @@ export function mountStats(root, store, { viewMonth }) {
     cell('收入', incomeEl, incomeSr), cell('支出', expenseEl, expenseSr), cell('结余', balanceEl, balanceSr));
   function setMoney(el, sr, minor, sign) {
     const p = rmParts(minor, { sign });
-    el.replaceChildren(p.sign, h('small', {}, 'RM'), ` ${p.num}`);
+    el.replaceChildren(p.sign, h('small', {}, 'RM'), p.num);
     sr.textContent = formatRM(minor, { sign });
   }
 
@@ -101,7 +101,7 @@ export function mountStats(root, store, { viewMonth }) {
       h('span', { class: 'stats-row-text' },
         h('span', { class: 'stats-row-name' }, name),
         h('span', { class: 'stats-row-pct' }, formatPercent(r.ratio))),
-      h('span', { class: 'stats-row-amount', 'aria-hidden': 'true' }, h('small', {}, 'RM'), ` ${amt.num}`),
+      h('span', { class: 'stats-row-amount', 'aria-hidden': 'true' }, h('small', {}, 'RM'), amt.num),
       h('span', { class: 'sr-only' }, formatRM(r.total, { sign: 'none' })));
     return { el, ring, view };
   }

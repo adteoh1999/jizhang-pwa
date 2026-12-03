@@ -359,3 +359,9 @@ test('深色规则只在 token 区与后备区', () => {
     .map((m) => css.slice(Math.max(0, m.index - 40), m.index + 60).replace(/\s+/g, ' '));
   assert.deepEqual(outside, []);
 });
+
+// cmp7 第 49 项：提示条与面积图泡泡的字色照改版定稿（cfull.css 的 --toast-fg；样品 v3 泡泡的 --toast-ink 同值），底色不变
+test('--toast-fg 照定稿：浅 #FAFBF5、深 #282828（三块都有、两块深色同值）；--toast-bg 照旧', () => {
+  assert.deepEqual([light['--toast-fg'], mediaDark['--toast-fg'], attrDark['--toast-fg']], ['#FAFBF5', '#282828', '#282828']);
+  assert.deepEqual([light['--toast-bg'], mediaDark['--toast-bg'], attrDark['--toast-bg']], ['#282828', '#F1F3E6', '#F1F3E6']);
+});
