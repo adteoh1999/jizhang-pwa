@@ -1174,7 +1174,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertCleanLogs(r.logs, 'ai_unknown');
   });
 
-  test(`${label}：认不出交 AI → 交给背景的分类清单先拿掉 auto_tng（AI 看不到、也选不到），其他自建分类与内建分类照旧在`, async () => {
+  test(`${label}：认不出交 AI → 交给背景的分类清单是完整的（含 auto_tng、自建、内建）：AI 只看得到两个通用分类（背景隐私测试），这份只给背景挑后备分类、写讯息；同步段不建分类`, async () => {
     const f = routes({
       begin: beginWith({ ai_ok: true }),
       cats: () => jsonRes(200, [
@@ -1186,13 +1186,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const r = await run(note(UNK_MONEY), f);
     assert.equal(r.jobs[0].job.kind, 'ai_unknown');
     const ids = r.jobs[0].ctx.cats.map((c) => c.id);
-    assert.equal(ids.includes(CAT_ID), false, ids.join());
-    for (const id of ['zz', 'side2', 'other', 'food', 'other_income']) assert.ok(ids.includes(id), id);
-    assert.equal(f.callsTo('svc_auto_category').length, 0);
-    // 对照：同一份分类在付款那条路会有 auto_tng（拿掉的只有 AI 这条）
-    const f2 = routes({ cats: () => jsonRes(200, [{ id: CAT_ID, kind: 'expense', name: CAT_NAME, sort: 6 }]) });
-    const r2 = await run(note(PAY2), f2);
-    assert.ok(r2.jobs[0].ctx.cats.some((c) => c.id === CAT_ID));
+    for (const id of [CAT_ID, 'zz', 'side2', 'other', 'food', 'other_income']) assert.ok(ids.includes(id), id);
+    assert.equal(f.callsTo('svc_auto_category').length, 0, '认不出在同步段不建分类（AI 判成付款后才在背景建）');
   });
 
   test(`${label}：汇款句退回认不出（到账、到 eWallet…）→ 不直接记、不建分类；同意 AI 交 ai_unknown（一律先问），没同意交 notice`, async () => {

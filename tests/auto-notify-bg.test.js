@@ -54,6 +54,7 @@ function routes(o = {}) {
   return fakeFetch([
     rpc('svc_auto_ai_reserve', () => jsonRes(200, { ok: true, use_id: 11, bot_use_id: 22 })),
     rpc('svc_auto_ai_refund', () => jsonRes(204)),
+    rpc('svc_auto_category', () => jsonRes(200, AUTO_CAT())),
     rpc('svc_auto_record', askedRes),
     rpc('svc_auto_notified', () => jsonRes(204)),
     rpc('svc_auto_tg_blocked', () => jsonRes(204)),
@@ -112,6 +113,17 @@ const AN_SRC_CODE = readFileSync(new URL('../supabase/functions/auto-notify/inde
 const TB_SRC_CODE = readFileSync(new URL('../supabase/functions/telegram-bot/index.ts', import.meta.url), 'utf8');
 // TNG 付款的新分类名字：跟着 index.ts 的常数 AN_CAT_NAME（§6 Q6 换名字时只改常数）；找不到常数 → 空字串（用到的测试会红）
 const AN_CAT_NAME = AN_SRC_CODE.match(/^const AN_CAT_NAME = '([^']+)';/m)?.[1] ?? '';
+// svc_auto_category 的回传（已经建好、没删）：背景 AI 判成付款时才叫（r3 应该改 7）
+const AUTO_CAT = () => ({ id: 'auto_tng', name: AN_CAT_NAME, kind: 'expense', sort: 6, deleted: false, created: false });
+// 送 AI 的分类清单只能是这两个通用分类（r3 必须改 1、2）
+const AI_CATS = [{ id: 'other', name: '其他', kind: 'expense' }, { id: 'other_income', name: '其他收入', kind: 'income' }];
+// 切出一个顶层函数的原始码（从「async function 名字(」到下一个行首的「}」）；切不到就让测试红
+function fnBody(name) {
+  const start = AN_SRC_CODE.indexOf(`\nasync function ${name}(`);
+  const end = AN_SRC_CODE.indexOf('\n}\n', start);
+  assert.ok(start >= 0 && end > start, `切不到 ${name}`);
+  return AN_SRC_CODE.slice(start, end);
+}
 
 test('原始码：AN_AI_USER_MAX、AN_AI_SITE_MAX 跟 telegram-bot 的 TB_AI_USER_MAX、TB_AI_SITE_MAX 数字相同', () => {
   const num = (code, name) => {
@@ -123,6 +135,25 @@ test('原始码：AN_AI_USER_MAX、AN_AI_SITE_MAX 跟 telegram-bot 的 TB_AI_USE
   assert.equal(num(AN_SRC_CODE, 'AN_AI_SITE_MAX'), num(TB_SRC_CODE, 'TB_AI_SITE_MAX'));
   assert.equal(num(AN_SRC_CODE, 'AN_AI_USER_MAX'), 30);
   assert.equal(num(AN_SRC_CODE, 'AN_AI_SITE_MAX'), 200);
+});
+
+test('原始码：AI 那条路只用两个通用分类 AN_AI_CATS（送 AI、botCheckExtraction、找 AI 选的分类三处），不碰 ctx.cats（r3 必须改 1）', () => {
+  const ask = fnBody('anAskAi');
+  const rec = fnBody('anRecognize');
+  assert.match(ask, /aiBuildRequest\(\{ today: ctx\.today, cats: AN_AI_CATS, text \}\)/);
+  assert.match(rec, /botCheckExtraction\(ai\.data, \{[^}]*cats: AN_AI_CATS \}\)/);
+  assert.match(rec, /AN_AI_CATS\.find\(/);
+  assert.doesNotMatch(ask, /ctx\.cats/);
+  assert.doesNotMatch(rec, /ctx\.cats/);
+  // kind 一律取 AI 的 o.kind（不能取 check.draft.kind：找到分类时会被分类的收支盖掉）
+  assert.doesNotMatch(rec, /draft\.kind/);
+  // 对照：同一份原始码别的函数照样用 ctx.cats（确认切对了、doesNotMatch 不是空过）
+  assert.match(fnBody('anBgUnknown'), /ctx\.cats/);
+});
+
+test('原始码：TNG 专用分类同步段与背景共用 anAutoCat（只定义一次、叫两次；svc_auto_category 只出现一次，背景不抄一份检查）', () => {
+  assert.equal(AN_SRC_CODE.split('anAutoCat(').length - 1, 3);
+  assert.equal(AN_SRC_CODE.split("'svc_auto_category'").length - 1, 1);
 });
 
 test('原始码：背景常数 AI 8000 毫秒、送讯息 5000 毫秒、最多试 3 次、TNG AI 10 次、提醒 3 则、尾巴', () => {
@@ -442,11 +473,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     let f = routes();
     await go(unkJob({ occurredOn: D2 }), f, { today: D2 });
     assert.equal(bodies(f, 'svc_auto_record')[0].p_occurred_on, D2);
-    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKE KOPI），要记吗？']);
+    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是付款 RM 16.40（FAKE KOPI），要记吗？']);
     f = routes();
     await go(unkJob({ occurredOn: D1 }), f, { today: D2 });
     assert.equal(bodies(f, 'svc_auto_record')[0].p_occurred_on, D1);
-    assert.deepEqual(texts(f), ['12月1日有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKE KOPI），要记吗？']);
+    assert.deepEqual(texts(f), ['12月1日有一则 TNG 通知，看起来是付款 RM 16.40（FAKE KOPI），要记吗？']);
   });
 
   test(`${label}：问句带日期｜「已记」讯息不变：今天不带日期、不是今天才在后面带「 · M月D日」`, async () => {
@@ -458,9 +489,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f), ['✅ 已记：其他 RM 16.40（FAKE KOPI SDN BHD） · 12月1日' + TAIL]);
   });
 
-  // ======================= 用途②：AI 认出（ai_unknown） =======================
+  // ======================= AI 认出（ai_unknown） =======================
+  // r3（用户 2026-12-03 Q9）：AI 只看得到两个通用分类；判成支出 → 记进 TNG 专用分类（背景这时才叫 svc_auto_category），
+  // 判成收入 → 后备收入分类；一律先问。问句逐字照用户定稿。
 
-  test(`${label}：AI 认出 → svc_auto_record(mode 'ask'、p_hash null、日期 job.occurredOn) → 「AI 认出」问句；notified true`, async () => {
+  test(`${label}：AI 认出支出 → svc_auto_category → svc_auto_record(mode 'ask'、p_hash null、分类 auto_tng、日期 job.occurredOn) → 付款问句；notified true`, async () => {
     const f = routes();
     await go(unkJob({ occurredOn: YDAY }), f);
     assert.deepEqual(bodies(f, 'svc_auto_ai_reserve'), [{ p_user: UID, p_src: 'tng', p_src_max: 10, p_user_max: 30, p_site_max: 200 }]);
@@ -468,17 +501,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.ok(prompt.includes(JSON.stringify(UNK)) && prompt.includes(`今天：${TODAY}`));
     assert.deepEqual(bodies(f, 'svc_auto_record'), [{
       p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: null, p_window_sec: 172800, p_mode: 'ask', p_kind: 'expense',
-      p_amount_minor: 1640, p_category_id: 'food', p_occurred_on: YDAY, p_note: 'FAKE KOPI', p_big_minor: 100000,
+      p_amount_minor: 1640, p_category_id: 'auto_tng', p_occurred_on: YDAY, p_note: 'FAKE KOPI', p_big_minor: 100000,
     }]);
+    assert.deepEqual(bodies(f, 'svc_auto_category'), [{ p_user: UID, p_id: 'auto_tng', p_name: AN_CAT_NAME, p_icon: 'phone' }]);
     assert.deepEqual(sent(f), [{
-      chat_id: TG, text: '11月30日有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKE KOPI），要记吗？',
+      chat_id: TG, text: '11月30日有一则 TNG 通知，看起来是付款 RM 16.40（FAKE KOPI），要记吗？',
       link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记'),
     }]);
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 43, p_ok: true }]);
     assert.equal(eventKinds(f).length, 0);
   });
 
-  test(`${label}：AI 认出收入 → 「+RM」、收入分类；记账日期不跟文字里的「昨天」走（用 job.occurredOn）`, async () => {
+  test(`${label}：AI 认出收入 → 收钱问句「+RM」、后备收入分类、不建 TNG 分类；记账日期不跟文字里的「昨天」走（用 job.occurredOn）`, async () => {
     const text = 'FAKE 退款 RM5.00 已到账 昨天';
     const f = routes({ ai: () => aiReply(aiOut({ kind: 'income', amount: '5.00', merchant: 'FAKE', category_id: 'other_income' })) });
     await go(unkJob({ text, rmMinor: 500 }), f);
@@ -487,7 +521,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(rec.p_category_id, 'other_income');
     assert.equal(rec.p_occurred_on, TODAY);
     assert.equal(rec.p_note, 'FAKE');
-    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是其他收入 +RM 5.00（FAKE），要记吗？']);
+    assert.equal(bodies(f, 'svc_auto_category').length, 0);
+    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是收到钱 +RM 5.00（FAKE），要记成收入吗？']);
   });
 
   test(`${label}：AI 的商家不是原文的一段 → 备注空的、问句不带括号；是原文的一段但有网址 → 过 tngSafeNote`, async () => {
@@ -495,7 +530,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ ai: () => aiReply(aiOut({ merchant })) });
       await go(unkJob(), f);
       assert.equal(bodies(f, 'svc_auto_record')[0].p_note, '', merchant);
-      assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是餐饮 RM 16.40，要记吗？'], merchant);
+      assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是付款 RM 16.40，要记吗？'], merchant);
     }
     const text = 'You paid RM16.40 to www.FAKE.example';
     const f = routes({ ai: () => aiReply(aiOut({ merchant: 'www.FAKE.example' })) });
@@ -508,21 +543,20 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes({ ai: () => aiReply(aiOut({ merchant: '@FAKE_KOPI /start www.FAKE.example' })) });
     await go(unkJob({ text }), f);
     assert.equal(bodies(f, 'svc_auto_record')[0].p_note, '@FAKE_KOPI /start FAKE.example');
-    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是餐饮 RM 16.40（FAKEKOPI start FAKE example），要记吗？']);
+    assert.deepEqual(texts(f), ['今天有一则 TNG 通知，看起来是付款 RM 16.40（FAKEKOPI start FAKE example），要记吗？']);
     // 清完是空的 → 不带括号
     const f2 = routes({ ai: () => aiReply(aiOut({ merchant: '@/#' })) });
     await go(unkJob({ text: 'You paid RM16.40 to @/#' }), f2);
     assert.equal(bodies(f2, 'svc_auto_record')[0].p_note, '@/#');
-    assert.deepEqual(texts(f2), ['今天有一则 TNG 通知，看起来是餐饮 RM 16.40，要记吗？']);
+    assert.deepEqual(texts(f2), ['今天有一则 TNG 通知，看起来是付款 RM 16.40，要记吗？']);
   });
 
-  test(`${label}：用途② 不合格 → 不记、改发 notice：金额不在原文、数字在原文但不是 RM 金额、分类不在清单、收支不符、不是付款、外币`, async () => {
+  test(`${label}：AI 结果不合格 → 不记、不建分类、改发 notice：金额不在原文、数字在原文但不是 RM 金额、通用分类收支跟 AI 说的相反、不是付款、外币`, async () => {
     const cases = [
       [UNK, aiOut({ amount: '99.00' })],
       ['You paid RM16.40 to FAKE 7 KOPI', aiOut({ amount: '7' })],
-      [UNK, aiOut({ category_id: 'nope' })],
-      [UNK, aiOut({ kind: 'income' })],                                   // 分类 food 是支出
-      [UNK, aiOut({ kind: 'expense', category_id: 'salary' })],           // 分类 salary 是收入
+      [UNK, aiOut({ kind: 'income', category_id: 'other' })],             // 「其他」是支出
+      [UNK, aiOut({ kind: 'expense', category_id: 'other_income' })],     // 「其他收入」是收入
       [UNK, aiOut({ is_payment: false })],
       [UNK, aiOut({ currency: 'other' })],
       [UNK, 'food'],
@@ -532,12 +566,13 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       await go(unkJob({ text }), f);
       const what = text + ' ' + JSON.stringify(data);
       assert.equal(bodies(f, 'svc_auto_record').length, 0, what);
+      assert.equal(bodies(f, 'svc_auto_category').length, 0, what);
       assert.deepEqual(eventKinds(f), ['notice'], what);
       assert.deepEqual(texts(f), ['有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。'], what);
     }
   });
 
-  test(`${label}：用途② 用不了（没 key、reserve why src、reserve 出错、AI 逾时、AI 500）→ notice；逾时不退、500 退`, async () => {
+  test(`${label}：AI 用不了（没 key、reserve why src、reserve 出错、AI 逾时、AI 500）→ notice、不建分类；逾时不退、500 退`, async () => {
     const cases = [
       [{}, { aiKey: undefined }, 0, 0],
       [{ svc_auto_ai_reserve: () => jsonRes(200, { ok: false, why: 'src' }) }, {}, 0, 0],
@@ -552,6 +587,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.equal(aiCalls(f).length, nAi, what);
       assert.equal(bodies(f, 'svc_auto_ai_refund').length, nRefund, what);
       assert.equal(bodies(f, 'svc_auto_record').length, 0, what);
+      assert.equal(bodies(f, 'svc_auto_category').length, 0, what);
       assert.deepEqual(eventKinds(f), ['notice'], what);
       assert.equal(texts(f).length, 1, what);
     }
@@ -601,7 +637,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f), [notice]);
   });
 
-  test(`${label}：用途② record 回 recorded（防御用）→ 发已记讯息＋尾巴、notified`, async () => {
+  test(`${label}：AI 认出后 record 回 recorded（防御用）→ 发已记讯息＋结尾（记在餐饮）、notified`, async () => {
     const f = routes({ svc_auto_record: () => jsonRes(200, { status: 'recorded', tx: { ...TX, category_id: 'food', note: 'FAKE KOPI' }, event_id: 44 }) });
     await go(unkJob(), f);
     assert.deepEqual(texts(f), ['✅ 已记：餐饮 RM 16.40（FAKE KOPI）' + TAIL]);
@@ -609,7 +645,142 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 44, p_ok: true }]);
   });
 
-  test(`${label}：用途② 来源用 ctx.src（reserve、record、event 都是）`, async () => {
+  test(`${label}：AI 认出的问句逐字（用户 2026-12-03 定稿）：付款「今天有一则 TNG 通知，看起来是付款 RM 26.00（ALI BIN ABU），要记吗？」；收钱「…看起来是收到钱 +RM 26.00（名字），要记成收入吗？」；按钮［要记］［不用］`, async () => {
+    let f = routes({ ai: () => aiReply(aiOut({ amount: '26.00', merchant: 'ALI BIN ABU', category_id: 'other' })) });
+    await go(unkJob({ text: 'Payment RM26.00 ALI BIN ABU', rmMinor: 2600 }), f);
+    assert.deepEqual(sent(f), [{
+      chat_id: TG, text: '今天有一则 TNG 通知，看起来是付款 RM 26.00（ALI BIN ABU），要记吗？',
+      link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记'),
+    }]);
+    f = routes({ ai: () => aiReply(aiOut({ kind: 'income', amount: '26.00', merchant: '名字', category_id: 'other_income' })) });
+    await go(unkJob({ text: '名字 转账 RM26.00 给你', rmMinor: 2600 }), f);
+    assert.deepEqual(sent(f), [{
+      chat_id: TG, text: '今天有一则 TNG 通知，看起来是收到钱 +RM 26.00（名字），要记成收入吗？',
+      link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记'),
+    }]);
+  });
+
+  test(`${label}：隐私（r3 必须改 2）：送 AI 的分类清单刚好是两个通用分类；整个请求不含自建分类名、不含 TNG 专用分类（ctx.cats 里有也一样）`, async () => {
+    const WEIRD = ['ZQX 私人分类甲', '假秘密分类乙'];
+    const cats = [...CATS,
+      { id: 'c_weird1', kind: 'expense', name: WEIRD[0], sort: 7 },
+      { id: 'c_weird2', kind: 'income', name: WEIRD[1], sort: 30 },
+      { id: 'auto_tng', kind: 'expense', name: AN_CAT_NAME, sort: 6 }];
+    const f = routes();
+    await go(unkJob(), f, { cats });
+    assert.equal(aiCalls(f).length, 1);
+    const body = aiCalls(f)[0].body;
+    const m = body.messages[0].content[0].text.match(/分类清单（JSON）：(\[.*?\])。/);
+    assert.ok(m, '找不到分类清单');
+    assert.deepEqual(JSON.parse(m[1]), AI_CATS);
+    const all = JSON.stringify(body);
+    assert.ok(AN_CAT_NAME.length > 0, '找不到 AN_CAT_NAME');
+    // 内建分类也是用户的分类（可能改过名）：名字、id 都不送（「工资」不能拿来查：AI 固定说明里本来就有这两个字）
+    for (const w of [...WEIRD, 'c_weird1', 'c_weird2', AN_CAT_NAME, 'auto_tng', '餐饮', '交通', 'transport', 'salary']) {
+      assert.ok(!all.includes(w), `AI 请求不能含 ${w}`);
+    }
+    // 对照：同一份请求里有通知原文（确认看的是送出去的那一份）
+    assert.ok(all.includes('FAKE KOPI'));
+    // ctx.cats 照样拿来挑分类、写讯息（这次记进 TNG 专用分类）
+    assert.equal(bodies(f, 'svc_auto_record')[0].p_category_id, 'auto_tng');
+  });
+
+  // AI 选的通用分类（r3 应该改 4）：找不到（空字串、乱填、用户分类的 id）照收、收支用 AI 说的；找得到但收支相反 → 不合格
+  const PAY_Q = '今天有一则 TNG 通知，看起来是付款 RM 16.40（FAKE KOPI），要记吗？';
+  const INC_Q = '今天有一则 TNG 通知，看起来是收到钱 +RM 16.40（FAKE KOPI），要记成收入吗？';
+
+  test(`${label}：AI 选的通用分类｜找到而且收支一致 → 照收（其他＋支出 → 付款问句、TNG 分类；其他收入＋收入 → 收钱问句、其他收入）`, async () => {
+    let f = routes({ ai: () => aiReply(aiOut({ category_id: 'other', kind: 'expense' })) });
+    await go(unkJob(), f);
+    assert.deepEqual(bodies(f, 'svc_auto_record').map((b) => [b.p_kind, b.p_category_id]), [['expense', 'auto_tng']]);
+    assert.deepEqual(texts(f), [PAY_Q]);
+    f = routes({ ai: () => aiReply(aiOut({ category_id: 'other_income', kind: 'income' })) });
+    await go(unkJob(), f);
+    assert.deepEqual(bodies(f, 'svc_auto_record').map((b) => [b.p_kind, b.p_category_id]), [['income', 'other_income']]);
+    assert.deepEqual(texts(f), [INC_Q]);
+  });
+
+  test(`${label}：AI 选的通用分类｜找不到（空字串、乱填、用户分类的 id）→ 照收，收支用 AI 说的 kind`, async () => {
+    for (const [category_id, kind] of [['', 'expense'], ['nope', 'expense'], ['salary', 'expense'], ['', 'income'], ['food', 'income']]) {
+      const f = routes({ ai: () => aiReply(aiOut({ category_id, kind })) });
+      await go(unkJob(), f);
+      const what = `${category_id}／${kind}`;
+      assert.deepEqual(bodies(f, 'svc_auto_record').map((b) => [b.p_kind, b.p_category_id]),
+        [[kind, kind === 'expense' ? 'auto_tng' : 'other_income']], what);
+      assert.deepEqual(texts(f), [kind === 'expense' ? PAY_Q : INC_Q], what);
+    }
+  });
+
+  test(`${label}：AI 选的通用分类｜找得到但收支跟 AI 说的相反 → 不合格：不记、不建分类、改发提醒`, async () => {
+    for (const [category_id, kind] of [['other', 'income'], ['other_income', 'expense']]) {
+      const f = routes({ ai: () => aiReply(aiOut({ category_id, kind })) });
+      await go(unkJob(), f);
+      const what = `${category_id}／${kind}`;
+      assert.equal(bodies(f, 'svc_auto_record').length, 0, what);
+      assert.equal(bodies(f, 'svc_auto_category').length, 0, what);
+      assert.deepEqual(texts(f), [NOTICE_1640], what);
+    }
+  });
+
+  // 背景建 TNG 专用分类（r3 应该改 7）：AI 判成支出之后、svc_auto_record 之前；同步段的 anAutoCat 共用
+  test(`${label}：背景建分类｜顺序 ai_reserve → AI → svc_auto_category → svc_auto_record → sendMessage`, async () => {
+    const f = routes();
+    await go(unkJob(), f);
+    const order = f.calls.map((c) => (c.url.includes('anthropic') ? 'AI' : c.url.includes('/sendMessage') ? 'send' : c.url.split('/rpc/')[1]));
+    assert.deepEqual(order, ['svc_auto_ai_reserve', 'AI', 'svc_auto_category', 'svc_auto_record', 'send', 'svc_auto_notified']);
+  });
+
+  test(`${label}：背景建分类｜新分类补进 ctx.cats（第一次建）→ 防御分支的「已记」写得出名字、名字没改过不加结尾；读到的已经有（改过名）→ 用读到的、不重复`, async () => {
+    const recAuto = () => jsonRes(200, { status: 'recorded', tx: { ...TX, category_id: 'auto_tng', note: 'FAKE KOPI' }, event_id: 44 });
+    let f = routes({ svc_auto_record: recAuto });
+    await go(unkJob(), f, { cats: CATS });
+    assert.deepEqual(texts(f), [`✅ 已记：${AN_CAT_NAME} RM 16.40（FAKE KOPI）`]);
+    f = routes({ svc_auto_record: recAuto });
+    await go(unkJob(), f, { cats: [...CATS, { id: 'auto_tng', kind: 'expense', name: '假改过的名字', sort: 12 }] });
+    assert.deepEqual(texts(f), ['✅ 已记：假改过的名字 RM 16.40（FAKE KOPI）' + TAIL]);
+  });
+
+  test(`${label}：背景建分类｜AI 说收入、AI 不合格、AI 用不了、reserve 满了 → svc_auto_category 0 次`, async () => {
+    const cases = [
+      [{ ai: () => aiReply(aiOut({ kind: 'income', category_id: 'other_income' })) }, {}, 1],
+      [{ ai: () => aiReply(aiOut({ amount: '99.00' })) }, {}, 0],
+      [{ ai: () => aiReply(aiOut({ is_payment: false })) }, {}, 0],
+      [{ ai: aiTimeout }, {}, 0],
+      [{}, { aiKey: undefined }, 0],
+      [{ svc_auto_ai_reserve: () => jsonRes(200, { ok: false, why: 'user' }) }, {}, 0],
+    ];
+    for (const [o, c, nRecord] of cases) {
+      const f = routes(o);
+      await go(unkJob(), f, c);
+      const what = Object.keys(o).join() + Object.keys(c).join() + nRecord;
+      assert.equal(bodies(f, 'svc_auto_category').length, 0, what);
+      assert.equal(bodies(f, 'svc_auto_record').length, nRecord, what);
+    }
+  });
+
+  test(`${label}：背景建分类｜回 deleted／出错／逾时／格式不对 → 记到后备分类（「其他」；「其他」也删了 → 第一个支出分类）、照样先问；日志只记 rpc 固定文字（deleted 不记）`, async () => {
+    const timeout = () => { const e = new Error('FAKE 逾时'); e.name = 'TimeoutError'; throw e; };
+    const cases = [
+      ['deleted', () => jsonRes(200, { ...AUTO_CAT(), deleted: true }), []],
+      ['500', () => jsonRes(500, { code: '55P03' }), ['[auto-notify] auto_category: rpc svc_auto_category 失败：HTTP 500']],
+      ['逾时', timeout, ['[auto-notify] auto_category: rpc svc_auto_category 失败：TimeoutError']],
+      ['收支不对', () => jsonRes(200, { ...AUTO_CAT(), kind: 'income' }), ['[auto-notify] auto_category: rpc svc_auto_category 失败：回传格式不对']],
+      ['空的', () => new Response('', { status: 200 }), ['[auto-notify] auto_category: rpc svc_auto_category 失败：回传内容是空的']],
+    ];
+    for (const [what, cat, logs] of cases) {
+      for (const [cats, want] of [[CATS, 'other'], [CATS.filter((c) => c.id !== 'other'), 'food']]) {
+        const f = routes({ svc_auto_category: cat });
+        const r = await go(unkJob(), f, { cats });
+        assert.equal(bodies(f, 'svc_auto_category').length, 1, what);
+        assert.deepEqual(bodies(f, 'svc_auto_record').map((b) => [b.p_mode, b.p_kind, b.p_category_id]), [['ask', 'expense', want]], what);
+        assert.deepEqual(texts(f), [PAY_Q], what);
+        assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '要记'), what);
+        assert.deepEqual(r.logs, logs, what);
+      }
+    }
+  });
+
+  test(`${label}：AI 认出 来源用 ctx.src（reserve、record、event 都是）`, async () => {
     let f = routes();
     await go(unkJob(), f, { src: 'tngx' });
     assert.equal(bodies(f, 'svc_auto_ai_reserve')[0].p_src, 'tngx');
@@ -741,6 +912,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     });
     assert.ok(f.calls.some((c) => c.url.includes('anthropic')) && f.calls.some((c) => c.url.includes('sendMessage')));
     assert.ok(f.calls.some((c) => c.url.includes('svc_auto_record')) && f.calls.some((c) => c.url.includes('svc_auto_ai_reserve')));
+    assert.ok(f.calls.some((c) => c.url.includes('svc_auto_category')), '背景建分类也是 4000');
   });
 
   // ======================= 永不 throw、日志 =======================
@@ -748,7 +920,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：任何 rpc throw／回 500 都不往外丢（每一种 job）`, async () => {
     const boom = () => { throw new Error('FAKE KOPI boom'); };
     const all = (h) => routes({
-      svc_auto_ai_reserve: h, svc_auto_ai_refund: h, svc_auto_record: h,
+      svc_auto_ai_reserve: h, svc_auto_ai_refund: h, svc_auto_category: h, svc_auto_record: h,
       svc_auto_notified: h, svc_auto_tg_blocked: h, svc_auto_event: h,
     });
     for (const h of [boom, () => jsonRes(500, {})]) {
@@ -793,6 +965,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [unkJob(), { ai: aiTimeout }],
       [unkJob(), { svc_auto_ai_reserve: () => jsonRes(200, { ok: false, why: 'FAKE KOPI' }) }],
       [unkJob(), { svc_auto_record: () => jsonRes(500, {}) }],
+      [unkJob(), { svc_auto_category: () => jsonRes(500, { message: 'FAKE KOPI' }) }],
       [unkJob(), { svc_auto_record: () => jsonRes(200, { status: 'gone', why: 'FAKE KOPI' }) }],
       [askJob({ reason: 'income', who: 'AH FAKE' }), { send: tgErr(403) }],
       [noticeJob(), { send: tgErr(502), svc_auto_event: () => jsonRes(500, {}) }],
