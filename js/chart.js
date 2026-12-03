@@ -158,6 +158,9 @@ export function trendTipPlace(x) {
  * - 看的月份在 12 个月内、但早于这一类第一笔 →「2026 年 8 月才开始记支出」（第一笔的年月；用户 2026-12-03 定稿，
  *   唯一一笔记在下个月、看本月时也说得通）。
  * - 每个月都是 0（更早有记录）→「最近 12 个月都没有支出」。
+ * series 必须是 monthlySeries 用默认 max（12）算出来的：「才开始记」写 series[0] 的年月，
+ * 窗口没截掉第一笔时它才是真正的第一笔（截掉时上一条「不在最近 12 个月里」会先拦下）；
+ * 传较小的 max 会把窗口起点说成「才开始记」。
  */
 export function trendNote(series, month, kind) {
   const word = kindWord(kind);

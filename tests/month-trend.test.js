@@ -371,6 +371,9 @@ test('trendNote：这一类唯一一笔记在下个月、看本月 → 写那一
   const next = run('2027-01', 5000);   // 只有 2027-01 一笔；窗口最后一个月＝2027-01
   assert.equal(trendNote(next, '2026-12', 'expense'), '2027 年 1 月才开始记支出');
   assert.equal(trendNote(next, '2026-12', 'income'), '2027 年 1 月才开始记收入');
+  // 下个月、下下个月各一笔：第一笔（2027-01）≠ 窗口最后一个月（2027-02）≠ 看的月份（2026-12），三种月份分得开
+  const twoAhead = run('2027-01', 5000, 3000);
+  assert.equal(trendNote(twoAhead, '2026-12', 'expense'), '2027 年 1 月才开始记支出');
 });
 
 test('trendSummary：图的读屏摘要用实际数字、月份写全（不用「大幅」「略」这类字）；同额取最近的月份', () => {
