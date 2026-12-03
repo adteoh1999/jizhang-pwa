@@ -36,15 +36,32 @@ const TNG_PAY_AMOUNT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s
 const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
 // 付款④（汇款，只认往外付，2026-12-02）：RM〈金额〉已成功汇款到〈名字〉。只认「到」，不猜「至／给」（没有样本）。
 const TNG_REMIT_OUT = new RegExp(String.raw`^RM\s?` + TNG_AMT + String.raw`\s?已成功汇款到\s?(.+)$`);
-// 汇款的名字（去掉结尾一个「。」「.」之后）有下面任何一种 → 不算付款、退回认不出（多半是钱进来、或自己口袋之间移动）：
-// ① 任何位置有「您／你」；② 开头是 账／帐／户口／钱包／余额；③ 任何位置有 钱包／来自／收到、
-// eWallet（不分大小写、包含就算）、GO+（不分大小写、前面不能接英文字母：MANGO+ 是店名）；
-// ④ 中间还有句读「。」「，」「；」（正规化会把全形逗号、分号变成半形，所以半形也算）；⑤ 有 RM＋金额（同付款①）
+// 汇款的名字（正规化、去掉结尾一个「。」「.」之后）有下面任何一种 → 不算付款、退回认不出（多半是钱进来、或自己口袋之间移动）。
+// 代价（用户 2026-12-03 已接受）：名字里刚好有「我」「账户」之类的真付款，会改成 AI 先问／发提醒。
+// ① 任何位置有「您／你」；② 开头是 账／帐／户口／钱包／余额；
+// ③ 任何位置有 钱包／来自／收到；账户／帐户／户口／余额／账号／帐号；我／本人／自己；
+//    繁体 帳戶／帳號／戶口／餘額／錢包（NFKC 不会繁转简）（2026-12-03 改严）；
+// ④ 英文，一律不分大小写（2026-12-03 改严）：
+//    eWallet（包含就算）；GO+ 与 GO +（GO 前面不能接英文字母：MANGO+ 是店名）；
+//    GO Plus（GO 前面、Plus 后面都不能接英文字母：MANGO PLUS、GO PLUSH 不算）；
+//    整个词 TNG（前后不能接英文字母或数字：STNG、TNGA、TNG2 不算；截断的「TNG eWal…」算）；
+//    Touch 'n Go（撇号 ' ’ ‘ ` ʼ 或没有、空格可有可无；只认到「Touch 'n」：n 后面不接英文字母、或接 Go，
+//    所以截断的「Touch 'n G…」、「TouchnGo」算，「TOUCHNOTE」不算）；
+// ⑤ 中间还有句读「。」「，」「；」（正规化会把全形逗号、分号变成半形，所以半形也算）；⑥ 有 RM＋金额（同付款①）
 const TNG_REMIT_YOU = /[您你]/;
 const TNG_REMIT_SELF_START = /^(?:账|帐|户口|钱包|余额)/;
-const TNG_REMIT_SELF_WORDS: readonly string[] = ['钱包', '来自', '收到'];
-const TNG_REMIT_EWALLET = /ewallet/i;
-const TNG_REMIT_GOPLUS = /(?<![a-z])go\+/i;
+const TNG_REMIT_SELF_WORDS: readonly string[] = [
+  '钱包', '来自', '收到',
+  '账户', '帐户', '户口', '余额', '账号', '帐号', '我', '本人', '自己',
+  '帳戶', '帳號', '戶口', '餘額', '錢包',
+];
+const TNG_REMIT_EN_RULES: readonly RegExp[] = [
+  /ewallet/i,
+  /(?<![a-z])go ?\+/i,
+  /(?<![a-z])go plus(?![a-z])/i,
+  /(?<![a-z0-9])tng(?![a-z0-9])/i,
+  /touch ?['’‘`ʼ]? ?n(?:go|(?![a-z]))/i,
+];
 const TNG_REMIT_PUNCT = /[。，；,;]/;
 // 文字里任何一个「RM＋金额」：RM 不分大小写（整句规则仍只认大写）；RM 前面不能是英文字母（FIRM 5 不算）；
 // 金额后面不能再接数字或「.／, 加数字」（整段才算）
@@ -112,7 +129,7 @@ function tngHasWord(lower: string, word: string): boolean {
 function tngRemitNameOk(name: string): boolean {
   if (TNG_REMIT_YOU.test(name) || TNG_REMIT_SELF_START.test(name)) return false;
   if (TNG_REMIT_SELF_WORDS.some((w) => name.includes(w))) return false;
-  if (TNG_REMIT_EWALLET.test(name) || TNG_REMIT_GOPLUS.test(name)) return false;
+  if (TNG_REMIT_EN_RULES.some((re) => re.test(name))) return false;
   if (TNG_REMIT_PUNCT.test(name) || TNG_RM_ONE.test(name)) return false;
   return true;
 }
