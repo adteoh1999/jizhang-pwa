@@ -349,9 +349,10 @@ test('trendNote：从来没记录、最近 12 个月全是 0、看更早的月�
   const line = run('2026-08', 500, 0, 1200, 300, 800);   // 2026-08..2026-12
   assert.equal(trendNote(line, '2026-12', 'expense'), '');
   assert.equal(trendNote(line, '2026-08', 'expense'), '');
-  // 早于这一类第一笔、但还在 endMonth 往前 12 个月内（2026-01..2026-07）→ 不能说「不在最近 12 个月里」
-  assert.equal(trendNote(line, '2026-07', 'expense'), '那时候还没开始记支出');
-  assert.equal(trendNote(line, '2026-01', 'income'), '那时候还没开始记收入');
+  // 早于这一类第一笔、但还在 endMonth 往前 12 个月内（2026-01..2026-07）→ 不能说「不在最近 12 个月里」；
+  // 写第一笔的年月（用户 2026-12-03 定稿 ③B），不是看的月份、也不是窗口最后一个月
+  assert.equal(trendNote(line, '2026-07', 'expense'), '2026 年 8 月才开始记支出');
+  assert.equal(trendNote(line, '2026-01', 'income'), '2026 年 8 月才开始记收入');
   // 真的在 12 个月之前 → 设计原字
   assert.equal(trendNote(line, '2025-12', 'expense'), '这个月不在最近 12 个月里');
   // 最近 12 个月全是 0（更早有记录）
@@ -362,8 +363,14 @@ test('trendNote：从来没记录、最近 12 个月全是 0、看更早的月�
   // 只有 1 个月（新用户）
   const dot = run('2026-12', 52800);
   assert.equal(trendNote(dot, '2026-12', 'expense'), '');
-  assert.equal(trendNote(dot, '2026-11', 'expense'), '那时候还没开始记支出');
+  assert.equal(trendNote(dot, '2026-11', 'expense'), '2026 年 12 月才开始记支出');
   assert.equal(trendNote(dot, '2025-12', 'expense'), '这个月不在最近 12 个月里');
+});
+
+test('trendNote：这一类唯一一笔记在下个月、看本月 → 写那一笔的年月（跨年、月份不补 0），不说「那时候」', () => {
+  const next = run('2027-01', 5000);   // 只有 2027-01 一笔；窗口最后一个月＝2027-01
+  assert.equal(trendNote(next, '2026-12', 'expense'), '2027 年 1 月才开始记支出');
+  assert.equal(trendNote(next, '2026-12', 'income'), '2027 年 1 月才开始记收入');
 });
 
 test('trendSummary：图的读屏摘要用实际数字、月份写全（不用「大幅」「略」这类字）；同额取最近的月份', () => {

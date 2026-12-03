@@ -246,7 +246,7 @@ test('mountMonthTrend：看的月份不在窗口 → 不标记（透明、没有
     assert.ok(kids(find(card, 'trend-hit')).every((b) => !('aria-current' in b.attrs)));
     assert.ok(kids(find(card, 'trend-axis')).every((t) => !t.classList.contains('on')));
     assert.equal(note.hidden, false);
-    assert.equal(note.textContent, '那时候还没开始记支出');
+    assert.equal(note.textContent, '2026 年 8 月才开始记支出');
     chart.update({ series: five, month: '2025-10', kind: 'expense' });
     assert.equal(note.textContent, '这个月不在最近 12 个月里');
     chart.update({ series: five, month: '2026-09', kind: 'expense' });

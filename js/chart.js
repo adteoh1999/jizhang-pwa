@@ -155,14 +155,15 @@ export function trendTipPlace(x) {
  * 图下方（或图卡里）的一句话；一般情况回 ''（不写字）。
  * - 这一类从来没记录（series 空）→「还没有支出记录」（图卡只写这一句，不画图）。
  * - 看的月份比窗口最后一个月早 12 个月以上 →「这个月不在最近 12 个月里」。
- * - 看的月份在 12 个月内、但早于这一类第一笔 →「那时候还没开始记支出」。
+ * - 看的月份在 12 个月内、但早于这一类第一笔 →「2026 年 8 月才开始记支出」（第一笔的年月；用户 2026-12-03 定稿，
+ *   唯一一笔记在下个月、看本月时也说得通）。
  * - 每个月都是 0（更早有记录）→「最近 12 个月都没有支出」。
  */
 export function trendNote(series, month, kind) {
   const word = kindWord(kind);
   if (series.length === 0) return `还没有${word}记录`;
   if (month < shiftMonth(series[series.length - 1].month, -(MAX_MONTHS - 1))) return '这个月不在最近 12 个月里';
-  if (month < series[0].month) return `那时候还没开始记${word}`;
+  if (month < series[0].month) return `${formatMonthTitle(series[0].month)}才开始记${word}`;
   if (series.every((s) => s.total === 0)) return `最近 12 个月都没有${word}`;
   return '';
 }
