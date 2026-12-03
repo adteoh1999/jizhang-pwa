@@ -59,11 +59,11 @@
   --card-ink-2: rgba(40, 40, 40, 0.72);           /* 卡上次要字、眼睛 */
   --card-ink-dec: rgba(40, 40, 40, 0.72);         /* 金额小数（审核 R5：原 .55 对比不够） */
   --card-track: rgba(255, 255, 255, 0.14);        /* 欢迎页示意卡的假比例线轨道（欢迎页改版时拿掉） */
-  /* v3.7 金色：首页已换柠檬卡，剩下统计摘要「结余」、欢迎页示意卡、分类条开头还在用（统计页、欢迎页改版时拿掉） */
+  /* v3.7 金色：首页卡、统计摘要已换柠檬卡，剩下欢迎页示意卡还在用（欢迎页改版 Task 17 拿掉） */
   --gold: #D9B45A;                                /* 深色底上的金线、金点 */
-  --card-gold: #EACF85;                           /* 统计摘要「结余」、欢迎页示意卡标签的金字 */
+  --card-gold: #EACF85;                           /* 欢迎页示意卡标签的金字 */
   --meter-to: var(--gold);                        /* 欢迎页示意卡假比例线 */
-  --card-line: rgba(255, 255, 255, 0.14);         /* 统计摘要卡格间分隔线 */
+  --card-line: rgba(40, 40, 40, 0.14);            /* 统计摘要卡格间分隔线（柠檬卡上用深灰，样品 v3 .sum-item） */
   /* 柠檬卡投影：浅色橄榄色、深色中性黑（设计 §4.2）；上缘一道白亮边 */
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 4px rgba(60, 72, 0, 0.12), 0 30px 50px -28px rgba(70, 84, 0, 0.55);
   /* 首页卡后面叠的两张（设计 §5.1，照样品 v3）：青、米，都有投影 */
@@ -76,12 +76,13 @@
   /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+  /* 改版 C 统计分类卡（Task 13，设计 §5.6，照样品 v3 .cat-card／.sm-ring）：青色卡投影（往上）、每列半白小卡；
+     小圆环 浅 ink 28% → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示 */
+  --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
+  --aqua-row: rgba(255, 255, 255, 0.5);
+  --ring-s-from: rgba(40, 40, 40, 0.28); --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
   /* 中性白面板（「记一笔」次要按钮、欢迎页账单小卡）的柔和投影 */
   --panel-shadow: 0 10px 24px -16px rgba(10, 12, 18, 0.25);
-  /* 统计页分类条：轨道、每条「金头 → 绿尾」（v3.7；尾端深绿对白 6.57 决定长度）。
-     开头用 #D7B157 而不是 --gold：#D9B45A 对白 1.98，差一点到「每条开头 ≥2」的自订下限，肉眼看不出差别 */
-  --stats-track: rgba(10, 12, 18, 0.07);
-  --bar-from: #D7B157; --bar-to: #076B44;
   /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
      面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
   --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
@@ -133,7 +134,7 @@
     --income: #C3DD6A; --red: rgb(255, 66, 69);
     --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
     --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-    --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(255, 255, 255, 0.14);
+    --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(40, 40, 40, 0.14);
     --gold: #D9B45A; --card-gold: #EACF85;
     --meter-to: var(--gold);
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
@@ -142,8 +143,10 @@
     --card-glow: rgba(9, 131, 84, 0.22);
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+    --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
+    --aqua-row: rgba(255, 255, 255, 0.05);
+    --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
     --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
-    --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4;
     --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
     --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -170,7 +173,7 @@
   --income: #C3DD6A; --red: rgb(255, 66, 69);
   --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
   --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-  --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(255, 255, 255, 0.14);
+  --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(40, 40, 40, 0.14);
   --gold: #D9B45A; --card-gold: #EACF85;
   --meter-to: var(--gold);
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
@@ -179,8 +182,10 @@
   --card-glow: rgba(9, 131, 84, 0.22);
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+  --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
+  --aqua-row: rgba(255, 255, 255, 0.05);
+  --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
   --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
-  --stats-track: rgba(255, 255, 255, 0.1); --bar-from: var(--gold); --bar-to: #8FD8B4;
   --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
   --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -1233,6 +1238,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .rg-home .rg-mid small { font: 500 min(0.6471rem, 11px)/1.3 var(--font-family); letter-spacing: 0.04em; color: var(--card-ink-2); }
 .rg.is-over .rg-mid b,
 .rg.is-over .rg-mid small { color: var(--over-text); }
+/* 统计分类卡的小圆环（50px、线宽 4.5，样品 v3 .sm-ring）：浅 ink 28% → ink、深 青 → 柠檬，底圈淡；
+   中间圆底内缩「线宽＋3px」放分类图示。只是装饰（aria-hidden）：占比由列上的百分比文字给 */
+.rg-stats { --ring-from: var(--ring-s-from); --ring-to: var(--ring-s-to); --ring-track: var(--ring-s-track); }
+.rg-stats .rg-mid { inset: calc(var(--rg-w) + 3px); border-radius: 50%; background: var(--ring-s-icon); color: var(--ink); }
+.rg-stats.is-muted .rg-mid { background: var(--fill); color: var(--ink-2); }   /* 已删除／未分类：灰实心底＋次要色字形（同账单列） */
 
 /* ---------- 首页「记一笔」 ---------- */
 .home-add {
@@ -1252,28 +1262,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .home-add svg { color: var(--accent-text); }
 .home-add:focus-visible { outline-offset: 3px; }
 
-/* ---------- 统计页分类抽屉：满版宽、上圆角，最少撑到画面底部（Task 13 改版前照旧） ---------- */
-.stats-drawer {
-  position: relative;
-  flex: 1 0 auto;
-  margin: 22px calc(-1 * (var(--margin) + var(--safe-right))) calc(-1 * var(--shell-pad-bottom))
-    calc(-1 * (var(--margin) + var(--safe-left)));
-  padding: 18px 0 var(--shell-pad-bottom);
-  border-radius: 30px 30px 0 0;
-  background: var(--drawer);
-}
-.stats-drawer::before { /* 阴影只挂在顶端 30px，不挂在可能很长的抽屉本身 */
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 30px;
-  border-radius: 30px 30px 0 0;
-  box-shadow: 0 -10px 30px -18px var(--glass-shade);
-  pointer-events: none;
-}
-/* 标题行（统计页也在用；首页的另外调，见下方 .home-drawer .home-drawer-head） */
+/* ---------- 标题行（首页「账单」、统计页「分类」共用）：首页的另外调，见下方 .home-drawer .home-drawer-head；
+   统计分类卡的见第 15 节 .stats-drawer .home-drawer-head ---------- */
 .home-drawer-head {
   display: flex;
   align-items: baseline;
@@ -1405,7 +1395,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   box-shadow: inset 0 0 0 1px var(--icon-line);
 }
 /* 账单列的分类圆标（改版 C §5.3，样品 .cat-ic）：40px 圆形、--icon-bg 底、单色字形、没有框。
-   只改账单列；统计页（Task 13）、分类管理页照用上面的方块 */
+   只改账单列；统计页改用小圆环包图示（Task 13，见 .rg-stats），分类管理页照用上面的方块 */
 .home-row .home-row-icon {
   width: 40px; height: 40px;
   border-radius: 50%;
@@ -1487,9 +1477,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 
 /* =====================================================================
    15. Stats 统计页 — js/ui/stats-view.js、js/ui/month-trend.js
-   - 顺序：月份切换 → 摘要卡（一行三格）→ 分段控件 → 每月面积图卡 → 分类抽屉。
-   - [dataviz] 面积图一条线（渐层只分深浅，不分类别）＋淡填；每个月的金额有泡泡与读屏按钮。比例条每列都有名称 + 金额 + 百分比文字，条本身 aria-hidden。
-   - 效能：摘要卡、面积图卡、分类条全是静态底色与阴影（无 backdrop-filter）；分类列不加阴影；面积图换月只动标记的 transform。
+   - 顺序：月份切换 → 柠檬摘要卡（一行三格）→ 分段控件 → 每月面积图卡 → 青色分类卡（改版 C Task 13）。
+   - [dataviz] 面积图一条线（渐层只分深浅，不分类别）＋淡填；每个月的金额有泡泡与读屏按钮。分类列每列都有名称 + 百分比 + 金额文字，小圆环本身 aria-hidden。
+   - [hig-components-status] 小圆环是单圈、自己的颜色、中间放分类图示，不做成 Activity 三圈的样子。
+   - 效能：摘要卡、面积图卡、分类卡全是静态底色与阴影（无 backdrop-filter）；小圆环只转 transform；面积图换月只动标记的 transform。
    ===================================================================== */
 .month-switch {
   display: flex;
@@ -1516,19 +1507,19 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 /* 到头的 ›：ink-3 40% × .8 ＝ 样品 ink 32% */
 .month-switch-btn[aria-disabled="true"] svg { opacity: 0.8; }
 
-/* 摘要：一行三格（收入｜支出｜结余），格间 1px 细线（inset 阴影，不占宽度）；「RM」缩小当单位。
+/* 摘要（柠檬卡，样子照样品 v3 .sum-card）：一行三格（收入｜支出｜结余），格间 1px 深灰细线（inset 阴影，不占宽度）；
+   三格名称都是 --card-ink-2（不再有「结余」金字）；「RM」缩小当单位。上距 8＋月份列下距 4 ＝ 样品的 12。
    金额字级有上限（同结余卡做法）：大字级时三格也放得下 RM 9,999.99；放不下的情况改三行（见下）。 */
 .stats-summary {
-  border-radius: 20px;
+  border-radius: 26px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 8px;
-  padding: 16px 6px;
+  padding: 18px 10px;
 }
-.stats-sum-item { min-width: 0; display: grid; align-content: start; gap: 5px; padding: 0 8px; }
+.stats-sum-item { min-width: 0; display: grid; align-content: start; gap: 6px; padding: 0 10px; }
 .stats-sum-item + .stats-sum-item { box-shadow: inset 1px 0 0 var(--card-line); }
-.stats-sum-k { font: var(--font-footnote); color: var(--card-ink-2); }
-.stats-sum-item:last-child .stats-sum-k { color: var(--card-gold); }   /* v3.7「结余」金字（最后一格＝结余，测试锁顺序） */
+.stats-sum-k { font: 400 0.7647rem/1.2 var(--font-family); color: var(--card-ink-2); }   /* 13/1.2 */
 .stats-sum-v {
   font: 600 min(0.8824rem, 15px)/1.2 var(--font-family);   /* 15/17 */
   font-variant-numeric: tabular-nums;
@@ -1673,99 +1664,75 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   .trend-focus-at, .trend-guide-at, .trend-tip-at, .trend-tip { transition: opacity 200ms ease; }
 }
 
-/* 分类抽屉（底板样式见上方 .stats-drawer） */
-.stats-drawer { margin-top: 18px; }
-.stats-group { list-style: none; margin: 0; padding: 6px 0 0; }
-/* 这个月这一类没有记录：分类区照样显示，写一句（改版 C Task 12；这一类从来没记录时整个分类区藏起来） */
+/* 分类卡（改版 C Task 13，设计 §5.6；样子照样品 v3 .cat-card）：青色卡、四角 30、往上的青色投影；不再满版、不撑到画面底部。
+   卡上的字用页面字色 --ink／--ink-2（跟着深浅换；青色底、半白列底浅深都 ≥4.5，tests/contrast） */
+.stats-drawer {
+  margin-top: 18px;
+  padding: 18px 12px 12px;
+  border-radius: 30px;
+  background: var(--aqua);
+  box-shadow: var(--aqua-shadow);
+}
+/* 标题行「分类」＋「共 RM x」：样品 .cat-card .list-head（左右缩 8、下距 10）；基础规则 .home-drawer-head 在首页那节 */
+.stats-drawer .home-drawer-head {
+  margin: 0 8px calc(10rem / 17);
+  padding: 0;
+}
+/* 每列一张半白小卡，列间距 8（样品 .cat-rows）；版面数值 px ÷ 17 写成 rem（大字级跟着放大，同账单列）。
+   栏宽锁在卡内：不写的话 auto 栏会被列的最小宽度撑开，320 宽＋大字级时列超出分类卡（Task 13 量测） */
+.stats-group { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(8rem / 17); }
+/* 这个月这一类没有记录：分类卡照样显示，写一句（Task 12；这一类从来没记录时整张卡藏起来）；样子照样品 .empty */
 .stats-empty {
   margin: 0;
-  padding: 20px calc(20px + var(--safe-right)) 26px calc(20px + var(--safe-left));
+  padding: calc(26rem / 17) 10px;
   text-align: center;
   font: var(--font-subhead);
   color: var(--ink-2);
 }
-/* 分类列（v2.4）：两行——名称 … 金额；渐层粗条 … 百分比胶囊。data-icon 挂在列上，图标、条、胶囊都继承分类色。
-   分隔线从文字起点开始（图标 44 + 间距 14），保留安全区 */
+/* 一列（样品 .cat-row）：小圆环（.rg-stats，见圆环那节）→ 名称＋百分比 → 金额；半白底、圆角 20。
+   放不下时（大字级、窄屏、长金额）金额换到下一行、靠右，不溢出、不压到百分比：
+   名称区至少 60/17rem；金额至少留「RM 9,999.99」的宽（96/17rem），同一个字级下一般金额的列一起换行或一起不换 */
 .stats-row {
-  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  min-height: 62px;
-  padding: 11px calc(20px + var(--safe-right)) 11px calc(20px + var(--safe-left));
+  gap: calc(14rem / 17);
+  row-gap: calc(4rem / 17);
+  padding: calc(10rem / 17) calc(14rem / 17) calc(10rem / 17) calc(10rem / 17);
+  border-radius: 20px;
+  background: var(--aqua-row);
 }
-.stats-row + .stats-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: calc(74px + var(--safe-left));
-  right: calc(20px + var(--safe-right));
-  height: 1px;
-  background: var(--hairline);
-}
-.stats-row .home-row-icon { width: 40px; height: 40px; }
-.stats-row-text { flex: 1; min-width: 0; display: grid; gap: 9px; }
-.stats-row-line1,
-.stats-row-line2 { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.stats-row-text { flex: 1 1 calc(60rem / 17); min-width: 0; display: grid; gap: calc(3rem / 17); }
+/* 名称、金额 17/22，百分比 13/18（样品 .cat-name／.cat-amt／.cat-pct）：行高用 rem 写（同账单列 .home-row-name） */
 .stats-row-name {
-  flex: 1;
-  min-width: 0;
-  font: 500 0.9412rem/1.25 var(--font-family);   /* 16/17 */
+  font: var(--font-body);
+  font-weight: 500;
+  line-height: calc(1rem * 22 / 17);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 百分比：纯灰字（没有底色） */
+.stats-row-pct {
+  font: var(--font-footnote);
+  font-weight: 600;
+  line-height: calc(1rem * 18 / 17);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
 .stats-row-amount {
   flex: none;
-  font: 600 0.9412rem/1.25 var(--font-family);
+  min-width: calc(96rem / 17);
+  margin-left: auto;
+  text-align: right;
+  font: var(--font-body);
+  font-weight: 600;
+  line-height: calc(1rem * 22 / 17);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 .stats-row-amount small { font: 600 0.6471rem/1 var(--font-family); letter-spacing: 0; color: var(--ink-2); }
-.stats-bar {
-  position: relative;
-  display: block;
-  flex: 1;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--stats-track);
-  overflow: hidden;
-}
-/* v2.3 分类条「滑入」：固定 100% 宽，translateX 往左藏（只走合成）。左端由轨道圆角裁切 → 两端都圆。
-   v3.7（用户 2026-11-28 选）：每条「金头 → 绿尾」——渐变贴着右缘、宽度＝看得到的长度（--bar-w，stats-view.js 设），
-   尾端 30% 是纯 --bar-to（对比够，决定长度）。左边藏起来的部分是纯 --bar-from，回弹时接得上。
-   上缘一道淡亮光（静态 inset 阴影）。没有 --bar-w 时退回整条渐变。 */
-.stats-bar-fill {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  border-radius: 0 4px 4px 0;
-  background: linear-gradient(90deg, var(--bar-from), var(--bar-to) 70%) right / var(--bar-w, 100%) 100% no-repeat, var(--bar-from);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
-/* 往左延伸补弹过头的缝（跟填充条左端同色、同亮光） */
-.stats-bar-fill::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 100%;
-  width: 100%;
-  background: var(--bar-from);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
 .stats-body { display: flex; flex-direction: column; flex: 1 0 auto; }   /* 换月份时整块滑动 */
-/* 百分比：纯灰字（B 改版不再用分类色胶囊） */
-.stats-row-pct {
-  flex: none;
-  min-width: 2.8em;
-  text-align: right;
-  font: 500 0.7059rem/1.2 var(--font-family);   /* 12/17 */
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  color: var(--ink-2);
-}
 
 /* =====================================================================
    16. Settings 设置页 — js/ui/settings.js
@@ -2362,8 +2329,6 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .home-row .home-row-icon:not(.is-muted) { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .home-add, .trend-card, .inset-group { box-shadow: 0 0 0 1px var(--ink-2); }
   .home-card, .stats-summary, .wl-card { box-shadow: var(--card-shadow), 0 0 0 1px var(--card-ink-2); }
-  /* 渐变条：起点较淡，增加对比度时改纯色（fill 与 ::before 一起改，回弹接缝才不会两色）；上缘亮光关掉。
-     欢迎页假比例线用较亮的金 --card-gold */
+  /* 欢迎页假比例线：增加对比度时改纯色、上缘亮光关掉，用较亮的金 --card-gold（统计分类条 Task 13 已拿掉） */
   .wl-bar i { background: var(--card-gold); box-shadow: none; }
-  .stats-bar-fill, .stats-bar-fill::before { background: var(--bar-to); box-shadow: none; }
 }

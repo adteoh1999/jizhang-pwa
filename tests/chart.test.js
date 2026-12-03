@@ -38,13 +38,13 @@ test('monotonePath two points and 1-decimal formatting', () => {
 });
 
 // 原本是「走势图揭开层…」那条（清单 chart.test.js:104「改」）：累计走势的揭开层（trend-chart.js 整档删）那几行拿掉，
-// 统计页换月份接线留着（:113 createMonthSlide(body, 等 Task 18 跟新签名改；:116 Math.min(i, 5) 等 Task 13 拿掉分类条时删）。
-test('统计页换月份接线：切换器与整块滑动共用 month-switch.js（序号在那里）；分类条错开延迟有上限', async () => {
+// 统计页换月份接线留着（:113 createMonthSlide(body, 等 Task 18 跟新签名改）；:116 分类条错开延迟 Math.min(i, 5) 在 Task 13 跟分类条一起拿掉
+// （小圆环的延迟由 tests/stats-glass.test.js 的 playRings 测试锁）。
+test('统计页换月份接线：切换器与整块滑动共用 month-switch.js（序号在那里）', async () => {
   const { readFileSync } = await import('node:fs');
   const sv = readFileSync(new URL('../js/ui/stats-view.js', import.meta.url), 'utf8');
   // v3.8：换月份滑动（序号、clip 判断、16px）搬到共用的 js/ui/month-switch.js（tests/month-switch.test.js 锁）
   assert.match(sv, /createMonthSlide\(body, /);
   assert.match(sv, /mountMonthSwitch\(\{/);
   assert.ok(!/switchSeq/.test(sv), '统计页不再自己管序号');
-  assert.match(sv, /Math\.min\(i, 5\)/);
 });

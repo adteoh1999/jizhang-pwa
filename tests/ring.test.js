@@ -173,7 +173,7 @@ function fakeDom() {
   return { document: { createElement: mk }, anims, props };
 }
 
-/** 换上假 DOM（reduced：减少动态效果）跑 fn(ring, dom)，结束还原全域。 */
+/** 换上假 DOM（reduced：减少动态效果）跑 fn(ring, dom)，结束还原全域。opts 也可以是 (dom) => opts（要用假 DOM 建 center 时）。 */
 async function withRing(fn, { reduced = false, opts = { size: 108, stroke: 11, variant: 'home' } } = {}) {
   const keep = { document: globalThis.document, Node: globalThis.Node, matchMedia: globalThis.matchMedia };
   const dom = fakeDom();
@@ -182,7 +182,7 @@ async function withRing(fn, { reduced = false, opts = { size: 108, stroke: 11, v
   if (reduced) globalThis.matchMedia = (q) => ({ matches: q === '(prefers-reduced-motion: reduce)' });
   try {
     const { mountRing } = await import('../js/ui/ring.js');
-    await fn(mountRing(opts), dom);
+    await fn(mountRing(typeof opts === 'function' ? opts(dom) : opts), dom);
   } finally {
     for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete globalThis[k]; else globalThis[k] = v; }
   }
@@ -481,6 +481,70 @@ test('mountRing 减少动态效果：直接最终值，只有中间字 fade', as
     const p = spinParts(ring.el);
     for (const k of Object.keys(p)) assert.equal(p[k].style.transform, `rotate(${angles(0.5)[k]}deg)`, k);
   }, { reduced: true });
+});
+
+// Task 13：统计小圆环照样品 v3（每个 760ms、一个接一个延后），所以 set 可以另给 { dur, delay }；不给就是 DUR.ring／0（首页照旧，上面几条锁住）。
+test('mountRing set 可选 { dur, delay }：转圈与起点圆点照给的时长、延迟；中间字延后 delay＋160；红层淡入淡出跟着延后、时长照 300', async () => {
+  await withRing((ring, dom) => {
+    ring.set(V.r75, { anim: 'from0', dur: 760, delay: 135 });
+    const p = spinParts(ring.el);
+    for (const k of Object.keys(p)) {
+      const [a, ...more] = animsOf(dom, p[k]);
+      assert.equal(more.length, 0, k);
+      assert.equal(a.options.duration, 760, k);
+      assert.equal(a.options.delay, 135, k);
+      assert.equal(a.options.easing, 'linear', k);
+    }
+    const [cap] = animsOf(dom, find(ring.el, 'rg-cap'));
+    assert.equal(cap.options.duration, 760);
+    assert.equal(cap.options.delay, 135);
+    const [mid] = animsOf(dom, find(ring.el, 'rg-mid'));
+    assert.equal(mid.options.duration, 420);
+    assert.equal(mid.options.delay, 135 + 160);
+    // 只给 delay：时长照 DUR.ring；红层与一般层保持层都延后，时长照 300
+    ring.set(V.r80, { anim: 'none' });
+    ring.set(V.over, { anim: 'fromOld', delay: 100 });
+    const [head] = animsOf(dom, p.head);
+    assert.equal(head.options.duration, DUR.ring);
+    assert.equal(head.options.delay, 100);
+    for (const c of ['rg-over', 'rg-fill']) {
+      const [o] = animsOf(dom, find(ring.el, c));
+      assert.equal(o.options.duration, 300, c);
+      assert.equal(o.options.delay, 100, c);
+    }
+    assert.equal(animsOf(dom, find(ring.el, 'rg-mid'))[0].options.delay, 100 + 160);
+  });
+});
+
+test('mountRing center（统计小圆环）：中间放给的元素、不写字；整个圆环 aria-hidden、没有 role／aria-label；照样转圈，从 0 转时中间淡入上移', async () => {
+  let icon;
+  await withRing((ring, dom) => {
+    const { el } = ring;
+    assert.ok(hasAll(el, 'rg', 'rg-stats', 'is-empty'));
+    assert.equal(el.attrs['aria-hidden'], 'true');
+    assert.ok(!('role' in el.attrs), '不要 role=img（读屏念列上的名称、百分比、金额）');
+    const mid = find(el, 'rg-mid');
+    assert.deepEqual(mid.children, [icon], '中间只有给的元素（没有大字、小字）');
+    ring.set({ mode: 'ratio', fill: 0.45 }, { anim: 'none' });
+    assert.ok(!('aria-label' in el.attrs), 'set 之后也没有 aria-label');
+    assert.deepEqual(mid.children, [icon]);
+    assert.equal(spinParts(el).head.style.transform, `rotate(${angles(0.45).head}deg)`);
+    assert.equal(el.style['--rg-a'], `${0.45 * 360}deg`);
+    assert.ok(!el.classList.contains('is-empty'));
+    ring.set({ mode: 'ratio', fill: 0.2 }, { anim: 'from0', dur: 760, delay: 80 });
+    const [a, ...more] = animsOf(dom, mid);
+    assert.equal(more.length, 0);
+    assert.deepEqual(a.keyframes, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }]);
+    assert.equal(a.options.duration, 420);
+    assert.equal(a.options.delay, 80 + 160);
+    assert.equal(animsOf(dom, spinParts(el).head)[0].options.duration, 760);
+    assert.ok(!('aria-label' in el.attrs));
+  }, { opts: (dom) => { icon = dom.document.createElement('svg'); return { size: 50, stroke: 4.5, variant: 'stats', center: icon }; } });
+  // 没给 center（首页）：照旧 role=img、不能 aria-hidden（不然读屏念不到）
+  await withRing(({ el }) => {
+    assert.equal(el.attrs.role, 'img');
+    assert.ok(!('aria-hidden' in el.attrs));
+  });
 });
 
 test('CSS .rg.is-empty 藏起填色、圆头、起点圆点（底圈、中间字照常）', () => {

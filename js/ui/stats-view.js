@@ -1,5 +1,5 @@
-// 统计页：月份切换器（后面挂淡蓝光晕）、摘要玻璃卡（一行三格）、黑色胶囊支出/收入切换、每月面积图（改版 C）、
-// 分类占比抽屉（两行：名称＋金额、渐层比例条＋百分比胶囊）。
+// 统计页（改版 C）：月份切换器、柠檬摘要卡（收入｜支出｜结余，一行三格）、支出／收入切换、每月面积图、
+// 青色分类卡（每列：小圆环包分类图示 → 名称＋百分比 → 金额；圆环只是装饰，读屏念列上的字）。
 // 选中的类型只存在记忆体（切换分页时保留）；月份用与首页共用的 viewMonth（v3.8，用户 2026-12-01 选 A：两页连动）。
 import { h } from './dom.js';
 import { icon, rowIconAttr } from './icons.js';
@@ -9,8 +9,25 @@ import { summarizeMonth, byCategory, formatPercent, summaryIsLong, monthEmptyTex
 import { monthlySeries } from '../chart.js';
 import { formatRM, rmParts } from '../money.js';
 import { shiftMonth } from '../dates.js';
-import { animate, fade, cancelAnims, reducedMotion, slideX, barWidth, DUR } from './motion.js';
+import { fade } from './motion.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
+import { mountRing } from './ring.js';
+import { visibleTargets } from './stagger.js';
+
+// 小圆环进场照样品 v3（用户在 iPhone 试过）：视窗里看得到的前 8 个从 0 转，每个 760ms，
+// 一个接一个延后 80＋min(i, 6)×55ms（分类很多时不要等太久）；看不到的直接画好
+const RING_PLAY_MAX = 8, RING_DUR = 760, RING_DELAY = 80, RING_STEP = 55, RING_STEP_CAP = 6;
+
+/** 分类列的小圆环要不要转：rows 照画面顺序 [{ el（整列）, ring, view }]，量当下的位置（视窗 0..innerHeight）。 */
+export function playRings(rows) {
+  const items = rows.map((r) => { const b = r.el.getBoundingClientRect(); return { el: r, top: b.top, bottom: b.bottom }; });
+  const show = visibleTargets(items, 0, window.innerHeight, RING_PLAY_MAX);
+  for (const r of rows) {
+    const i = show.indexOf(r);
+    if (i < 0) r.ring.set(r.view, { anim: 'none' });
+    else r.ring.set(r.view, { anim: 'from0', dur: RING_DUR, delay: RING_DELAY + Math.min(i, RING_STEP_CAP) * RING_STEP });
+  }
+}
 
 export function mountStats(root, store, { viewMonth }) {
   let kind = 'expense';
@@ -49,6 +66,9 @@ export function mountStats(root, store, { viewMonth }) {
     kind = k;
     render();
     chart.playDraw();   // 换支出／收入：面积图重画进场（设计 §6.4）
+    fade(list, 'in');   // 分类列整块淡入（列表或空状态那句）
+    fade(drawerEmpty, 'in');
+    playRings(catRows);
   }
 
   const chartSlot = h('div', { class: 'stats-chart' });
@@ -63,6 +83,28 @@ export function mountStats(root, store, { viewMonth }) {
   const body = h('div', { class: 'stats-body' }, summary, seg.element, chartSlot, drawer);
   root.replaceChildren(switcher.element, body);
   const chart = mountMonthTrend(chartSlot, { onPick: (m) => goToMonth(m) });
+
+  let catRows = [];   // 目前画着的分类列 [{ el, ring, view }]（playRings 用）
+  // 一列：小圆环（占比，aria-hidden）包分类图示 → 名称＋百分比 → 金额（看得到的拆小 RM、aria-hidden；读屏读 sr-only 完整金额）
+  function catRow(r) {
+    const cat = store.categoryById(r.category_id);
+    const name = cat ? cat.name : '未分类';
+    const iconAttr = rowIconAttr(cat); // null → 灰色（已删除 / 未分类）
+    const view = { mode: 'ratio', fill: r.ratio };
+    const ring = mountRing({ size: 50, stroke: 4.5, variant: 'stats', center: icon(cat ? cat.icon : 'other', 20) });
+    if (!iconAttr) ring.el.classList.add('is-muted');
+    ring.set(view, { anim: 'none' });   // 先画好；要不要从 0 转由 playRings 决定
+    const amt = rmParts(r.total, { sign: 'none' });
+    // data-icon 挂在列上（B 改版后单色、无样式作用；保留给日后恢复分类色）
+    const el = h('li', { class: 'stats-row', 'data-icon': iconAttr },
+      ring.el,
+      h('span', { class: 'stats-row-text' },
+        h('span', { class: 'stats-row-name' }, name),
+        h('span', { class: 'stats-row-pct' }, formatPercent(r.ratio))),
+      h('span', { class: 'stats-row-amount', 'aria-hidden': 'true' }, h('small', {}, 'RM'), ` ${amt.num}`),
+      h('span', { class: 'sr-only' }, formatRM(r.total, { sign: 'none' })));
+    return { el, ring, view };
+  }
 
   function render() {
     const all = store.transactions();
@@ -89,29 +131,10 @@ export function mountStats(root, store, { viewMonth }) {
     drawer.hidden = series.length === 0;
     drawerEmpty.hidden = rows.length > 0;
     drawerEmpty.textContent = monthEmptyText(kind);
+    drawerTotal.hidden = rows.length === 0;   // 没记录时下面那句已经说了，不再写「共 RM 0.00」
     drawerTotal.textContent = `共 ${formatRM(rows.reduce((sum, r) => sum + r.total, 0), { sign: 'none' })}`;
-    list.replaceChildren(...rows.map((r) => {
-      const cat = store.categoryById(r.category_id);
-      const name = cat ? cat.name : '未分类';
-      const iconAttr = rowIconAttr(cat); // null → 灰色（已删除 / 未分类）
-      const bar = h('span', { class: 'stats-bar-fill' });
-      bar.style.transform = slideX(r.ratio, 8);   // 滑入做法；有值时最少露出 8px（条 8px 高 → 最短条是正圆）
-      bar.dataset.to = bar.style.transform;
-      bar.style.setProperty('--bar-w', barWidth(r.ratio, 8));   // v3.7 渐变铺在看得到的长度上：每条金头绿尾
-      const amt = rmParts(r.total, { sign: 'none' });
-      // data-icon 挂在列上（B 改版后单色、无样式作用；保留给日后恢复分类色）
-      return h('li', { class: 'stats-row', 'data-icon': iconAttr },
-        h('span', { class: `home-row-icon${iconAttr ? '' : ' is-muted'}`, 'data-icon': iconAttr },
-          icon(cat ? cat.icon : 'other', 22)),
-        h('span', { class: 'stats-row-text' },
-          h('span', { class: 'stats-row-line1' },
-            h('span', { class: 'stats-row-name' }, name),
-            h('span', { class: 'stats-row-amount', 'aria-hidden': 'true' }, h('small', {}, 'RM'), ` ${amt.num}`),
-            h('span', { class: 'sr-only' }, formatRM(r.total, { sign: 'none' }))),
-          h('span', { class: 'stats-row-line2' },
-            h('span', { class: 'stats-bar', 'aria-hidden': 'true' }, bar),
-            h('span', { class: 'stats-row-pct' }, formatPercent(r.ratio)))));
-    }));
+    catRows = rows.map(catRow);
+    list.replaceChildren(...catRows.map((c) => c.el));
   }
 
   store.subscribe(render);
@@ -122,8 +145,12 @@ export function mountStats(root, store, { viewMonth }) {
 
   render();
 
-  // 换月份：标题立刻变；内容滑走、换资料、再滑进（动画在 month-switch.js）
-  const slide = createMonthSlide(body, render);
+  // 换月份：标题立刻变；内容滑走、换资料（新列画好后小圆环从 0 转）、再滑进（滑动在 month-switch.js）
+  function swapMonth() {
+    render();
+    playRings(catRows);
+  }
+  const slide = createMonthSlide(body, swapMonth);
   function goMonth(delta) {
     goToMonth(shiftMonth(viewMonth.get(), delta));
   }
@@ -139,19 +166,12 @@ export function mountStats(root, store, { viewMonth }) {
     slide(delta);
   }
 
-  // 进入统计页（app.js 切分页时呼叫）：面积图从左画到右、分类条依序滑入。资料更新、换月份时不播
-  // 月份过期（例如 App 开着跨过午夜、首页已跟到新月份）就先重画（审核 Minor 1）
+  // 进入统计页（app.js 切分页时呼叫）：面积图从左画到右、看得到的小圆环从 0 转（分类列错开进场 Task 18 再加）。
+  // 资料更新、别页改月份、背景回来只重画、不播。月份过期（例如 App 开着跨过午夜、首页已跟到新月份）就先重画（审核 Minor 1）
   function enter() {
     if (viewMonth.resolve(store.transactions()).month !== lastMonth) render();
     chart.playDraw();
-    list.querySelectorAll('.stats-bar-fill').forEach((bar, i) => {
-      cancelAnims(bar);
-      if (reducedMotion()) fade(bar, 'in', { delay: DUR.barDelay });
-      else {
-        animate(bar, [{ transform: 'translateX(-100%)' }, { transform: bar.dataset.to }],
-          { duration: DUR.bar, delay: DUR.barDelay + Math.min(i, 5) * DUR.barStagger });   // 分类很多时不要等太久
-      }
-    });
+    playRings(catRows);
   }
   return { enter };
 }

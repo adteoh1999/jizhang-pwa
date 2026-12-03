@@ -50,19 +50,17 @@ test('首页账单区没有米白底板：没有底色、圆角、阴影、满�
   }
 });
 
-test('统计页分类抽屉外观不动（Task 13 才改）：满版、上圆角 30、米白底、顶端阴影', () => {
-  const s = flat(blockAfter(css, '\n.stats-drawer {'));
-  for (const decl of [
-    'position: relative;', 'flex: 1 0 auto;',
-    'margin: 22px calc(-1 * (var(--margin) + var(--safe-right))) calc(-1 * var(--shell-pad-bottom)) calc(-1 * (var(--margin) + var(--safe-left)));',
-    'padding: 18px 0 var(--shell-pad-bottom);', 'border-radius: 30px 30px 0 0;', 'background: var(--drawer);',
-  ]) assert.ok(s.includes(decl), `统计抽屉少了 ${decl}`);
-  const b = flat(rule('.stats-drawer::before'));
-  for (const decl of ['content: "";', 'position: absolute;', 'height: 30px;', 'border-radius: 30px 30px 0 0;',
-    'box-shadow: 0 -10px 30px -18px var(--glass-shade);', 'pointer-events: none;']) assert.ok(b.includes(decl), `统计抽屉顶端阴影少了 ${decl}`);
-  // 后面那条只改上距的规则照旧
-  assert.match(css, /\n\.stats-drawer \{ margin-top: 18px; \}/);
-  // 统计页标题行照旧（.home-drawer-head 统计页也在用；首页的另开 .home-drawer .home-drawer-head）
+// 原本锁「统计抽屉 Task 13 前不动」；Task 13 改成锁新的青色分类卡（清单外，主控 2026-12-03 同意改这一条）
+test('统计页分类卡（改版 C Task 13，样品 v3 .cat-card）：上距 18、内距 18/12/12、四角 30、青色底＋青色卡投影；不再满版、不再撑到底、没有顶端阴影', () => {
+  const s = flat(rule('.stats-drawer'));
+  for (const decl of ['margin-top: 18px;', 'padding: 18px 12px 12px;', 'border-radius: 30px;', 'background: var(--aqua);',
+    'box-shadow: var(--aqua-shadow);']) assert.ok(s.includes(decl), `分类卡少了 ${decl}`);
+  assert.doesNotMatch(s, /calc\(-1|shell-pad-bottom|flex:/, '不再往左右、往下伸出去，也不撑到底');
+  assert.ok(!css.includes('.stats-drawer::before'), '没有顶端阴影');
+  // 标题行：统计页另开 .stats-drawer .home-drawer-head（样品 .cat-card .list-head：左右缩 8、下距 10）；基础规则照旧
+  const h = rule('.stats-drawer .home-drawer-head');
+  assert.match(h, new RegExp(`margin:\\s*0 8px ${rem(10)};`));
+  assert.match(h, /padding:\s*0;/);
   assert.match(rule('.home-drawer-head'), /padding:\s*4px calc\(20px \+ var\(--safe-right\)\) 6px calc\(20px \+ var\(--safe-left\)\);/);
 });
 

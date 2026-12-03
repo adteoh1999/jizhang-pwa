@@ -77,15 +77,18 @@ function spinAngles(fill) {
 const sameView = (a, b) => !!a && a.mode === b.mode && a.fill === b.fill && a.big === b.big && a.small === b.small && a.label === b.label;
 
 /**
- * 圆环元件。size／stroke：px；variant：'home'（首页结余卡）或 'stats'（统计小圆环，Task 13 再加它的颜色）。
- * 回传 { el, set(view, { anim }) }：view 是 ringView 的结果；anim 是 ringAnimMode 的结果（none／from0／fromOld）。
+ * 圆环元件。size／stroke：px；variant：'home'（首页结余卡）或 'stats'（统计分类卡的小圆环）。
+ * center（可选，统计小圆环）：放在中间的元素（分类图示）。有 center：圆环只是装饰，整个 aria-hidden、不写大小字、
+ * 不设 role／aria-label（读屏念列上的名称、百分比、金额）；view 只要 { mode, fill }。没有 center：首页那样 role=img＋读屏句子。
+ * 回传 { el, set(view, { anim, dur, delay }) }：view 是 ringView 的结果；anim 是 ringAnimMode 的结果（none／from0／fromOld）；
+ * dur／delay（ms，可选）：转圈时长与延后（预设 DUR.ring／0；统计小圆环照样品一个接一个延后），中间字、红层跟着延后。
  * 只用 transform 转：渐变只写在 CSS，set 时设一次 --rg-a（目前角度）固定渐变范围，动画中只转窗口。
  * 状态 class 只有两个：is-empty（fill 为 0：一般 0%、收入 0、隐藏都一样）、is-over（超支）。
  * 超支是另一层整圈红：跟一般层之间用 opacity 交叉淡入淡出；一般层同时转到满格。
  * fromOld 从上一次 set 的值转（还没有旧值就从 0）；动画中又 set：从上一次的目标值接着转。减少动态效果：直接最终值、中间字淡入。
  * none 且画面跟上一次一模一样：什么都不做（正在播的动画照播）；画面不同（例如眼睛切换）就取消动画、直接定格。
  */
-export function mountRing({ size, stroke, variant }) {
+export function mountRing({ size, stroke, variant, center = null }) {
   const half = (side) => {
     const con = h('span', { class: 'rg-con' });
     const rot = h('span', { class: 'rg-rot' }, h('span', { class: 'rg-win' }, con));
@@ -97,14 +100,15 @@ export function mountRing({ size, stroke, variant }) {
   const fillLayer = h('span', { class: 'rg-fill' }, r.el, l.el, cap, head);
   const over = h('span', { class: 'rg-over' }, h('span', { class: 'rg-dot' }));
   const big = h('b'), small = h('small');
-  const mid = h('span', { class: 'rg-mid', 'aria-hidden': 'true' }, big, small);
-  const el = h('span', { class: `rg rg-${variant} is-empty`, role: 'img' }, h('span', { class: 'rg-track' }), fillLayer, over, mid);
+  const mid = h('span', { class: 'rg-mid', 'aria-hidden': 'true' }, center || [big, small]);
+  const a11y = center ? { 'aria-hidden': 'true' } : { role: 'img' };
+  const el = h('span', { class: `rg rg-${variant} is-empty`, ...a11y }, h('span', { class: 'rg-track' }), fillLayer, over, mid);
   el.style.setProperty('--rg-s', `${size}px`);
   el.style.setProperty('--rg-w', `${stroke}px`);
   const spin = { rotR: r.rot, conR: r.con, rotL: l.rot, conL: l.con, head };
   let last = null;   // 上一次 set 的 view
 
-  function set(view, { anim = 'none' } = {}) {
+  function set(view, { anim = 'none', dur = DUR.ring, delay = 0 } = {}) {
     // 同一个画面再 set none（卡片会连画两次：先卡片、再列表，设计 §5.4）：不动，让正在播的动画播完
     if (anim === 'none' && sameView(last, view)) return;
     cancelAnims(el, { id: 'ring', subtree: true });
@@ -116,9 +120,11 @@ export function mountRing({ size, stroke, variant }) {
     const wasOver = prev ? prev.mode === 'over' : false;
     const textChanged = !prev || prev.big !== view.big || prev.small !== view.small;
 
-    el.setAttribute('aria-label', view.label);
-    big.textContent = view.big;
-    small.textContent = view.small;
+    if (!center) {
+      el.setAttribute('aria-label', view.label);
+      big.textContent = view.big;
+      small.textContent = view.small;
+    }
     el.classList.toggle('is-empty', to === 0);
     el.classList.toggle('is-over', isOver);
     el.style.setProperty('--rg-a', `${to * 360}deg`);
@@ -133,20 +139,20 @@ export function mountRing({ size, stroke, variant }) {
     // fill 0 时一般层整个藏起来（is-empty），没有东西可转
     if (to > 0 && from !== to) {
       const frames = ringFrames(from, to, 40).map(spinAngles);
-      const opt = { duration: DUR.ring, easing: 'linear', id: 'ring' };
+      const opt = { duration: dur, delay, easing: 'linear', id: 'ring' };
       for (const k of Object.keys(spin)) animate(spin[k], frames.map((a) => ({ transform: `rotate(${a[k]}deg)` })), opt);
       // 起点圆点：从空圈转出来时，起点颜色要等转到后段才是 --ring-from，所以后段才淡入
       if (from === 0) animate(cap, [{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], opt);
     }
     if (wasOver !== isOver) {
-      const opt = { duration: OVER_FADE, easing: 'ease', id: 'ring' };
+      const opt = { duration: OVER_FADE, delay, easing: 'ease', id: 'ring' };
       animate(over, isOver ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], opt);
       // 红层在上面：淡入期间一般层先留着（两层都半透明会露出底圈），淡完才由 .is-over 藏起来
       if (isOver) animate(fillLayer, [{ opacity: 1 }, { opacity: 1 }], opt);
     }
     if (textChanged) {
       animate(mid, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
-        { duration: TEXT_DUR, delay: TEXT_DELAY, easing: EASE_TEXT, id: 'ring' });
+        { duration: TEXT_DUR, delay: delay + TEXT_DELAY, easing: EASE_TEXT, id: 'ring' });
     }
   }
 

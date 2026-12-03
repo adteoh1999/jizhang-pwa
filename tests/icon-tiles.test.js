@@ -1,4 +1,5 @@
-// B 改版（2026-11-27）中性元件：分类图示单色线条（不要彩色圆圈）、iOS 原生分段控件、次要按钮、单色统计条。
+// B 改版（2026-11-27）中性元件：分类图示单色线条（不要彩色圆圈）、iOS 原生分段控件、次要按钮。
+// （统计分类条那条在改版 C Task 13 跟分类条一起删；百分比纯灰字的检查搬到 tests/stats-glass.test.js）
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
@@ -15,9 +16,10 @@ test('彩色分类系统拿掉：没有 [data-icon="…"] 配色规则，也没�
   assert.ok(!/--cat-(bg|fg|ink)/.test(css), '还有 --cat-* token');
 });
 
-test('图示 token：--icon-ink、--icon-line、--seg-thumb、--bar-from／--bar-to、--accent-text、--btn2-bg、--btn2-edge 在三块都有', () => {
+// 清单 icon-tiles.test.js:18「改」：--bar-from／--bar-to 在 Task 13（统计分类条换小圆环）拿掉，从清单删
+test('图示 token：--icon-ink、--icon-line、--seg-thumb、--accent-text、--btn2-bg、--btn2-edge 在三块都有', () => {
   for (const t of [light, mediaDark, attrDark]) {
-    for (const n of ['--icon-ink', '--icon-line', '--seg-thumb', '--seg-shadow', '--bar-from', '--bar-to', '--accent-text', '--btn2-bg', '--btn2-edge']) assert.ok(t[n], `missing ${n}`);
+    for (const n of ['--icon-ink', '--icon-line', '--seg-thumb', '--seg-shadow', '--accent-text', '--btn2-bg', '--btn2-edge']) assert.ok(t[n], `missing ${n}`);
   }
   assert.equal(light['--accent-text'], '#282828');   // 改版 C 新五色（设计 §4.2）
   assert.equal(attrDark['--accent-text'], '#E7FE54');
@@ -90,20 +92,6 @@ test('「储存」深绿字，且写在 :disabled 之前（同优先级，禁用
   assert.ok(bold >= 0 && dis >= 0, 'both rules exist');
   assert.ok(bold < dis, '.is-bold 要在 :disabled 之前');
   assert.match(bodyOf('.modal-sheet-action.is-bold'), /color:\s*var\(--accent-text\)/);
-});
-
-test('统计分类条：8px、全圆角（v3.7 每条金头绿尾，见 meter-gradient 测试）；百分比是纯灰字（没有胶囊底）', () => {
-  const bar = blockAfter(css, '\n.stats-bar {');
-  assert.match(bar, /height:\s*8px/);
-  assert.match(bar, /border-radius:\s*4px/);
-  const fill = blockAfter(css, '\n.stats-bar-fill {');
-  assert.match(fill, /border-radius:\s*0 4px 4px 0/);
-  assert.match(fill, /box-shadow:\s*inset 0 1px 0 rgba\(255, 255, 255, 0\.22\)/);
-  assert.match(blockAfter(css, '\n.stats-bar-fill::before {'), /box-shadow:\s*inset 0 1px 0 rgba\(255, 255, 255, 0\.22\)/);
-  const pct = blockAfter(css, '\n.stats-row-pct {');
-  assert.ok(!/background/.test(pct), '百分比没有底色');
-  assert.match(pct, /color:\s*var\(--ink-2\)/);
-  assert.ok(!css.includes('--bar-fade'), '--bar-fade 不再用');
 });
 
 test('设置等分组卡：淡框用 --hairline（不另设 --group-edge）', () => {

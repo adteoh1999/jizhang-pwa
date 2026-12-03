@@ -3,9 +3,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
-// 统计页：摘要卡（改版 C 是柠檬卡，见 green-card.test.js）、分类列
+// 统计页：摘要卡（改版 C 是柠檬卡，见 green-card.test.js）、青色分类卡与小圆环（改版 C Task 13）
 const root = new URL('../', import.meta.url);
 const statsJs = readFileSync(new URL('js/ui/stats-view.js', root), 'utf8');
+
+// stats-view.js 里 mountStats 的内层函数（两格缩排）原始码：从 head（写完整，含括号与「{」）到它自己的「\n  }\n」
+function fnSrc(head) {
+  const a = statsJs.indexOf(head);
+  assert.ok(a >= 0, `找不到 ${head}`);
+  assert.equal(statsJs.indexOf(head, a + 1), -1, `${head} 应该只有一个`);
+  const b = statsJs.indexOf('\n  }\n', a);
+  assert.ok(b > a, `${head} 的结尾`);
+  return statsJs.slice(a, b);
+}
 
 // 区块里「声明符合 decl」的那几条规则的选择器（逗号拆开、去空白）
 const selectorsWith = (block, decl) => {
@@ -43,17 +53,177 @@ test('summary JS: split RM for the eye, full amount for VoiceOver, is-long from 
   assert.match(statsJs, /cell\('收入', incomeEl, incomeSr\), cell\('支出', expenseEl, expenseSr\), cell\('结余', balanceEl, balanceSr\)\)/);
 });
 
-test('category rows JS: data-icon on the row, bar width shared with slideX, RM split + sr-only（单色化后 data-icon 留着无样式）', () => {
-  // v3.7：最短露出 8px（条 8px 高 → 最短条是正圆）；--bar-w＝看得到的长度，渐变铺在上面（每条金头绿尾）。
-  // 两者都在建列的地方（换月份／资料更新重画时新列也有），而且用同一个最短值
-  const a = statsJs.indexOf('list.replaceChildren(...rows.map((r) => {');
-  assert.ok(a >= 0, '建列处');
-  const b = statsJs.indexOf('}));', a);
-  assert.ok(b > a, '建列结尾');
-  const rowsMap = statsJs.slice(a, b);
-  assert.match(rowsMap, /bar\.style\.transform = slideX\(r\.ratio, 8\);/);
-  assert.match(rowsMap, /bar\.style\.setProperty\('--bar-w', barWidth\(r\.ratio, 8\)\);/);
+// 清单 stats-glass.test.js:44「改」（Task 13）：分类条拿掉，slideX／--bar-w 那两行删；读屏与结构那几行留
+test('category rows JS: data-icon on the row, RM split + sr-only（单色化后 data-icon 留着无样式）', () => {
   assert.match(statsJs, /class: 'stats-row', 'data-icon': iconAttr/);
   assert.match(statsJs, /class: 'stats-row-pct'/);
   assert.match(statsJs, /class: 'stats-row-amount', 'aria-hidden': 'true'[^\n]*\n\s*h\('span', \{ class: 'sr-only' \}, formatRM\(/);
+});
+
+// ---------------- 改版 C Task 13：青色分类卡＋小圆环（样品 v3 .cat-card）----------------
+test('分类列（改版 C Task 13）：图示外面套小圆环（50／4.5、stats、中间 20px 图示）→ 名称＋百分比 → 金额；没有分类条；已删除／未分类的圆环加 is-muted', () => {
+  const src = fnSrc('  function catRow(r) {');
+  assert.match(src, /const view = \{ mode: 'ratio', fill: r\.ratio \};/);
+  assert.match(src, /const ring = mountRing\(\{ size: 50, stroke: 4\.5, variant: 'stats', center: icon\(cat \? cat\.icon : 'other', 20\) \}\);/);
+  assert.match(src, /if \(!iconAttr\) ring\.el\.classList\.add\('is-muted'\);/);
+  assert.match(src, /ring\.set\(view, \{ anim: 'none' \}\);/, '建列时直接画好（要不要从 0 转由 playRings 决定）');
+  // 列的顺序：圆环 → 文字（名称、百分比）→ 金额（aria-hidden）＋完整金额（sr-only）
+  assert.match(src, /h\('li', \{ class: 'stats-row', 'data-icon': iconAttr \},\s*ring\.el,\s*h\('span', \{ class: 'stats-row-text' \},\s*h\('span', \{ class: 'stats-row-name' \}, name\),\s*h\('span', \{ class: 'stats-row-pct' \}, formatPercent\(r\.ratio\)\)\),\s*h\('span', \{ class: 'stats-row-amount', 'aria-hidden': 'true' \}/);
+  assert.match(src, /return \{ el, ring, view \};/);
+  // 旧的分类条、旧的图示框、两行排法都拿掉
+  assert.doesNotMatch(statsJs, /stats-bar|slideX|barWidth|--bar-w|home-row-icon|stats-row-line/);
+  assert.match(statsJs, /^import \{ mountRing \} from '\.\/ring\.js';$/m);
+  assert.match(statsJs, /^import \{ visibleTargets \} from '\.\/stagger\.js';$/m);
+  assert.match(statsJs, /^import \{ fade \} from '\.\/motion\.js';$/m, 'motion.js 只剩 fade（分类条的滑入拿掉了）');
+});
+
+test('playRings：视窗里看得到的前 8 个小圆环从 0 转（每个 760ms、延迟 80＋min(i,6)×55ms，照样品 v3），其余直接画（none）', async () => {
+  const { playRings } = await import('../js/ui/stats-view.js');
+  const calls = [];
+  // 15 列、每列高 62、间距 8，第一列从 −100 开始（捲上去了）；视窗 0..844
+  const rows = Array.from({ length: 15 }, (_, i) => {
+    const top = -100 + i * 70;
+    return {
+      el: { getBoundingClientRect: () => ({ top, bottom: top + 62 }) },
+      view: { mode: 'ratio', fill: (i + 1) / 20 },
+      ring: { set: (view, opts) => calls.push({ i, view, opts }) },
+    };
+  });
+  const keep = globalThis.window;
+  globalThis.window = { innerHeight: 844 };
+  try { playRings(rows); } finally { if (keep === undefined) delete globalThis.window; else globalThis.window = keep; }
+  assert.deepEqual(calls.map((c) => c.i).sort((a, b) => a - b), rows.map((_, i) => i), '每列刚好 set 一次');
+  for (const c of calls) assert.equal(c.view, rows[c.i].view, `第 ${c.i} 列用自己的 view`);
+  const opt = Object.fromEntries(calls.map((c) => [c.i, c.opts]));
+  const delays = [80, 135, 190, 245, 300, 355, 410, 410];
+  for (let k = 0; k < 8; k++) assert.deepEqual(opt[k + 1], { anim: 'from0', dur: 760, delay: delays[k] }, `第 ${k + 1} 列`);
+  for (const i of [0, 9, 10, 11, 12, 13, 14]) assert.deepEqual(opt[i], { anim: 'none' }, `第 ${i} 列不转`);
+});
+
+test('playRings 时机（审核 S2）：进页面、切换支出／收入、换月份（新列画好之后）才转；资料更新、别页改月份、背景回来只重画', () => {
+  assert.equal((statsJs.match(/playRings\(catRows\)/g) || []).length, 3, '刚好三处');
+  const code = (s) => s.replace(/\/\/[^\n]*/g, '');   // 只比语句顺序：行尾注释拿掉
+  // 切换支出／收入：重画 → 面积图重画进场 → 分类列整块淡入（现有 fade，200ms）→ 小圆环转
+  assert.match(code(fnSrc('  function setKind(k) {')), /render\(\);\s*chart\.playDraw\(\);\s*fade\(list, 'in'\);\s*fade\(drawerEmpty, 'in'\);\s*playRings\(catRows\);/);
+  // 换月份：滑出后换资料，新列画好才转（createMonthSlide(body, 开头不变，Task 18 才改签名）
+  assert.match(code(fnSrc('  function swapMonth() {')), /render\(\);\s*playRings\(catRows\);/);
+  assert.match(statsJs, /const slide = createMonthSlide\(body, swapMonth\);/);
+  assert.match(code(fnSrc('  function enter() {')), /chart\.playDraw\(\);\s*playRings\(catRows\);/);
+  assert.doesNotMatch(fnSrc('  function render() {'), /playRings/);
+  assert.match(statsJs, /store\.subscribe\(render\);/);
+  assert.match(statsJs, /viewMonth\.subscribe\(\(m, src\) => \{ if \(src !== 'stats'\) render\(\); \}\);/);
+  assert.match(statsJs, /const onWake = \(\) => \{ if \(document\.visibilityState === 'visible'\) render\(\); \};/);
+});
+
+test('分类卡标题：这个月这一类没记录时「共 RM 0.00」藏起来（下面那句已经说了）；新列存进 catRows 给 playRings 用', () => {
+  const src = fnSrc('  function render() {');
+  assert.match(src, /drawerTotal\.hidden = rows\.length === 0;/);
+  assert.match(src, /catRows = rows\.map\(catRow\);\s*list\.replaceChildren\(\.\.\.catRows\.map\(\(c\) => c\.el\)\);/);
+});
+
+// ---------------- Task 13 CSS（样品 v3 .sum-card、.cat-card、.sm-ring）----------------
+// 选择器单独一条、写在行首，而且只有一条（同 home-cards.test.js）
+function rule(sel) {
+  const marker = `\n${sel} {`;
+  assert.equal(css.split(marker).length - 1, 1, `${sel} 应该刚好有一条规则`);
+  return blockAfter(css, marker);
+}
+const rem = (px) => `calc\\(${px}rem / 17\\)`;
+const allRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+
+test('摘要卡（样品 v3 .sum-card）：圆角 26、内距 18/10；每格间距 6、左右 10；名称 13/1.2 一般字重、三格都是 --card-ink-2（「结余」金字拿掉）', () => {
+  const s = rule('.stats-summary');
+  assert.match(s, /border-radius:\s*26px;/);
+  assert.match(s, /padding:\s*18px 10px;/);
+  const item = rule('.stats-sum-item');
+  assert.match(item, /gap:\s*6px;/);
+  assert.match(item, /padding:\s*0 10px;/);
+  const k = rule('.stats-sum-k');
+  assert.match(k, /font:\s*400 0\.7647rem\/1\.2 var\(--font-family\);/);
+  assert.match(k, /color:\s*var\(--card-ink-2\);/);
+  assert.ok(!css.includes('.stats-sum-item:last-child'), '「结余」金字规则拿掉');
+  // 统计页的规则都不再用 --card-gold（token 留给欢迎页，Task 17 再拿）
+  assert.deepEqual(allRules.filter((r) => /\.stats-/.test(r.sel) && /--card-gold/.test(r.body)).map((r) => r.sel), []);
+  for (const t of [light, mediaDark, attrDark]) assert.ok(t['--card-gold'], '--card-gold 还留着（欢迎页在用）');
+});
+
+test('摘要卡格间分隔线 --card-line：柠檬卡上用深灰 14%（样品 .sum-item + .sum-item），三块同值', () => {
+  for (const [name, t] of [['浅色', light], ['系统深色', mediaDark], ['data-theme 深色', attrDark]]) {
+    assert.equal(t['--card-line'], 'rgba(40, 40, 40, 0.14)', name);
+  }
+});
+
+test('分类列 CSS（样品 v3 .cat-row）：列间距 8；列内距 10/14/10/10、圆角 20、半白底；圆环 → 文字（名称 17/22、百分比 13/18 纯灰字）→ 金额 17/22；字级 ÷17 rem', () => {
+  const g = rule('.stats-group');
+  assert.match(g, /display:\s*grid;/);
+  assert.match(g, new RegExp(`gap:\\s*${rem(8)};`));
+  assert.match(g, /padding:\s*0;/);
+  const row = rule('.stats-row');
+  assert.match(row, /display:\s*flex;/);
+  assert.match(row, /align-items:\s*center;/);
+  assert.match(row, new RegExp(`gap:\\s*${rem(14)};`));
+  assert.match(row, new RegExp(`padding:\\s*${rem(10)} ${rem(14)} ${rem(10)} ${rem(10)};`));
+  assert.match(row, /border-radius:\s*20px;/);
+  assert.match(row, /background:\s*var\(--aqua-row\);/);
+  assert.ok(!css.includes('.stats-row + .stats-row'), '列之间不再画细线（每列一张小卡）');
+  const text = rule('.stats-row-text');
+  for (const d of [/min-width:\s*0;/, /display:\s*grid;/, new RegExp(`gap:\\s*${rem(3)};`)]) assert.match(text, d);   // flex 见下一条
+  const name = rule('.stats-row-name');
+  for (const d of [/font:\s*var\(--font-body\);/, /font-weight:\s*500;/, /line-height:\s*calc\(1rem \* 22 \/ 17\);/,
+    /overflow:\s*hidden;/, /text-overflow:\s*ellipsis;/, /white-space:\s*nowrap;/]) assert.match(name, d);
+  // 百分比：纯灰字（没有底色，从 icon-tiles.test.js 搬来）
+  const pct = rule('.stats-row-pct');
+  for (const d of [/font:\s*var\(--font-footnote\);/, /font-weight:\s*600;/, /line-height:\s*calc\(1rem \* 18 \/ 17\);/,
+    /font-variant-numeric:\s*tabular-nums;/, /color:\s*var\(--ink-2\);/]) assert.match(pct, d);
+  assert.ok(!/background/.test(pct), '百分比没有底色');
+  const amt = rule('.stats-row-amount');
+  for (const d of [/flex:\s*none;/, /font:\s*var\(--font-body\);/, /font-weight:\s*600;/, /line-height:\s*calc\(1rem \* 22 \/ 17\);/,
+    /font-variant-numeric:\s*tabular-nums;/, /white-space:\s*nowrap;/]) assert.match(amt, d);
+  assert.match(rule('.stats-row-amount small'), /color:\s*var\(--ink-2\);/);
+  // 空状态（样品 .empty）：上下 26、左右 10、置中灰字
+  const empty = rule('.stats-empty');
+  assert.match(empty, new RegExp(`padding:\\s*${rem(26)} 10px;`));
+  assert.match(empty, /text-align:\s*center;/);
+  assert.match(empty, /color:\s*var\(--ink-2\);/);
+  // 分类条与旧的图示方块拿掉
+  assert.doesNotMatch(css, /\.stats-bar|\.stats-row-line|\.stats-row \.home-row-icon/);
+});
+
+// Task 13 溢出量测：320 宽＋大字级时，网格的 auto 栏被列的最小宽度撑到比卡宽（列超出分类卡），硬挤又会让百分比压到金额
+test('分类列不溢出（大字级、窄屏、长金额）：列宽锁在卡内；名称区至少 60/17rem、金额留「RM 9,999.99」的宽，放不下时金额换到下一行靠右', () => {
+  assert.match(rule('.stats-group'), /grid-template-columns:\s*minmax\(0, 1fr\);/);
+  const row = rule('.stats-row');
+  assert.match(row, /flex-wrap:\s*wrap;/);
+  assert.match(row, new RegExp(`row-gap:\\s*${rem(4)};`));
+  assert.match(rule('.stats-row-text'), new RegExp(`flex:\\s*1 1 ${rem(60)};`));
+  const amt = rule('.stats-row-amount');
+  assert.match(amt, new RegExp(`min-width:\\s*${rem(96)};`));   // 每列同一个宽：同一个字级下，一般金额的列一起换行或一起不换
+  assert.match(amt, /margin-left:\s*auto;/);
+  assert.match(amt, /text-align:\s*right;/);
+});
+
+test('统计小圆环 token（样品 v3 --sm-*、--aqua-card-shadow）：浅 ink 28% → ink、深 青 → 柠檬；三块都有、两块深色相同；分类条的旧 token 拿掉', () => {
+  assert.deepEqual(
+    ['--ring-s-from', '--ring-s-to', '--ring-s-track', '--ring-s-icon', '--aqua-row', '--aqua-shadow'].map((n) => light[n]),
+    ['rgba(40, 40, 40, 0.28)', '#282828', 'rgba(40, 40, 40, 0.1)', 'rgba(255, 255, 255, 0.72)', 'rgba(255, 255, 255, 0.5)',
+      'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5)']);
+  for (const [name, t] of [['系统深色', mediaDark], ['data-theme 深色', attrDark]]) {
+    assert.deepEqual(
+      ['--ring-s-from', '--ring-s-to', '--ring-s-track', '--ring-s-icon', '--aqua-row', '--aqua-shadow'].map((n) => t[n]),
+      ['#BFE8EC', '#E7FE54', 'rgba(191, 232, 236, 0.16)', 'rgba(255, 255, 255, 0.07)', 'rgba(255, 255, 255, 0.05)',
+        'inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6)'], name);
+  }
+  for (const n of ['--stats-track', '--bar-from', '--bar-to', '--bar-fade']) assert.ok(!css.includes(n), `${n} 拿掉`);
+});
+
+test('统计小圆环 CSS（样品 .sm-ring）：.rg-stats 换上 --ring-s-* 渐变与底圈；中间圆底内缩「线宽＋3px」、半白底、--ink 字形；已删除／未分类 is-muted 灰底＋次要色', () => {
+  const r = rule('.rg-stats');
+  assert.match(r, /--ring-from:\s*var\(--ring-s-from\);/);
+  assert.match(r, /--ring-to:\s*var\(--ring-s-to\);/);
+  assert.match(r, /--ring-track:\s*var\(--ring-s-track\);/);
+  const mid = rule('.rg-stats .rg-mid');
+  for (const d of [/inset:\s*calc\(var\(--rg-w\) \+ 3px\);/, /border-radius:\s*50%;/, /background:\s*var\(--ring-s-icon\);/, /color:\s*var\(--ink\);/]) assert.match(mid, d);
+  const muted = rule('.rg-stats.is-muted .rg-mid');
+  assert.match(muted, /background:\s*var\(--fill\);/);
+  assert.match(muted, /color:\s*var\(--ink-2\);/);
 });

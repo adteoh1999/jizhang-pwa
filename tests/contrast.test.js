@@ -15,8 +15,10 @@ const PAIRS = [
   // 登录页（2d）错误字直接压在晨雾上
   ['--login-error', '--sky-top', 4.5], ['--login-error', '--sky-mid', 4.5],
   ['--login-error', '--sky-low', 4.5], ['--login-error', '--sky-bottom', 4.5],
-  // B 改版（2026-11-27）中性元件：「储存」字（改版 C：浅 #282828、深柠檬）、单色分类图示、统计条尾端色（非文字 ≥3）
-  ['--accent-text', '--drawer', 4.5], ['--icon-ink', '--drawer', 3], ['--bar-to', '--drawer', 3],
+  // B 改版（2026-11-27）中性元件：「储存」字（改版 C：浅 #282828、深柠檬）、单色分类图示（非文字 ≥3）
+  ['--accent-text', '--drawer', 4.5], ['--icon-ink', '--drawer', 3],
+  // 改版 C 统计分类卡（Task 13）：「共 RM x」、空状态那句等次要字压在青色卡上（设计 §4 量过 浅 5.12、深 6.39）
+  ['--ink-2', '--aqua', 4.5],
   // 改版 C 每月面积图（Task 12）：线的最深处与选中圆点 --trend-to 压在卡底（非文字 ≥3）；金额泡泡的字压泡泡底
   ['--trend-to', '--drawer', 3], ['--toast-fg', '--toast-bg', 4.5],
   // T1 墨绿小岛：选中深色字压薄荷胶囊
@@ -29,8 +31,15 @@ const GREY_PILL = [['--ink-2', ['--drawer', '--ink-tint'], 4.5]];
 // 登录页（2d）：输入框（--field）压在整页背景上，框内文字 ink、次要字 ink-2
 // 卡后光晕（--card-glow）压在背景上：上面若有页面字（月份等）也要 ≥4.5
 // T1 墨绿小岛：未选字（10.5px）压在「白抽屉＋半透明墨绿岛」上（岛下最亮的情况），用户 2026-11-27 要求达 4.5
+// 改版 C 统计分类卡（Task 13）：每列是半白小卡（--aqua-row）叠在青色卡上——百分比、小 RM 的次要字 ≥4.5；
+// 小圆环中间圆底（--ring-s-icon）上的分类字形、已删除／未分类的灰底（--fill）上的次要色字形（图形 ≥3）
 const STACKS = GREY_PILL
   .concat([['--tab-off', ['--drawer', '--tab-island'], 4.5]])
+  .concat([
+    ['--ink-2', ['--aqua', '--aqua-row'], 4.5],
+    ['--ink', ['--aqua', '--aqua-row', '--ring-s-icon'], 3],
+    ['--ink-2', ['--aqua', '--aqua-row', '--fill'], 3],
+  ])
   .concat(['--sky-top', '--sky-mid', '--sky-low', '--sky-bottom'].flatMap((sky) => [
     ['--ink', [sky, '--field'], 4.5], ['--ink-2', [sky, '--field'], 4.5],
     ['--ink-2', [sky, '--card-glow'], 4.5],
