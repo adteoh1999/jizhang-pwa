@@ -24,9 +24,9 @@ test('词表：要丢的字眼一字不差', () => {
   ]);
 });
 
-test('词表：付款／转账／退款类字眼一字不差（退款、回扣、回赠不在丢掉清单）', () => {
+test('词表：付款／转账／汇款／退款类字眼一字不差（退款、回扣、回赠不在丢掉清单）', () => {
   assert.deepEqual([...TNG_MONEY_WORDS], [
-    '支付', '付款', '转账', '退款', '回扣', '回赠', 'paid', 'payment', 'transfer', 'refund', 'cashback', 'rebate',
+    '支付', '付款', '转账', '汇款', '退款', '回扣', '回赠', 'paid', 'payment', 'transfer', 'refund', 'cashback', 'rebate',
     'bayar', 'pembayaran', 'pindahan', 'terima', 'bayaran balik',
   ]);
   for (const w of ['退款', '回扣', '回赠']) assert.equal(TNG_DROP_WORDS.includes(w), false, w);
@@ -478,3 +478,225 @@ test('付款失败：失败字眼也要整个词（GAGALI 不算 gagal）→ 仍
 test('付款失败：没有失败字眼的像付款句照旧不丢', () => {
   assert.deepEqual(tngParse('提醒：您已支付了RM10.00给 FAKE POINT。'), unknown(1000, true));
 });
+
+// ================= 汇款（2026-12-02 方案 r2 §3.1）：「RM〈金额〉已成功汇款到〈名字〉」只认往外付 =================
+// 名字一律假的（FAKE PERSON 等）。每一种「退回认不出」都断言 unknown＋moneyish（不是 pay、也不是 drop）。
+
+test('汇款 → 付款：有空格／没空格、结尾「。」「.」或没有', () => {
+  for (const [t, want] of [
+    ['RM 26.00已成功汇款到 FAKE PERSON。', pay(2600, 'FAKE PERSON')],
+    ['RM26.00已成功汇款到FAKE PERSON', pay(2600, 'FAKE PERSON')],
+    ['RM 26.00 已成功汇款到 FAKE PERSON.', pay(2600, 'FAKE PERSON')],
+    ['RM 26已成功汇款到 FAKE PERSON', pay(2600, 'FAKE PERSON')],
+    ['RM 5.5已成功汇款到 甲乙丙。', pay(550, '甲乙丙')],
+  ]) assert.deepEqual(tngParse(t), want, t);
+});
+
+test('汇款 → 付款：全形字（正规化成半形）、不换行空格、千分位 RM 1,200.00', () => {
+  assert.deepEqual(tngParse('ＲＭ２６.００已成功汇款到 ＦＡＫＥ ＰＥＲＳＯＮ。'), pay(2600, 'FAKE PERSON'));
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到　FAKE PERSON。'), pay(2600, 'FAKE PERSON'));
+  assert.deepEqual(tngParse('RM 1,200.00已成功汇款到 FAKE PERSON。'), pay(120000, 'FAKE PERSON'));
+});
+
+test('汇款 → 付款：名字被截断带「…」→ 一律「...」而且保留（不当句号去掉）', () => {
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到 FAKE PERSON NAM…'), pay(2600, 'FAKE PERSON NAM...'));
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到 FAKE PERSON NAM…。'), pay(2600, 'FAKE PERSON NAM...'));
+});
+
+test('汇款 → 付款：「GO+」前面接英文字母不算（MANGO+ FAKE 是店名）；名字里的「.」不算句读', () => {
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到 MANGO+ FAKE。'), pay(2600, 'MANGO+ FAKE'));
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到 FAKE SDN. BHD.'), pay(2600, 'FAKE SDN. BHD'));
+});
+
+// 每一条排除规则都至少有一个「只有它挡得住」的例子（变异检查：拿掉任一条，对应的例子就变成 pay → 红）
+const REMIT_BACK = [
+  // 1. 任何位置有「您／你」
+  ['RM 26.00已成功汇款到您的账户。', '您（开头）'],
+  ['RM 26.00已成功汇款到 FAKE 你好。', '你（中间）'],
+  ['RM 26.00已成功汇款到你的钱包。', '你的钱包'],
+  // 2. 开头是 账／帐／户口／钱包／余额
+  ['RM 26.00已成功汇款到账。', '到账'],
+  ['RM 26.00已成功汇款到账户', '到账户'],
+  ['RM 26.00已成功汇款到帐。', '到帐'],
+  ['RM 26.00已成功汇款到户口。', '到户口'],
+  ['RM 26.00已成功汇款到钱包。', '到钱包'],
+  ['RM 26.00已成功汇款到余额。', '到余额'],
+  // 3. 任何位置有 钱包／来自／收到／eWallet／GO+（eWallet、GO+ 不分大小写）
+  ['RM 26.00已成功汇款到 TNG eWallet。', 'eWallet'],
+  ['RM 26.00已成功汇款到 tng ewallet', 'ewallet 小写'],
+  ['RM 26.00已成功汇款到 FAKEEWALLET', 'eWallet 包含就算'],
+  ['RM 26.00已成功汇款到 GO+。', 'GO+'],
+  ['RM 26.00已成功汇款到 go+', 'go+ 小写'],
+  ['RM 26.00已成功汇款到 TNG GO+ FAKE', 'GO+ 在中间、前面是空格'],
+  ['RM 26.00已成功汇款到 FAKE 钱包。', '钱包（中间）'],
+  ['RM 26.00已成功汇款到 FAKE（来自 FAKE2）', '来自'],
+  ['RM 26.00已成功汇款到 FAKE 收到', '收到'],
+  // 4. 中间还有句读（全形「，」「；」正规化后变半形，半形也算）
+  ['RM 26.00已成功汇款到 FAKE。FAKE2', '中间「。」'],
+  ['RM 26.00已成功汇款到 FAKE，FAKE2', '全形「，」'],
+  ['RM 26.00已成功汇款到 FAKE；FAKE2', '全形「；」'],
+  ['RM 26.00已成功汇款到 FAKE,FAKE2', '半形「,」'],
+  ['RM 26.00已成功汇款到 FAKE;FAKE2', '半形「;」'],
+  // 5. 名字里有 RM＋金额
+  ['RM 26.00已成功汇款到 FAKE RM 5.00', '名字里有 RM 金额'],
+];
+
+test('汇款退回「认不出」：名字有您／你、开头是账户类字、含钱包／来自／收到／eWallet／GO+、中间有句读、有 RM 金额 → unknown＋moneyish', () => {
+  for (const [t, why] of REMIT_BACK) assert.deepEqual(tngParse(t), unknown(2600, true), `${why}：${t}`);
+});
+
+test('汇款退回「认不出」：「到 FAKE。余额 RM 5.00」（中间句读＋余额＋RM 金额）→ unknown＋moneyish', () => {
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到 FAKE。余额 RM 5.00'), unknown(2600, true));
+});
+
+test('汇款对不上整句：前面多字、小写 rm、金额 0、名字空白 → unknown＋moneyish', () => {
+  assert.deepEqual(tngParse('提醒：RM 26.00已成功汇款到 FAKE PERSON。'), unknown(2600, true));
+  assert.deepEqual(tngParse('rm 26.00已成功汇款到 FAKE PERSON。'), unknown(2600, true));
+  assert.deepEqual(tngParse('RM 0.00已成功汇款到 FAKE PERSON。'), unknown(null, true));
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到 。'), unknown(2600, true));
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到'), unknown(2600, true));
+});
+
+test('汇款失败 → 照丢（没有「已成功汇款到」，失败字眼照旧丢掉）', () => {
+  assert.deepEqual(tngParse('汇款失败 RM 26.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('RM 26.00 汇款失败。'), { type: 'drop' });
+});
+
+test('广告照旧丢掉：裸字「汇款」不算像付款（汇款＋RM＋优惠券／promo）', () => {
+  assert.deepEqual(tngParse('汇款享优惠券 RM 5'), { type: 'drop' });
+  assert.deepEqual(tngParse('汇款 promo RM 10'), { type: 'drop' });
+});
+
+test('「已成功汇款」＋RM＋丢掉字眼（对不上整句的写法）→ 像付款、不丢，走 unknown', () => {
+  assert.deepEqual(tngParse('提醒：RM 5.00已成功汇款到 FAKE 积分'), unknown(500, true));
+  assert.deepEqual(tngParse('RM 5.00已成功汇款到 FAKE，获得 FAKE 积分'), unknown(500, true));
+});
+
+test('收钱的写法（「已汇款 … 给您」「您已收到 … 汇款」）→ unknown＋moneyish（不当付款）', () => {
+  assert.deepEqual(tngParse('FAKE 已汇款 RM 26.00 给您。'), unknown(2600, true));
+  assert.deepEqual(tngParse('您已收到 RM 26.00 汇款'), unknown(2600, true));
+});
+
+test('顺序：收到转账照旧最先比（汇款整句在付款三种之后）', () => {
+  assert.deepEqual(tngParse('RM 5已成功汇款到 X已转账 RM 300.00 给您。'),
+    { type: 'transfer_in', amountMinor: 30000, name: 'RM 5已成功汇款到 X' });
+  // 付款三种照旧
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI SDN BHD。'), pay(1640, 'FAKE KOPI SDN BHD'));
+});
+
+// ================= 汇款排除规则改严（2026-12-03 方案 r3：用户 Q2 甲＋）=================
+// 名字（正规化之后）符合任一条 → 不当付款、退回 unknown＋moneyish（之后交 AI 先问或发提醒）。
+// 每一个例子都只有一条规则挡得住（变异检查：拿掉那条规则或放宽边界，对应的例子就变成 pay → 红）。
+const REMIT_BACK_R3 = [
+  // A-1. 任何位置有「账户／帐户／户口／余额」（以前只挡开头）
+  ['RM 26.00已成功汇款到 FAKE 账户', '账户（不在开头）'],
+  ['RM 26.00已成功汇款到 FAKE 帐户', '帐户（不在开头）'],
+  ['RM 26.00已成功汇款到 FAKE 户口', '户口（不在开头）'],
+  ['RM 26.00已成功汇款到 FAKE 余额', '余额（不在开头）'],
+  // A-2. 任何位置有「我／本人／自己」
+  ['RM 26.00已成功汇款到我的 FAKE BANK', '我'],
+  ['RM 26.00已成功汇款到本人 FAKE BANK', '本人'],
+  ['RM 26.00已成功汇款到 FAKE 自己', '自己'],
+  // 6a. 任何位置有「账号／帐号」
+  ['RM 26.00已成功汇款到 FAKE 账号', '账号'],
+  ['RM 26.00已成功汇款到 FAKE 帐号', '帐号'],
+  // 6b. 繁体（NFKC 不会繁转简）：帳戶／帳號／戶口／餘額／錢包，任何位置
+  ['RM 26.00已成功汇款到 FAKE 帳戶', '繁体 帳戶'],
+  ['RM 26.00已成功汇款到 FAKE 帳號', '繁体 帳號'],
+  ['RM 26.00已成功汇款到 FAKE 戶口', '繁体 戶口'],
+  ['RM 26.00已成功汇款到 FAKE 餘額', '繁体 餘額'],
+  ['RM 26.00已成功汇款到 FAKE 錢包', '繁体 錢包'],
+  // A-3. 整个词 TNG（不分大小写；前后不能接英文字母或数字）
+  ['RM 26.00已成功汇款到 TNG', 'TNG'],
+  ['RM 26.00已成功汇款到 TNG eWal…', 'TNG eWal…（截断）'],
+  ['RM 26.00已成功汇款到 Fake tng', 'tng 小写、在结尾'],
+  // A-4. 「GO +」（GO 和 + 中间有空格；GO 前面不能接英文字母）
+  ['RM 26.00已成功汇款到 GO + WALLET', 'GO + WALLET'],
+  ['RM 26.00已成功汇款到 FAKE go + x', 'go + 小写'],
+  // A-5. 「GO Plus」（不分大小写；GO 前面、Plus 后面都不能接英文字母）
+  ['RM 26.00已成功汇款到 GO PLUS', 'GO PLUS'],
+  ['RM 26.00已成功汇款到 FAKE Go Plus。', 'Go Plus 大小写混着'],
+  // A-6. Touch 'n Go：不分大小写；撇号 ' ’ ‘ ` ʼ 或没有；空格可有可无；只认到「Touch 'n」（n 后面不接英文字母，或后面接 Go）
+  ['RM 26.00已成功汇款到 ＴＯＵＣＨ ’Ｎ ＧＯ', '全形 ＴＯＵＣＨ ’Ｎ ＧＯ'],
+  ['RM 26.00已成功汇款到 TOUCH N GO', 'TOUCH N GO（没有撇号）'],
+  ['RM 26.00已成功汇款到 TouchnGo', 'TouchnGo（没有空格、没有撇号）'],
+  ["RM 26.00已成功汇款到 Touch 'n G…", "Touch 'n G…（截断）"],
+  ["RM 26.00已成功汇款到 Touch 'n Go", "撇号 '"],
+  ['RM 26.00已成功汇款到 Touch ’n Go', '撇号 ’'],
+  ['RM 26.00已成功汇款到 Touch ‘n Go', '撇号 ‘'],
+  ['RM 26.00已成功汇款到 Touch `n Go', '撇号 `'],
+  ['RM 26.00已成功汇款到 Touch ʼn Go', '撇号 ʼ（U+02BC）'],
+  ["RM 26.00已成功汇款到 touch' n", "touch' n（撇号后有空格、n 在结尾）"],
+];
+
+for (const [t, why] of REMIT_BACK_R3) {
+  test(`汇款退回「认不出」（r3）：${why} → unknown＋moneyish`, () => {
+    assert.deepEqual(tngParse(t), unknown(2600, true), t);
+  });
+}
+
+// 反例：照旧是付款（不能被 TNG／GO／Touch 'n Go 规则误中）
+const REMIT_STILL_PAY_R3 = [
+  ['ALI BIN ABU', '一般名字'],
+  ['MANGO TREE', 'GO 前面接英文字母'],
+  ['TANGO CAFE', 'TANGO 不是 TNG、GO 前面接英文字母'],
+  ['MANGO + FAKE', '「GO +」的 GO 前面接英文字母'],
+  ['MANGO PLUS', '「GO Plus」的 GO 前面接英文字母'],
+  ['CARGO PLUS', '「GO Plus」的 GO 前面接英文字母'],
+  ['GO PLUSH', '「GO Plus」的 Plus 后面接英文字母'],
+  ['STNG FAKE', 'TNG 前面接英文字母'],
+  ['FAKE 7TNG', 'TNG 前面接数字'],
+  ['TNGA FAKE', 'TNG 后面接英文字母'],
+  ['FAKE TNG2', 'TNG 后面接数字'],
+  ['TOUCHNOTE', "Touch 'n 的 n 后面接英文字母（不是 Go）"],
+  ['FAKE TOUCH SPA', "只有 Touch、没有 'n"],
+];
+
+for (const [name, why] of REMIT_STILL_PAY_R3) {
+  test(`汇款照旧是付款（r3 反例）：${name}（${why}）`, () => {
+    assert.deepEqual(tngParse(`RM 26.00已成功汇款到 ${name}。`), pay(2600, name));
+  });
+}
+
+// ================= 修正第 1 轮（2026-12-03，fable-reviewer M-1／M-2／M-3）=================
+// 每一个例子都只有一条规则挡得住（变异检查：拿掉那一条或放宽边界 → 变成 pay → 红）。
+const REMIT_BACK_F1 = [
+  // M-1. GO Plus：中间的空格可有可无、也接受连字号
+  ['RM 26.00已成功汇款到 GOPLUS', 'GOPLUS（没空格）'],
+  ['RM 26.00已成功汇款到 GO-PLUS', 'GO-PLUS（连字号）'],
+  // M-2. Touch 'n Go：连字号；撇号 ´（U+00B4，NFKC 拆成空格＋U+0301）、′（U+2032）、ʻ（U+02BB）、‛（U+201B）
+  ['RM 26.00已成功汇款到 Touch-n-Go', 'Touch-n-Go（连字号）'],
+  ['RM 26.00已成功汇款到 Touch ´n Go', '撇号 ´（U+00B4）'],
+  ['RM 26.00已成功汇款到 Touch ′n Go', '撇号 ′（U+2032）'],
+  ['RM 26.00已成功汇款到 Touch ʻn Go', '撇号 ʻ（U+02BB）'],
+  ['RM 26.00已成功汇款到 Touch ‛n Go', '撇号 ‛（U+201B）'],
+  // M-3. 任何位置：賬戶／賬號／户头／戶頭；开头：帳／賬（同「账」）
+  ['RM 26.00已成功汇款到 FAKE 賬戶', '賬戶'],
+  ['RM 26.00已成功汇款到 FAKE 賬號', '賬號'],
+  ['RM 26.00已成功汇款到 FAKE 户头', '户头'],
+  ['RM 26.00已成功汇款到 FAKE 戶頭', '戶頭'],
+  ['RM 26.00已成功汇款到帳。', '开头是 帳'],
+  ['RM 26.00已成功汇款到賬。', '开头是 賬'],
+];
+
+for (const [t, why] of REMIT_BACK_F1) {
+  test(`汇款退回「认不出」（修正第 1 轮）：${why} → unknown＋moneyish`, () => {
+    assert.deepEqual(tngParse(t), unknown(2600, true), t);
+  });
+}
+
+// 反例：照旧是付款（GO Plus 前后的英文字母边界照留；「Touch & Go」「Touch and Go」可能是真店名，不加）
+const REMIT_STILL_PAY_F1 = [
+  ['CARGOPLUS', 'GOPLUS 的 GO 前面接英文字母'],
+  ['MANGOPLUS', 'GOPLUS 的 GO 前面接英文字母'],
+  ['GO-PLUSH', 'GO-PLUS 的 Plus 后面接英文字母'],
+  ['TOUCH-NOTE', "Touch-n 的 n 后面接英文字母（不是 Go）"],
+  ['Touch & Go', '可能是真店名，不加'],
+  ['Touch and Go', '可能是真店名，不加'],
+];
+
+for (const [name, why] of REMIT_STILL_PAY_F1) {
+  test(`汇款照旧是付款（修正第 1 轮反例）：${name}（${why}）`, () => {
+    assert.deepEqual(tngParse(`RM 26.00已成功汇款到 ${name}。`), pay(2600, name));
+  });
+}

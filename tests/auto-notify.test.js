@@ -48,6 +48,16 @@ const UNK_NONE = 'CHECKPOINT FAKE 欢迎光临';                 // 没 RM、没
 const UNK_MONEY = 'You paid RM16.40 to FAKE KOPI';          // 有 RM＋付款字眼
 const UNK_RM_ONLY = 'FAKE 商店 欢迎光临 RM5';                 // 有 RM、没付款字眼
 const AD_PAYLIKE = '用 TNG 支付满 RM50 送 FAKE 礼物';            // 像付款的广告（Task 3 交接）→ unknown、moneyish
+const REMIT = 'RM 26.00已成功汇款到 FAKE PERSON。';                // 汇款（2026-12-02）→ 付款
+
+// TNG 付款一律记进这个分类（2026-12-02 方案 r2）。名字用户 2026-12-03 定「TNG 自动」（Q6）；
+// 要换名字 → 只改这里与 index.ts 的 AN_CAT_NAME
+const CAT_ID = 'auto_tng';
+const CAT_NAME = 'TNG 自动';
+const CAT_ICON = 'phone';
+// svc_auto_category 的回传（已经建好、没删）
+const AUTO_CAT = { id: CAT_ID, name: CAT_NAME, kind: 'expense', sort: 6, deleted: false, created: false };
+const AUTO_BOTCAT = { id: CAT_ID, kind: 'expense', name: CAT_NAME, sort: 6 };
 
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const hashOf = (t, atSec) => sha256(`${atSec ?? ''}\n${tngNormalize(t)}`);
@@ -69,6 +79,7 @@ function routes({
   begin = () => jsonRes(200, BEGIN),
   cats = () => jsonRes(200, []),
   kws = () => jsonRes(200, []),
+  cat = () => jsonRes(200, AUTO_CAT),
   record = recorded,
   claim = () => jsonRes(200, { status: 'new' }),
   event = () => jsonRes(200, 1),
@@ -77,7 +88,8 @@ function routes({
   return fakeFetch([
     ['/rpc/svc_auto_begin', begin],
     ['/rpc/svc_bot_categories', cats],
-    ['/rpc/svc_bot_keywords', kws],
+    ['/rpc/svc_bot_keywords', kws],   // 留着：测「付款根本不读关键词」要用
+    ['/rpc/svc_auto_category', cat],
     ['/rpc/svc_auto_record', record],
     ['/rpc/svc_auto_claim', claim],
     ['/rpc/svc_auto_event', event],
@@ -85,6 +97,10 @@ function routes({
   ]);
 }
 const beginWith = (o) => () => jsonRes(200, { ...BEGIN, ...o });
+// 交给背景的工作只带这几项（r3 方案 9：「已记」不再带通知原文 text、关键词 keyword、AI 猜分类的 aiFrom）
+const keysOf = (job) => Object.keys(job).sort();
+const REC_KEYS = ['eventId', 'kind', 'merchant', 'tg', 'tx', 'user'];
+const ASK_KEYS = ['eventId', 'kind', 'pending', 'reason', 'similar', 'tg', 'user', 'who'];
 
 const note = (t, extra = {}) => ({ v: 1, k: AKEY, src: SRC, t, at: AT, ...extra });
 const TEST_BODY = { v: 1, k: AKEY, test: true };
@@ -117,6 +133,7 @@ function assertCleanLogs(logs, what, extra = []) {
 
 // 读原始码的形状测试用
 const SRC_CODE = readFileSync(new URL('../supabase/functions/auto-notify/index.ts', import.meta.url), 'utf8');
+const count1 = (s, needle) => s.split(needle).length - 1;
 
 test('原始码：顶层名字一律 an／An／AN_ 开头（handleAutoNotify 除外），免得打包后和 _shared 撞名', () => {
   const re = /^(?:export\s+)?(?:async\s+)?(?:const|let|var|function|type|interface|class|enum)\s+([A-Za-z_$][\w$]*)/gm;
@@ -129,8 +146,32 @@ test('原始码：顶层名字一律 an／An／AN_ 开头（handleAutoNotify 除
 
 test('原始码：含 _shared 的每一行都是单行 import（打包规则）', () => {
   const lines = SRC_CODE.split('\n').filter((l) => l.includes('_shared'));
-  assert.ok(lines.length >= 6, '至少 import http、auto-util、tng-parse、bot-categories、bot-keywords、bot-extract');
+  assert.ok(lines.length >= 6, '至少 import http、auto-util、tng-parse、bot-categories、bot-extract、ai-extract');
   for (const l of lines) assert.match(l, /^import\s+\{[^}]*\}\s+from\s+'\.\.\/_shared\/[\w.-]+\.ts';$/, l);
+});
+
+test('原始码：TNG 分类常数逐字（id auto_tng、名字、图示 phone）', () => {
+  assert.match(SRC_CODE, /^const AN_CAT_ID = 'auto_tng';/m);
+  assert.equal(count1(SRC_CODE, `\nconst AN_CAT_NAME = '${CAT_NAME}';`), 1);   // CAT_NAME 在档头（§6 Q6 换名字只改那一行）
+  assert.match(SRC_CODE, /^const AN_CAT_ICON = 'phone';/m);
+});
+
+test('原始码：付款不再套关键词——没有 anKeywords、没有 bot-keywords 的 import、没有 botParseKeywords／botApplyKeyword', () => {
+  assert.doesNotMatch(SRC_CODE, /\banKeywords\b/);
+  assert.doesNotMatch(SRC_CODE, /_shared\/bot-keywords\.ts/);
+  assert.doesNotMatch(SRC_CODE, /\bbotParseKeywords\b|\bbotApplyKeyword\b/);
+  assert.doesNotMatch(SRC_CODE, /svc_bot_keywords/);
+  // 对照：同一份原始码里别的 import 照旧找得到（确认读的档没错、doesNotMatch 不是空过）
+  assert.match(SRC_CODE, /^import \{[^}]*botFallbackCategory[^}]*\} from '\.\.\/_shared\/bot-extract\.ts';$/m);
+});
+
+test('原始码：背景不再叫 AI 猜分类（r3 方案 9）——没有 aiFrom、anGuessCategory、svc_auto_set_ai_category（服务器函数先留着）', () => {
+  assert.doesNotMatch(SRC_CODE, /\baiFrom\b/);
+  assert.doesNotMatch(SRC_CODE, /\banGuessCategory\b/);
+  assert.doesNotMatch(SRC_CODE, /svc_auto_set_ai_category/);
+  // 对照：背景照旧会叫 AI 认句子（确认读的档没错、doesNotMatch 不是空过）
+  assert.match(SRC_CODE, /^async function anRecognize\(/m);
+  assert.match(SRC_CODE, /'svc_auto_ai_reserve'/);
 });
 
 test('原始码：常数 大额 100000 仙、t 上限 500 字、body 上限 2048 bytes、去重 172800／30 秒', () => {
@@ -419,7 +460,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertMsg(r, msg);
       assert.deepEqual(bodiesOf(f, 'svc_auto_begin'), [{ p_key_hash: sha256(AKEY), p_test: true, p_src: 'tng' }]);
       assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'test', p_src_raw: null }]);
-      for (const n of ['svc_auto_record', 'svc_auto_claim', 'svc_bot_categories', 'svc_bot_keywords', 'svc_auto_sample']) {
+      for (const n of ['svc_auto_record', 'svc_auto_claim', 'svc_bot_categories', 'svc_bot_keywords', 'svc_auto_sample', 'svc_auto_category']) {
         assert.equal(f.callsTo(n).length, 0, n);
       }
       assert.equal(r.jobs.length, 0);
@@ -470,11 +511,13 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const r1 = await run(note(PAY2), f1);
     assertOk(r1, 'limited');
     assert.equal(rpcCalls(f1).length, 1);
+    assert.equal(f1.callsTo('svc_auto_category').length, 0, '超限不建分类');
     assert.equal(r1.jobs.length, 0);
     const f2 = routes({ begin: beginWith({ limited: true, warn: true }) });
     const r2 = await run(note(PAY2), f2);
     assertOk(r2, 'limited warn');
     assert.equal(rpcCalls(f2).length, 1);
+    assert.equal(f2.callsTo('svc_auto_category').length, 0, '超限不建分类');
     assert.deepEqual(r2.jobs.map((j) => j.job), [{ kind: 'limit_warn', tg: TG }]);
     assert.equal(r2.waits.length, 1);
   });
@@ -486,6 +529,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertOk(r, kind);
       assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: kind, p_src_raw: null }]);
       assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
+      assert.equal(f.callsTo('svc_auto_category').length, 0, `${kind} 不建分类`);
       assert.equal(r.jobs.length, 0);
     }
   });
@@ -497,6 +541,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_src, null);
     assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: null, p_kind: 'unsupported', p_src_raw: 'Wallet' }]);
     assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
+    assert.equal(f.callsTo('svc_auto_category').length, 0, '来源不认得不建分类');
     assert.equal(r.jobs.length, 0);
   });
 
@@ -547,6 +592,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertOk(r, `t 长 ${t.length}`);
       assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'unknown', p_src_raw: null }]);
       assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
+      assert.equal(f.callsTo('svc_auto_category').length, 0, 't 不合格不建分类');
       assert.equal(r.jobs.length, 0);
     }
     const f = routes();
@@ -558,89 +604,204 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
 
   // ======================= 付款 =======================
 
-  test(`${label}：付款三种格式 → svc_auto_record 参数（auto、大额 100000、去重 172800、tng、支出、其他、马来西亚当天）`, async () => {
-    for (const [t, amount, merchant] of [[PAY2, 1640, 'FAKE KOPI SDN BHD'], [PAY3, 5235, 'FAKE MART CITY'], [PAY1, 6042, 'FAKESHOP']]) {
+  test(`${label}：付款四种格式（支付三种＋汇款）→ svc_auto_record 参数（auto、大额 100000、去重 172800、tng、支出、新分类 auto_tng、马来西亚当天）`, async () => {
+    for (const [t, amount, merchant] of [[PAY2, 1640, 'FAKE KOPI SDN BHD'], [PAY3, 5235, 'FAKE MART CITY'], [PAY1, 6042, 'FAKESHOP'],
+      [REMIT, 2600, 'FAKE PERSON']]) {
       const f = routes();
       const r = await run(note(t), f);
       assertOk(r, t);
       assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
         p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(t, AT_SEC), p_window_sec: 172800,
-        p_mode: 'auto', p_kind: 'expense', p_amount_minor: amount, p_category_id: 'other', p_occurred_on: '2026-12-01',
+        p_mode: 'auto', p_kind: 'expense', p_amount_minor: amount, p_category_id: CAT_ID, p_occurred_on: '2026-12-01',
         p_note: merchant, p_big_minor: 100000,
       }]);
       assert.match(bodiesOf(f, 'svc_auto_record')[0].p_hash, /^[0-9a-f]{64}$/);
       assert.deepEqual(bodiesOf(f, 'svc_bot_categories'), [{ p_telegram_id: TG }]);
-      assert.deepEqual(bodiesOf(f, 'svc_bot_keywords'), [{ p_telegram_id: TG }]);
+      assert.equal(f.callsTo('svc_bot_keywords').length, 0, '付款不读关键词');
+      // 先拿新分类（参数逐字），才记账
+      assert.deepEqual(bodiesOf(f, 'svc_auto_category'), [{ p_user: UID, p_id: CAT_ID, p_name: CAT_NAME, p_icon: CAT_ICON }]);
+      const names = rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
+      assert.ok(names.indexOf('svc_auto_category') >= 0 && names.indexOf('svc_auto_category') < names.indexOf('svc_auto_record'), names.join());
       assert.equal(f.callsTo('svc_auto_claim').length, 0);
       assert.equal(f.callsTo('svc_auto_event').length, 0, '已记的 event 由 record 写');
       assert.equal(r.jobs.length, 1);
       const { job } = r.jobs[0];
       assert.deepEqual(job, {
         kind: 'recorded', user: UID, tg: TG, eventId: 41,
-        tx: { id: TXID, kind: 'expense', amount_minor: amount, category_id: 'other', occurred_on: '2026-12-01', note: merchant, deleted: false },
-        merchant, text: tngNormalize(t),
+        tx: { id: TXID, kind: 'expense', amount_minor: amount, category_id: CAT_ID, occurred_on: '2026-12-01', note: merchant, deleted: false },
+        merchant,
       });
       assertCleanLogs(r.logs, t);
     }
   });
 
-  test(`${label}：同意 AI、关键词没对上 → job 带 aiFrom（写账时的后备分类）`, async () => {
+  test(`${label}：同意 AI 也照记 auto_tng（付款不叫 AI）；新分类回 deleted 而且「其他」也删掉 → 第一个支出分类（zz）；「已记」工作只带固定几项（没有原文、关键词）`, async () => {
     const f = routes({ begin: beginWith({ ai_ok: true }) });
     const r = await run(note(PAY2), f);
-    assert.equal(r.jobs[0].job.aiFrom, 'other');
-    assert.equal('keyword' in r.jobs[0].job, false);
-    // 删掉了「其他」→ aiFrom 是第一个支出分类
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
+    assert.deepEqual(keysOf(r.jobs[0].job), REC_KEYS);
+    // 用户删掉了新分类、也删掉了「其他」→ 第一个支出分类
     const f2 = routes({
       begin: beginWith({ ai_ok: true }),
+      cat: () => jsonRes(200, { ...AUTO_CAT, deleted: true }),
       cats: () => jsonRes(200, [{ id: 'other', deleted: true }, { id: 'zz', kind: 'expense', name: '杂项', sort: -1 }]),
     });
     const r2 = await run(note(PAY2), f2);
-    assert.equal(r2.jobs[0].job.aiFrom, 'zz');
+    assert.deepEqual(keysOf(r2.jobs[0].job), REC_KEYS);
     assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_category_id, 'zz');
   });
 
-  test(`${label}：关键词对上商家 → 用关键词分类、job 带 keyword、没有 aiFrom（就算同意 AI）`, async () => {
+  test(`${label}：有关键词对上商家也不套用（TNG 付款一律新分类）：分类 auto_tng、job 只带固定几项、没读关键词`, async () => {
     const f = routes({
       begin: beginWith({ ai_ok: true }),
       kws: () => jsonRes(200, [{ keyword: 'kopi', category_id: 'food' }, { keyword: 'mart', category_id: 'shopping' }]),
     });
     const r = await run(note(PAY2), f);
     assertOk(r, '关键词');
-    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'food');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
     const { job } = r.jobs[0];
-    assert.equal(job.keyword, 'kopi');
-    assert.equal('aiFrom' in job, false);
-    assert.equal(job.tx.category_id, 'food');
+    assert.deepEqual(keysOf(job), REC_KEYS);
+    assert.equal(job.tx.category_id, CAT_ID);
+    assert.equal(f.callsTo('svc_bot_keywords').length, 0);
   });
 
-  test(`${label}：关键词只比商家（不比通知的固定字句：「支付」「RM16.40」不会对上）`, async () => {
+  test(`${label}：不读关键词（svc_bot_keywords 0 次）、分类 auto_tng（关键词写成通知的固定字句也一样）`, async () => {
     const f = routes({
       kws: () => jsonRes(200, [{ keyword: '支付', category_id: 'food' }, { keyword: '16.40', category_id: 'fun' }, { keyword: '您已', category_id: 'bills' }]),
     });
     const r = await run(note(PAY2), f);
-    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
     assert.equal('keyword' in r.jobs[0].job, false);
+    assert.equal(f.callsTo('svc_bot_keywords').length, 0);
   });
 
-  test(`${label}：关键词指到收入分类或已删除的分类 → 不套用，照后备分类`, async () => {
+  test(`${label}：关键词指到收入分类或已删除的分类也一样 → 一律 auto_tng`, async () => {
     const f = routes({
       cats: () => jsonRes(200, [{ id: 'gone_cat', deleted: true }]),
       kws: () => jsonRes(200, [{ keyword: 'kopi', category_id: 'salary' }, { keyword: 'fake', category_id: 'gone_cat' }]),
     });
     const r = await run(note(PAY2), f);
-    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
     assert.equal('keyword' in r.jobs[0].job, false);
   });
 
-  test(`${label}：分类里没有「其他」→ 用第一个支出分类（Review Focus 4）`, async () => {
+  test(`${label}：新分类回 deleted、分类里也没有「其他」→ 用第一个支出分类（Review Focus 4）`, async () => {
+    const gone = () => jsonRes(200, { ...AUTO_CAT, deleted: true });
     const f = routes({
+      cat: gone,
       cats: () => jsonRes(200, [{ id: 'other', deleted: true }, { id: 'zz', kind: 'expense', name: '杂项', sort: -1 }]),
     });
     await run(note(PAY2), f);
     assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'zz');
-    const f2 = routes({ cats: () => jsonRes(200, [{ id: 'other', deleted: true }]) });
+    const f2 = routes({ cat: gone, cats: () => jsonRes(200, [{ id: 'other', deleted: true }]) });
     await run(note(PAY2), f2);
     assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_category_id, 'food');
+  });
+
+  // ---------- 新分类（svc_auto_category）回什么 → 记哪个分类 ----------
+
+  test(`${label}：新分类回 deleted（用户删了）→ 记「其他」、不记日志；ctx.cats 没有 auto_tng`, async () => {
+    const f = routes({ cat: () => jsonRes(200, { ...AUTO_CAT, deleted: true }) });
+    const r = await run(note(PAY2), f);
+    assertOk(r, 'deleted');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+    assert.equal(r.jobs[0].job.tx.category_id, 'other');
+    assert.equal(r.jobs[0].ctx.cats.some((c) => c.id === CAT_ID), false);
+    assert.deepEqual(r.logs, []);
+  });
+
+  test(`${label}：新分类回传不能用（收支不是支出、不是物件、id 不对、名字空的／太长、sort 不是整数、deleted 不是 false）→ 记「其他」、日志只记「auto_category: 回传格式不对」`, async () => {
+    const bad = [
+      ['收入', { ...AUTO_CAT, kind: 'income' }],
+      ['kind 没带', { ...AUTO_CAT, kind: undefined }],
+      ['null', null],
+      ['字串', 'auto_tng'],
+      ['阵列', [AUTO_CAT]],
+      ['id 不对', { ...AUTO_CAT, id: 'other' }],
+      ['名字空的', { ...AUTO_CAT, name: '' }],
+      ['名字只有空白', { ...AUTO_CAT, name: '   ' }],
+      ['名字不是字串', { ...AUTO_CAT, name: 5 }],
+      ['名字 31 字', { ...AUTO_CAT, name: '甲'.repeat(31) }],
+      ['sort 小数', { ...AUTO_CAT, sort: 1.5 }],
+      ['sort 字串', { ...AUTO_CAT, sort: '6' }],
+      ['deleted 没带', { ...AUTO_CAT, deleted: undefined }],
+    ];
+    for (const [what, body] of bad) {
+      const f = routes({ cat: () => jsonRes(200, body) });
+      const r = await run(note(PAY2), f);
+      assertOk(r, what);
+      assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other', what);
+      assert.equal(r.jobs[0].ctx.cats.some((c) => c.id === CAT_ID), false, what);
+      assert.deepEqual(r.logs, ['[auto-notify] auto_category: rpc svc_auto_category 失败：回传格式不对'], what);
+    }
+    // 对照：名字刚好 30 字、sort 很大 → 照样能用
+    const f = routes({ cat: () => jsonRes(200, { ...AUTO_CAT, name: '乙'.repeat(30), sort: 1000000 }) });
+    const r = await run(note(PAY2), f);
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
+    assert.deepEqual(r.logs, []);
+  });
+
+  test(`${label}：新分类出错（HTTP 500、55P03、连线错、逾时、空内容）→ 记「其他」、照样交背景、不写 'error' event；日志只记步骤与 rpc 固定文字`, async () => {
+    const timeout = () => { const e = new Error('FAKE 逾时'); e.name = 'TimeoutError'; throw e; };
+    for (const cat of [() => jsonRes(500, {}), () => jsonRes(500, { code: '55P03' }), () => { throw new TypeError('FAKE KOPI net'); },
+      timeout, () => new Response('', { status: 200 })]) {
+      const f = routes({ cat });
+      const r = await run(note(PAY2), f);
+      assertOk(r, '新分类出错');
+      assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+      assert.equal(r.jobs.length, 1);
+      assert.equal(r.jobs[0].job.tx.category_id, 'other');
+      assert.equal(f.callsTo('svc_auto_event').length, 0);
+      assert.equal(r.logs.length, 1, r.logs.join('\n'));
+      assert.match(r.logs[0], /^\[auto-notify\] auto_category: rpc svc_auto_category 失败：/);
+      assertCleanLogs(r.logs, '新分类出错');
+    }
+  });
+
+  test(`${label}：读到的分类已经有 auto_tng（用户改过名）→ 记 auto_tng；ctx.cats 只有一个 auto_tng（不重复）`, async () => {
+    const f = routes({
+      cat: () => jsonRes(200, { ...AUTO_CAT, name: '假改过的名字', sort: 12 }),
+      cats: () => jsonRes(200, [{ id: CAT_ID, kind: 'expense', name: '假改过的名字', sort: 12 }]),
+    });
+    const r = await run(note(PAY2), f);
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
+    const mine = r.jobs[0].ctx.cats.filter((c) => c.id === CAT_ID);
+    assert.deepEqual(mine, [{ id: CAT_ID, kind: 'expense', name: '假改过的名字', sort: 12 }]);
+  });
+
+  test(`${label}：新分类与读分类同时叫（不是一个回来了才叫另一个：最坏等 4 秒、不是 6 秒）`, async () => {
+    // 两边都慢 20 毫秒；后叫的那一个被叫时，先叫的那一个还没回来 → 同时叫（谁先谁后都可以）
+    let autoPending = false;
+    let catsPending = false;
+    let overlap = false;
+    const f = routes({
+      cat: async () => {
+        if (catsPending) overlap = true;
+        autoPending = true;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        autoPending = false;
+        return jsonRes(200, AUTO_CAT);
+      },
+      cats: async () => {
+        if (autoPending) overlap = true;
+        catsPending = true;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        catsPending = false;
+        return jsonRes(200, []);
+      },
+    });
+    const r = await run(note(PAY2), f);
+    assertOk(r, '同时叫');
+    assert.equal(overlap, true, '新分类与读分类要同时叫，不能一个回来了才叫另一个');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
+  });
+
+  test(`${label}：第一次建（读分类时还没有 auto_tng）→ 新分类补进 ctx.cats（名字、sort 用新函数回传的），讯息才写得出名字`, async () => {
+    const f = routes({ cat: () => jsonRes(200, { ...AUTO_CAT, sort: 9, created: true }) });
+    const r = await run(note(PAY2), f);
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
+    assert.deepEqual(r.jobs[0].ctx.cats.filter((c) => c.id === CAT_ID), [{ ...AUTO_BOTCAT, sort: 9 }]);
+    assert.ok(r.jobs[0].ctx.cats.some((c) => c.id === 'other'), '内建分类照旧在');
   });
 
   test(`${label}：at 不带秒、看不懂、太旧、没带 → p_window_sec 30、hash 不含时间、日期用现在`, async () => {
@@ -728,7 +889,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, 'big');
     assert.deepEqual(r.jobs.map((j) => j.job), [{
       kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'big',
-      pending: { id: PID, kind: 'expense', amount_minor: 120000, category_id: 'other', occurred_on: '2026-12-01', note: 'FAKE PHONE SHOP' },
+      pending: { id: PID, kind: 'expense', amount_minor: 120000, category_id: CAT_ID, occurred_on: '2026-12-01', note: 'FAKE PHONE SHOP' },
       similar: null, who: 'FAKE PHONE SHOP',
     }]);
     const f2 = routes({ record: asked('similar', OLD_TX), begin: beginWith({ ai_ok: true }) });
@@ -737,7 +898,37 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(j2.reason, 'similar');
     assert.deepEqual(j2.similar, OLD_TX);
     assert.equal(j2.who, 'FAKE KOPI SDN BHD');
-    assert.equal('aiFrom' in j2, false, '先问的不叫 AI');
+    assert.deepEqual(keysOf(j2), ASK_KEYS, '先问的工作只带固定几项（同意 AI 也一样）');
+  });
+
+  // r3 G ③（上一轮审核 Minor ③）：汇款跟支付一样会先问——大额、同金额；分类照样是 TNG 专用分类
+  test(`${label}：汇款 RM 1,200 → asked big（record 参数与 pending 分类 auto_tng、who＝名字）；汇款同金额 → asked similar（带旧账）`, async () => {
+    const t = 'RM 1,200.00已成功汇款到 FAKE PERSON。';
+    const f = routes({ record: asked('big') });
+    const r = await run(note(t), f);
+    assertOk(r, 'big');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+      p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(t, AT_SEC), p_window_sec: 172800,
+      p_mode: 'auto', p_kind: 'expense', p_amount_minor: 120000, p_category_id: CAT_ID, p_occurred_on: '2026-12-01',
+      p_note: 'FAKE PERSON', p_big_minor: 100000,
+    }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_category'), [{ p_user: UID, p_id: CAT_ID, p_name: CAT_NAME, p_icon: CAT_ICON }]);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{
+      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'big',
+      pending: { id: PID, kind: 'expense', amount_minor: 120000, category_id: CAT_ID, occurred_on: '2026-12-01', note: 'FAKE PERSON' },
+      similar: null, who: 'FAKE PERSON',
+    }]);
+    const old = { ...OLD_TX, amount_minor: 2600 };
+    const f2 = routes({ record: asked('similar', old), begin: beginWith({ ai_ok: true }) });
+    const r2 = await run(note(REMIT), f2);
+    assertOk(r2, 'similar');
+    assert.deepEqual(bodiesOf(f2, 'svc_auto_record').map((b) => [b.p_mode, b.p_amount_minor, b.p_category_id]), [['auto', 2600, CAT_ID]]);
+    assert.deepEqual(r2.jobs.map((j) => j.job), [{
+      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'similar',
+      pending: { id: PID, kind: 'expense', amount_minor: 2600, category_id: CAT_ID, occurred_on: '2026-12-01', note: 'FAKE PERSON' },
+      similar: old, who: 'FAKE PERSON',
+    }]);
+    assert.equal(f2.callsTo('svc_auto_claim').length, 0, '汇款是认得出的付款：不走认不出那条（同意 AI 也一样）');
   });
 
   test(`${label}：商家过 tngSafeNote（备注、job 的 merchant／who 都是）`, async () => {
@@ -791,50 +982,76 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(await run(note(PAY2), f), 'event 也失败');
   });
 
-  test(`${label}：分类或关键词回 null（没连接）→ event 'no_tg'、不记`, async () => {
-    for (const o of [{ cats: () => jsonRes(200, null) }, { kws: () => jsonRes(200, null) }]) {
-      const f = routes(o);
-      const r = await run(note(PAY2), f);
-      assertOk(r, 'null');
-      assert.deepEqual(eventKinds(f), ['no_tg']);
-      assert.equal(f.callsTo('svc_auto_record').length, 0);
-      assert.equal(r.jobs.length, 0);
-    }
+  test(`${label}：分类回 null（没连接）→ event 'no_tg'、不记；关键词回 null 也照记（付款根本不读关键词）`, async () => {
+    const f = routes({ cats: () => jsonRes(200, null) });
+    const r = await run(note(PAY2), f);
+    assertOk(r, 'null');
+    assert.deepEqual(eventKinds(f), ['no_tg']);
+    assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assert.equal(f.callsTo('svc_auto_category').length, 1, '新分类与读分类同时叫（可能留下空分类，无害）');
+    assert.equal(r.jobs.length, 0);
+    const f2 = routes({ kws: () => jsonRes(200, null) });
+    const r2 = await run(note(PAY2), f2);
+    assertOk(r2, '关键词 null');
+    assert.deepEqual(eventKinds(f2), []);
+    assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_category_id, CAT_ID);
+    assert.equal(f2.callsTo('svc_bot_keywords').length, 0);
+    assert.equal(r2.jobs.length, 1);
   });
 
-  test(`${label}：读不到分类（U-2）→ 照记、分类用 'other'、不套关键词、不叫 AI；日志记 categories`, async () => {
+  test(`${label}：读不到分类、新分类拿到了 → 照记 auto_tng、ctx.cats 有它（名字、sort 来自新函数回传）、不叫 AI；日志记 categories`, async () => {
     const f = routes({
       begin: beginWith({ ai_ok: true }),
       cats: () => jsonRes(500, { code: 'XX000' }),
+      cat: () => jsonRes(200, { ...AUTO_CAT, name: '假改过的名字', sort: 12 }),
       kws: () => jsonRes(200, [{ keyword: 'kopi', category_id: 'food' }]),
     });
     const r = await run(note(PAY2), f);
     assertOk(r, '读不到分类');
-    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
     const { job, ctx } = r.jobs[0];
     assert.equal(job.kind, 'recorded');
-    assert.equal('aiFrom' in job, false);
-    assert.equal('keyword' in job, false);
-    assert.deepEqual(ctx.cats, []);
+    assert.deepEqual(keysOf(job), REC_KEYS);
+    assert.deepEqual(ctx.cats, [{ id: CAT_ID, kind: 'expense', name: '假改过的名字', sort: 12 }]);
     assert.ok(r.logs.some((l) => l.includes('categories')), r.logs.join('\n'));
     assert.ok(!r.logs.some((l) => l.includes('keywords')));
     assertCleanLogs(r.logs, '读不到分类');
   });
 
-  test(`${label}：读不到关键词（U-2）→ 照记、分类用后备、不套关键词、不叫 AI；日志记 keywords`, async () => {
+  test(`${label}：读不到分类＋新分类也失败（U-2）→ 照记、分类用 'other'、ctx.cats 是空的（背景讯息照内建写「其他」）；日志记 categories 与 auto_category`, async () => {
+    const f = routes({
+      begin: beginWith({ ai_ok: true }),
+      cats: () => jsonRes(500, { code: 'XX000' }),
+      cat: () => jsonRes(500, { code: 'XX000' }),
+    });
+    const r = await run(note(PAY2), f);
+    assertOk(r, '两个都失败');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'other');
+    const { job, ctx } = r.jobs[0];
+    assert.equal(job.kind, 'recorded');
+    assert.equal(job.tx.category_id, 'other');
+    assert.deepEqual(keysOf(job), REC_KEYS);
+    assert.deepEqual(ctx.cats, []);
+    assert.ok(r.logs.some((l) => l.includes('categories')), r.logs.join('\n'));
+    assert.ok(r.logs.some((l) => l.includes('auto_category')), r.logs.join('\n'));
+    assertCleanLogs(r.logs, '两个都失败');
+  });
+
+  test(`${label}：关键词坏掉也不影响（付款不读关键词）→ 照记 auto_tng；日志没有 keywords`, async () => {
     const f = routes({
       begin: beginWith({ ai_ok: true }),
       cats: () => jsonRes(200, [{ id: 'other', deleted: true }, { id: 'zz', kind: 'expense', name: '杂项', sort: -1 }]),
       kws: () => { throw new TypeError('FAKE net'); },
     });
     const r = await run(note(PAY2), f);
-    assertOk(r, '读不到关键词');
-    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, 'zz');
+    assertOk(r, '关键词坏掉');
+    assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_category_id, CAT_ID);
     const { job, ctx } = r.jobs[0];
-    assert.equal('aiFrom' in job, false);
+    assert.deepEqual(keysOf(job), REC_KEYS);
     assert.ok(ctx.cats.some((c) => c.id === 'zz'));
-    assert.ok(r.logs.some((l) => l.includes('keywords')), r.logs.join('\n'));
-    assert.ok(!r.logs.some((l) => l.includes('categories')));
+    assert.ok(ctx.cats.some((c) => c.id === CAT_ID));
+    assert.equal(f.callsTo('svc_bot_keywords').length, 0);
+    assert.deepEqual(r.logs, []);
   });
 
   test(`${label}：试用期样本 → record 之后存（原文、at、'pay'、src 原字串）；没 keep_samples 不存；存失败照样交背景`, async () => {
@@ -896,6 +1113,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       similar: null, who: 'AH FAKE',
     }]);
     assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'transfer_in');
+    assert.equal(f.callsTo('svc_auto_category').length, 0, '收到转账不建 TNG 付款分类');
     assertCleanLogs(r.logs, '转账');
   });
 
@@ -915,6 +1133,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(r.jobs[0].job.reason, 'income');
   });
 
+  test(`${label}：转账 record 回 recorded（防御用，'ask' 不该直接记）→ 照「已记」交背景；工作只带固定几项（没有通知原文）`, async () => {
+    const f = routes();
+    const r = await run(note(XFER), f);
+    assertOk(r, '转账防御');
+    assert.equal(r.jobs.length, 1);
+    const { job } = r.jobs[0];
+    assert.equal(job.kind, 'recorded');
+    assert.equal(job.merchant, 'AH FAKE');
+    assert.equal(job.tx.category_id, 'other_income');
+    assert.deepEqual(keysOf(job), REC_KEYS);
+  });
+
   // ======================= 验证码、要丢的、认不出 =======================
 
   test(`${label}：像验证码的 → event 'otp'、不存样本、不 claim、不记、不交背景`, async () => {
@@ -923,6 +1153,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, 'otp');
     assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'otp', p_src_raw: null }]);
     assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
+    assert.equal(f.callsTo('svc_auto_category').length, 0, '验证码不建分类');
     assert.equal(r.jobs.length, 0);
     assertCleanLogs(r.logs, 'otp', ['123456']);
   });
@@ -935,6 +1166,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'drop');
     assert.equal(f.callsTo('svc_auto_claim').length, 0);
     assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assert.equal(f.callsTo('svc_auto_category').length, 0, '丢掉的不建分类');
     assert.equal(r.jobs.length, 0);
   });
 
@@ -946,6 +1178,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'unknown', p_src_raw: null }]);
     assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'unknown');
     assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assert.equal(f.callsTo('svc_auto_category').length, 0, '认不出不建分类');
     assert.equal(r.jobs.length, 0);
     // 没 at → window 30
     const f2 = routes();
@@ -965,9 +1198,42 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(f.callsTo('svc_auto_claim').length, 1);
     assert.equal(f.callsTo('svc_auto_record').length, 0, '背景认出才 record');
     assert.equal(f.callsTo('svc_auto_event').length, 0);
+    assert.equal(f.callsTo('svc_auto_category').length, 0, '认不出不建分类');
     const names = rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
     assert.ok(names.indexOf('svc_auto_claim') < names.indexOf('svc_bot_categories'), names.join());
     assertCleanLogs(r.logs, 'ai_unknown');
+  });
+
+  test(`${label}：认不出交 AI → 交给背景的分类清单是完整的（含 auto_tng、自建、内建）：AI 只看得到两个通用分类（背景隐私测试），这份只给背景挑后备分类、写讯息；同步段不建分类`, async () => {
+    const f = routes({
+      begin: beginWith({ ai_ok: true }),
+      cats: () => jsonRes(200, [
+        { id: CAT_ID, kind: 'expense', name: CAT_NAME, sort: 6, deleted: false },
+        { id: 'zz', kind: 'expense', name: '杂项', sort: 9 },
+        { id: 'side2', kind: 'income', name: '假收入', sort: 20 },
+      ]),
+    });
+    const r = await run(note(UNK_MONEY), f);
+    assert.equal(r.jobs[0].job.kind, 'ai_unknown');
+    const ids = r.jobs[0].ctx.cats.map((c) => c.id);
+    for (const id of [CAT_ID, 'zz', 'side2', 'other', 'food', 'other_income']) assert.ok(ids.includes(id), id);
+    assert.equal(f.callsTo('svc_auto_category').length, 0, '认不出在同步段不建分类（AI 判成付款后才在背景建）');
+  });
+
+  test(`${label}：汇款句退回认不出（到账、到 eWallet…）→ 不直接记、不建分类；同意 AI 交 ai_unknown（一律先问），没同意交 notice`, async () => {
+    for (const t of ['RM 26.00已成功汇款到账。', 'RM 26.00已成功汇款到 TNG eWallet。', 'RM 26.00已成功汇款到您的账户。']) {
+      const f = routes({ begin: beginWith({ ai_ok: true }) });
+      const r = await run(note(t), f);
+      assertOk(r, t);
+      assert.deepEqual(r.jobs.map((j) => j.job.kind), ['ai_unknown'], t);
+      assert.equal(r.jobs[0].job.rmMinor, 2600, t);
+      assert.equal(f.callsTo('svc_auto_record').length, 0, t);
+      assert.equal(f.callsTo('svc_auto_category').length, 0, t);
+      const f2 = routes();
+      const r2 = await run(note(t), f2);
+      assert.deepEqual(r2.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: 2600 }], t);
+      assert.equal(f2.callsTo('svc_auto_record').length, 0, t);
+    }
   });
 
   test(`${label}：认不出、有 RM 但没同意 AI 或没付款字眼 → job notice；不写 event（背景写 notice）`, async () => {
@@ -1024,6 +1290,21 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(f.callsTo('svc_bot_categories').length, 1);
   });
 
+  // r3 G ④（上一轮审核 Minor ④）：认不出、claim 回 dup → 不建 TNG 专用分类（同意 AI、没同意都一样）
+  test(`${label}：认不出 claim 回 dup → svc_auto_category 0 次、不记、不读分类、没有 job`, async () => {
+    for (const o of [{ ai_ok: true }, {}]) {
+      const f = routes({ begin: beginWith(o), claim: () => jsonRes(200, { status: 'dup' }) });
+      const r = await run(note(UNK_MONEY), f);
+      const what = JSON.stringify(o);
+      assertOk(r, what);
+      assert.equal(f.callsTo('svc_auto_claim').length, 1, what);
+      assert.equal(f.callsTo('svc_auto_category').length, 0, what);
+      assert.equal(f.callsTo('svc_auto_record').length, 0, what);
+      assert.equal(f.callsTo('svc_bot_categories').length, 0, what);
+      assert.equal(r.jobs.length, 0, what);
+    }
+  });
+
   test(`${label}：认不出 claim 回 gone → 照 why 写 event；claim 出错 → event 'error'；都不交背景`, async () => {
     for (const [claim, kinds] of [
       [() => jsonRes(200, { status: 'gone', why: 'no_tg' }), ['no_tg']],
@@ -1060,6 +1341,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [note(PAY2), { record: () => jsonRes(500, { code: '55P03' }) }],
       [note(PAY2), { cats: () => jsonRes(500, {}) }],
       [note(PAY2), { kws: () => jsonRes(200, null) }],
+      [note(PAY2), { cat: () => jsonRes(500, {}) }],
+      [note(PAY2), { cat: () => jsonRes(200, { ...AUTO_CAT, kind: 'income' }) }],
+      [note(REMIT), {}],
       [note(XFER), { record: asked('big') }],
       [note(OTP), {}],
       [note(DROP), { begin: beginWith({ keep_samples: true }) }],
@@ -1083,7 +1367,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(r.body, OK);
       allLogs.push(...r.logs);
     }
-    assertCleanLogs(allLogs, '全部通知路径', [PAY2, XFER, 'KOPI', 'AH ', '123456', 'Wallet', AT]);
+    assertCleanLogs(allLogs, '全部通知路径', [PAY2, XFER, REMIT, 'KOPI', 'AH ', 'PERSON', '汇款', '123456', 'Wallet', AT, CAT_NAME]);
   });
 
   test(`${label}：意外错误（最外层）→ 通知 200 {ok:true}、测试 503 固定句子；日志不带原文`, async () => {
@@ -1164,6 +1448,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(ctx.tg, TG);
     assert.equal(ctx.src, 'tng');
     assert.ok(Array.isArray(ctx.cats) && ctx.cats.some((c) => c.id === 'other' && c.kind === 'expense'));
+    assert.deepEqual(ctx.cats.filter((c) => c.id === CAT_ID), [AUTO_BOTCAT], '付款的 ctx.cats 有新分类（讯息写得出名字）');
     // limit_warn、notice 也有 ctx（cats 空）
     const r2 = await run(note(PAY2), routes({ begin: beginWith({ limited: true, warn: true }) }));
     assert.equal(r2.jobs[0].ctx.tg, TG);
@@ -1201,9 +1486,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.ok(Number.isInteger(s) && Math.abs(s - Date.now() / 1000) < 5, String(s));
   });
 
-  test(`${label}：rpc 逾时：svc_auto_* 4000、分类／关键词 2000、样本 2000；record／claim 出错后的 'error' event 1500`, async () => {
+  test(`${label}：rpc 逾时：svc_auto_*（含新分类 svc_auto_category）4000、分类 2000、样本 2000；record／claim 出错后的 'error' event 1500`, async () => {
     const want = {
-      svc_auto_begin: 4000, svc_bot_categories: 2000, svc_bot_keywords: 2000,
+      svc_auto_begin: 4000, svc_bot_categories: 2000, svc_auto_category: 4000,
       svc_auto_record: 4000, svc_auto_claim: 4000, svc_auto_event: 4000, svc_auto_sample: 2000,
     };
     const fail = () => jsonRes(500, { code: '55P03' });
@@ -1219,12 +1504,16 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [note(XFER), { record: fail }, ['error']],
       [note(UNK_MONEY), { claim: fail, begin: beginWith({ ai_ok: true }) }, ['error']],
       [note(PAY2), { record: () => { throw new TypeError('net'); } }, ['error']],
+      // 新分类出错（例如锁超时）→ 照记「其他」，不写 'error' event
+      [note(PAY2), { cat: fail }, []],
     ];
+    let sawAutoCat = 0;
     for (const [body, o, errKinds] of cases) {
       const f = routes(o);
       const seen = await withTimeouts(() => run(body, f));
       assert.ok(f.calls.length >= 2, '至少 begin＋一个');
       assert.equal(seen.length, f.calls.length);
+      sawAutoCat += f.callsTo('svc_auto_category').length;
       const kinds = [];
       f.calls.forEach((c, i) => {
         const name = c.url.split('/rpc/')[1];
@@ -1234,5 +1523,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       });
       assert.deepEqual(kinds, errKinds);
     }
+    // 付款的 4 个情况（PAY2 ×4，含新分类出错那个）都真的叫到新分类：want 里的 4000 不是空摆着
+    assert.equal(sawAutoCat, 4);
   });
 }
