@@ -117,7 +117,7 @@ const AN_NOTICE_MAX = 3;         // 「认不出」提醒每人 24 小时最多�
 const AN_TAIL = ' · TNG 自动';
 const AN_NAME_SHOW = 30;         // 问句里的商家／名字最多显示几个字（同 bot 显示备注）
 // AI 只看得到这两个通用分类（用户 2026-12-03：不再把用户的分类名称送 AI，对应 App 新的同意文字）。
-// 送 AI 的分类清单（anAskAi）、检查 AI 结果（botCheckExtraction）、找 AI 选的分类（anRecognize）三处都只用它；
+// 送 AI 的分类清单（anAskAi）、检查 AI 结果（botCheckExtraction）两处都只用它；AI 回的 category_id 不看（anRecognize）。
 // 记哪个分类由 anBgUnknown 决定（支出 → TNG 专用分类、收入 → 后备收入分类）
 const AN_AI_CATS: { id: string; name: string; kind: 'expense' | 'income' }[] = [
   { id: 'other', name: '其他', kind: 'expense' },
@@ -747,7 +747,10 @@ async function anRefund(ctx: AnCtx, useId: unknown, botUseId: unknown): Promise<
 
 // AI 认出（认不出的通知）：botCheckExtraction（只给两个通用分类 AN_AI_CATS）合格之外再加——金额要是原文里的「RM＋数字」；
 // 收支一律用 AI 说的 kind（不能用 botCheckExtraction 的 draft 收支：AI 选到清单里的分类时会被那个分类的收支盖掉）；
-// AI 选的通用分类找不到（空字串、乱填）→ 照收，找得到但收支跟 kind 相反 → 不合格；
+// AI 回的 category_id 完全不看：找到、找不到、找得到但收支相反都照收（主控 2026-12-03 裁定「乙」，取代方案第 4 条「丙」；
+// 不是用户定的）。理由：AI 固定说明叫它「都不合适就选『其他』类的 id」，清单只剩两项、支出那项刚好叫「其他」，
+// 退款／回赠很可能回 income＋other；分类已经不由 AI 决定，这条路一律先问、问句写明「付款／收到钱」。
+// 代价：付款被 AI 误判成收入时会问「要记成收入吗」，用户按［不用］就没记（以前同情况是发提醒，一样没记）。
 // 备注＝AI 的商家而且是原文的一段（否则空的）再过 tngSafeNote。分类、日期不在这里定（见 anBgUnknown、job.occurredOn）。不合格 → null
 async function anRecognize(ctx: AnCtx, text: string): Promise<{ kind: 'expense' | 'income'; amountMinor: number; note: string } | null> {
   const ai = await anAskAi(ctx, text);
@@ -758,8 +761,6 @@ async function anRecognize(ctx: AnCtx, text: string): Promise<{ kind: 'expense' 
   if (!tngRmAmounts(text).includes(amountMinor)) return null;
   const o = ai.data as Record<string, unknown>;   // botCheckExtraction 合格 → 一定是物件、kind 一定是 'expense'／'income'
   const kind = o.kind as 'expense' | 'income';
-  const cat = AN_AI_CATS.find((c) => c.id === o.category_id);
-  if (cat && cat.kind !== kind) return null;
   const m = check.merchant;
   const note = tngSafeNote(m !== '' && tngNormalize(text).includes(m) ? m : '');
   return { kind, amountMinor, note };

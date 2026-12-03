@@ -137,18 +137,21 @@ test('原始码：AN_AI_USER_MAX、AN_AI_SITE_MAX 跟 telegram-bot 的 TB_AI_USE
   assert.equal(num(AN_SRC_CODE, 'AN_AI_SITE_MAX'), 200);
 });
 
-test('原始码：AI 那条路只用两个通用分类 AN_AI_CATS（送 AI、botCheckExtraction、找 AI 选的分类三处），不碰 ctx.cats（r3 必须改 1）', () => {
+test('原始码：AI 那条路只用两个通用分类 AN_AI_CATS（送 AI、botCheckExtraction 两处），不碰 ctx.cats、不看 AI 回的 category_id（r3 必须改 1；修正第 1 轮 I-1「乙」）', () => {
   const ask = fnBody('anAskAi');
   const rec = fnBody('anRecognize');
   assert.match(ask, /aiBuildRequest\(\{ today: ctx\.today, cats: AN_AI_CATS, text \}\)/);
   assert.match(rec, /botCheckExtraction\(ai\.data, \{[^}]*cats: AN_AI_CATS \}\)/);
-  assert.match(rec, /AN_AI_CATS\.find\(/);
   assert.doesNotMatch(ask, /ctx\.cats/);
   assert.doesNotMatch(rec, /ctx\.cats/);
   // kind 一律取 AI 的 o.kind（不能取 check.draft.kind：找到分类时会被分类的收支盖掉）
+  assert.match(rec, /o\.kind/);
   assert.doesNotMatch(rec, /draft\.kind/);
-  // 对照：同一份原始码别的函数照样用 ctx.cats（确认切对了、doesNotMatch 不是空过）
+  // AI 回的 category_id 完全不看（主控 2026-12-03 裁定「乙」：找得到但收支相反也照收）
+  assert.doesNotMatch(rec, /category_id/);
+  // 对照：同一份原始码别的函数照样用 ctx.cats、category_id（确认切对了、doesNotMatch 不是空过）
   assert.match(fnBody('anBgUnknown'), /ctx\.cats/);
+  assert.match(fnBody('anBgUnknown'), /category_id/);
 });
 
 test('原始码：TNG 专用分类同步段与背景共用 anAutoCat（只定义一次、叫两次；svc_auto_category 只出现一次，背景不抄一份检查）', () => {
@@ -551,12 +554,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f2), ['今天有一则 TNG 通知，看起来是付款 RM 16.40，要记吗？']);
   });
 
-  test(`${label}：AI 结果不合格 → 不记、不建分类、改发 notice：金额不在原文、数字在原文但不是 RM 金额、通用分类收支跟 AI 说的相反、不是付款、外币`, async () => {
+  // 修正第 1 轮 I-1：「通用分类收支跟 AI 说的相反」不再算不合格（改成照收，见「收支跟分类相反也照收」）
+  test(`${label}：AI 结果不合格 → 不记、不建分类、改发 notice：金额不在原文、数字在原文但不是 RM 金额、不是付款、外币`, async () => {
     const cases = [
       [UNK, aiOut({ amount: '99.00' })],
       ['You paid RM16.40 to FAKE 7 KOPI', aiOut({ amount: '7' })],
-      [UNK, aiOut({ kind: 'income', category_id: 'other' })],             // 「其他」是支出
-      [UNK, aiOut({ kind: 'expense', category_id: 'other_income' })],     // 「其他收入」是收入
       [UNK, aiOut({ is_payment: false })],
       [UNK, aiOut({ currency: 'other' })],
       [UNK, 'food'],
@@ -685,7 +687,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodies(f, 'svc_auto_record')[0].p_category_id, 'auto_tng');
   });
 
-  // AI 选的通用分类（r3 应该改 4）：找不到（空字串、乱填、用户分类的 id）照收、收支用 AI 说的；找得到但收支相反 → 不合格
+  // AI 选的通用分类（r3 应该改 4；修正第 1 轮 I-1 改「乙」）：AI 回的 category_id 完全不看——找到、找不到（空字串、乱填、
+  // 用户分类的 id）、找得到但收支相反，都照收、收支用 AI 说的 kind
   const PAY_Q = '今天有一则 TNG 通知，看起来是付款 RM 16.40（FAKE KOPI），要记吗？';
   const INC_Q = '今天有一则 TNG 通知，看起来是收到钱 +RM 16.40（FAKE KOPI），要记成收入吗？';
 
@@ -711,15 +714,21 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  test(`${label}：AI 选的通用分类｜找得到但收支跟 AI 说的相反 → 不合格：不记、不建分类、改发提醒`, async () => {
-    for (const [category_id, kind] of [['other', 'income'], ['other_income', 'expense']]) {
-      const f = routes({ ai: () => aiReply(aiOut({ category_id, kind })) });
-      await go(unkJob(), f);
-      const what = `${category_id}／${kind}`;
-      assert.equal(bodies(f, 'svc_auto_record').length, 0, what);
-      assert.equal(bodies(f, 'svc_auto_category').length, 0, what);
-      assert.deepEqual(texts(f), [NOTICE_1640], what);
-    }
+  // 修正第 1 轮 I-1（主控 2026-12-03 裁定「乙」，取代方案第 4 条「丙」）：AI 回的 category_id 完全不看，收支只用 AI 说的 kind。
+  // 理由：AI 固定说明叫它「都不合适就选『其他』」，退款／回赠很可能回 income＋other；这条路一律先问、问句写明方向
+  test(`${label}：AI 选的通用分类｜收支跟分类相反也照收（乙）：收入＋其他 → 收钱问句、后备收入分类、不建 TNG 分类；支出＋其他收入 → 付款问句、TNG 分类`, async () => {
+    let f = routes({ ai: () => aiReply(aiOut({ category_id: 'other', kind: 'income' })) });
+    await go(unkJob(), f);
+    assert.deepEqual(bodies(f, 'svc_auto_record').map((b) => [b.p_mode, b.p_kind, b.p_category_id]), [['ask', 'income', 'other_income']]);
+    assert.equal(bodies(f, 'svc_auto_category').length, 0);
+    assert.deepEqual(texts(f), [INC_Q]);
+    assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '要记'));
+    f = routes({ ai: () => aiReply(aiOut({ category_id: 'other_income', kind: 'expense' })) });
+    await go(unkJob(), f);
+    assert.deepEqual(bodies(f, 'svc_auto_record').map((b) => [b.p_mode, b.p_kind, b.p_category_id]), [['ask', 'expense', 'auto_tng']]);
+    assert.equal(bodies(f, 'svc_auto_category').length, 1);
+    assert.deepEqual(texts(f), [PAY_Q]);
+    assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '要记'));
   });
 
   // 背景建 TNG 专用分类（r3 应该改 7）：AI 判成支出之后、svc_auto_record 之前；同步段的 anAutoCat 共用
