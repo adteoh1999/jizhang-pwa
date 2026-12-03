@@ -657,3 +657,46 @@ for (const [name, why] of REMIT_STILL_PAY_R3) {
     assert.deepEqual(tngParse(`RM 26.00已成功汇款到 ${name}。`), pay(2600, name));
   });
 }
+
+// ================= 修正第 1 轮（2026-12-03，fable-reviewer M-1／M-2／M-3）=================
+// 每一个例子都只有一条规则挡得住（变异检查：拿掉那一条或放宽边界 → 变成 pay → 红）。
+const REMIT_BACK_F1 = [
+  // M-1. GO Plus：中间的空格可有可无、也接受连字号
+  ['RM 26.00已成功汇款到 GOPLUS', 'GOPLUS（没空格）'],
+  ['RM 26.00已成功汇款到 GO-PLUS', 'GO-PLUS（连字号）'],
+  // M-2. Touch 'n Go：连字号；撇号 ´（U+00B4，NFKC 拆成空格＋U+0301）、′（U+2032）、ʻ（U+02BB）、‛（U+201B）
+  ['RM 26.00已成功汇款到 Touch-n-Go', 'Touch-n-Go（连字号）'],
+  ['RM 26.00已成功汇款到 Touch ´n Go', '撇号 ´（U+00B4）'],
+  ['RM 26.00已成功汇款到 Touch ′n Go', '撇号 ′（U+2032）'],
+  ['RM 26.00已成功汇款到 Touch ʻn Go', '撇号 ʻ（U+02BB）'],
+  ['RM 26.00已成功汇款到 Touch ‛n Go', '撇号 ‛（U+201B）'],
+  // M-3. 任何位置：賬戶／賬號／户头／戶頭；开头：帳／賬（同「账」）
+  ['RM 26.00已成功汇款到 FAKE 賬戶', '賬戶'],
+  ['RM 26.00已成功汇款到 FAKE 賬號', '賬號'],
+  ['RM 26.00已成功汇款到 FAKE 户头', '户头'],
+  ['RM 26.00已成功汇款到 FAKE 戶頭', '戶頭'],
+  ['RM 26.00已成功汇款到帳。', '开头是 帳'],
+  ['RM 26.00已成功汇款到賬。', '开头是 賬'],
+];
+
+for (const [t, why] of REMIT_BACK_F1) {
+  test(`汇款退回「认不出」（修正第 1 轮）：${why} → unknown＋moneyish`, () => {
+    assert.deepEqual(tngParse(t), unknown(2600, true), t);
+  });
+}
+
+// 反例：照旧是付款（GO Plus 前后的英文字母边界照留；「Touch & Go」「Touch and Go」可能是真店名，不加）
+const REMIT_STILL_PAY_F1 = [
+  ['CARGOPLUS', 'GOPLUS 的 GO 前面接英文字母'],
+  ['MANGOPLUS', 'GOPLUS 的 GO 前面接英文字母'],
+  ['GO-PLUSH', 'GO-PLUS 的 Plus 后面接英文字母'],
+  ['TOUCH-NOTE', "Touch-n 的 n 后面接英文字母（不是 Go）"],
+  ['Touch & Go', '可能是真店名，不加'],
+  ['Touch and Go', '可能是真店名，不加'],
+];
+
+for (const [name, why] of REMIT_STILL_PAY_F1) {
+  test(`汇款照旧是付款（修正第 1 轮反例）：${name}（${why}）`, () => {
+    assert.deepEqual(tngParse(`RM 26.00已成功汇款到 ${name}。`), pay(2600, name));
+  });
+}
