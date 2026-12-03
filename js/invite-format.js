@@ -28,12 +28,12 @@ export function spokenCode(code) {
 export const statusLabel = (status) => STATUS[status] || '';
 export const usesLabel = (used, max) => `已用 ${used}/${max}`;
 
-/** 服务器时间 → 马来西亚的「M月D日」；看不懂回 ''。 */
+/** 服务器时间 → 马来西亚的「M 月 D 日」（数字前后加空格，跟 TNG 设定页的日期统一，用户 2026-12-02）；看不懂回 ''。 */
 export function dateLabelMY(ts) {
   const iso = normalizeTs(ts);
   if (!iso) return '';
   const d = new Date(Date.parse(iso) + MY_OFFSET_MS);
-  return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
+  return `${d.getUTCMonth() + 1} 月 ${d.getUTCDate()} 日`;
 }
 
 export function expiryLabel(expiresAt) {
@@ -42,7 +42,7 @@ export function expiryLabel(expiresAt) {
   return d ? `${d}到期` : '';
 }
 
-/** 列表第二行：「有效 · 已用 0/1 · 12月2日到期」（看不懂的段落略过）。 */
+/** 列表第二行：「有效 · 已用 0/1 · 12 月 2 日到期」（看不懂的段落略过）。 */
 export function inviteMeta(inv) {
   return [statusLabel(inv.status), usesLabel(inv.used_count, inv.max_uses), expiryLabel(inv.expires_at)]
     .filter(Boolean).join(' · ');

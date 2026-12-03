@@ -257,7 +257,7 @@ test('entry-sheet：新增与编辑都标记「本机刚存」，没存成就清
 // ---- T1 墨绿小岛导航栏（B 改版 2026-11-27） ----
 const tabRules = () => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] })).filter((r) => /\.tab(bar|-ic)/.test(r.sel));
 
-test('导航岛：置中 272px、离底部避开安全区、墨绿底＋原本的模糊、薄荷胶囊', () => {
+test('导航岛：置中 272px、离底部避开安全区、米白半透明岛（深色模式深岛）＋原本的模糊、深色胶囊（深色模式柠檬）', () => {
   const bar = blockAfter(css, '\n.tabbar {');
   assert.match(bar, /margin-inline:\s*auto/);
   assert.match(bar, /width:\s*min\(272px, calc\(100% - 32px\)\)/);
@@ -273,7 +273,7 @@ test('导航岛：置中 272px、离底部避开安全区、墨绿底＋原本�
   assert.ok(!css.includes('--tab-glass'));
 });
 
-test('导航岛字色：选中 --tab-on、未选 --tab-off；焦点框在深色岛与薄荷胶囊上都看得见', () => {
+test('导航岛字色：选中 --tab-on、未选 --tab-off；焦点框跟字同色，在岛上与胶囊上都看得见', () => {
   assert.match(blockAfter(css, '\n.tabbar-item {'), /color:\s*var\(--tab-off\)/);
   const body = (sel) => tabRules().filter((r) => r.sel === sel).map((r) => r.body).join('\n');
   assert.match(body('.tabbar-item[aria-selected="true"]'), /color:\s*var\(--tab-on\)/);

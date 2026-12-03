@@ -203,14 +203,14 @@ test('loadUses：送 {action:uses, code}，回 uses 阵列；不是阵列当通�
 
 test('useRowView：一般用户 → 邮箱、注册于 M月D日（马来西亚时间）、可以移除，按钮名称带邮箱', () => {
   assert.deepEqual(useRowView(USE), {
-    title: 'b@example.invalid', detail: '注册于 12月2日', owner: false, removable: true, removeLabel: '移除 b@example.invalid',
+    title: 'b@example.invalid', detail: '注册于 12 月 2 日', owner: false, removable: true, removeLabel: '移除 b@example.invalid',
   });
 });
 
 test('useRowView：已删除 → 「已删除的用户」、不显示邮箱、没有移除', () => {
   const v = useRowView({ ...USE, deleted: true, email: 'leak@example.invalid' });
   assert.equal(v.title, '已删除的用户');
-  assert.equal(v.detail, '注册于 12月2日');
+  assert.equal(v.detail, '注册于 12 月 2 日');
   assert.equal(v.removable, false);
   assert.ok(!JSON.stringify(v).includes('leak@'));
 });

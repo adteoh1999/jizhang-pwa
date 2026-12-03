@@ -30,9 +30,9 @@ test('usesLabel：已用 x/y', () => {
 });
 
 test('dateLabelMY：用马来西亚时间（UTC+8）的月日，跟设备时区无关', () => {
-  assert.equal(dateLabelMY('2026-12-01T16:30:00.123456+00:00'), '12月2日'); // 马来西亚已是 12/2 00:30
-  assert.equal(dateLabelMY('2026-12-01T15:59:59+00:00'), '12月1日');
-  assert.equal(dateLabelMY('2027-01-05T00:00:00Z'), '1月5日');
+  assert.equal(dateLabelMY('2026-12-01T16:30:00.123456+00:00'), '12 月 2 日'); // 马来西亚已是 12/2 00:30
+  assert.equal(dateLabelMY('2026-12-01T15:59:59+00:00'), '12 月 1 日');
+  assert.equal(dateLabelMY('2027-01-05T00:00:00Z'), '1 月 5 日');
   assert.equal(dateLabelMY('看不懂'), '');
   assert.equal(dateLabelMY(null), '');
 });
@@ -40,13 +40,13 @@ test('dateLabelMY：用马来西亚时间（UTC+8）的月日，跟设备时区�
 test('expiryLabel：null → 永不过期；有日期 → M月D日到期；看不懂 → 空字串', () => {
   assert.equal(expiryLabel(null), '永不过期');
   assert.equal(expiryLabel(undefined), '永不过期');
-  assert.equal(expiryLabel('2026-12-01T16:30:00+00:00'), '12月2日到期');
+  assert.equal(expiryLabel('2026-12-01T16:30:00+00:00'), '12 月 2 日到期');
   assert.equal(expiryLabel('bad'), '');
 });
 
 test('inviteMeta：列表第二行「状态 · 已用 x/y · 到期」，看不懂的段落略过', () => {
   assert.equal(inviteMeta({ status: 'active', used_count: 0, max_uses: 1, expires_at: '2026-12-01T16:30:00+00:00' }),
-    '有效 · 已用 0/1 · 12月2日到期');
+    '有效 · 已用 0/1 · 12 月 2 日到期');
   assert.equal(inviteMeta({ status: 'disabled', used_count: 2, max_uses: 5, expires_at: null }), '已停用 · 已用 2/5 · 永不过期');
   assert.equal(inviteMeta({ status: '?', used_count: 1, max_uses: 1, expires_at: 'bad' }), '已用 1/1');
 });

@@ -112,8 +112,8 @@ test('「储存」深绿字，且写在 :disabled 之前（同优先级，禁用
   assert.match(bodyOf('.modal-sheet-action.is-bold'), /color:\s*var\(--accent-text\)/);
 });
 
-test('设置等分组卡：淡框用 --hairline（不另设 --group-edge）', () => {
-  assert.match(blockAfter(css, '\n.inset-group {'), /box-shadow:\s*0 0 0 1px var\(--hairline\)/);
+test('设置等分组卡：改版 C 没有淡框，用浮起卡的 --row-shadow（不另设 --group-edge）', () => {
+  assert.match(blockAfter(css, '\n.inset-group {'), /box-shadow:\s*var\(--row-shadow\)/);
   assert.ok(!css.includes('--group-edge'));
 });
 
