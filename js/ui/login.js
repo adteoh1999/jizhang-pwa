@@ -161,8 +161,7 @@ function welcomeHero() {
       h('div', { class: 'wl-card-label' }, SAMPLE.label),
       h('div', { class: 'wl-amt' },
         h('span', { class: 'wl-amt-cur' }, SAMPLE.cur), h('span', { class: 'wl-amt-int' }, SAMPLE.int), h('span', { class: 'wl-amt-dec' }, SAMPLE.dec)),
-      h('div', { class: 'wl-flow' }, flow('arrow-up', SAMPLE.income), flow('arrow-down', SAMPLE.expense)),
-      h('div', { class: 'wl-bar' }, h('i'))));
+      h('div', { class: 'wl-flow' }, flow('arrow-up', SAMPLE.income), flow('arrow-down', SAMPLE.expense))));
   const tx1 = tx('wl-layer-tx1', SAMPLE.tx1);
   const tx2 = tx('wl-layer-tx2', SAMPLE.tx2);
   const el = h('div', { class: 'wl-hero', 'aria-hidden': 'true' }, h('div', { class: 'wl-stage' }, tx2, tx1, card));

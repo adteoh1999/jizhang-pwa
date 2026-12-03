@@ -142,9 +142,9 @@ test('摘要卡（样品 v3 .sum-card）：圆角 26、内距 18/10；每格间�
   assert.match(k, /font:\s*400 0\.7647rem\/1\.2 var\(--font-family\);/);
   assert.match(k, /color:\s*var\(--card-ink-2\);/);
   assert.ok(!css.includes('.stats-sum-item:last-child'), '「结余」金字规则拿掉');
-  // 统计页的规则都不再用 --card-gold（token 留给欢迎页，Task 17 再拿）
+  // 统计页的规则都不再用 --card-gold；欢迎页示意卡标签改用 --card-ink-2 之后（Task 17）没人用，token 拿掉
   assert.deepEqual(allRules.filter((r) => /\.stats-/.test(r.sel) && /--card-gold/.test(r.body)).map((r) => r.sel), []);
-  for (const t of [light, mediaDark, attrDark]) assert.ok(t['--card-gold'], '--card-gold 还留着（欢迎页在用）');
+  for (const t of [light, mediaDark, attrDark]) assert.ok(!('--card-gold' in t), '每一份颜色设定里都已经没有 --card-gold');
 });
 
 test('摘要卡格间分隔线 --card-line：柠檬卡上用深灰 14%（样品 .sum-item + .sum-item），三块同值', () => {

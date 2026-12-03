@@ -230,8 +230,8 @@ test('CSS：光晕在最底层、不盖文字（欢迎页隔离层叠，光晕 z
   assert.match(o.body, /pointer-events\s*:\s*none/);
   assert.match(o.body, /left\s*:\s*calc\(-1 \* \(24px \+ var\(--safe-left\)\)\)/);
   assert.match(o.body, /right\s*:\s*calc\(-1 \* \(24px \+ var\(--safe-right\)\)\)/);
-  // B 改版：单一深绿光晕（百分比椭圆，在框内 70% 半径淡完）
-  const glows = [...o.body.matchAll(/radial-gradient\(([\d.]+)% ([\d.]+)% at ([\d.]+)% ([\d.]+)%, var\(--card-glow\), transparent 70%\)/g)];
+  // 改版 C：单一淡柠檬光晕 --wl-glow（百分比椭圆，在框内 70% 半径淡完）
+  const glows = [...o.body.matchAll(/radial-gradient\(([\d.]+)% ([\d.]+)% at ([\d.]+)% ([\d.]+)%, var\(--wl-glow\), transparent 70%\)/g)];
   assert.equal(glows.length, 1);
   for (const [, rx, ry, x, y] of glows) {
     assert.ok(+y - 0.7 * +ry >= 0 && +y + 0.7 * +ry <= 100, `纵向在框内淡完 ${y}`);

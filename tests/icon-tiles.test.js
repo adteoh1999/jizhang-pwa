@@ -29,8 +29,8 @@ test('图示 token：--icon-ink、--icon-line、--seg-thumb、--accent-text 在�
   assert.equal(light['--icon-ink'], '#2F3431');
 });
 
-test('分类管理页、欢迎页的分类图示：12px 圆角、透明底、淡框、单色字形；账单列表 40px、记一笔 48px 改圆形（--icon-bg 底、--ink 字形、没有框）', () => {
-  // 改版 C：账单列表（Task 9，设计 §5.3）、记一笔分类格（Task 14，设计 §5.8）改圆形；分类管理页（Task 15）、欢迎页（Task 17）轮到时再改
+test('基础分类图示（.home-row-icon）：12px 圆角、透明底、淡框、单色字形；账单列表 40px、记一笔 48px、欢迎页账单小卡改圆形（--icon-bg 底、--ink 字形、没有框）', () => {
+  // 改版 C：账单列表（Task 9，设计 §5.3）、记一笔分类格（Task 14，设计 §5.8）、欢迎页账单小卡（Task 17，设计 §5.12）改圆形；分类管理页（Task 15）另由 .cat-row .home-row-icon 改圆形
   const list = bodyOf('.home-row .home-row-icon');
   assert.match(list, /border-radius:\s*50%/);
   assert.match(list, /background:\s*var\(--icon-bg\)/);
@@ -49,11 +49,13 @@ test('分类管理页、欢迎页的分类图示：12px 圆角、透明底、淡
   assert.match(tile, /background:\s*var\(--icon-bg\)/);
   assert.match(tile, /color:\s*var\(--ink\)/);
   assert.ok(!/box-shadow|--icon-line/.test(tile), '记一笔的分类圆没有框');
-  const wl = bodyOf('.wl-tx-ic');
-  assert.match(wl, /border-radius:\s*12px/);
-  assert.match(wl, /var\(--icon-line\)/);
-  assert.match(wl, /var\(--icon-ink\)/);
-  assert.ok(!/50%/.test(wl), '.wl-tx-ic 还不是圆圈（欢迎页 Task 17 才改）');
+  // 欢迎页账单小卡的分类圆（cfull .wl-tx-ic）：只看基础规则（档尾增加对比度那条另外加框，下面另一条测试锁）
+  const wl = blockAfter(css, '\n.wl-tx-ic {');
+  assert.match(wl, /border-radius:\s*50%/);
+  assert.match(wl, /background:\s*var\(--icon-bg\)/);
+  assert.match(wl, /box-shadow:\s*none/);
+  assert.match(wl, /color:\s*var\(--ink\)/);
+  assert.ok(!/--icon-line|--icon-ink/.test(wl), '欢迎页的分类圆不再用淡框、线条图示色');
   assert.match(bodyOf('.home-row .home-row-icon'), /width:\s*40px/);
 });
 

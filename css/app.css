@@ -48,8 +48,7 @@
   --toast-fg: #FAFBF5;             /* 字色照改版定稿（浅米白、深 #282828；cmp7 第 49 项） */
   --on-red: #FFFFFF;                /* 红底上的字（滑动删除等），各主题都是白 */
   --red-text: #D70015;              /* 红字专用（底色为抽屉 / ink-tint 时 ≥4.5:1） */
-  /* 登录页（2d）：输入框底、错误字（直接压在晨雾上，--red-text 只有 4.07，另设较深的红） */
-  --field: rgba(255, 255, 255, 0.72);
+  /* 登录页（2d）：错误字（直接压在晨雾上，--red-text 只有 4.07，另设较深的红） */
   --login-error: #B4000F;
   --income: #4A6B00;               /* 收入橄榄绿（米白底、晨雾上都 ≥4.5，tests/contrast） */
   --red: rgb(255, 56, 60);          /* systemRed */
@@ -58,11 +57,6 @@
   --card-ink: #282828;
   --card-ink-2: rgba(40, 40, 40, 0.72);           /* 卡上次要字、眼睛 */
   --card-ink-dec: rgba(40, 40, 40, 0.72);         /* 金额小数（审核 R5：原 .55 对比不够） */
-  --card-track: rgba(255, 255, 255, 0.14);        /* 欢迎页示意卡的假比例线轨道（欢迎页改版时拿掉） */
-  /* v3.7 金色：首页卡、统计摘要已换柠檬卡，剩下欢迎页示意卡还在用（欢迎页改版 Task 17 拿掉） */
-  --gold: #D9B45A;                                /* 深色底上的金线、金点 */
-  --card-gold: #EACF85;                           /* 欢迎页示意卡标签的金字 */
-  --meter-to: var(--gold);                        /* 欢迎页示意卡假比例线 */
   --card-line: rgba(40, 40, 40, 0.14);            /* 统计摘要卡格间分隔线（柠檬卡上用深灰，样品 v3 .sum-item） */
   /* 柠檬卡投影：浅色橄榄色、深色中性黑（设计 §4.2）；上缘一道白亮边 */
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 4px rgba(60, 72, 0, 0.12), 0 30px 50px -28px rgba(70, 84, 0, 0.55);
@@ -72,7 +66,7 @@
   --peek-shadow: 0 12px 20px -16px rgba(20, 80, 90, 0.45);
   /* 每笔账单卡（设计 §5.3，照样品 v3）：上缘亮边＋细框＋淡投影（深色只有亮边＋细框）；静态，不动画 */
   --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(40, 40, 40, 0.045), 0 8px 16px -12px rgba(60, 66, 20, 0.3);
-  --card-glow: rgba(9, 131, 84, 0.16);            /* 欢迎页示意卡后面一团淡深绿 */
+  --wl-glow: rgba(231, 254, 84, 0.35);            /* 欢迎页示意卡后面一团淡柠檬（cfull.css:176）；深色取 .25，次要字压最浓处才 ≥4.5（Task 17 裁定 9） */
   /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
@@ -81,12 +75,10 @@
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
   --aqua-row: rgba(255, 255, 255, 0.5);
   --ring-s-from: rgba(40, 40, 40, 0.28); --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
-  /* 中性白面板（欢迎页账单小卡）的柔和投影 */
-  --panel-shadow: 0 10px 24px -16px rgba(10, 12, 18, 0.25);
   /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
      面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
   --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
-  /* 中性元件：单色线条图示＋淡框（分类管理页、关键词页、欢迎页还没改圆形）、分类圆底、分段控件滑块、「储存」等强调字 */
+  /* 中性元件：单色线条图示＋淡框（分类管理页、关键词页还没改圆形）、分类圆底、分段控件滑块、「储存」等强调字 */
   --icon-ink: #2F3431;
   --icon-line: rgba(10, 12, 18, 0.1);
   --icon-bg: #EEF1E2;               /* 改版 C 分类圆底（设计 §4.2）：首页账单列、空月份提示、记一笔分类格 */
@@ -94,10 +86,10 @@
   --seg-thumb: #FAFBF5;
   --seg-shadow: 0 1px 2px rgba(40, 40, 30, 0.08), 0 3px 10px rgba(40, 40, 30, 0.08);
   --accent-text: #282828;
-  /* 改版 C 选中色（设计 §4.2）：选中的分类圆、首页「记一笔」的「＋」；浅＝深底柠檬字、深＝柠檬底深字 */
+  /* 改版 C 选中色（设计 §4.2）：选中的分类圆、首页「记一笔」的「＋」、TNG 开关打开时（Task 16）、欢迎页「账」徽章；浅＝深底柠檬字、深＝柠檬底深字 */
   --sel-bg: #282828;
   --sel-ink: #E7FE54;
-  /* 改版 C 投影（照样品 v3，浅深同值）：首页「记一笔」深色胶囊（.add）、选中的分类圆（.e-cat） */
+  /* 改版 C 投影（照样品 v3，浅深同值）：首页「记一笔」深色胶囊（.add）、选中的分类圆（.e-cat）与欢迎页「账」徽章（--sel-shadow） */
   --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6);
   --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
   /* TNG「认不出的交给 AI」开关的圆钮（设计 §5.10，浅深同值）：关着照旧白钮＋投影；打开时换 --sel-ink（规则在 TNG 区） */
@@ -142,21 +134,18 @@
     --drawer: #1B1C18; --hairline: rgba(241, 243, 230, 0.08);
     --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #282828; --on-red: #FFFFFF; --red-text: #FF6B6F;
     --income: #C3DD6A; --red: rgb(255, 66, 69);
-    --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
+    --login-error: #FF6B6F;
     --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-    --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(40, 40, 40, 0.14);
-    --gold: #D9B45A; --card-gold: #EACF85;
-    --meter-to: var(--gold);
+    --card-line: rgba(40, 40, 40, 0.14);
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
     --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
     --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
-    --card-glow: rgba(9, 131, 84, 0.22);
+    --wl-glow: rgba(231, 254, 84, 0.25);
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
     --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
-    --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
     --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
     --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -183,21 +172,18 @@
   --drawer: #1B1C18; --hairline: rgba(241, 243, 230, 0.08);
   --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #282828; --on-red: #FFFFFF; --red-text: #FF6B6F;
   --income: #C3DD6A; --red: rgb(255, 66, 69);
-  --field: rgba(255, 255, 255, 0.07); --login-error: #FF6B6F;
+  --login-error: #FF6B6F;
   --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-  --card-track: rgba(255, 255, 255, 0.14); --card-line: rgba(40, 40, 40, 0.14);
-  --gold: #D9B45A; --card-gold: #EACF85;
-  --meter-to: var(--gold);
+  --card-line: rgba(40, 40, 40, 0.14);
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
   --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
   --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
-  --card-glow: rgba(9, 131, 84, 0.22);
+  --wl-glow: rgba(231, 254, 84, 0.25);
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
   --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
-  --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
   --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
   --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -1236,11 +1222,17 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 /* 窄屏：一般金额（到 RM 999,999.99）也缩一级；圆环缩到 88px，收入、支出才放得下（百万以上圆环会换到下一行）。
    圆环大小是 mountRing 写在行内的 --rg-s（样式表盖不过），这里直接盖 width／height：里面全是百分比，线宽不用动；
    中间大字跟着缩（一样 min() 只缩不放）：内圈直径 66，最宽的「999%+」18px 会压到圆环，16px 才放得下（Task 7 无头 Chrome 量）。
-   .home-card .rg-home 比 .rg 多一个 class，不靠文件顺序 */
+   .home-card .rg-home 比 .rg 多一个 class，不靠文件顺序。
+   欢迎页示意卡跟首页卡共用柠檬卡，窄屏一起缩（Task 17 裁定 13）：照 cfull 的 58px 小圆环，320 宽「RM 513.50」会压进圆环 19.6px；
+   这里缩到 44px（右 16、下 18）、金额 14px、收入支出那排右内距 52、gap 10（320 宽还留 4.6px）。圆环线宽（mask）照旧；要改成收起圆环只动这三行。
+   欢迎页的基础规则写在文件后面，所以一样靠多一层 class（.wl-layer-card、.wl-card），不靠文件顺序 */
 @media (max-width: 359px) {
   .home-flow-v { font-size: 0.8824rem; }
   .home-card .rg-home { width: 88px; height: 88px; }
   .home-card .rg-home .rg-mid b { font-size: min(0.9412rem, 16px); }
+  .wl-layer-card .wl-card::after { width: 44px; height: 44px; right: 16px; bottom: 18px; }
+  .wl-card .wl-flow { padding-right: 52px; gap: 10px; }
+  .wl-card .wl-flow-v { font-size: 14px; }
 }
 
 /* 增加对比度 / 降低透明度：拿掉后叠两张（两张一起，不会只剩一张）与欢迎页光晕；卡片本来就是不透明柠檬，不用改 */
@@ -2162,9 +2154,9 @@ button.update-action {
   cursor: pointer; padding: 4px 12px; margin: 0; position: relative; border-radius: 999px;
 }
 button.update-action::after { content: ""; position: absolute; inset: -12px -8px; }
-/* 主要动作按钮（设计 §5.9：打开 @adjizhangbot、邀请码「复制」、有新版本 · 更新）：深色胶囊（深色模式柠檬）＋浮起投影
-   （上缘细亮边＋往下的柔和阴影，照 cfull.css）；「分享」等次要钮不加 */
-.info-action, .invite-action:not(.is-secondary), button.update-action { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 22px -14px rgba(40, 40, 30, 0.55); }
+/* 主要动作按钮（设计 §5.9：打开 @adjizhangbot、邀请码「复制」、有新版本 · 更新）与登录页主按钮（欢迎页、登录、连接 Telegram 都是 .login-primary，设计 §5.12）：
+   深色胶囊（深色模式柠檬）＋浮起投影（上缘细亮边＋往下的柔和阴影，照 cfull.css）；「分享」等次要钮不加 */
+.info-action, .login-primary, .invite-action:not(.is-secondary), button.update-action { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 22px -14px rgba(40, 40, 30, 0.55); }
 
 
 /* 高对比：面板里的卡片（含分类卡）／金额卡／分段控件不只靠底色与浮起阴影区分，加一圈 token 实线边；
@@ -2207,12 +2199,12 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   border-radius: 10px;
   display: grid;
   place-items: center;
-  background: var(--btn-bg);
-  color: var(--btn-fg);
+  background: var(--sel-bg);   /* 改版 C（设计 §5.12）：浅＝深底柠檬字、深＝柠檬底深字，只走 token（不写深色 @media） */
+  color: var(--sel-ink);
   font: 800 19px/1 var(--font-family);
-  box-shadow: 0 6px 14px -8px rgba(9, 80, 52, 0.55);
+  box-shadow: var(--sel-shadow);
 }
-.wl-badge::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 5px; height: 5px; border-radius: 50%; background: #C4E6D6; }
+.wl-badge::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--sel-ink); }
 .wl-name { font: 700 0.9412rem/1.2 var(--font-family); letter-spacing: 0.08em; }
 .wl-hero {
   flex: 1 1 auto;
@@ -2232,7 +2224,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   right: calc(-1 * (24px + var(--safe-right)));
   top: calc(50% - 219px);
   height: 438px;
-  background: radial-gradient(45% 30% at 50% 40%, var(--card-glow), transparent 70%);   /* B 改版：示意卡后面一团淡深绿 */
+  background: radial-gradient(45% 30% at 50% 40%, var(--wl-glow), transparent 70%);   /* 改版 C（cfull.css:176）：示意卡后面一团淡柠檬 */
 }
 .wl-stage { position: relative; width: min(100%, 342px); height: 318px; }
 .wl-layer { position: absolute; left: 0; right: 0; }
@@ -2241,35 +2233,49 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .wl-layer-tx2 { top: 246px; z-index: 1; padding: 0 30px 0 8px; }
 .wl-card {   /* 底色、字色：与首页结余卡共用柠檬卡规则 */
   padding: 20px 22px 18px;
-  border-radius: 20px;
+  border-radius: 26px;
   transform: rotate(-4deg);
 }
 .wl-card > * { position: relative; }
-.wl-card-label { font: 400 15px/1.33 var(--font-family); color: var(--card-gold); }   /* v3.7 金字（首页卡已换柠檬卡、标签改深灰；欢迎页改版时一起换） */
+.wl-card-label { font: 600 15px/1.33 var(--font-family); color: var(--card-ink-2); }   /* 改版 C（cfull.css:178）：深灰次要字、600 */
 .wl-amt { margin-top: 4px; display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wl-amt-cur { font: 600 15px/1 var(--font-family); letter-spacing: 0.02em; color: var(--card-ink-2); }
 .wl-amt-int { font: 600 44px/1.05 var(--font-family); letter-spacing: -0.045em; }
 .wl-amt-dec { margin-left: -4px; font: 600 21px/1 var(--font-family); color: var(--card-ink-dec); }
-.wl-flow { display: flex; gap: 12px; margin-top: 14px; }
+.wl-flow { display: flex; gap: 12px; margin-top: 14px; padding-right: 70px; }   /* 右边留给小圆环 */
 .wl-flow-item { flex: 1; display: grid; gap: 2px; }
 .wl-flow-k { display: flex; align-items: center; gap: 4px; font: 400 13px/1.38 var(--font-family); color: var(--card-ink-2); }
 .wl-flow-k svg { display: none; }
 .wl-flow-v { font: 600 16px/1.29 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wl-bar { margin-top: 12px; height: 6px; border-radius: 3px; background: var(--card-track); overflow: hidden; }   /* v3.7 跟真卡一样 6px */
-.wl-bar i { display: block; width: 17%; height: 100%; border-radius: inherit; background: var(--meter-to); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28); }
+/* 右下小圆环 17%（设计 §5.12，照 cfull.css:180-185）：纯 CSS、静态、不动画；61deg＝17%。
+   颜色用首页圆环那组 --ring-*（三块同值）；中间用 radial-gradient 的 mask 挖洞（不用 mask-composite）。
+   不用 ::before（柠檬卡家族的 ::before 是反光边，已拿掉，测试禁） */
+.wl-card::after {
+  content: "";
+  position: absolute;
+  right: 20px;
+  bottom: 18px;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring-from) 0deg, var(--ring-to) 61deg, var(--ring-track) 61deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7.6px), #000 calc(100% - 7px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7.6px), #000 calc(100% - 7px));
+}
+/* 窄屏（320–359 宽）的小圆环与收入支出那排，写在首页卡窄屏那块（max-width: 359px，「圆环缩到 88px」那块）；不在这里另开区块：设计 §5.2 要规则写进现有的窄屏区块、尽量不新增，home-format.test.js:65 锁 3 块 */
 .wl-tx {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 60px;
   padding: 9px 16px 9px 12px;
-  border-radius: 18px;
+  border-radius: 20px;   /* 改版 C（cfull.css:187）：米白浮起卡，跟首页账单卡同一组浮起阴影 */
   background: var(--drawer);
-  box-shadow: 0 0 0 1px var(--hairline), var(--panel-shadow);
+  box-shadow: var(--row-shadow);
 }
 .wl-layer-tx1 .wl-tx { transform: rotate(2deg); }
 .wl-layer-tx2 .wl-tx { transform: rotate(-1.5deg) scale(0.96); opacity: 0.94; /* 0.94：整组半透明叠在背景上，字仍 ≥4.5:1（tests/welcome-contrast） */ }
-.wl-tx-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: transparent; box-shadow: inset 0 0 0 1px var(--icon-line); color: var(--icon-ink); }
+.wl-tx-ic { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--icon-bg); box-shadow: none; color: var(--ink); }   /* 改版 C（cfull.css:188）：分类圆，跟首页账单列一样 */
 .wl-tx-t { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .wl-tx-name { font: 500 16px/1.25 var(--font-family); white-space: nowrap; }
 .wl-tx-note { font: 400 13px/1.38 var(--font-family); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2339,13 +2345,14 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   box-sizing: border-box;
   padding: 0 15px;
   border-radius: 16px;
-  border: 1px solid var(--glass-edge);
-  background: var(--field);
+  border: 1px solid transparent;   /* 改版 C（cfull.css:189）：米白浮起；边框留着（透明），聚焦／错误换色时不跳版面 */
+  background: var(--drawer);
+  box-shadow: var(--row-shadow);
   color: var(--ink);
   font: 400 max(17px, 1rem)/1.2 var(--font-family);   /* ≥16px：iOS 不会自动放大 */
   outline: none;
 }
-.login-input::placeholder { color: var(--ink-2); opacity: 1; }   /* ≥4.5:1（contrast.test 锁住 ink-2 压在 field 上） */
+.login-input::placeholder { color: var(--ink-2); opacity: 1; }   /* ≥4.5:1（contrast.test 锁住 ink-2 压在 --drawer 上） */
 .login-input:focus { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .login-input[aria-invalid="true"] { border-color: var(--login-error); box-shadow: 0 0 0 1px var(--login-error); }
 .login-input-invite { letter-spacing: 0.06em; }
@@ -2364,8 +2371,9 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   justify-content: center;
   font: 700 28px/1 var(--font-family);
   font-variant-numeric: tabular-nums;
-  background: var(--field);
-  border: 1px solid var(--glass-edge);
+  background: var(--drawer);   /* 改版 C（cfull.css:189）：跟输入框一样米白浮起、边框透明 */
+  border: 1px solid transparent;
+  box-shadow: var(--row-shadow);
 }
 .login-code:focus-within .login-cell.is-active { border: 2px solid var(--ink); }
 .login-code-input {
@@ -2394,7 +2402,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .login-input, .login-cell { border-color: var(--ink-2); }
 }
 @media (prefers-contrast: more) {
-  .wl-tx { box-shadow: 0 0 0 1px var(--ink-2), var(--panel-shadow); }
+  .wl-tx { box-shadow: 0 0 0 1px var(--ink-2); }   /* 浮起阴影换成一圈实线（设计 §4.3） */
 }
 @media (prefers-reduced-motion: reduce) {
   .login-body { transition: none; }
@@ -2411,6 +2419,4 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
   .home-add, .trend-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
   .home-card, .stats-summary, .wl-card { box-shadow: var(--card-shadow), 0 0 0 1px var(--card-ink-2); }
-  /* 欢迎页假比例线：增加对比度时改纯色、上缘亮光关掉，用较亮的金 --card-gold（统计分类条 Task 13 已拿掉） */
-  .wl-bar i { background: var(--card-gold); box-shadow: none; }
 }
