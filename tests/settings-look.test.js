@@ -226,7 +226,7 @@ test('步进器按钮＝日期灰胶囊的样子（--seg-track 底、圆角 10�
 });
 
 for (const theme of ['light', 'dark']) {
-  test(`${theme} 步进器「−／＋」压在「米白卡＋--seg-track」≥ 4.5；按钮底对卡片 ≥ 1.1 看得出边界（iOS 原生步进器约 1.13／1.33）`, () => {
+  test(`${theme} 步进器「−／＋」压在「米白卡＋--seg-track」≥ 4.5；按钮底对卡片 ≥ 1.1 看得出边界（iOS 原生步进器约 1.15／1.33）`, () => {
     const btn = stackBg(theme, ['--drawer', '--seg-track']);
     const r = contrast(color(theme, '--ink'), btn);
     assert.ok(r >= 4.5, `字 ${r.toFixed(2)} < 4.5`);
