@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  springLinear, SPRING, slideX, digitPlan, shouldAnimateCard,
+  springLinear, SPRING, digitPlan, shouldAnimateCard,
   markSaved, unmarkSaved, takeFloats, takeSavedForList, reducedMotion, DUR, pickEasing, SPRING_FALLBACK, EASE_OUT, rollRuns, animate, flipPlan, playEnter,
 } from '../js/ui/motion.js';
 
@@ -16,16 +16,6 @@ test('springLinear：41 个点、首 0 尾 1、最大值 ≈ 1+p', () => {
     assert.ok(Math.abs(Math.max(...pts) - (1 + p)) < 0.003, `max ${Math.max(...pts)}`);
   }
   assert.equal(SPRING, springLinear(0.04));
-});
-
-test('slideX：滑入做法的 transform', () => {
-  assert.equal(slideX(0), 'translateX(-100%)');
-  assert.equal(slideX(0.25), 'translateX(-75.00%)');
-  assert.equal(slideX(1), 'translateX(0.00%)');
-  assert.equal(slideX(1.4), 'translateX(0.00%)');
-  assert.equal(slideX(-1), 'translateX(-100%)');
-  assert.equal(slideX(0.3, 6), 'translateX(calc(max(6px, 30.00%) - 100%))');
-  assert.equal(slideX(0, 6), 'translateX(-100%)');
 });
 
 test('digitPlan：由右对齐，新多出的位数从 0 滚上来', () => {
@@ -86,13 +76,26 @@ test('reducedMotion：Node 没有 matchMedia 时为 false', () => {
   assert.equal(reducedMotion(), false);
 });
 
+// 改版 C Task 18（清单 motion.test.js:92「改」）：加 stagger 340（设计 §6.4）；换月份不再滑进（monthIn）、
+// 比例条拿掉后没人用的 bar／barStagger／barDelay 一起拿掉
 test('DUR：spec 的时长', () => {
   assert.deepEqual(DUR, {
-    roll: 250, bar: 250, rowMove: 220, rowIn: 200, rowOut: 180, pop: 180,
-    tab: 200, draw: 900, dot: 180, monthOut: 100, monthIn: 200,
-    fade: 200, float: 800, barStagger: 20, barDelay: 40, digitStagger: 12,
-    ring: 950,
+    roll: 250, rowMove: 220, rowIn: 200, rowOut: 180, pop: 180,
+    tab: 200, draw: 900, dot: 180, monthOut: 100,
+    fade: 200, float: 800, digitStagger: 12,
+    ring: 950, stagger: 340,
   });
+});
+
+test('EASE_STAGGER：列表错开进场的曲线（设计 §6.4、样品 v3）', async () => {
+  const m = await import('../js/ui/motion.js');
+  assert.equal(m.EASE_STAGGER, 'cubic-bezier(0.23, 1, 0.32, 1)');
+});
+
+// 用户 12-03 ⑨ 同意删 slideX／barWidth（比例条、分类条都拿掉了）；EASE_DRAW 没人用（Task 18 一起删）
+test('motion.js 不再汇出 slideX、barWidth、EASE_DRAW（没人用）', async () => {
+  const m = await import('../js/ui/motion.js');
+  for (const name of ['slideX', 'barWidth', 'EASE_DRAW']) assert.equal(m[name], undefined, name);
 });
 
 test('pickEasing：支援 linear() 就用原曲线；不支援时弹簧 → 后备', () => {
@@ -148,17 +151,6 @@ test('playEnter：Node 没有 animate 时不出错；playFlip 与首页共用它
   assert.match(pe, /reducedMotion\(\)/);
   const pf = js.slice(js.indexOf('export function playFlip('), js.indexOf('export function flipPlan('));
   assert.match(pf, /playEnter\(el, \{ delay: 40 \}\)/);
-});
-
-test('barWidth：与 slideX 同一个百分比（渐层铺满看得到的那段）', async () => {
-  const { barWidth } = await import('../js/ui/motion.js');
-  assert.equal(barWidth(0.41, 6), 'max(6px, 41.00%)');
-  assert.equal(barWidth(0, 6), '0%');
-  assert.equal(barWidth(-1, 6), '0%');
-  assert.equal(barWidth(NaN, 6), '0%');
-  assert.equal(barWidth(1, 0), '100.00%');
-  assert.equal(barWidth(2, 6), 'max(6px, 100.00%)');
-  assert.ok(slideX(0.41, 6).includes(barWidth(0.41, 6)));
 });
 
 // ---------- 数字滚轮：格宽＝目标数字自己的宽度（阶段 4 样品对照 cmp4 第 11 项：「2,215」不再变「2,21 5」） ----------

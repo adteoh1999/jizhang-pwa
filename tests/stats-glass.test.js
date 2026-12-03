@@ -73,7 +73,8 @@ test('分类列（改版 C Task 13）：图示外面套小圆环（50／4.5、st
   // 旧的分类条、旧的图示框、两行排法都拿掉
   assert.doesNotMatch(statsJs, /stats-bar|slideX|barWidth|--bar-w|home-row-icon|stats-row-line/);
   assert.match(statsJs, /^import \{ mountRing \} from '\.\/ring\.js';$/m);
-  assert.match(statsJs, /^import \{ visibleTargets \} from '\.\/stagger\.js';$/m);
+  // Task 18（裁定 25）：错开进场 playStagger 也从 stagger.js 汇入，照旧逐字锁整行
+  assert.match(statsJs, /^import \{ visibleTargets, playStagger \} from '\.\/stagger\.js';$/m);
   assert.match(statsJs, /^import \{ fade \} from '\.\/motion\.js';$/m, 'motion.js 只剩 fade（分类条的滑入拿掉了）');
 });
 
@@ -105,9 +106,10 @@ test('playRings 时机（审核 S2）：进页面、切换支出／收入、换�
   const code = (s) => s.replace(/\/\/[^\n]*/g, '');   // 只比语句顺序：行尾注释拿掉
   // 切换支出／收入：重画 → 面积图重画进场 → 分类列整块淡入（现有 fade，200ms）→ 小圆环转
   assert.match(code(fnSrc('  function setKind(k) {')), /render\(\);\s*chart\.playDraw\(\);\s*fade\(list, 'in'\);\s*fade\(drawerEmpty, 'in'\);\s*playRings\(catRows\);/);
-  // 换月份：滑出后换资料，新列画好才转（createMonthSlide(body, 开头不变，Task 18 才改签名）
-  assert.match(code(fnSrc('  function swapMonth() {')), /render\(\);\s*playRings\(catRows\);/);
-  assert.match(statsJs, /const slide = createMonthSlide\(body, swapMonth\);/);
+  // 换月份（Task 18，裁定 13）：分类列淡出后换资料 → 新列画好 → 回到不透明 → 小圆环转（新列画好之后才转）→
+  // 错开进场（先让圆环量位置再动列：错开进场一开始就把列往下移 12px）
+  assert.match(code(fnSrc('  function swapMonth() {')), /render\(\);\s*monthSlide\.reveal\(\);\s*playRings\(catRows\);\s*playStagger\(staggerTargets\(catRows, drawerEmpty\)\);/);
+  assert.match(statsJs, /const monthSlide = createMonthSlide\(list, swapMonth\);/);
   assert.match(code(fnSrc('  function enter() {')), /chart\.playDraw\(\);\s*playRings\(catRows\);/);
   assert.doesNotMatch(fnSrc('  function render() {'), /playRings/);
   assert.match(statsJs, /store\.subscribe\(render\);/);

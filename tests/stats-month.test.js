@@ -18,7 +18,8 @@ test('统计页：月份来自共用 viewMonth（不再自己记本月）', () =
   assert.match(sv, /export function mountStats\(root, store, \{ viewMonth \}\)/);
   assert.ok(!/let curMonth/.test(sv), '不再自己记本月');
   const render = slice(sv, 'function render() {', '\n  }\n');
-  assert.match(render, /const \{ month, cur, max \} = viewMonth\.resolve\(all\);/);
+  // 用户 12-03 ⑥（Task 18）：render 里没人用的 cur 拿掉
+  assert.match(render, /const \{ month, max \} = viewMonth\.resolve\(all\);/);
   // Task 12：新面积图不收 future（未来月份就是图上一个点）；窗口的最后一个月＝切换器能到的最晚月份 max
   assert.match(render, /monthlySeries\(all, kind, max\)/);
   assert.match(render, /switcher\.set\(month, month >= max\)/);
@@ -28,13 +29,14 @@ test('统计页：月份来自共用 viewMonth（不再自己记本月）', () =
 test('统计页：› 在点击当下用最新上限判断；换月份通知来源 stats、标题马上更新', () => {
   const sw = slice(sv, 'mountMonthSwitch({', '\n  });');
   assert.match(sw, /onNext: \(\) => \{ const \{ month, max \} = viewMonth\.resolve\(store\.transactions\(\)\); if \(month < max\) goMonth\(1\); \}/);
-  // Task 12：‹ › 的 goMonth 与点面积图都走 goToMonth（设月份、通知来源 stats、标题、滑动都在那里）
+  // Task 12：‹ › 的 goMonth 与点面积图都走 goToMonth（设月份、通知来源 stats、标题、换月淡出都在那里）
   assert.match(slice(sv, 'function goMonth(delta) {', '\n  }\n'), /goToMonth\(shiftMonth\(viewMonth\.get\(\), delta\)\);/);
   const go = slice(sv, 'function goToMonth(next) {', '\n  }\n');
   assert.match(go, /viewMonth\.set\(next, 'stats'\);/);
   assert.match(go, /const \{ month, max \} = viewMonth\.resolve\(store\.transactions\(\)\);/);
   assert.match(go, /switcher\.set\(month, month >= max\);/);
-  assert.match(go, /slide\(delta\);/);
+  // 清单 stats-month.test.js:41「改」（Task 18）：方向拿掉，变数改叫 monthSlide
+  assert.match(go, /monthSlide\.slide\(\);/);
 });
 
 test('统计页：别的页改了月份 → 背景重画；进入统计页时月份过期就先重画', () => {

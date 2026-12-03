@@ -113,9 +113,10 @@ test('换月份：先关上滑开的列；‹ › 改共用月份（来源 home�
   assert.ok(go.indexOf('closeOpenRow();') >= 0 && go.indexOf('closeOpenRow();') < go.indexOf('viewMonth.set('), '先关列');
   assert.match(go, /viewMonth\.set\(shiftMonth\(viewMonth\.get\(\), delta\), 'home'\);/);
   assert.match(go, /switcher\.set\(month, month >= max\);/);
-  assert.match(go, /slide\(delta\);/);
+  assert.match(go, /monthSlide\.slide\(\);/);
   assert.match(js, /onNext: \(\) => \{ const \{ month, max \} = viewMonth\.resolve\(store\.transactions\(\)\); if \(month < max\) goMonth\(1\); \}/);
-  assert.match(js, /const slide = createMonthSlide\(body, \(\) => requestRender\('month'\)\);/);
+  // 清单 home-month.test.js:115「改」（Task 18）：退场对象从整块 body 缩小成账单列表、方向拿掉（tests/home-stagger.test.js 锁细节）
+  assert.match(js, /const monthSlide = createMonthSlide\(list, \(\) => requestRender\('month'\)\);/);
 });
 
 test('连动：统计页改了月份 → 首页照常排队重画；切回首页时月份过期就重画；回前景跨日照旧', () => {

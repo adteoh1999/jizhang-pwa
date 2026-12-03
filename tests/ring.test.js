@@ -59,7 +59,8 @@ test('ringAnimMode', () => {
   const base = { first: false, moved: false, hidden: false };
   assert.equal(ringAnimMode({ ...base, first: true, reason: 'data', prev: null, next: r(.3) }), 'from0');
   assert.equal(ringAnimMode({ ...base, reason: 'enter', prev: r(.3), next: r(.3) }), 'from0');
-  assert.equal(ringAnimMode({ ...base, reason: 'month', prev: r(.3), next: r(.5) }), 'from0');
+  // 换月份：月份变了（moved）才从 0 转（Task 18 C2：只看 moved，不看 reason month）
+  assert.equal(ringAnimMode({ ...base, moved: true, reason: 'month', prev: r(.3), next: r(.5) }), 'from0');
   // 存好后跳月、被上限拉回、撤销后跳月：reason 是 'data' 但月份变了 → 从 0（审核 P2）
   assert.equal(ringAnimMode({ ...base, moved: true, reason: 'data', prev: r(.3), next: r(.5) }), 'from0');
   assert.equal(ringAnimMode({ ...base, reason: 'data', prev: r(.3), next: r(.5) }), 'fromOld');
@@ -83,9 +84,18 @@ test('ringAnimMode 规则顺序：月份变了就从 0 转，比例没变、背�
   const r = (fill, mode = 'ratio') => ({ mode, fill });
   const base = { first: false, moved: false, hidden: false };
   assert.equal(ringAnimMode({ ...base, moved: true, reason: 'data', prev: r(.3), next: r(.3) }), 'from0');
-  assert.equal(ringAnimMode({ ...base, reason: 'month', prev: r(.3), next: r(.3) }), 'from0');
+  assert.equal(ringAnimMode({ ...base, moved: true, reason: 'month', prev: r(.3), next: r(.3) }), 'from0');
   assert.equal(ringAnimMode({ ...base, moved: true, reason: 'wake', prev: r(.3), next: r(.5) }), 'from0');
   assert.equal(ringAnimMode({ ...base, first: true, reason: 'more', prev: null, next: r(.5) }), 'from0');
+});
+
+// Task 18 C2（账本 :176）：按 ‹ › 后 100ms 空档内进了资料，首页先用 data 画好新月份（moved → 从 0 转），
+// 换完又用 month 画一次（月份没变）：不能再从 0 转第二次 → 照资料变动的规则
+test("ringAnimMode：reason 'month' 但月份没变（换月空档先进了资料、换完又画一次）→ 比例没变不动、变了从旧值转", () => {
+  const r = (fill, mode = 'ratio') => ({ mode, fill });
+  const base = { first: false, moved: false, hidden: false };
+  assert.equal(ringAnimMode({ ...base, reason: 'month', prev: r(.3), next: r(.3) }), 'none');
+  assert.equal(ringAnimMode({ ...base, reason: 'month', prev: r(.3), next: r(.5) }), 'fromOld');
 });
 
 test('ringAnimMode 资料变动：mode 与 fill 都没变才不动', () => {

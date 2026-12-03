@@ -23,6 +23,7 @@ import { formatRM } from '../money.js';
 import { todayLocal, monthOf, shiftMonth, formatDayHeader } from '../dates.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 import { ringView, mountRing, ringAnimMode } from './ring.js';
+import { measureVisible, playStagger } from './stagger.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const ACTION_W = 80;         // 「删除」按钮宽度
@@ -275,6 +276,15 @@ export function listAnim({ reason, first, localSize, monthChanged }) {
   return localSize > 0 ? 'enter' : 'flip';
 }
 
+/**
+ * 这次重画要不要让账单列表错开进场（改版 C §6.4，纯函数）：flag 是首页的进场旗标（第一次画出首页、自己按 ‹ ›、
+ * 切回首页会重画时才设），reason 是合并后的重画原因。旗标 true 而且是资料变动、换月份、切回首页才跑；
+ * 显示更多、背景回来（延后时先来的是它们）不跑，列表直接出现。首页藏着、listAnim 不是 none 由呼叫端另外挡。
+ */
+export function takeStagger(flag, reason) {
+  return flag === true && (reason === 'data' || reason === 'month' || reason === 'enter');
+}
+
 export function mountHome(root, store, { viewMonth, storage = defaultStorage() } = {}) {
   let today = todayLocal();
   let view = viewMonth.resolve(store.transactions());   // { month 正在看的月份, cur 本月, max › 的上限 }
@@ -366,7 +376,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     list, moreBtn);
 
   const cardWrap = h('div', { class: 'home-card-wrap' }, summary);
-  // 月份切换器（与统计页同一个元件）；切换器以下整块包起来：换月份时一起滑动
+  // 月份切换器（与统计页同一个元件）；换月份时只有账单列表（list）淡出再错开进场，切换器、结余卡、「记一笔」留在原地
   const switcher = mountMonthSwitch({
     onPrev: () => goMonth(-1),
     // 在点击当下用最新的上限判断（连点不会冲过头，审核 I-4）
@@ -375,14 +385,18 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   const body = h('div', { class: 'home-body' }, cardWrap, addBtn, drawer);
   root.replaceChildren(switcher.element, body);
 
-  // 换月份：先关上滑开的列；改共用月份（统计页在背景跟着重画）、标题马上变；内容滑走 → 排队重画 → 滑进
-  const slide = createMonthSlide(body, () => requestRender('month'));
+  // 换月份：先关上滑开的列；改共用月份（统计页在背景跟着重画）、标题马上变；账单列表淡出 → 排队重画 →
+  // render 画好新列表后 reveal（回到不透明）并错开进场（设计 §6.4）
+  const monthSlide = createMonthSlide(list, () => requestRender('month'));
+  // 下一次重画要不要错开进场（takeStagger）：第一次画出首页、自己按 ‹ ›、切回首页会重画时设；render 每次都取走
+  let staggerNext = true;
   function goMonth(delta) {
     closeOpenRow();
     viewMonth.set(shiftMonth(viewMonth.get(), delta), 'home');
     const { month, max } = viewMonth.resolve(store.transactions());
     switcher.set(month, month >= max);
-    slide(delta);
+    staggerNext = true;   // 先设再淡出：不支援动画时 slide 会马上 swap、马上重画
+    monthSlide.slide();
   }
 
   function emptyState() {
@@ -451,20 +465,21 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   let renderPending = false;
   let rendering = false;       // render() 正在搬动 DOM
   let lastDays = new Set();    // 上一次画出的日期区块 key（判断新区块）
-  const dayRecs = new Map();   // 日期区块 key → { el, labelEl, netEl, ul, label, net }（重用，不每次重建）
+  const dayRecs = new Map();   // 日期区块 key → { el, headEl, labelEl, netEl, ul, label, net }（重用，不每次重建）
   const rowElOf = (k) => (k ? (rows.get(k.slice(1)) || {}).el : undefined);
   const dayElOf = (k) => (k ? (dayRecs.get(k) || {}).el : undefined);
   function buildDay(date) {
     const labelEl = h('span');
     const netEl = h('span', { class: 'home-day-net' });
     const ul = h('ul', { class: 'home-group', role: 'list' });
-    const el = h('section', { class: 'home-day', 'data-flip': `d${date}` },
-      h('h2', { class: 'home-day-header' }, labelEl, netEl), ul);
-    return { el, labelEl, netEl, ul, label: null, net: null };
+    const headEl = h('h2', { class: 'home-day-header' }, labelEl, netEl);   // 错开进场的对象之一（staggerEls）
+    const el = h('section', { class: 'home-day', 'data-flip': `d${date}` }, headEl, ul);
+    return { el, headEl, labelEl, netEl, ul, label: null, net: null };
   }
   const activeDrags = new Set(); // 拖动中的列 record
   // reason：'data' 资料变动（会动画）、'wake' 从背景回来、'more' 显示更多、'month' 换月份（v3.8）、
   // 'enter' 切回首页（改版 C：圆环从 0 转，§6.3；跟列表的进场模式 listAnim 'enter' 无关）。多次合并时 'data' 优先。
+  // 列表要不要错开进场（§6.4）不看 reason 本身，看旗标 staggerNext（takeStagger）：换月份被合并成 'data' 照样跑。
   // 有浮层（记一笔面板等）时延后到浮层关完、退场播完（whenIdle），动画才看得到。
   let pendingReason = null;
   let idleQueued = false;
@@ -598,6 +613,22 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     return plan.undoHit;
   }
 
+  // 画好列表、还原捲动之后叫（同一个同步工作里，不然会闪一帧完整列表）：换月份退场停在透明 → 回到不透明；
+  // play 而且首页在画面上 → 量位置（targets 是函数：reveal 之后才量）并错开进场（设计 §6.4）
+  function revealList(play, targets) {
+    monthSlide.reveal();
+    if (play && !list.closest('[hidden]')) playStagger(targets());
+  }
+  // 错开进场的候选，照画面顺序：每天「日期标题 → 那天的每张卡」（交给 measureVisible 量到视窗底就停）
+  function staggerEls(keys) {
+    const out = [];
+    for (const k of keys) {
+      const d = dayRecs.get(k);
+      out.push(d.headEl, ...d.ul.children);
+    }
+    return out;
+  }
+
   function render(reason = 'data') {
     renderPending = false;
     const first = !painted;
@@ -605,6 +636,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const all = updateCard(reason);
     // 本机刚存的 id：一律在这里取走（含空列表提前 return 的情况），有就走「不补位、只让新的一笔进场」
     const local = takeSavedForList();
+    // 错开进场的旗标：每次画都取走（含空月份提前 return；首页藏着、补位或本机刚存进场时取走但不播）
+    const stagger = takeStagger(staggerNext, reason); staggerNext = false;
     const monthTx = all.filter((t) => monthOf(t.occurred_on) === view.month);
     const monthChanged = lastMonth !== null && lastMonth !== view.month;
     lastMonth = view.month;
@@ -627,6 +660,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       if (hadFocus) addBtn.focus({ preventScroll: true });   // 删掉这个月最后一笔：焦点不掉到 body（审核 Minor 7）
       moreBtn.hidden = true;
       if (monthChanged && !list.closest('[hidden]')) window.scrollTo(0, 0);
+      revealList(stagger, () => [...list.children]);   // 空白提示当一个进场对象
       return;
     }
 
@@ -712,6 +746,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
         if (el) playEnter(el);
       }
     }
+    // 换月份退场停在透明 → 回到不透明；要错开进场就照还原后的捲动位置量（§6.4「用当下捲动位置算」）。
+    // 补位、本机刚存进场（mode 不是 none）照旧，不跑错开进场
+    revealList(stagger && mode === 'none', () => measureVisible(staggerEls(dayOrder), window.innerHeight));
   }
 
   // ---------- 滑开 / 关闭 ----------
@@ -994,7 +1031,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
 
   // ---------- 更新时机 ----------
   store.subscribe(() => requestRender('data'));
-  viewMonth.subscribe((m, src) => { if (src !== 'home') requestRender('month'); });   // 统计页改了月份 → 跟着重画（不动画）
+  // 统计页改了月份 → 跟着重画（首页在背景：不设错开进场的旗标；圆环看月份变了照规则从 0 转）
+  viewMonth.subscribe((m, src) => { if (src !== 'home') requestRender('month'); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && todayLocal() !== today) requestRender('wake');
   });
@@ -1002,9 +1040,11 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   render();
 
   // 切回首页（app.js 呼叫）：月份过期（例如 App 开着跨过午夜、统计页已跟到新月份）就照换月份重画；
-  // 没过期就用 'enter' 重画一次：圆环从 0 转（§6.3）；数字不滚，列表照样重画但不补位、不进场（listAnim 回 none）。
-  // 浮层还在退场（不闲置）时不重播：那时卡片会先画、列表画时又画一次，圆环会从 0 连播两次
+  // 没过期就用 'enter' 重画一次：圆环从 0 转（§6.3）；数字不滚，列表不补位，照当下捲动位置错开进场（§6.4，旗标 staggerNext）。
+  // 浮层还在退场（不闲置）时不重播：那时卡片会先画、列表画时又画一次，圆环会从 0 连播两次。
+  // 旗标只在会重画时设：不重画时设了会留给下一次不相干的重画（例如存好一笔），整个列表错开进场一次
   function enter() {
+    if (viewMonth.resolve(store.transactions()).month !== lastMonth || isIdle()) staggerNext = true;
     if (viewMonth.resolve(store.transactions()).month !== lastMonth) requestRender('month');
     else if (isIdle()) requestRender('enter');
   }

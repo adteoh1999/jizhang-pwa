@@ -1086,7 +1086,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 /* 没有左上 1px 反光边（样品 v3 没有；用户 2026-12-02 决定 a 拿掉） */
 
-/* 月份切换器以下整块（v3.8）：换月份时一起滑动；照 .stats-body 撑满，抽屉才撑得到底（审核 I-2） */
+/* 月份切换器以下的内容（v3.8；改版 C 换月份只有账单列表淡出再错开进场，这块不动）：照 .stats-body 撑满，抽屉才撑得到底（审核 I-2） */
 .home-body { display: flex; flex-direction: column; flex: 1 0 auto; }
 /* 首页卡后面叠两张（用户 2026-12-02 真机后改，设计 §5.1、样品 v3）：青露出 20px、左右各缩 22px；米露出 36px、左右各缩 42px；
    两张都有投影。卡片下方留 42px（露出 36＋6）。位移只能加在伪元素上（包装层不能建层叠上下文）。
@@ -1789,7 +1789,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 /* 小 RM：行高跟金额一样（样品 .cat-amt small 没写行高 → 金额行框 24、基线离列 40；cmp7 第 46 项）。
    font 简写会把行高重设成 normal，所以 line-height: inherit 写在后面；跟数字隔 3（样品右距 3px，不用空格；cmp7 第 53 项） */
 .stats-row-amount small { font: 600 0.6471rem var(--font-family); line-height: inherit; margin-right: calc(3rem / 17); letter-spacing: 0; color: var(--ink-2); }
-.stats-body { display: flex; flex-direction: column; flex: 1 0 auto; }   /* 换月份时整块滑动 */
+.stats-body { display: flex; flex-direction: column; flex: 1 0 auto; }   /* 月份列以下的内容（换月份只有分类列淡出，这块不动） */
 
 /* =====================================================================
    16. Settings 设置页 — js/ui/settings.js

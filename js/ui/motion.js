@@ -1,6 +1,7 @@
 // v2.3 动画共用工具：弹簧曲线、时长、减弱动态判断、WAAPI 包装、数字滚轮、FLIP。
-// 规则：只动 transform / opacity；不用模糊、不提示浏览器预先建图层；动画结束不留 fill: forwards（退场后马上移除的除外）。
-// 纯函数（springLinear / slideX / digitPlan / shouldAnimateCard）可在 Node 测试；其余只在浏览器呼叫。
+// 规则：只动 transform / opacity；不用模糊、不提示浏览器预先建图层；动画结束不留 fill: forwards（退场后马上移除的除外；
+// 改版 C 换月份的退场（month-switch.js）会停在透明，直到呼叫端 reveal 或保险计时取消，tests/month-switch.test.js 锁）。
+// 纯函数（springLinear / digitPlan / shouldAnimateCard）可在 Node 测试；其余只在浏览器呼叫。
 
 /** 阻尼弹簧 → CSS linear() 字串；p = 弹过头的比例（0.08 = 8%），时长结束时停稳。 */
 export function springLinear(p) {
@@ -21,14 +22,15 @@ export function springLinear(p) {
 export const SPRING = springLinear(0.04);          // v2.3.1：弹性减半（v2.3 是 8%）
 export const SPRING_FALLBACK = 'cubic-bezier(0.34, 1.35, 0.64, 1)'; // 不支援 linear()（iOS < 17.2）
 export const EASE_OUT = 'cubic-bezier(0.32, 0.72, 0, 1)';            // 同 CSS --ease-out：退场用
-export const EASE_DRAW = 'cubic-bezier(0.3, 0, 0.2, 1)';             // 走势线画出
+export const EASE_STAGGER = 'cubic-bezier(0.23, 1, 0.32, 1)';        // 改版 C 列表错开进场（设计 §6.4、样品 v3）
 
 // v2.3.1：用户实测嫌慢 → 大部分 0.15–0.25 秒，飘字 0.8 秒
 export const DUR = {
-  roll: 250, bar: 250, rowMove: 220, rowIn: 200, rowOut: 180, pop: 180,
-  tab: 200, draw: 900, dot: 180, monthOut: 100, monthIn: 200,
-  fade: 200, float: 800, barStagger: 20, barDelay: 40, digitStagger: 12,
+  roll: 250, rowMove: 220, rowIn: 200, rowOut: 180, pop: 180,
+  tab: 200, draw: 900, dot: 180, monthOut: 100,
+  fade: 200, float: 800, digitStagger: 12,
   ring: 950,   // 改版 C：圆环进场／从旧值转（设计 §6.3，约 950ms）
+  stagger: 340,   // 改版 C：列表错开进场每个 340ms（设计 §6.4；延迟表在 stagger.js）
   // draw：改版 C 每月面积图从左画到右（照样品 v3 的 900ms，设计 §6.5）；dot：只有 1 个月时那个点弹出
 };
 
@@ -82,22 +84,6 @@ export function cancelAnims(el, { id = '', subtree = false } = {}) {
 export function fade(el, dir, { duration = DUR.fade, delay = 0, id = '' } = {}) {
   const kf = dir === 'in' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }];
   return animate(el, kf, { duration, delay, id, easing: 'ease', fill: dir === 'in' ? 'backwards' : 'forwards' });
-}
-
-/** 比例条「滑入」做法：填充条固定 100% 宽，往左藏 (1 − ratio)。minPx：有值时最少露出的宽度。 */
-export function slideX(ratio, minPx = 0) {
-  const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
-  if (r <= 0) return 'translateX(-100%)';
-  if (minPx > 0) return `translateX(calc(${barWidth(r, minPx)} - 100%))`;
-  return `translateX(${((r - 1) * 100).toFixed(2)}%)`;
-}
-
-/** 比例条看得到的宽度（与 slideX 同一个百分比）。v3.7 统计分类条用它设 --bar-w，渐变铺在看得到的长度上（每条金头绿尾） */
-export function barWidth(ratio, minPx = 0) {
-  const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
-  if (r <= 0) return '0%';
-  const pct = `${(r * 100).toFixed(2)}%`;
-  return minPx > 0 ? `max(${minPx}px, ${pct})` : pct;
 }
 
 const isDigit = (c) => c >= '0' && c <= '9';

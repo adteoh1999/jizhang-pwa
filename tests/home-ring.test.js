@@ -123,3 +123,32 @@ test('模式和比例都没变就不重播', () => {
   const full = cardView({ balance: 0, income: 10000, expense: 10000 }, false);
   assert.equal(decide({ first: false, moved: false, reason: 'data' }, full.ring, cardView({ balance: -1, income: 10000, expense: 10001 }, false)), 'fromOld');
 });
+
+// Task 18 裁定 17（C1）：这个档（与 tests/home-stagger.test.js）用「每行 // 之后全拿掉」去注释，前提是 home.js 的引号字串里没有 //
+// （例如网址）。逐字扫原始档：/* */ 与行尾注释跳过；'…'、"…"、`…` 里出现 // 就算违规；反斜线跳过下一个字。
+test('守卫：home.js 的引号字串里没有 //（上面去注释的做法才不会把程式码切掉）', () => {
+  const raw = readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8');
+  const bad = [];
+  let q = null;        // 正在哪一种引号里（'、"、`）；null＝不在字串里
+  let block = false;   // 在 /* */ 注释里
+  raw.split('\n').forEach((line, n) => {
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i], d = line[i + 1];
+      if (block) { if (c === '*' && d === '/') { block = false; i++; } continue; }
+      if (q) {
+        if (c === '\\') { i++; continue; }
+        if (c === q) { q = null; continue; }
+        if (c === '/' && d === '/') { bad.push(`${n + 1}: ${line.trim()}`); q = null; break; }
+        continue;
+      }
+      if (c === '/' && d === '/') break;   // 行尾注释：这行后面都不是程式码
+      if (c === '/' && d === '*') { block = true; i++; continue; }
+      if (c === "'" || c === '"' || c === '`') q = c;
+    }
+    // ' 与 " 一定在同一行结束；没结束代表扫错了（例如出现正则字面量），宁可红也不要空过
+    if (q === "'" || q === '"') { bad.push(`${n + 1}（引号没在这行结束，扫不了）: ${line.trim()}`); q = null; }
+  });
+  assert.deepEqual(bad, []);
+  assert.equal(q, null, '档尾还在字串里');
+  assert.equal(block, false, '档尾还在 /* */ 注释里');
+});

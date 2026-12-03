@@ -12,7 +12,7 @@ import { shiftMonth } from '../dates.js';
 import { fade } from './motion.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 import { mountRing } from './ring.js';
-import { visibleTargets } from './stagger.js';
+import { visibleTargets, playStagger } from './stagger.js';
 
 // 小圆环进场照样品 v3（用户在 iPhone 试过）：视窗里看得到的前 8 个从 0 转，每个 760ms，
 // 一个接一个延后 80＋min(i, 6)×55ms（分类很多时不要等太久）；看不到的直接画好
@@ -27,6 +27,17 @@ export function playRings(rows) {
     if (i < 0) r.ring.set(r.view, { anim: 'none' });
     else r.ring.set(r.view, { anim: 'from0', dur: RING_DUR, delay: RING_DELAY + Math.min(i, RING_STEP_CAP) * RING_STEP });
   }
+}
+
+/**
+ * 分类卡错开进场的对象（设计 §6.4）：这个月这一类没记录（rows 空）→ 只排那句空白提示 emptyEl；
+ * 否则照当下位置量每一列（分类最多二三十列），回视窗（0..innerHeight）里看得到的前 10 列的元素。
+ * 要在 playRings 之后、playStagger 之前叫：错开进场一开始就把列往下移 12px，先量才准。
+ */
+export function staggerTargets(rows, emptyEl) {
+  if (rows.length === 0) return [emptyEl];
+  const items = rows.map((r) => { const b = r.el.getBoundingClientRect(); return { el: r.el, top: b.top, bottom: b.bottom }; });
+  return visibleTargets(items, 0, window.innerHeight);
 }
 
 export function mountStats(root, store, { viewMonth }) {
@@ -79,7 +90,7 @@ export function mountStats(root, store, { viewMonth }) {
     h('div', { class: 'home-drawer-head' },
       h('h2', { class: 'home-drawer-title', id: 'stats-drawer-title' }, '分类'), drawerTotal),
     list, drawerEmpty);
-  // 月份列以下整块包起来：换月份时一起滑动
+  // 月份列以下的内容；换月份时只有分类列（list）淡出再错开进场，摘要、切换、面积图、合计、空白提示那句留在原地
   const body = h('div', { class: 'stats-body' }, summary, seg.element, chartSlot, drawer);
   root.replaceChildren(switcher.element, body);
   const chart = mountMonthTrend(chartSlot, { onPick: (m) => goToMonth(m) });
@@ -109,7 +120,7 @@ export function mountStats(root, store, { viewMonth }) {
   function render() {
     const all = store.transactions();
     // 跨月：原本看着本月 → 跟到新的本月；超过上限（本月与最晚记录月份取大）→ 拉回
-    const { month, cur, max } = viewMonth.resolve(all);
+    const { month, max } = viewMonth.resolve(all);
     lastMonth = month;
     const titleText = switcher.set(month, month >= max);
     summary.setAttribute('aria-label', `收支摘要，${titleText}`);
@@ -145,33 +156,36 @@ export function mountStats(root, store, { viewMonth }) {
 
   render();
 
-  // 换月份：标题立刻变；内容滑走、换资料（新列画好后小圆环从 0 转）、再滑进（滑动在 month-switch.js）
+  // 换月份（设计 §6.4）：标题立刻变；分类列淡出后在这里换资料 → 回到不透明 → 新列画好后小圆环从 0 转 →
+  // 看得到的列错开进场（先让圆环量位置：错开进场一开始就把列往下移 12px）。淡出与保险计时在 month-switch.js
   function swapMonth() {
     render();
+    monthSlide.reveal();
     playRings(catRows);
+    playStagger(staggerTargets(catRows, drawerEmpty));
   }
-  const slide = createMonthSlide(body, swapMonth);
+  const monthSlide = createMonthSlide(list, swapMonth);
   function goMonth(delta) {
     goToMonth(shiftMonth(viewMonth.get(), delta));
   }
-  // ‹ › 与点面积图上的月份都走这里：设月份（来源 stats，首页跟着变；统计页自己的订阅会略过，所以要自己滑动重画）、
-  // 标题马上更新、内容滑走换资料。点到正在看的月份不做事；滑动只当方向（隔几个月都是一格）
+  // ‹ › 与点面积图上的月份都走这里：设月份（来源 stats，首页跟着变；统计页自己的订阅会略过，所以要自己淡出重画）、
+  // 标题马上更新、分类列淡出换资料。点到正在看的月份不做事；隔几个月也一样（不再分方向）
   function goToMonth(next) {
     const from = viewMonth.get();
     if (next === from) return;
-    const delta = next < from ? -1 : 1;
     viewMonth.set(next, 'stats');
     const { month, max } = viewMonth.resolve(store.transactions());
     switcher.set(month, month >= max);
-    slide(delta);
+    monthSlide.slide();
   }
 
-  // 进入统计页（app.js 切分页时呼叫）：面积图从左画到右、看得到的小圆环从 0 转（分类列错开进场 Task 18 再加）。
+  // 进入统计页（app.js 切分页时呼叫）：面积图从左画到右、看得到的小圆环从 0 转、看得到的分类列错开进场（§6.4）。
   // 资料更新、别页改月份、背景回来只重画、不播。月份过期（例如 App 开着跨过午夜、首页已跟到新月份）就先重画（审核 Minor 1）
   function enter() {
     if (viewMonth.resolve(store.transactions()).month !== lastMonth) render();
     chart.playDraw();
     playRings(catRows);
+    playStagger(staggerTargets(catRows, drawerEmpty));
   }
   return { enter };
 }

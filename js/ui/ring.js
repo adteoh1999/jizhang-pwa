@@ -35,14 +35,16 @@ export function ringView(income, expense, hidden, word = '本月') {
 
 /**
  * 圆环怎么动：none 不动（直接画最终值）、from0 从空转到目前值、fromOld 从上一次的值转过去。
- * 规则照顺序：隐藏 → none；第一次画、月份变了（moved，含存好后跳月、被上限拉回、撤销后跳月）、
- * 进页面（enter）、换月份（month）→ from0；背景回来（wake）、载入更多（more）→ none；
- * 资料变动（data）且 mode 与 fill 都没变 → none（卡片会连画两次）；其他 → fromOld。
+ * 规则照顺序：隐藏 → none；第一次画、月份变了（moved：换月份、存好后跳月、被上限拉回、撤销后跳月）、
+ * 进页面（enter）→ from0；背景回来（wake）、载入更多（more）→ none；
+ * 其他（资料变动 data；reason 是 month 但月份没变，例如换月 100ms 空档先进了资料、换完又画一次）
+ * mode 与 fill 都没变 → none（卡片会连画两次），变了 → fromOld。换月份只看 moved（设计 §6.3「月份只要变了就算」），
+ * 不看 reason month：不然空档那种情况圆环会从 0 转两次（Task 18 C2）。
  * 眼睛切换不经过这里，直接不动。prev／next：{ mode, fill }（ringView 的结果），第一次画时 prev 是 null。
  */
 export function ringAnimMode({ first, reason, moved, hidden, prev, next }) {
   if (hidden) return 'none';
-  if (first || moved || reason === 'enter' || reason === 'month') return 'from0';
+  if (first || moved || reason === 'enter') return 'from0';
   if (reason === 'wake' || reason === 'more') return 'none';
   if (prev && prev.mode === next.mode && prev.fill === next.fill) return 'none';
   return 'fromOld';

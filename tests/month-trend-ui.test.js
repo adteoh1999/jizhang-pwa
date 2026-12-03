@@ -466,7 +466,7 @@ test('month-trend.js：固定座标（viewBox 用 CHART、preserveAspectRatio no
 
 // ---------------- 统计页接线（读原始码）----------------
 
-test('统计页：点图上的月份走 goToMonth（跟 ‹ › 同一条路；只设 viewMonth 统计页不会重画）；点到正在看的月份不做事；滑动只当方向', () => {
+test('统计页：点图上的月份走 goToMonth（跟 ‹ › 同一条路；只设 viewMonth 统计页不会重画）；点到正在看的月份不做事', () => {
   assert.match(sv, /const chart = mountMonthTrend\(chartSlot, \{ onPick: \(m\) => goToMonth\(m\) \}\);/);
   const goMonth = slice(sv, 'function goMonth(delta) {', '\n  }\n');
   assert.match(goMonth, /goToMonth\(shiftMonth\(viewMonth\.get\(\), delta\)\);/);
@@ -474,8 +474,6 @@ test('统计页：点图上的月份走 goToMonth（跟 ‹ › 同一条路；�
   const go = slice(sv, 'function goToMonth(next) {', '\n  }\n');
   assert.match(go, /const from = viewMonth\.get\(\);/);
   assert.match(go, /if \(next === from\) return;/);
-  assert.match(go, /const delta = next < from \? -1 : 1;/);
-  assert.ok(go.indexOf('const delta') < go.indexOf('viewMonth.set('), '方向要在改月份之前算');
 });
 
 test('统计页：切换支出／收入 → 面积图重画进场（playDraw，设计 §6.4）；进入统计页也播 playDraw', () => {
