@@ -159,6 +159,16 @@ test('原始码：TNG 专用分类同步段与背景共用 anAutoCat（只定义
   assert.equal(AN_SRC_CODE.split("'svc_auto_category'").length - 1, 1);
 });
 
+// 修正第 1 轮 M-4：送 AI 的地方只有 anAskAi 一处（隐私测试守的就是这一处；多一个出口就可能送别的分类清单）
+test('原始码：aiBuildRequest(、aiExtract( 在 auto-notify 各只出现 1 次，都在 anAskAi 里（修正第 1 轮 M-4）', () => {
+  const ask = fnBody('anAskAi');
+  for (const name of ['aiBuildRequest(', 'aiExtract(']) {
+    assert.ok(AN_SRC_CODE.includes(name), `找不到 ${name}`);
+    assert.equal(AN_SRC_CODE.split(name).length - 1, 1, name);
+    assert.ok(ask.includes(name), `${name} 不在 anAskAi 里`);
+  }
+});
+
 test('原始码：背景常数 AI 8000 毫秒、送讯息 5000 毫秒、最多试 3 次、TNG AI 10 次、提醒 3 则、尾巴', () => {
   assert.match(AN_SRC_CODE, /^const AN_AI_MS = 8000;/m);
   assert.match(AN_SRC_CODE, /^const AN_SEND_MS = 5000;/m);
@@ -595,7 +605,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  test(`${label}：用途② record 回 gone → 照原因写 event（no_tg／paused／no_key 不写／其他 error）、不发讯息；dup → 什么都不做`, async () => {
+  test(`${label}：AI 认出 record 回 gone → 照原因写 event（no_tg／paused／no_key 不写／其他 error）、不发讯息；dup → 什么都不做`, async () => {
     for (const [why, kinds] of [['no_tg', ['no_tg']], ['paused', ['paused']], ['no_key', []], ['weird', ['error']], [undefined, ['error']]]) {
       const f = routes({ svc_auto_record: () => jsonRes(200, why === undefined ? { status: 'gone' } : { status: 'gone', why }) });
       await go(unkJob(), f);
@@ -609,7 +619,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(texts(f).length, 0);
   });
 
-  test(`${label}：修正 2：用途② record 出错／格式不对 → event 'error'（等 1500 毫秒）再改发提醒（notice，4000 毫秒）`, async () => {
+  test(`${label}：修正 2：AI 认出 record 出错／格式不对 → event 'error'（等 1500 毫秒）再改发提醒（notice，4000 毫秒）`, async () => {
     const notice = '有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。';
     for (const record of [
       () => jsonRes(500, { code: '55P03' }), () => jsonRes(200, { status: 'asked' }), () => jsonRes(200, null),
