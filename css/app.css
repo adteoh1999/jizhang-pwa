@@ -81,20 +81,25 @@
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
   --aqua-row: rgba(255, 255, 255, 0.5);
   --ring-s-from: rgba(40, 40, 40, 0.28); --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
-  /* 中性白面板（「记一笔」次要按钮、欢迎页账单小卡）的柔和投影 */
+  /* 中性白面板（欢迎页账单小卡）的柔和投影 */
   --panel-shadow: 0 10px 24px -16px rgba(10, 12, 18, 0.25);
   /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
      面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
   --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
-  /* B 改版中性元件：单色分类图示、iOS 原生分段控件滑块、首页「记一笔」次要按钮、深绿字（只放纯白底上，4.79） */
+  /* 中性元件：单色线条图示＋淡框（分类管理页、关键词页、欢迎页还没改圆形）、分类圆底、分段控件滑块、「储存」等强调字 */
   --icon-ink: #2F3431;
   --icon-line: rgba(10, 12, 18, 0.1);
-  --icon-bg: #EEF1E2;               /* 改版 C 分类圆底（设计 §4.2；先用在首页账单列与空月份提示） */
-  --seg-thumb: #FFFFFF;
-  --seg-shadow: 0 1px 2px rgba(10, 12, 18, 0.08), 0 3px 10px rgba(10, 12, 18, 0.08);
-  --btn2-bg: #FFFFFF;
-  --btn2-edge: rgba(10, 12, 18, 0.08);
+  --icon-bg: #EEF1E2;               /* 改版 C 分类圆底（设计 §4.2）：首页账单列、空月份提示、记一笔分类格 */
+  /* 分段控件滑块：米白＋柔和投影（样品 v3）。深色 #4D4F46 比样品 #2B2C27 亮：样品值过不了滑块对比门槛 1.5（tests/icon-tiles，主控裁定 2026-12-03） */
+  --seg-thumb: #FAFBF5;
+  --seg-shadow: 0 1px 2px rgba(40, 40, 30, 0.08), 0 3px 10px rgba(40, 40, 30, 0.08);
   --accent-text: #282828;
+  /* 改版 C 选中色（设计 §4.2）：选中的分类圆、首页「记一笔」的「＋」；浅＝深底柠檬字、深＝柠檬底深字 */
+  --sel-bg: #282828;
+  --sel-ink: #E7FE54;
+  /* 改版 C 投影（照样品 v3，浅深同值）：首页「记一笔」深色胶囊（.add）、选中的分类圆（.e-cat） */
+  --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6);
+  --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
   /* T1 墨绿小岛导航栏（浅深同一个岛）：未选字 .66 是为了压在「白抽屉＋岛」上仍 ≥4.5（用户 2026-11-27 要求） */
   --tab-island: rgba(9, 34, 25, 0.84);
   --tab-pill: #C4E6D6;
@@ -112,8 +117,8 @@
   --sheet-material: rgba(242, 242, 242, 0.86);
   --sheet-cancel-bg: #FFFFFF;
   --dim: rgba(28, 30, 18, 0.26);
-  --seg-track: rgba(118, 118, 128, 0.12);
-  --grabber: rgba(60, 60, 67, 0.3);
+  --seg-track: rgba(40, 40, 40, 0.07);   /* 分段控件轨道、日期灰胶囊、步进器按钮 */
+  --grabber: rgba(40, 40, 40, 0.22);
 
   /* 旧名别名：未改到的旧样式自动跟上新 token */
   --label: var(--ink);
@@ -149,8 +154,9 @@
     --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
     --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
     --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
-    --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #E7FE54;
+    --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
+    --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6); --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
     --tab-island: rgba(16, 44, 34, 0.86); --tab-pill: #C4E6D6; --tab-on: #062219; --tab-off: rgba(232, 242, 236, 0.66);
     --tab-shadow: inset 0 0 0 1px rgba(196, 230, 214, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 18px 36px -14px rgba(0, 0, 0, 0.8);
     --fill: rgba(120, 120, 128, 0.36);
@@ -159,8 +165,8 @@
     --bar-material: rgba(18, 19, 16, 0.94);
     --alert-material: rgba(44, 44, 46, 0.86); --sheet-material: rgba(44, 44, 46, 0.86);
     --sheet-cancel-bg: #2C2C2E; --dim: rgba(0, 0, 0, 0.5);
-    --seg-track: rgba(118, 118, 128, 0.24);
-    --grabber: rgba(235, 235, 245, 0.3);
+    --seg-track: rgba(241, 243, 230, 0.08);
+    --grabber: rgba(241, 243, 230, 0.25);
   }
 }
 :root[data-theme="dark"] {
@@ -188,8 +194,9 @@
   --panel-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
   --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
   --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
-  --seg-thumb: #5E6662; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --btn2-bg: #1C2120; --btn2-edge: rgba(255, 255, 255, 0.08); --accent-text: #E7FE54;
+  --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
+  --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6); --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
   --tab-island: rgba(16, 44, 34, 0.86); --tab-pill: #C4E6D6; --tab-on: #062219; --tab-off: rgba(232, 242, 236, 0.66);
   --tab-shadow: inset 0 0 0 1px rgba(196, 230, 214, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 18px 36px -14px rgba(0, 0, 0, 0.8);
   --fill: rgba(120, 120, 128, 0.36);
@@ -198,8 +205,8 @@
   --bar-material: rgba(18, 19, 16, 0.94);
   --alert-material: rgba(44, 44, 46, 0.86); --sheet-material: rgba(44, 44, 46, 0.86);
   --sheet-cancel-bg: #2C2C2E; --dim: rgba(0, 0, 0, 0.5);
-  --seg-track: rgba(118, 118, 128, 0.24);
-  --grabber: rgba(235, 235, 245, 0.3);
+  --seg-track: rgba(241, 243, 230, 0.08);
+  --grabber: rgba(241, 243, 230, 0.25);
 }
 
 /* ---------- 2. 设计 token：字级、间距、尺寸 ----------
@@ -719,8 +726,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
    13. Sheet（底部 modal sheet，large detent）— js/ui/sheet.js
    - [hig-components-dialogs / sheets.md] 可调整的 sheet 要有 grabber、支援下拉关闭；
      取消在左上、完成（储存）在右上。
-   - sheet 底色 / 卡片色：走主题 token（--drawer 抽屉色 / --sky-* 天空底），不再用 iOS 分组灰。
-   - 分段控件：iOS 原生样式——--seg-track 灰轨道、--seg-thumb 滑块（B 改版 2026-11-27，不用深绿）。
+   - 改版 C（设计 §5.8，样品 v3 .sheet）：面板底＝页面米色 --sky-top、上圆角 32、往上的柔和投影；
+     里面的金额、分类、日期＋备注都是米白浮起卡（--drawer、圆角 22、--row-shadow，见第 14 节）。
+     记一笔、关键词、分类、邀请码四个面板共用；面板高度、宽度、下拉关闭、键盘避让照旧（只换外观）。
+   - 分段控件：淡轨道 --seg-track＋米白滑块 --seg-thumb，圆角 14／11（见第 14 节）。
    ===================================================================== */
 
 .overlay-modal {
@@ -734,9 +743,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   height: calc(100% - var(--safe-top) - 10px);
   display: flex;
   flex-direction: column;
-  border-radius: 30px 30px 0 0;
-  background: var(--drawer);
-  box-shadow: 0 -2px 20px rgba(0, 0, 0, 0.12);
+  border-radius: 32px 32px 0 0;
+  background: var(--sky-top);
+  box-shadow: 0 -10px 40px -10px rgba(28, 30, 18, 0.35);   /* 浅深同值（样品 .sheet） */
   transform: translateY(100%);
   transition: transform 0.25s var(--ease-out);
   touch-action: auto;
@@ -748,25 +757,26 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .overlay-modal.is-visible .modal-sheet.is-entering { transition: transform var(--sheet-in-dur) var(--sheet-in-ease); }
 .modal-sheet.is-dragging { transition: none; }
 
-/* 把手 + 标题列：可下拉的区域 */
+/* 把手 + 标题列：可下拉的区域（样品 .sheet-grab／.sheet-bar：把手离上缘 6、标题列高 50） */
 .modal-sheet-header {
   flex: none;
   touch-action: none;
   cursor: grab;
-  padding: 5px calc(var(--safe-right)) 0 calc(var(--safe-left));
+  padding: 6px calc(var(--safe-right)) 0 calc(var(--safe-left));
 }
 .modal-sheet-grabber {
   width: 36px;
   height: 5px;
   margin: 0 auto;
-  border-radius: 2.5px;
+  border-radius: 3px;
   background: var(--grabber);
 }
 .modal-sheet-bar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  min-height: var(--navbar-h);
+  min-height: 50px;   /* 只有面板标题列；子页面导航条仍用 --navbar-h（44） */
+  padding: 0 6px;
 }
 .modal-sheet-title { font: var(--font-headline); text-align: center; padding: 0 4px; }
 .modal-sheet-left { justify-self: start; }
@@ -774,12 +784,13 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .modal-sheet-action {
   min-height: var(--hit);
   min-width: var(--hit);
-  padding: 0 var(--margin);
+  padding: 0 12px;
+  border-radius: 12px;
   font: var(--font-body);
   color: var(--ink);
   touch-action: manipulation;
 }
-.modal-sheet-action.is-bold { font-weight: 600; color: var(--accent-text); }   /* 必须在 :disabled 之前（同优先级，禁用时才变灰） */
+.modal-sheet-action.is-bold { font-weight: 700; color: var(--accent-text); }   /* 「储存」粗体（设计 §5.8）；必须在 :disabled 之前（同优先级，禁用时才变灰） */
 .modal-sheet-action:disabled { color: var(--ink-3); }
 .modal-sheet.is-saving .modal-sheet-body { pointer-events: none; }   /* 已存好、退场中：不能再改 */
 .modal-sheet-action:active:not(:disabled) { opacity: 0.5; }
@@ -790,8 +801,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  /* --keyboard：键盘高度（sheet.js 依 visualViewport 设定），储存按钮与输入框不被遮住 */
-  padding: 8px calc(var(--margin) + var(--safe-right)) calc(var(--safe-bottom) + 24px + var(--keyboard, 0px)) calc(var(--margin) + var(--safe-left));
+  /* 上距 2、左右 16（样品 .sheet-body）；--keyboard：键盘高度（sheet.js 依 visualViewport 设定），储存按钮与输入框不被遮住 */
+  padding: 2px calc(var(--margin) + var(--safe-right)) calc(var(--safe-bottom) + 24px + var(--keyboard, 0px)) calc(var(--margin) + var(--safe-left));
 }
 
 /* =====================================================================
@@ -799,10 +810,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
    - [hig-components-controls] 分段控件：2 个互斥、等宽、名词标签；文本框用对应键盘
      （inputmode=decimal）、给提示文字、适时验证。输入框字级 ≥16px（金额约 2.6rem，上限 64px）。
    ===================================================================== */
-.entry { display: flex; flex-direction: column; gap: 20px; padding-top: 4px; }
+.entry { display: flex; flex-direction: column; gap: 14px; }   /* 各元素间距 14（样品 .sheet-body） */
 
-/* 支出 / 收入 分段控件：iOS 原生样式（灰轨道＋滑块，B 改版），共用于统计页、记一笔、分类管理。
-   选中＝滑块（transform 滑动，只走合成）。高 44pt。 */
+/* 支出 / 收入 分段控件（改版 C 设计 §5.8，样品 v3 .seg）：淡轨道＋米白滑块，圆角 14／11；没选的字 --ink-2、选中 --ink。
+   共用于统计页、记一笔、关键词、分类管理（多选项版 .is-multi：邀请码有效期）。
+   选中＝滑块（transform 滑动，只走合成）。高 44pt（样品 42：cmp7 第 19a 项有意不同）。 */
 .segmented {
   position: relative;
   display: grid;
@@ -810,8 +822,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   min-height: var(--hit);
   margin: 6px 0;
   padding: 3px;
-  border-radius: 12px;
-  background: var(--seg-track);   /* B 改版：iOS 原生分段控件（灰轨道＋白滑块），不用深绿 */
+  border-radius: 14px;
+  background: var(--seg-track);
   border: 1px solid transparent;
 }
 .segmented::before { /* 选中的滑块 */
@@ -821,7 +833,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   bottom: 3px;
   left: 3px;
   width: calc(50% - 3px);
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--seg-thumb);
   box-shadow: var(--seg-shadow);
   transition: transform 0.25s var(--ease-out);
@@ -831,10 +843,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   position: relative;
   z-index: 1;
   min-height: 36px;
-  border-radius: 9px;
+  border-radius: 11px;   /* 跟滑块同形状（焦点框照这个圆角画） */
   font: var(--font-subhead);
   font-weight: 600;
-  color: var(--ink);
+  color: var(--ink-2);
   transition: color 0.2s ease;
 }
 .segment[aria-checked="true"] { color: var(--ink); }
@@ -843,19 +855,21 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 @media (prefers-reduced-motion: reduce) {
   .segment { transition: none; }
 }
+.modal-sheet-body .segmented { margin: 0; }   /* 面板里（样品 .sheet-body .seg）：不另加上下距，间距由 .entry 的 gap 决定 */
 
-/* 金额：大字、前面固定 RM */
+/* 金额卡（改版 C 设计 §5.8，样品 v3 .e-amt）：米白浮起卡、大字、前面固定 RM（600 20/25 次要色） */
 .entry-amount-row {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  min-height: 68px;
-  padding: 12px 16px;
-  border-radius: var(--radius-card);
-  background: var(--ink-tint); /* 抽屉是白底：分组卡改用 ink 淡色 */
+  min-height: 76px;
+  padding: 14px 16px;
+  border-radius: 22px;
+  background: var(--drawer);
+  box-shadow: var(--row-shadow);
   cursor: text;
 }
-.entry-amount-prefix { font: var(--font-title3); color: var(--secondary-label); }
+.entry-amount-prefix { font: var(--font-title3); color: var(--ink-2); }
 .entry-amount-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -867,24 +881,24 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   caret-color: var(--ink);
   font-family: var(--font-family);
   font-size: min(calc(1rem * 2.6), 64px);
-  font-weight: 300;
+  font-weight: 500;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.02em;
 }
 .entry-amount-input::placeholder { color: var(--tertiary-label); }
 .entry-amount-input::selection { background: var(--ink-sel); color: var(--ink); }
-.entry-amount.has-error .entry-amount-row { box-shadow: inset 0 0 0 1px var(--red); }
+.entry-amount.has-error .entry-amount-row { box-shadow: inset 0 0 0 1px var(--red), var(--row-shadow); }   /* 红框叠在浮起阴影上 */
 
-/* 区段标题与卡片 */
+/* 区段标题（样品 v3 .e-label：13/18 次要色，离下面的卡片 8）与卡片 */
 .entry-section-label {
   margin: 0;
-  padding: 0 16px 6px;
+  padding: 0 16px 8px;
   font: var(--font-footnote);
-  color: var(--secondary-label);
+  color: var(--ink-2);
 }
-.entry-card { border-radius: var(--radius-card); background: var(--ink-tint); }
-.entry-card.cat-card { background: transparent; } /* 分类格直接放在抽屉上，选中环的间隙才与底色一致 */
+/* 卡片：米白浮起卡（改版 C 设计 §5.8，样品 v3 .e-card）。分类卡也一样（以前的选中环拿掉了，不必再透明） */
+.entry-card { border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); }
 
 /* 分类网格：每列 4 个，每格 ≥ 44x44 */
 .cat-grid {
@@ -906,17 +920,15 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   border-radius: 12px;
 }
 .cat-tile-icon {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;   /* B 改版：单色线条图示＋淡框（不要彩色圆圈） */
-  color: var(--icon-ink);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--icon-line);
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  border-radius: 50%;   /* 改版 C：48px 圆形、--icon-bg 底、--ink 字形、没有框（设计 §5.8，样品 v3 .e-cat-ic；换色不做过渡） */
+  color: var(--ink);
+  background: var(--icon-bg);
 }
 .cat-tile-name {
   max-width: 100%;
@@ -926,10 +938,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   font: var(--font-caption);
   color: var(--ink-2);
 }
-/* 选中：实心深绿方块、白字形（B 改版）。已删除／新增格是灰实心底；已删除且选中照样深绿（见下）。 */
-.cat-tile[aria-pressed="true"] .cat-tile-icon { background: var(--btn-bg); color: var(--btn-fg); box-shadow: none; }   /* 选中：实心深绿（这页的深绿重点） */
+/* 选中（改版 C 设计 §5.8）：--sel-bg 圆、--sel-ink 字形、一点往下的投影（浅＝深圆柠檬字形、深＝柠檬圆深字形）；名称变 --ink 粗体。
+   已删除／新增格是灰实心底；已删除且选中照样显示选中样式（见下）。 */
+.cat-tile[aria-pressed="true"] .cat-tile-icon { background: var(--sel-bg); color: var(--sel-ink); box-shadow: var(--sel-shadow); }
 .cat-tile[aria-pressed="true"] .cat-tile-name { color: var(--ink); font-weight: 600; }
-.cat-tile:not([aria-pressed="true"]):active .cat-tile-icon { background: var(--press-bg); }   /* 选中的格不能换浅底（白字形会消失） */
+.cat-tile:not([aria-pressed="true"]):active .cat-tile-icon { background: var(--press-bg); }   /* 选中的格不能换浅底（字形会看不见） */
 .cat-tile[aria-pressed="true"]:active .cat-tile-icon { opacity: 0.7; }
 .cat-tile:focus-visible { outline-offset: 0; }
 .cat-tile-badge {
@@ -942,14 +955,14 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   line-height: 15px;
 }
 .cat-tile.is-deleted .cat-tile-icon, .cat-tile-add .cat-tile-icon { color: var(--ink-2); background: var(--fill); }
-/* 编辑旧记录：分类已被删除但仍是这笔的分类 → 照样显示实心深绿（要在上一条之后） */
-.cat-tile.is-deleted[aria-pressed="true"] .cat-tile-icon { background: var(--btn-bg); color: var(--btn-fg); }
+/* 编辑旧记录：分类已被删除但仍是这笔的分类 → 照样显示选中样式（要在上一条之后；投影沿用上面的选中规则） */
+.cat-tile.is-deleted[aria-pressed="true"] .cat-tile-icon { background: var(--sel-bg); color: var(--sel-ink); }
 .cat-tile-plus { font-size: 22px; line-height: 1; }
 
-/* 日期、备注：inset grouped 列表 */
+/* 日期、备注（样品 v3 .e-row）：同一张卡、两列；列高 52、字级 17、左右内距 16，中间一条内缩分隔线 */
 .entry-row {
   position: relative;
-  min-height: var(--hit);
+  min-height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -975,15 +988,31 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
   font-family: var(--font-family);
   font-size: max(16px, 1rem);
 }
+/* 日期灰胶囊（用户 2026-12-02 真机选定，设计 §5.8，写法照样品 v3 .e-date）：拿掉系统画的外框
+   （iOS 的系统胶囊、桌面 Chrome 的日历小图示），样子由我们画：靠右、自动宽、--seg-track 底、圆角 10、内距 6／10、最小高 34；
+   字级跟备注同一条 .entry-input。焦点照旧用键盘焦点框（iOS 上的胶囊宽度要真机看，Task 23） */
 .entry-input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  margin-left: auto;
   min-height: 34px;
-  padding: 0 10px;
-  border-radius: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
   background: var(--seg-track);
   text-align: right;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
+.entry-input[type="date"]::-webkit-date-and-time-value { text-align: right; margin: 0; }   /* iOS Safari：值预设置中，改靠右 */
+.entry-input[type="date"]::-webkit-datetime-edit { padding: 0; }                           /* 桌面 Chrome：拿掉内距 */
+.entry-input[type="date"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+.entry-input[type="date"]::-webkit-calendar-picker-indicator { display: none; }            /* 桌面 Chrome 的日历小图示（iOS 没有） */
 .entry-input[type="date"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
-.entry-note { flex: 1; min-width: 0; padding: 11px 0; }
+.entry-note { flex: 1; min-width: 0; padding: 15px 0; }
 .entry-note::placeholder { color: var(--tertiary-label); }
 
 .entry-delete {
@@ -1016,7 +1045,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 @media (prefers-reduced-motion: reduce) {
   .modal-sheet, .overlay-modal.is-visible .modal-sheet.is-entering { transition: none; }
   .overlay-modal:not(.is-visible) .modal-sheet { transform: none; }
-  .segmented::before, .cat-tile-icon { transition: none; }
+  .segmented::before { transition: none; }
   .is-shaking { animation: none; }
 }
 
@@ -1244,22 +1273,23 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 24px + 12
 .rg-stats .rg-mid { inset: calc(var(--rg-w) + 3px); border-radius: 50%; background: var(--ring-s-icon); color: var(--ink); }
 .rg-stats.is-muted .rg-mid { background: var(--fill); color: var(--ink-2); }   /* 已删除／未分类：灰实心底＋次要色字形（同账单列） */
 
-/* ---------- 首页「记一笔」 ---------- */
+/* ---------- 首页「记一笔」：深色实心胶囊（改版 C 设计 §5.5，样品 v3 .add）；颜色全走 token，不写 @media ----------
+   浅：#282828 底、米白字、柠檬「＋」；深：柠檬底、深字、深「＋」。按下回弹在 Task 19，这里只有 .pressable */
 .home-add {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
-  min-height: 50px;
+  min-height: 54px;
   margin-top: 0;                /* 跟卡片的距离由 .home-card-wrap 下方 42px 决定（米露 36＋空 6，设计 §5.1） */
-  border-radius: 16px;
-  background: var(--btn2-bg);   /* 次要按钮（这页的重点是柠檬卡），「＋」用 --accent-text（深胶囊样式在 Task 14） */
-  color: var(--ink);
-  box-shadow: 0 0 0 1px var(--btn2-edge), var(--panel-shadow);
+  border-radius: 27px;
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  box-shadow: var(--add-shadow);
   font: var(--font-headline);
 }
-.home-add svg { color: var(--accent-text); }
+.home-add svg { color: var(--sel-ink); }
 .home-add:focus-visible { outline-offset: 3px; }
 
 /* ---------- 标题行（首页「账单」、统计页「分类」共用）：首页的另外调，见下方 .home-drawer .home-drawer-head；
@@ -2097,9 +2127,10 @@ button.update-action {
 button.update-action::after { content: ""; position: absolute; inset: -12px -8px; }
 
 
-/* 高对比：卡片 / 金额列 / 分段控件不再靠淡色底区分，放在文件末尾，才压得过前面的 border-color: transparent；加一圈 token 描边（无阴影） */
+/* 高对比：面板里的卡片（含分类卡）／金额卡／分段控件不只靠底色与浮起阴影区分，加一圈 token 实线边；
+   放在文件末尾，才压得过前面的 border: 1px solid transparent */
 @media (prefers-contrast: more) {
-  .entry-card:not(.cat-card), .entry-amount-row, .segmented { border: 1px solid var(--ink-2); }
+  .entry-card, .entry-amount-row, .segmented { border: 1px solid var(--ink-2); }
   .segmented::before { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .stepper-button, .invite-action.is-secondary { border: 1px solid var(--ink-2); }
 }

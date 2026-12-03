@@ -16,18 +16,21 @@ test('彩色分类系统拿掉：没有 [data-icon="…"] 配色规则，也没�
   assert.ok(!/--cat-(bg|fg|ink)/.test(css), '还有 --cat-* token');
 });
 
-// 清单 icon-tiles.test.js:18「改」：--bar-from／--bar-to 在 Task 13（统计分类条换小圆环）拿掉，从清单删
-test('图示 token：--icon-ink、--icon-line、--seg-thumb、--accent-text、--btn2-bg、--btn2-edge 在三块都有', () => {
+// 清单 icon-tiles.test.js:18「改」：--bar-from／--bar-to 在 Task 13（统计分类条换小圆环）拿掉；
+// --btn2-bg／--btn2-edge 在 Task 14（首页「记一笔」改深色实心胶囊）拿掉，都从清单删
+test('图示 token：--icon-ink、--icon-line、--seg-thumb、--accent-text 在三块都有；--btn2-bg、--btn2-edge 拿掉了', () => {
   for (const t of [light, mediaDark, attrDark]) {
-    for (const n of ['--icon-ink', '--icon-line', '--seg-thumb', '--seg-shadow', '--accent-text', '--btn2-bg', '--btn2-edge']) assert.ok(t[n], `missing ${n}`);
+    for (const n of ['--icon-ink', '--icon-line', '--seg-thumb', '--seg-shadow', '--accent-text']) assert.ok(t[n], `missing ${n}`);
+    for (const gone of ['--btn2-bg', '--btn2-edge']) assert.ok(!(gone in t), `${gone} 要拿掉`);
   }
+  assert.ok(!css.includes('--btn2-'), '没有地方再用 --btn2-*');
   assert.equal(light['--accent-text'], '#282828');   // 改版 C 新五色（设计 §4.2）
   assert.equal(attrDark['--accent-text'], '#E7FE54');
   assert.equal(light['--icon-ink'], '#2F3431');
 });
 
-test('统计、记一笔、欢迎页的分类图示：12px 圆角、透明底、淡框、单色字形；账单列表改 40px 圆形（--icon-bg 底、没有框）', () => {
-  // 改版 C：账单列表那部分改圆形（Task 9，设计 §5.3）；统计（Task 13）、记一笔（Task 14）、欢迎页（Task 17）轮到时再改
+test('分类管理页、欢迎页的分类图示：12px 圆角、透明底、淡框、单色字形；账单列表 40px、记一笔 48px 改圆形（--icon-bg 底、--ink 字形、没有框）', () => {
+  // 改版 C：账单列表（Task 9，设计 §5.3）、记一笔分类格（Task 14，设计 §5.8）改圆形；分类管理页（Task 15）、欢迎页（Task 17）轮到时再改
   const list = bodyOf('.home-row .home-row-icon');
   assert.match(list, /border-radius:\s*50%/);
   assert.match(list, /background:\s*var\(--icon-bg\)/);
@@ -38,13 +41,19 @@ test('统计、记一笔、欢迎页的分类图示：12px 圆角、透明底、
   assert.match(box, /background:\s*transparent/);
   assert.match(box, /box-shadow:\s*inset 0 0 0 1px var\(--icon-line\)/);
   assert.match(box, /color:\s*var\(--icon-ink\)/);
-  for (const sel of ['.cat-tile-icon', '.wl-tx-ic']) {
-    const b = bodyOf(sel);
-    assert.match(b, /border-radius:\s*12px/, sel);
-    assert.match(b, /var\(--icon-line\)/, sel);
-    assert.match(b, /var\(--icon-ink\)/, sel);
-    assert.ok(!/50%/.test(b), `${sel} 不再是圆圈`);
-  }
+  // 记一笔分类格（样品 v3 .e-cat-ic）：只看基础规则（增加对比度时另外加框，那条在 Task 20）
+  const tile = blockAfter(css, '\n.cat-tile-icon {');
+  assert.match(tile, /width:\s*48px/);
+  assert.match(tile, /height:\s*48px/);
+  assert.match(tile, /border-radius:\s*50%/);
+  assert.match(tile, /background:\s*var\(--icon-bg\)/);
+  assert.match(tile, /color:\s*var\(--ink\)/);
+  assert.ok(!/box-shadow|--icon-line/.test(tile), '记一笔的分类圆没有框');
+  const wl = bodyOf('.wl-tx-ic');
+  assert.match(wl, /border-radius:\s*12px/);
+  assert.match(wl, /var\(--icon-line\)/);
+  assert.match(wl, /var\(--icon-ink\)/);
+  assert.ok(!/50%/.test(wl), '.wl-tx-ic 还不是圆圈（欢迎页 Task 17 才改）');
   assert.match(bodyOf('.home-row .home-row-icon'), /width:\s*40px/);
 });
 
@@ -56,12 +65,17 @@ test('已删除／未分类／新增格：灰实心底＋次要色字形（看�
   }
 });
 
-test('记一笔选中的分类：实心深绿、白字形、没有外框', () => {
+test('记一笔选中的分类：--sel-bg 圆、--sel-ink 字形、--sel-shadow 投影，没有外框圈', () => {
+  // 改版 C（Task 14，设计 §5.8）：浅＝深底柠檬字形、深＝柠檬底深字形；投影照样品 v3，是往下的柔和阴影，不是一圈框
   const b = bodyOf('.cat-tile[aria-pressed="true"] .cat-tile-icon');
-  assert.match(b, /background:\s*var\(--btn-bg\)/);
-  assert.match(b, /color:\s*var\(--btn-fg\)/);
-  assert.match(b, /box-shadow:\s*none/);
-  assert.ok(!/filter/.test(bodyOf('.cat-tile:not([aria-pressed="true"]):active .cat-tile-icon')), '按压不用 filter（透明底上看不出）');
+  assert.match(b, /background:\s*var\(--sel-bg\)/);
+  assert.match(b, /color:\s*var\(--sel-ink\)/);
+  assert.match(b, /box-shadow:\s*var\(--sel-shadow\)/);
+  for (const t of [light, mediaDark, attrDark]) {
+    assert.ok(t['--sel-shadow'], 'missing --sel-shadow');
+    assert.ok(!/inset|(^|,)\s*0 0 0 /.test(t['--sel-shadow']), `投影不能是外框圈：${t['--sel-shadow']}`);
+  }
+  assert.ok(!/filter/.test(bodyOf('.cat-tile:not([aria-pressed="true"]):active .cat-tile-icon')), '按压不用 filter');
 });
 
 test('分段控件：iOS 原生（--seg-track 轨道＋白滑块），不再用深绿；高对比时加框', () => {
@@ -78,12 +92,16 @@ test('分段控件：iOS 原生（--seg-track 轨道＋白滑块），不再用�
   assert.match(hc, /\.segmented::before \{[^}]*box-shadow:\s*inset 0 0 0 1px var\(--ink-2\)/);
 });
 
-test('首页「记一笔」：次要按钮（白底淡框），只有「＋」是深绿', () => {
+test('首页「记一笔」：深色实心胶囊（--btn-bg 底、--btn-fg 字、--add-shadow 投影，高 54、圆角 27），「＋」用 --sel-ink', () => {
+  // 改版 C（Task 14，设计 §5.5，样品 v3 .add）：浅＝深底米白字、柠檬「＋」；深＝柠檬底深字、深「＋」
   const add = blockAfter(css, '\n.home-add {');
-  assert.match(add, /background:\s*var\(--btn2-bg\)/);
-  assert.match(add, /color:\s*var\(--ink\)/);
-  assert.match(add, /box-shadow:\s*0 0 0 1px var\(--btn2-edge\)/);
-  assert.match(bodyOf('.home-add svg'), /color:\s*var\(--accent-text\)/);
+  assert.match(add, /background:\s*var\(--btn-bg\)/);
+  assert.match(add, /color:\s*var\(--btn-fg\)/);
+  assert.match(add, /box-shadow:\s*var\(--add-shadow\)/);
+  assert.match(add, /min-height:\s*54px/);
+  assert.match(add, /border-radius:\s*27px/);
+  assert.match(add, /font:\s*var\(--font-headline\)/);
+  assert.match(bodyOf('.home-add svg'), /color:\s*var\(--sel-ink\)/);
 });
 
 test('「储存」深绿字，且写在 :disabled 之前（同优先级，禁用时才会变灰）', () => {
@@ -132,13 +150,13 @@ for (const [theme, min] of [['light', 1.08], ['dark', 1.5]]) {
 
 const posOf = (sel) => { const i = css.indexOf(`\n${sel} {`); assert.ok(i >= 0, `missing ${sel}`); return i; };
 
-test('I-2：已删除的分类被选中（编辑旧记录）仍显示实心深绿，规则在「已删除」之后', () => {
+test('I-2：已删除的分类被选中（编辑旧记录）仍显示选中样式（--sel-bg 圆、--sel-ink 字形），规则在「已删除」之后', () => {
   const sel = '.cat-tile.is-deleted[aria-pressed="true"] .cat-tile-icon';
   const at = posOf(sel);
   assert.ok(at > css.indexOf('\n.cat-tile.is-deleted .cat-tile-icon'), '要写在 .is-deleted 规则之后');
   const b = blockAfter(css, `\n${sel} {`);
-  assert.match(b, /background:\s*var\(--btn-bg\)/);
-  assert.match(b, /color:\s*var\(--btn-fg\)/);
+  assert.match(b, /background:\s*var\(--sel-bg\)/);
+  assert.match(b, /color:\s*var\(--sel-ink\)/);
 });
 
 test('M-1：按压回馈只给没选中的格（选中的白字形不会被浅色底吃掉）', () => {
