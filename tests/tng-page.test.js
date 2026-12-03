@@ -101,10 +101,11 @@ test('TNG_COPY：状态句逐字（用户 2026-12-02 定稿）', () => {
   assert.equal(T.today(9, 4, 3, 2), '今天收到 9 则、记了 4 笔、先问 3 则、略过 2 则');
   assert.equal(T.unsupported(2), '有 2 则通知认不出是不是 TNG 的，没处理。');
   assert.equal(T.unnotified(4), '有 4 笔记好了，但 bot 没通知到你，可以到账单看。');
-  assert.equal(T.steps.length, 3);
-  assert.match(T.steps[0], /^① .*贴上密钥/);
-  assert.match(T.steps[1], /^② 在快捷指令 App 按「TNG 记账」的 ▶.*「始终允许」.*「✅ 连上了」/);
-  assert.match(T.steps[2], /^③ .*自动化.*锁屏/);
+  assert.deepEqual([...T.steps], [
+    '① 把密钥贴进快捷指令「TNG 记账」最上面的「文本」那格。',
+    '② 打开「TNG 记账」→ 右上「编辑」→ 按下面的 ▶。出现「允许」时选「允许」，看到「✅ 连上了」就好。',
+    '③ 第一格「的通知时」旁边的 > 里打开「自动化」；再到 ⓘ ›「隐私」打开「锁定时允许运行」。',
+  ]);
 });
 
 test('TNG_BUTTONS：按钮文字（没连 Telegram 的未开启页是「先连接 Telegram」）', () => {
@@ -148,13 +149,13 @@ test('tngWhen：前一天 →「昨天 HH:MM」，跨月、跨年都算', () => 
   assert.equal(tngWhen(new Date(2026, 11, 31, 8, 3).toISOString(), new Date(2027, 0, 1, 10, 0)), '昨天 08:03');
 });
 
-test('tngWhen：其他 →「12月1日 20:15」（月日不补零）；不同年份前面加年', () => {
+test('tngWhen：其他 →「12 月 1 日 20:15」（月日不补零）；不同年份前面加年', () => {
   const now = new Date(2026, 11, 3, 9, 0);
-  assert.equal(tngWhen(new Date(2026, 11, 1, 20, 15).toISOString(), now), '12月1日 20:15');
-  assert.equal(tngWhen(new Date(2026, 10, 28, 7, 5).toISOString(), now), '11月28日 07:05');
-  assert.equal(tngWhen(new Date(2025, 11, 1, 20, 15).toISOString(), now), '2025年12月1日 20:15');
+  assert.equal(tngWhen(new Date(2026, 11, 1, 20, 15).toISOString(), now), '12 月 1 日 20:15');
+  assert.equal(tngWhen(new Date(2026, 10, 28, 7, 5).toISOString(), now), '11 月 28 日 07:05');
+  assert.equal(tngWhen(new Date(2025, 11, 1, 20, 15).toISOString(), now), '2025 年 12 月 1 日 20:15');
   // 手机时钟慢、时间在「明天」：照日期显示，不说今天
-  assert.equal(tngWhen(new Date(2026, 11, 4, 1, 0).toISOString(), now), '12月4日 01:00');
+  assert.equal(tngWhen(new Date(2026, 11, 4, 1, 0).toISOString(), now), '12 月 4 日 01:00');
 });
 
 // ---------------- tngView ----------------

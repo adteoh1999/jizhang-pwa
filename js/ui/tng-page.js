@@ -22,13 +22,14 @@ export const TNG_COPY = Object.freeze({
   trial: '试用这段时间，你的通知原文会先留 14 天，拿来改进辨认，之后就删掉。',
   // aiConsent：用户 2026-12-03 改定（AI 不再选分类、不再收到分类名称；并进 v4.0）
   aiConsent: '有的 TNG 通知认不出来，就会把那整句通知交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算在 bot 每人 24 小时 30 次 AI 记账里。',
-  // ---- 状态句（用户 2026-12-02 看过定稿，逐字；③ 做母版时照真画面再定）----
+  // ---- 状态句（用户 2026-12-02 看过定稿，逐字）----
   loading: '正在载入…',
   keyOnce: '这是你的密钥，只会显示这一次。',
+  // 三步说明：用户 2026-12-02 照真画面逐字定稿（设计 §5.10；内层引号用「」）
   steps: Object.freeze([
-    '① 添加快捷指令时，贴上密钥。',
-    '② 在快捷指令 App 按「TNG 记账」的 ▶，出现「允许」时选「始终允许」，看到「✅ 连上了」就好。',
-    '③ 打开自动化的开关，锁屏时也要执行。',
+    '① 把密钥贴进快捷指令「TNG 记账」最上面的「文本」那格。',
+    '② 打开「TNG 记账」→ 右上「编辑」→ 按下面的 ▶。出现「允许」时选「允许」，看到「✅ 连上了」就好。',
+    '③ 第一格「的通知时」旁边的 > 里打开「自动化」；再到 ⓘ ›「隐私」打开「锁定时允许运行」。',
   ]),
   keyGone: '密钥只会显示一次。如果还没贴进快捷指令，按［重新产生密钥］。',
   lost: '新密钥可能已经产生了，但没传到这里。按［重新产生密钥］，再把新的贴进快捷指令。',
@@ -91,7 +92,7 @@ const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() ==
 
 /**
  * 时间显示（装置本地时间）：null／坏字串 →「还没有」；同一天 →「今天 20:15」；前一天 →「昨天 20:15」；
- * 其他 →「12月1日 20:15」（不同年份前面加「2025年」）。
+ * 其他 →「12 月 1 日 20:15」（不同年份前面加「2025 年 」；数字和年月日之间有空格，跟邀请码页一样，用户 2026-12-02）。
  */
 export function tngWhen(iso, now = new Date()) {
   if (typeof iso !== 'string' || iso === '') return T.never;
@@ -100,8 +101,8 @@ export function tngWhen(iso, now = new Date()) {
   const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   if (sameDay(d, now)) return `今天 ${hm}`;
   if (sameDay(d, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return `昨天 ${hm}`;
-  const md = `${d.getMonth() + 1}月${d.getDate()}日`;
-  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}年${md} ${hm}`;
+  const md = `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()} 年 ${md} ${hm}`;
 }
 
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);

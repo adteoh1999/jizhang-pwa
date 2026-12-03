@@ -100,6 +100,9 @@
   /* 改版 C 投影（照样品 v3，浅深同值）：首页「记一笔」深色胶囊（.add）、选中的分类圆（.e-cat） */
   --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6);
   --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
+  /* TNG「认不出的交给 AI」开关的圆钮（设计 §5.10，浅深同值）：关着照旧白钮＋投影；打开时换 --sel-ink（规则在 TNG 区） */
+  --switch-knob: #FFFFFF;
+  --switch-knob-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   /* 改版 C 导航岛（设计 §5.7，值照 cfull.css／样品 v3）：米白半透明岛、深色胶囊、柠檬图示与字（深色模式：深岛、柠檬胶囊、深色字）；
      未选字 ink .72，压在岛底下最坏的底色（青色卡、深色按钮、柠檬卡最亮处）与不透明后备岛上都 ≥4.5（tests/tabbar） */
   --tab-island: rgba(250, 251, 245, 0.86);
@@ -159,6 +162,7 @@
     --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
     --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6); --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
+    --switch-knob: #FFFFFF; --switch-knob-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
     --tab-island: rgba(34, 35, 31, 0.86); --tab-pill: #E7FE54; --tab-on: #282828; --tab-off: rgba(241, 243, 230, 0.72);
     --tab-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(241, 243, 230, 0.08), 0 20px 40px -18px rgba(0, 0, 0, 0.8);
     --fill: rgba(120, 120, 128, 0.36);
@@ -199,6 +203,7 @@
   --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
   --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6); --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
+  --switch-knob: #FFFFFF; --switch-knob-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --tab-island: rgba(34, 35, 31, 0.86); --tab-pill: #E7FE54; --tab-on: #282828; --tab-off: rgba(241, 243, 230, 0.72);
   --tab-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(241, 243, 230, 0.08), 0 20px 40px -18px rgba(0, 0, 0, 0.8);
   --fill: rgba(120, 120, 128, 0.36);
@@ -2112,16 +2117,18 @@ button.inset-row:active { background: var(--press-bg); }
 
 /* =====================================================================
    TNG 自动记账（Task 10，试用期只有站主看得到）— js/ui/tng-page.js
-   - 版面照说明页：白卡片放状态文字；主要动作（开启／先连接 Telegram／重试）用深绿胶囊按钮。
-   - 密钥：等宽字、长按整段选取（同邀请码）；36 个字在任何地方都能换行，不撑出横向滚动。
+   - 版面照说明页：状态文字放米白浮起卡（.info-card），开关列、按钮组放分组卡（.inset-group）——都是设计 §5.9 的共用卡；
+     主要动作（开启／先连接 Telegram／重试）用深色胶囊（深色模式柠檬，.info-action）。这里只写 TNG 自己的规则。
+   - 密钥：等宽字、长按整段选取（同邀请码）；36 个字在任何地方都能换行，不撑出横向滚动；淡底（--ink-tint）圆角 14（设计 §5.10）。
    - [hig-components-controls / toggles] 「认不出的交给 AI」：列表列里的开关，整列都能按（≥44pt），
-     role=switch＋aria-checked；开＝深绿（--btn-bg）、关＝灰。降低动态效果时不滑动。
+     role=switch＋aria-checked。打开＝--sel-bg 轨道＋--sel-ink 圆钮（浅：深轨道柠檬钮；深：柠檬轨道深钮）；
+     关着照旧＝--fill 轨道＋白钮（--switch-knob）。浅深只走 token，不写 @media（设计 §4.1、§5.10）。降低动态效果时不滑动。
    - [hig-patterns] 作废密钥：独立一组红字列＋确认对话框（破坏性按钮红字）。
    ===================================================================== */
 .tng-card { outline-offset: 2px; }
 .tng-key {
-  margin: 4px 0 0; padding: 10px 12px; border-radius: 10px;
-  background: var(--fill); color: var(--label);
+  margin: 4px 0 0; padding: 10px 12px; border-radius: 14px;
+  background: var(--ink-tint); color: var(--label);
   font: 600 1rem/1.4 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em;
   overflow-wrap: anywhere; word-break: break-all;
   -webkit-user-select: all; user-select: all;
@@ -2137,10 +2144,10 @@ button.tng-primary { width: 100%; }
 }
 .tng-switch::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
-  background: #FFFFFF; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2); transition: transform 0.2s var(--ease-out);
+  background: var(--switch-knob); box-shadow: var(--switch-knob-shadow); transition: transform 0.2s var(--ease-out);
 }
-.tng-switch-row[aria-checked="true"] .tng-switch { background: var(--btn-bg); }
-.tng-switch-row[aria-checked="true"] .tng-switch::after { transform: translateX(20px); }
+.tng-switch-row[aria-checked="true"] .tng-switch { background: var(--sel-bg); }
+.tng-switch-row[aria-checked="true"] .tng-switch::after { background: var(--sel-ink); transform: translateX(20px); }
 @media (prefers-reduced-motion: reduce) {
   .tng-switch, .tng-switch::after { transition: none; }
 }
