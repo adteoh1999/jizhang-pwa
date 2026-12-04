@@ -1110,8 +1110,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 /* 按下那一下：位置不补间、直接放到手指下（只淡入）；两帧后 JS 拿掉，之后的移动才补间。要写在 .spot.on 之后 */
 .spot.jump { transition: opacity 120ms ease; }
 /* 淡色按下遮罩（样品 v3 .lime-card::after）：平常透明，只有减少动态效果时按下才出现（见首页的减少动态效果区块）。
-   颜色只用 --card-ink（卡片家族不准用页面字色）；不含欢迎页卡（它的 ::after 是小圆环） */
-.home-card::after, .stats-summary::after { content: ""; position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: var(--card-ink); opacity: 0; pointer-events: none; transition: opacity 240ms ease; }
+   颜色只用 --card-ink（卡片家族不准用页面字色）；不含欢迎页卡（它的 ::after 是小圆环）。
+   z-index −1（Task 19 送审前修正）：样品的内容包在 z-index 1 的 .card-body 里，遮罩在字下面；App 卡片的内容是 z-index auto（只有 position: relative），
+   写 0 会最后画、盖在字和圆环上。卡片有 isolation: isolate，−1 落在卡片底色之上、内容之下 */
+.home-card::after, .stats-summary::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--card-ink); opacity: 0; pointer-events: none; transition: opacity 240ms ease; }
 
 /* 月份切换器以下的内容（v3.8；改版 C 换月份只有账单列表淡出再错开进场，这块不动）：照 .stats-body 撑满，抽屉才撑得到底（审核 I-2） */
 .home-body { display: flex; flex-direction: column; flex: 1 0 auto; }

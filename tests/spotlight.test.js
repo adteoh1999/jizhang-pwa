@@ -593,7 +593,7 @@ test('统计摘要三格 position: relative（加进现有那条规则；字才�
 
 test('淡色按下遮罩（样品 v3 :115）：.home-card::after, .stats-summary::after 盖满卡片、同圆角、平常透明、不挡点按；颜色 --card-ink；不含欢迎页卡', () => {
   const m = rule('.home-card::after, .stats-summary::after');
-  for (const re of [/content:\s*"";/, /position:\s*absolute;/, /inset:\s*0;/, /z-index:\s*0;/, /border-radius:\s*inherit;/,
+  for (const re of [/content:\s*"";/, /position:\s*absolute;/, /inset:\s*0;/, /z-index:\s*-1;/, /border-radius:\s*inherit;/,
     /background:\s*var\(--card-ink\);/, /(^|[^-\w])opacity:\s*0;/, /pointer-events:\s*none;/, /transition:\s*opacity 240ms ease;/]) {
     assert.match(m, re);
   }
