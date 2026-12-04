@@ -67,6 +67,49 @@ function alertPanel({ title, message, extra, buttons }) {
   return panel;
 }
 
+// ---------- 两钮对话框：标签一行放不下就上下叠（改版 C ⑬，Apple 对话框做法） ----------
+// 焦点框画在钮里（.alert-button:focus-visible outline-offset −10px、框宽 2，框内缘离钮边 10），字要离框内缘至少 2px：
+// 标签排成一行的宽（不含左右内距）要 ≤ 钮宽 − 2 × STACK_INSET。改焦点框内缩要一起改（tests/dialog-stack.test.js 对过 CSS）
+export const STACK_INSET = 12;
+
+/** 纯函数：sizes＝每颗钮 { text: 标签一行的宽, box: 钮宽 }；任一颗放不下 → true。 */
+export function labelsCramped(sizes, inset = STACK_INSET) {
+  return sizes.some(({ text, box }) => text > box - 2 * inset);
+}
+
+/**
+ * 量一颗钮（只用 clientWidth：.alert 显示前有 transform: scale(1.12)，getBoundingClientRect 会多 12%）：
+ * box＝现在（并排）的钮宽；text＝暂时改成「照内容宽、不折行、左右内距 0」量到的宽＝标签一行的宽。量完还原行内样式。
+ */
+export function measureLabel(btn) {
+  const s = btn.style;
+  const box = btn.clientWidth;
+  const keep = [s.flex, s.width, s.whiteSpace, s.paddingLeft, s.paddingRight];
+  s.flex = 'none';
+  s.width = 'max-content';
+  s.whiteSpace = 'nowrap';
+  s.paddingLeft = '0px';
+  s.paddingRight = '0px';
+  const text = btn.clientWidth;
+  [s.flex, s.width, s.whiteSpace, s.paddingLeft, s.paddingRight] = keep;
+  return { text, box };
+}
+
+/** 两颗 choiceDialog 直排的顺序（纯函数，回 index）：取消类（不粗体、不红字）放下面；其余照 confirmDialog 把右边那颗（主要动作）放上面。 */
+export function stackedOrder(buttons) {
+  const plain = (b) => !b.bold && !b.destructive;
+  return !plain(buttons[0]) && plain(buttons[1]) ? [0, 1] : [1, 0];
+}
+
+/** 对话框挂上之后量一次：任一颗放不下 → 加 is-stacked（直排规则现成）、子元素换成 stacked（［确认, 取消］）。回 true＝改成直排。 */
+export function stackIfCramped(row, stacked) {
+  if (!row || !row.isConnected) return false; // 有阻挡画面时 present 没把对话框放进画面
+  if (!labelsCramped(stacked.map(measureLabel))) return false;
+  row.classList.add('is-stacked');
+  row.replaceChildren(...stacked);
+  return true;
+}
+
 function alertButton(label, { style = 'default', bold = false, onClick } = {}) {
   return h('button', {
     type: 'button',
@@ -111,6 +154,8 @@ export function confirmDialog({
       : null;
     const panel = alertPanel({ title, message, extra: field, buttons: [cancelBtn, confirmBtn] });
     const { close } = present({ kind: 'alert', panel, onClosed: () => resolve(result) });
+    // ⑬ 标签一行放不下 → 上下叠、确认在上取消在下；要在放焦点之前换（移动聚焦中的钮会掉焦点）
+    stackIfCramped(panel.querySelector('.alert-buttons'), [confirmBtn, cancelBtn]);
     (input || (destructive ? cancelBtn : confirmBtn)).focus({ preventScroll: true });
   });
 }
@@ -136,6 +181,8 @@ export function choiceDialog({ title, message, buttons }) {
     }));
     const panel = alertPanel({ title, message, buttons: els });
     ({ close } = present({ kind: 'alert', panel, onClosed: () => resolve(result) }));
+    // ⑬ 两颗时：标签一行放不下 → 上下叠（取消类在下）；三颗以上一开始就直排。要在放焦点之前换
+    if (els.length === 2) stackIfCramped(panel.querySelector('.alert-buttons'), stackedOrder(buttons).map((i) => els[i]));
     const fi = buttons.findIndex((b) => b.focus);
     const bi = buttons.findIndex((b) => b.bold);
     els[fi >= 0 ? fi : bi >= 0 ? bi : els.length - 1].focus({ preventScroll: true });
