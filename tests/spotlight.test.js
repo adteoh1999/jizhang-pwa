@@ -395,6 +395,235 @@ test('解除函数：拿掉四个监听、亮光层，按着的也收起', async
   });
 });
 
+// ---------------- 按着的元素被移出文件（审核 I1） ----------------
+// 浏览器的 touch 事件一律送到按下那一下的元素（touchstart 的 e.target），再冒泡到它「当下」的祖先。
+// 按着时卡片内容被重画（首页数字 rollTo、统计摘要 setMoney 都会整组换掉子元素），那个元素移出文件，之后的事件就到不了卡片。
+// dispatch 照这个规矩送（fire 只呼叫单一节点的监听、不冒泡）。
+const dispatch = (ev) => { for (let n = ev.target; n; n = n.parent) fire(n, ev); return ev; };
+// 记 preventDefault 被呼叫几次（一般情况不能重复处理）
+const counted = (type, points, o) => {
+  const ev = touchEv(type, points, o);
+  ev.preventCount = 0;
+  ev.preventDefault = function preventDefault() { this.prevented = true; this.preventCount += 1; };
+  return ev;
+};
+const listenOpts = (el) => Object.fromEntries(el.listeners.map((l) => [l.type, l.opts]));
+const transforms = (log) => log.filter((x) => x.startsWith('spot.transform='));
+
+/**
+ * 卡片里放一组像首页结余数字的元素：数字区 digits > 滚轮 reel > 一个数字 digit（rollTo 换数字时整个滚轮被换掉，按着的数字跟着移出文件）。
+ * 假 DOM 没有 contains：这里在卡片上补一个（跟浏览器一样，自己也算在里面）；fakeDom 不动。
+ */
+async function withReel(t, fn, opts) {
+  await withSpot(t, (o) => {
+    const { dom, card } = o;
+    card.contains = (n) => { for (let x = n; x; x = x.parent) if (x === card) return true; return false; };
+    const digits = dom.mk('span', 'digits');
+    const reel = dom.mk('span', 'reel');
+    const digit = dom.mk('span', 'digit');
+    reel.append(digit);
+    digits.append(reel);
+    card.append(digits);
+    return fn({ ...o, digits, reel, digit });
+  }, opts);
+}
+
+test('跟随中按着的数字被换掉（移出文件）：对它放开也收起（卡片、包装层、亮光），之后计时器、rAF 不再动它；下一次按下照常', async (t) => {
+  await withReel(t, ({ dom, card, reel, digit, digits, frame, lit, pressed }) => {
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    t.mock.timers.tick(200);
+    frame(); frame();
+    assert.deepEqual(pressed(), [true, true]);
+    reel.remove();   // rollTo 的 replaceChildren
+    assert.equal(card.contains(digit), false);
+    dispatch(touchEv('touchend', [], { target: digit }));
+    assert.deepEqual(pressed(), [false, false], '放开要收起：卡片与包装层的 is-pressed 都拿掉');
+    assert.deepEqual(lit(), [false, false], '亮光收起');
+    const n = dom.log.length;
+    frame(); frame();
+    t.mock.timers.tick(500);
+    assert.equal(dom.log.length, n, '放开之后什么都不改');
+    // 下一次按在还在卡片里的数字区：跟平常一样
+    dom.log.length = 0;
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digits }));
+    assert.deepEqual(dom.log, ['measure', 'spot+jump', 'spot.transform=translate(80px, 100px)', 'spot+on', 'card+is-pressed', 'wrap+is-pressed']);
+    dispatch(touchEv('touchend', [], { target: digits }));
+    assert.deepEqual(pressed(), [false, false]);
+    assert.deepEqual(lit(), [false, false]);
+  });
+});
+
+test('按下还没满 0.2 秒就被换掉、放开：收起，之后 0.2 秒计时器不跟随、移动不挡；减少动态效果的淡色按下也一样拿掉', async (t) => {
+  await withReel(t, ({ dom, reel, digit, frame, lit, pressed, spot }) => {
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    t.mock.timers.tick(100);
+    reel.remove();
+    dispatch(touchEv('touchend', [], { target: digit }));
+    assert.deepEqual(pressed(), [false, false], '放开要收起');
+    assert.deepEqual(lit(), [false, false]);
+    const n = dom.log.length;
+    const where = spot.style.transform;
+    t.mock.timers.tick(300);
+    frame(); frame();
+    const mv = dispatch(touchEv('touchmove', [[150, 260]], { target: digit }));
+    assert.equal(mv.prevented, false, '不挡捲动');
+    assert.equal(spot.style.transform, where, '不跟随');
+    assert.equal(dom.log.length, n, '计时器、rAF 都不再动它');
+  });
+  await withReel(t, ({ dom, reel, digit, pressed }) => {
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    assert.deepEqual(dom.log, ['card+is-pressed', 'wrap+is-pressed']);
+    t.mock.timers.tick(1000);
+    reel.remove();
+    dispatch(touchEv('touchend', [], { target: digit }));
+    assert.deepEqual(pressed(), [false, false], '减少动态效果：淡色按下也要拿掉');
+  }, { reduced: true });
+});
+
+test('touchcancel 送到被换掉的数字：一样收起', async (t) => {
+  await withReel(t, ({ reel, digit, lit, pressed }) => {
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    t.mock.timers.tick(200);
+    reel.remove();
+    dispatch(touchEv('touchcancel', [], { target: digit }));
+    assert.deepEqual(pressed(), [false, false], '取消要收起');
+    assert.deepEqual(lit(), [false, false]);
+  });
+});
+
+test('跟随中被换掉之后移动：照样 preventDefault（这张卡上不捲页面）、亮光照样跟着手指，每次只处理一次、不重量', async (t) => {
+  await withReel(t, ({ dom, reel, digit, spot, pressed }) => {
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    t.mock.timers.tick(200);
+    reel.remove();
+    dom.log.length = 0;
+    const m1 = dispatch(counted('touchmove', [[150.5, 160.2]], { target: digit }));
+    assert.equal(m1.prevented, true, '被换掉之后照样挡捲动');
+    assert.equal(m1.preventCount, 1);
+    assert.equal(spot.style.transform, 'translate(131px, 60px)', '亮光跟着手指');
+    assert.deepEqual(transforms(dom.log), ['spot.transform=translate(131px, 60px)'], '只写一次位置');
+    assert.deepEqual(pressed(), [true, true], '还在跟随');
+    assert.ok(!dom.log.includes('measure'), '不重量');
+  });
+});
+
+test('滑出卡片外（swallow）、当成捲动（scroll）之后被换掉：swallow 照挡到放开；scroll 放开才结束；被换掉之后两指移动：收起、不挡', async (t) => {
+  await withReel(t, ({ reel, digit, lit, pressed }) => {
+    // swallow：在卡片里滑出去，之后才被换掉
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    t.mock.timers.tick(200);
+    const out = dispatch(touchEv('touchmove', [[RECT.right + 13, 200]], { target: digit }));
+    assert.equal(out.prevented, true);
+    assert.deepEqual(pressed(), [false, false], '滑出去已经弹回');
+    reel.remove();
+    const m = dispatch(counted('touchmove', [[200, 200]], { target: digit }));
+    assert.equal(m.prevented, true, 'swallow：被换掉之后照样不捲，直到放开');
+    assert.equal(m.preventCount, 1);
+    dispatch(touchEv('touchend', [], { target: digit }));
+    const after = dispatch(touchEv('touchmove', [[200, 220]], { target: digit }));
+    assert.equal(after.prevented, false, '放开之后不再挡');
+    assert.deepEqual(digit.listeners, [], '放开就拿掉监听');
+    assert.deepEqual(lit(), [false, false]);
+  });
+  await withReel(t, ({ reel, digit, pressed }) => {
+    // scroll：0.2 秒内移动超过 8px 已经收起；被换掉之后还在等放开，放开才结束
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    dispatch(touchEv('touchmove', [[100, 209]], { target: digit }));
+    assert.deepEqual(pressed(), [false, false]);
+    reel.remove();
+    assert.equal(digit.listeners.length, 3, 'scroll：还没放开，按着的数字上的监听留着');
+    const m = dispatch(touchEv('touchmove', [[100, 260]], { target: digit }));
+    assert.equal(m.prevented, false, '捲动照常');
+    dispatch(touchEv('touchend', [], { target: digit }));
+    assert.deepEqual(digit.listeners, [], '放开就结束、拿掉监听');
+  });
+  await withReel(t, ({ reel, digit, lit, pressed }) => {
+    // 两指：跟随中被换掉，第二根手指落在卡片外（卡片收不到它的 touchstart），之后移动时 touches 是 2
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    t.mock.timers.tick(200);
+    reel.remove();
+    const ev = dispatch(counted('touchmove', [[110, 200], [200, 420]], { target: digit }));
+    assert.equal(ev.prevented, false, '让给双指缩放');
+    assert.deepEqual(pressed(), [false, false], '两指：收起');
+    assert.deepEqual(lit(), [false, false]);
+    assert.deepEqual(digit.listeners, [], '回到 idle 就拿掉监听');
+  });
+});
+
+test('一般情况（按着的元素还在卡片里，事件冒泡到卡片）：每次移动只写一次位置、只 preventDefault 一次；放开只收一次', async (t) => {
+  await withReel(t, ({ dom, digit, spot, pressed }) => {
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    t.mock.timers.tick(200);
+    dom.log.length = 0;
+    const m1 = dispatch(counted('touchmove', [[150.5, 160.2]], { target: digit }));
+    const m2 = dispatch(counted('touchmove', [[300, 300]], { target: digit }));
+    assert.deepEqual([m1.preventCount, m2.preventCount], [1, 1], '每次只挡一次');
+    assert.deepEqual(transforms(dom.log), ['spot.transform=translate(131px, 60px)', 'spot.transform=translate(280px, 200px)'], '每次只写一次位置');
+    assert.equal(spot.style.transform, 'translate(280px, 200px)');
+    dispatch(touchEv('touchend', [], { target: digit }));
+    assert.deepEqual(pressed(), [false, false]);
+    assert.equal(dom.log.filter((x) => x === 'card-is-pressed').length, 1, '只收一次');
+  });
+});
+
+test('按下时也在按着的元素上挂 touchmove（passive: false）、touchend／touchcancel（passive）；手势结束就拿掉，旧元素再收到事件不动作', async (t) => {
+  await withReel(t, ({ dom, card, reel, digit, digits, pressed }) => {
+    // 按在卡片本身：卡片自己收得到，不另外挂
+    dispatch(touchEv('touchstart', [[100, 200]], { target: card }));
+    assert.equal(card.listeners.length, 4, '卡片还是只有原本的四个监听');
+    dispatch(touchEv('touchend', [], { target: card }));
+    // 按在数字上
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    const o = listenOpts(digit);
+    assert.deepEqual(Object.keys(o).sort(), ['touchcancel', 'touchend', 'touchmove'], '按着时挂这三个');
+    assert.equal(digit.listeners.length, 3, '不重复挂');
+    assert.deepEqual(o.touchmove, { passive: false }, 'touchmove 要能 preventDefault');
+    assert.deepEqual(o.touchend, { passive: true });
+    assert.deepEqual(o.touchcancel, { passive: true });
+    assert.deepEqual(reel.listeners, [], '只挂在按着的那个元素上');
+    // 一般放开（还在卡片里）：手势结束就拿掉
+    dispatch(touchEv('touchend', [], { target: digit }));
+    assert.deepEqual(digit.listeners, [], '一般放开也拿掉');
+    // 被换掉之后放开：一样拿掉；旧元素再收到事件不动作，也不影响下一次按下
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    t.mock.timers.tick(200);
+    reel.remove();
+    dispatch(touchEv('touchend', [], { target: digit }));
+    assert.deepEqual(digit.listeners, [], '被换掉之后放开也拿掉');
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digits }));
+    t.mock.timers.tick(200);
+    dom.log.length = 0;
+    const late = dispatch(counted('touchmove', [[150, 160]], { target: digit }));
+    dispatch(touchEv('touchend', [], { target: digit }));
+    dispatch(touchEv('touchcancel', [], { target: digit }));
+    assert.equal(late.prevented, false, '旧元素的移动不挡');
+    assert.deepEqual(dom.log, [], '旧元素的事件不动作');
+    assert.deepEqual(pressed(), [true, true], '下一次按下不受影响');
+    dispatch(touchEv('touchend', [], { target: digits }));
+    assert.deepEqual(pressed(), [false, false]);
+  });
+});
+
+test('没收到上一次的放开就又按下（保险）：旧元素的监听拿掉，只挂在新按的元素上', async (t) => {
+  await withReel(t, ({ digit, digits }) => {
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    dispatch(touchEv('touchstart', [[120, 210]], { target: digits }));
+    assert.deepEqual(digit.listeners, [], '旧元素拿掉');
+    assert.equal(digits.listeners.length, 3, '新元素挂上');
+  });
+});
+
+test('解除函数也拿掉按着的元素上的监听', async (t) => {
+  await withReel(t, ({ card, digit, detach, pressed }) => {
+    dispatch(touchEv('touchstart', [[100, 200]], { target: digit }));
+    assert.equal(digit.listeners.length, 3, '按着时有挂');
+    detach();
+    assert.deepEqual(digit.listeners, [], '解除后拿掉');
+    assert.deepEqual(card.listeners, []);
+    assert.deepEqual(pressed(), [false, false]);
+  });
+});
+
 // ---------------- spotlight.js 原始码 ----------------
 const spotSrc = read('js/ui/spotlight.js');
 const spotCode = strip(spotSrc);

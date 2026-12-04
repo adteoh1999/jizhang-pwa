@@ -99,11 +99,14 @@ export function attachSpotlight(card, { exclude = '', wrap = null } = {}) {
     else if (state.phase === 'follow') {
       if (prev.phase === 'follow') place(state.x, state.y);
     } else lift();   // idle、scroll、swallow
+    // 手势结束才放掉按着的元素（不放在 lift 里：swallow 还要靠它挡捲动、等放开）
+    if (state.phase === 'idle') unwatch();
   }
 
   function onStart(e) {
     const t = e.touches[0];
     go({ type: 'start', x: t.clientX, y: t.clientY, t: performance.now(), touches: e.touches.length, onExcluded: onExcluded(e.target), reduced: reducedMotion() });
+    if (state.phase === 'pending') watch(e.target);
   }
   function onMove(e) {
     if (state.phase === 'idle' || state.phase === 'scroll') return;
@@ -120,6 +123,33 @@ export function attachSpotlight(card, { exclude = '', wrap = null } = {}) {
   const onEnd = () => go({ type: 'end' });
   const onCancel = () => go({ type: 'cancel' });
 
+  // 按着的元素被移出文件（审核 I1）：touch 事件一律送到按下那一下的元素（touchstart 的 e.target），再冒泡到它「当下」的祖先。
+  // 按着时卡片内容被重画（首页数字 rollTo、统计摘要 setMoney 都会整组换掉子元素），那个元素一离开卡片，
+  // 之后的移动／放开／取消就到不了卡片，卡片会一直停在按下（减少动态效果时淡色遮罩留着）。
+  // 所以按下时也在那个元素上挂这三个监听，手势结束（回到 idle）才拿掉；它已经不在卡片里才处理，
+  // 还在卡片里就交给冒泡到卡片的那一份（每次事件只处理一次）。
+  let target = null;
+  const gone = () => !card.contains(target);
+  const onTargetMove = (e) => { if (gone()) onMove(e); };
+  const onTargetEnd = () => { if (gone()) onEnd(); };
+  const onTargetCancel = () => { if (gone()) onCancel(); };
+  function watch(el) {
+    unwatch();
+    // 按在卡片本身：卡片自己收得到，不另外挂；目标不能挂监听（防呆）也不挂
+    if (!el || el === card || typeof el.addEventListener !== 'function') return;
+    target = el;
+    el.addEventListener('touchmove', onTargetMove, { passive: false });
+    el.addEventListener('touchend', onTargetEnd, { passive: true });
+    el.addEventListener('touchcancel', onTargetCancel, { passive: true });
+  }
+  function unwatch() {
+    if (!target) return;
+    target.removeEventListener('touchmove', onTargetMove);
+    target.removeEventListener('touchend', onTargetEnd);
+    target.removeEventListener('touchcancel', onTargetCancel);
+    target = null;
+  }
+
   card.addEventListener('touchstart', onStart, { passive: true });
   card.addEventListener('touchmove', onMove, { passive: false });
   card.addEventListener('touchend', onEnd, { passive: true });
@@ -130,6 +160,7 @@ export function attachSpotlight(card, { exclude = '', wrap = null } = {}) {
     card.removeEventListener('touchmove', onMove);
     card.removeEventListener('touchend', onEnd);
     card.removeEventListener('touchcancel', onCancel);
+    unwatch();
     lift();
     state = IDLE;
     clip.remove();
