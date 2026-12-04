@@ -241,3 +241,21 @@ test('CSS：滚轮格宽＝目标数字自己的宽度（直条里其他数字�
   assert.match(roll, /if \(d === to\) s\.className = 'roll-on';/);
   assert.ok(!/width|getBoundingClientRect|offsetWidth|getComputedStyle/.test(roll), 'rollTo 不用 JS 量宽度、不设宽度');
 });
+
+// cmp9 第 301 项：fade() 多收一个可选的 easing，预设 ease（其他呼叫端都不传，行为不变）；换月份退场传 linear（照样品 v3）。
+// 'linear' 不是 'linear(' 开头，pickEasing 原样交出去：支不支援 linear() 期待值都一样，不依赖 linearSupported 的快取
+test('fade：曲线预设 ease（淡入、淡出都是）；传 easing 就照样交给 element.animate（cmp9 第 301 项）', async () => {
+  const { fade } = await import('../js/ui/motion.js');
+  const got = [];   // element.animate 收到的 options，依呼叫顺序
+  const el = { animate(keyframes, options) { got.push(options); return {}; } };
+  fade(el, 'in');
+  fade(el, 'out');
+  assert.equal(got.length, 2);
+  assert.equal(got[0].easing, 'ease', '淡入不传 easing：预设 ease');
+  assert.equal(got[1].easing, 'ease', '淡出不传 easing：预设 ease');
+  fade(el, 'out', { easing: 'linear' });
+  fade(el, 'in', { easing: 'linear' });
+  assert.equal(got.length, 4);
+  assert.equal(got[2].easing, 'linear', '淡出传 linear：交给 animate 的是 linear');
+  assert.equal(got[3].easing, 'linear', '淡入传 linear：交给 animate 的是 linear');
+});

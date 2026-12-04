@@ -35,7 +35,7 @@ test('换月份（设计 §6.4）：createMonthSlide(target, swap) 回 { slide, 
   assert.match(src, /const seq = \+\+switchSeq;/);
   assert.match(src, /setTimeout\(done, DUR\.monthOut \+ 150\)/);
   assert.match(src, /const OUT_ID = 'month-out';/);
-  assert.match(src, /fade\(target, 'out', \{ duration: DUR\.monthOut, id: OUT_ID \}\)/);
+  assert.match(src, /fade\(target, 'out', \{ duration: DUR\.monthOut, easing: 'linear', id: OUT_ID \}\)/);
   assert.match(src, /const REVEAL_SAFETY = 400;/);
   assert.match(src, /setTimeout\(reveal, REVEAL_SAFETY\)/);
   // 横向滑动、方向、旧的进场时长、clip 判断都拿掉；没人用的 import 也拿掉（clipSupported 函数本身还在 motion.js，app.js 在用）
@@ -232,4 +232,19 @@ test('换月份（行为）：不支援 animate（回 null）→ 马上 swap，r
   assert.doesNotThrow(() => monthSlide.reveal());
   monthSlide.slide();
   assert.equal(swaps, 2, '没有退场也不会卡在「换月中」');
+});
+
+// cmp9 第 301 项（主控裁定照样品）：退场曲线照样品 v3 :779（首页 list）、:848（统计 catRows）用 linear；
+// 原本沿用 fade() 写死的 ease（退场 50ms 时列表透明度 0.198，样品 0.5）。减少动态效果走同一个 slide()，没有另外的分支
+test('换月份（行为）：退场曲线照样品用 linear（cmp9 第 301 项）；只动 opacity、DUR.monthOut、fill forwards、id month-out 照旧', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const el = fakeTarget();
+  createMonthSlide(el, () => {}).slide();
+  assert.equal(el.anims.length, 1);
+  const out = el.anims[0];
+  assert.equal(out.options.easing, 'linear', '退场曲线照样品 linear（不是 fade() 预设的 ease）');
+  assert.deepEqual(out.keyframes, [{ opacity: 1 }, { opacity: 0 }], '只动 opacity');
+  assert.equal(out.options.duration, DUR.monthOut);
+  assert.equal(out.options.fill, 'forwards');
+  assert.equal(out.id, 'month-out');
 });

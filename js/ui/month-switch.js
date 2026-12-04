@@ -32,7 +32,7 @@ export function mountMonthSwitch({ onPrev, onNext }) {
 }
 
 /**
- * 换月份（设计 §6.4）：标题由呼叫端立刻改；target（首页账单列表、统计分类列）只淡出 DUR.monthOut（只动 opacity），
+ * 换月份（设计 §6.4）：标题由呼叫端立刻改；target（首页账单列表、统计分类列）只淡出 DUR.monthOut（只动 opacity；linear，照样品 :779、:848），
  * 结束时呼叫 swap() 换资料，target 停在透明，等呼叫端画好新列表后 reveal()（同一个同步工作里接着跑错开进场）。
  * reveal：取消退场、回到不透明；随时可叫、可重复叫，没有退场时不做事。退场途中被 reveal：swap 照样只叫一次。
  * 退场中又按：不再开新的退场，退场结束时 swap 一次（画最新的那个月）。上一次还停在透明又按：先拿掉再淡出。
@@ -56,7 +56,7 @@ export function createMonthSlide(target, swap) {
     switching = true;
     const seq = ++switchSeq;
     reveal();   // 上一次换完还停在透明（重画被延后）：先拿掉，旧的 reveal 保险也一起清掉
-    const out = fade(target, 'out', { duration: DUR.monthOut, id: OUT_ID });
+    const out = fade(target, 'out', { duration: DUR.monthOut, easing: 'linear', id: OUT_ID });
     holding = !!out;
     const done = () => {
       if (!switching || seq !== switchSeq) return;

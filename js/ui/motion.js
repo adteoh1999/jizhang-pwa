@@ -80,10 +80,10 @@ export function cancelAnims(el, { id = '', subtree = false } = {}) {
   for (const a of el.getAnimations({ subtree })) if (!id || a.id === id) a.cancel();
 }
 
-/** 淡入 / 淡出（减弱动态时的替代）。淡出会停在 0（呼叫者负责之后移除或 cancel）。 */
-export function fade(el, dir, { duration = DUR.fade, delay = 0, id = '' } = {}) {
+/** 淡入 / 淡出（减弱动态时的替代）。淡出会停在 0（呼叫者负责之后移除或 cancel）。曲线预设 ease，可以传 easing 盖掉。 */
+export function fade(el, dir, { duration = DUR.fade, delay = 0, id = '', easing = 'ease' } = {}) {
   const kf = dir === 'in' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }];
-  return animate(el, kf, { duration, delay, id, easing: 'ease', fill: dir === 'in' ? 'backwards' : 'forwards' });
+  return animate(el, kf, { duration, delay, id, easing, fill: dir === 'in' ? 'backwards' : 'forwards' });
 }
 
 const isDigit = (c) => c >= '0' && c <= '9';
