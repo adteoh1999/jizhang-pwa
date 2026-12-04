@@ -1907,6 +1907,8 @@ button.inset-row:active { background: var(--press-bg); }
 /* 焦点框画在列里面：卡片圆角 22，外缘内缩（offset 减框宽 2）要 ≥ 22×(1−1/√2)≈6.44，首尾列的角才不会被切
    （无头 Chrome 量过：-8px 每个角少 1 个像素，-9px 起完整）。改圆角要重算 */
 .inset-row:focus-visible { outline-offset: -9px; }
+/* 中间列碰不到卡片圆角：焦点框只内缩 2（同账单列），不压到列里的东西；首尾列照旧 −9（Task 20 甲案） */
+.inset-row:not(:first-child):not(:last-child):focus-visible { outline-offset: -2px; }
 .inset-row.is-action { color: var(--ink); }
 .inset-row-label { flex: 1; min-width: 0; }
 .inset-row-detail { flex: none; color: var(--secondary-label); font-variant-numeric: tabular-nums; }
