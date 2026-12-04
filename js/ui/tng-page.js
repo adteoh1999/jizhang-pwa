@@ -175,6 +175,16 @@ export function tngButtonGroups(buttons) {
   };
 }
 
+/**
+ * AI 开关要不要「滑过去」（纯函数；Task 19 ⑮）：前后两个画面都有开关、而且开关的值变了 → 回旧值（'true'／'false'），
+ * render 重画后先设回旧值、读一次版面、再设新值，圆钮的过渡才播得出来；第一次画、前一个或下一个画面没有开关、值没变 → null。
+ */
+export function tngSwitchFrom(prev, next) {
+  const has = (v) => !!v && Array.isArray(v.buttons) && v.buttons.includes('ai');
+  if (!has(prev) || !has(next) || !!prev.ai === !!next.ai) return null;
+  return prev.ai ? 'true' : 'false';
+}
+
 export const TNG_POLL_MS = 5000;
 export const TNG_POLL_MAX_MS = 3 * 60 * 1000;
 export const TNG_STATUS_AFTER_FAIL_MS = 5000; // create／reset 失败后马上问的 status 逾时
@@ -440,6 +450,7 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
     const sig = JSON.stringify([next, !!key]);
     if (sig === lastSig) return;
     const prevState = view.state;
+    const slideFrom = tngSwitchFrom(view, next);   // 开关的值变了：记下旧值，重画后让圆钮从旧位置滑过去（Task 19 ⑮）
     lastSig = sig;
     view = next;
     const a = document.activeElement;
@@ -480,6 +491,14 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
       rows.length ? h('section', { class: 'settings-section' }, h('div', { class: 'inset-group' }, rows)) : null,
       keyRows.length ? h('section', { class: 'settings-section' }, h('div', { class: 'inset-group' }, keyRows)) : null,
     ].filter(Boolean));
+    // 开关是新画的、没有「前一个样子」，直接画成新值不会动：先设回旧值、读一次版面（浏览器先算好旧位置）、再设新值，圆钮才滑过去。
+    // 三步在同一个同步步骤里做完，中间不会画出一帧（Task 19 ⑮；减少动态效果时 CSS 不过渡，直接到位）
+    if (slideFrom) {
+      const sw = aiGroup.querySelector('[role="switch"]');
+      sw.setAttribute('aria-checked', slideFrom);
+      void sw.offsetWidth;
+      sw.setAttribute('aria-checked', view.ai ? 'true' : 'false');
+    }
     if (busy) markBusy(true);
     // 焦点：原本那颗按钮还在就放回去；不在了（例如按了「开启」）→ 放到说明卡，读屏从头念
     if (hadFocus) {
