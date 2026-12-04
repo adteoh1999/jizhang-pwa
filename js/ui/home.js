@@ -24,6 +24,7 @@ import { todayLocal, monthOf, shiftMonth, formatDayHeader } from '../dates.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 import { ringView, mountRing, ringAnimMode } from './ring.js';
 import { measureVisible, playStagger } from './stagger.js';
+import { attachSpotlight } from './spotlight.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const ACTION_W = 80;         // 「删除」按钮宽度
@@ -386,6 +387,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     list, moreBtn);
 
   const cardWrap = h('div', { class: 'home-card-wrap' }, summary);
+  // 柠檬卡按压与 spotlight（Task 19）：建骨架时挂一次、不放进 render；按在眼睛上不按压，后叠两张跟着卡片动
+  attachSpotlight(summary, { exclude: '.home-eye', wrap: cardWrap });
   // 月份切换器（与统计页同一个元件）；换月份时只有账单列表（list）淡出再错开进场，切换器、结余卡、「记一笔」留在原地
   const switcher = mountMonthSwitch({
     onPrev: () => goMonth(-1),

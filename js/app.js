@@ -341,6 +341,11 @@ async function boot() {
   document.body.prepend(h('div', { class: 'sky', 'aria-hidden': 'true' }));
   initAnnouncer(); // 读屏朗读区：先放好，之后才念得出来
   window.addEventListener('jizhang:db-versionchange', showDbClosedNotice);
+  // iOS Safari 要元素（或它的上层）有 touch 监听，按下时 :active 才会成立；‹ ›、眼睛、「记一笔」的按下缩放靠 :active（Task 19，样品 v3 第 619–620 行同做法）。
+  // 出处：Apple《Safari Web Content Guide › Customizing Style Sheets › Highlighting Elements》（旧版存档文件，现在的 iOS 是否仍然如此，Task 23 真机确认）
+  // https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariWebContent/AdjustingtheTextSize/AdjustingtheTextSize.html
+  // 空的 passive 监听：什么都不做、不挡捲动
+  document.addEventListener('touchstart', () => {}, { passive: true });
   try {
     // 开发用：只在本机网址上，?simulateDbError=1 模拟开库失败
     if (isDevHost() && new URLSearchParams(location.search).has('simulateDbError')) {

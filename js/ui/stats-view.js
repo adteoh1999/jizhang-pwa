@@ -13,6 +13,7 @@ import { fade } from './motion.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 import { mountRing } from './ring.js';
 import { visibleTargets, playStagger } from './stagger.js';
+import { attachSpotlight } from './spotlight.js';
 
 // 小圆环进场照样品 v3（用户在 iPhone 试过）：视窗里看得到的前 8 个从 0 转，每个 760ms，
 // 一个接一个延后 80＋min(i, 6)×55ms（分类很多时不要等太久）；看不到的直接画好
@@ -64,6 +65,8 @@ export function mountStats(root, store, { viewMonth }) {
     h('span', { class: 'stats-sum-k' }, label), el, sr);
   const summary = h('section', { class: 'stats-summary' },
     cell('收入', incomeEl, incomeSr), cell('支出', expenseEl, expenseSr), cell('结余', balanceEl, balanceSr));
+  // 柠檬卡按压与 spotlight（Task 19）：建骨架时挂一次、不放进 render；摘要卡上没有要排除的按钮、也没有后叠
+  attachSpotlight(summary);
   function setMoney(el, sr, minor, sign) {
     const p = rmParts(minor, { sign });
     el.replaceChildren(p.sign, h('small', {}, 'RM'), p.num);

@@ -1085,6 +1085,33 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   box-shadow: var(--card-shadow);
 }
 /* 没有左上 1px 反光边（样品 v3 没有；用户 2026-12-02 决定 a 拿掉） */
+/* 柠檬卡按压与 spotlight（改版 C Task 19，设计 §6.2；数值照样品 v3 .lime-card、.spot）：只有首页结余卡、统计摘要卡，欢迎页示意卡不按压。
+   按下 160ms 下沉，放开 520ms --spring 弹回；按住不跳系统选单（文字本来就不能选：body 全域 user-select: none）。
+   亮光是 js/ui/spotlight.js 建的 .spot-clip 里的 .spot：裁切层的选择器带父层（才压得过 .home-card > * 的 position: relative），
+   z-index 0、排在卡片第一个，后面的内容画在它上面；亮光只动 transform、opacity，不提示浏览器预先建图层。 */
+.home-card, .stats-summary { transition: transform 520ms var(--spring); -webkit-touch-callout: none; }
+.home-card.is-pressed, .stats-summary.is-pressed { transform: scale(0.985) translateY(1px); transition: transform 160ms ease-out; }
+.home-card > .spot-clip, .stats-summary > .spot-clip { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+/* 位置交给 CSS 补间（140ms 跟上手指），JS 只写 2D translate；淡入 120ms、淡出 260ms */
+.spot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 280px;
+  height: 280px;
+  margin: -140px 0 0 -140px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.95), rgba(250, 255, 200, 0.5) 45%, rgba(255, 255, 255, 0));
+  transition: transform 140ms ease-out, opacity 260ms ease;
+}
+.spot.on { opacity: 1; transition: transform 140ms ease-out, opacity 120ms ease; }
+/* 按下那一下：位置不补间、直接放到手指下（只淡入）；两帧后 JS 拿掉，之后的移动才补间。要写在 .spot.on 之后 */
+.spot.jump { transition: opacity 120ms ease; }
+/* 淡色按下遮罩（样品 v3 .lime-card::after）：平常透明，只有减少动态效果时按下才出现（见首页的减少动态效果区块）。
+   颜色只用 --card-ink（卡片家族不准用页面字色）；不含欢迎页卡（它的 ::after 是小圆环） */
+.home-card::after, .stats-summary::after { content: ""; position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: var(--card-ink); opacity: 0; pointer-events: none; transition: opacity 240ms ease; }
 
 /* 月份切换器以下的内容（v3.8；改版 C 换月份只有账单列表淡出再错开进场，这块不动）：照 .stats-body 撑满，抽屉才撑得到底（审核 I-2） */
 .home-body { display: flex; flex-direction: column; flex: 1 0 auto; }
@@ -1099,9 +1126,13 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   pointer-events: none;
   height: 70px;
   box-shadow: var(--peek-shadow);
+  transition: transform 520ms var(--spring);   /* 放开：跟卡片一起弹回（Task 19） */
 }
 .home-card-wrap::before { z-index: -1; bottom: -20px; left: 22px; right: 22px; border-radius: 0 0 24px 24px; background: var(--aqua); }
 .home-card-wrap::after { z-index: -2; bottom: -36px; left: 42px; right: 42px; border-radius: 0 0 20px 20px; background: var(--peek-2); }
+/* 按下结余卡：后叠两张往上收 3／5px（Task 19，样品 v3 .card-wrap.is-pressed .peek-1／-2）；is-pressed 由 js/ui/spotlight.js 跟卡片一起加 */
+.home-card-wrap.is-pressed::before { transform: translateY(-3px); transition: transform 160ms ease-out; }
+.home-card-wrap.is-pressed::after { transform: translateY(-5px); transition: transform 160ms ease-out; }
 /* 首页结余卡：最矮 246px（同样品 v3）；长金额、大字级时由内容撑高（不能设 height / overflow / contain，测试锁）。
    不要再加 aspect-ratio：有比例时明写的 min-height 会取消「内容撑高」的下限，大字级内容会超出卡片 */
 .home-card {
@@ -1126,8 +1157,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   height: 44px;
   border-radius: 22px;
   color: var(--card-ink-2);   /* 次要控件：比金额轻一级 */
+  transition: transform 160ms var(--ease-out), opacity 0.12s ease;   /* 放开 160ms 回来、不弹过头（Task 19，样品 v3 .eye）；变淡照 .pressable */
 }
 .home-card > .home-eye:focus-visible { outline-color: var(--card-ink); }   /* 全域焦点框是 --ink（深色模式是浅色），压在柠檬上看不见 */
+/* 按下缩 .9（设计 §6.1 图示按钮；盖过 .pressable 的 .97，变淡 .7 照 .pressable） */
+.home-card > .home-eye:active { transform: scale(0.9); }
 /* 标签行高 20（同样品 v3：标签跟眼睛同一行置中，字的上缘离卡顶 23）；用 rem 写，大字级跟着放大 */
 .home-card-label { padding-right: 36px; font: 600 0.8235rem var(--font-family); line-height: calc(1rem * 20 / 17); letter-spacing: 0.04em; color: var(--card-ink-2); }
 .home-balance {
@@ -1293,7 +1327,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .rg-stats.is-muted .rg-mid { background: var(--fill); color: var(--ink-2); }   /* 已删除／未分类：灰实心底＋次要色字形（同账单列） */
 
 /* ---------- 首页「记一笔」：深色实心胶囊（改版 C 设计 §5.5，样品 v3 .add）；颜色全走 token，不写 @media ----------
-   浅：#282828 底、米白字、柠檬「＋」；深：柠檬底、深字、深「＋」。按下回弹在 Task 19，这里只有 .pressable */
+   浅：#282828 底、米白字、柠檬「＋」；深：柠檬底、深字、深「＋」。按下照 .pressable 缩到 .97、变淡；放开 160ms --ease-out 回来、不弹过头（Task 19，样品 v3 .add） */
 .home-add {
   display: flex;
   align-items: center;
@@ -1307,6 +1341,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   color: var(--btn-fg);
   box-shadow: var(--add-shadow);
   font: var(--font-headline);
+  transition: transform 160ms var(--ease-out), opacity 0.12s ease;
 }
 .home-add svg { color: var(--sel-ink); }
 .home-add:focus-visible { outline-offset: 3px; }
@@ -1518,10 +1553,17 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 .home-more:active { background: var(--ink-sel); }
 
-/* Reduce Motion：左滑放开后直接定位，不做弹回动画；按下不缩放，只留遮罩淡入淡出（样品 v3 第 346 行） */
+/* Reduce Motion：左滑放开后直接定位，不做弹回动画；按下不缩放，只留遮罩淡入淡出（样品 v3 第 346 行）。
+   柠檬卡（首页结余卡、统计摘要卡，Task 19）：没有亮光、不下沉、后叠不动，只留淡色按下（样品 v3 第 344–350 行）。
+   眼睛、「记一笔」按下不缩、不过渡（同第 12 节的 .pressable）：它们的基础规则写在第 12 节之后，覆盖要写在这里才盖得过 */
 @media (prefers-reduced-motion: reduce) {
   .home-row-content.is-animating, .home-row-delete.is-animating { transition: none; }
   .home-row.is-pressed { scale: none; }
+  .home-card.is-pressed, .stats-summary.is-pressed, .home-card-wrap.is-pressed::before, .home-card-wrap.is-pressed::after { transform: none; }
+  .home-card.is-pressed::after, .stats-summary.is-pressed::after { opacity: 0.06; transition-duration: 100ms; }
+  .spot { display: none; }
+  .home-card > .home-eye:active, .home-add:active { transform: none; }
+  .home-card > .home-eye, .home-add { transition: none; }
 }
 
 /* =====================================================================
@@ -1549,12 +1591,15 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   justify-content: center;
   border-radius: 22px;
   color: var(--ink);
+  transition: transform 160ms var(--ease-out);   /* 放开 160ms 回来、不弹过头（Task 19，样品 v3 .icon-btn） */
 }
 .month-switch-btn[aria-disabled="true"] { color: var(--ink-3); }
 /* ‹ › 线宽同样品 v3（icon() 预设 2 不动，这里用 CSS 盖） */
 .month-switch-btn svg { stroke-width: 2.2; }
 /* 到头的 ›：ink-3 40% × .8 ＝ 样品 ink 32% */
 .month-switch-btn[aria-disabled="true"] svg { opacity: 0.8; }
+/* 按下缩 .9（设计 §6.1 图示按钮）；到头那颗按了不会换月，不缩 */
+.month-switch-btn:not([aria-disabled="true"]):active { transform: scale(0.9); }
 
 /* 摘要（柠檬卡，样子照样品 v3 .sum-card）：一行三格（收入｜支出｜结余），格间 1px 深灰细线（inset 阴影，不占宽度）；
    三格名称都是 --card-ink-2（不再有「结余」金字）；「RM」缩小当单位。上距 8＋月份列下距 4 ＝ 样品的 12。
@@ -1566,7 +1611,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   margin-top: 8px;
   padding: 18px 10px;
 }
-.stats-sum-item { min-width: 0; display: grid; align-content: start; gap: 6px; padding: 0 10px; }
+.stats-sum-item { position: relative; min-width: 0; display: grid; align-content: start; gap: 6px; padding: 0 10px; }   /* relative：字画在亮光上面（Task 19） */
 .stats-sum-item + .stats-sum-item { box-shadow: inset 1px 0 0 var(--card-line); }
 .stats-sum-k { font: 400 0.7647rem/1.2 var(--font-family); color: var(--card-ink-2); }   /* 13/1.2 */
 .stats-sum-v {
@@ -1716,6 +1761,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 @media (prefers-reduced-motion: reduce) {
   .trend-focus-at, .trend-guide-at, .trend-tip-at, .trend-tip { transition: opacity 200ms ease; }
+  /* 月份 ‹ › 按下不缩（Task 19）：基础规则在这一节开头，覆盖要写在它后面才盖得过；这是之后最近的减少动态效果区块 */
+  .month-switch-btn:not([aria-disabled="true"]):active { transform: none; }
 }
 
 /* 分类卡（改版 C Task 13，设计 §5.6；样子照样品 v3 .cat-card）：青色卡、四角 30、往上的青色投影；不再满版、不撑到画面底部。

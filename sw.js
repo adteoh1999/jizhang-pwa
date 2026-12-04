@@ -63,6 +63,7 @@ const ASSETS = [
   './js/ui/settings.js',
   './js/ui/sheet.js',
   './js/ui/stagger.js',
+  './js/ui/spotlight.js',
   './js/ui/stats-view.js',
   './js/ui/sync-prompt.js',
   './js/ui/tabbar.js',
