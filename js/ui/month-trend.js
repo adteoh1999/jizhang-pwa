@@ -76,6 +76,7 @@ export function mountMonthTrend(container, { onPick } = {}) {
   let mode = 'empty';
   let kind = 'expense';
   let month = '';
+  let placed = false;  // 圆点、虚线、泡泡现在有没有摆在有效位置（正在看的月份在窗口内；Task 18 C7）
 
   function stopEnter() {
     for (const el of [win, inner, penAt, single, ...MARKS]) cancelAnims(el, { id: ENTER });
@@ -135,9 +136,14 @@ export function mountMonthTrend(container, { onPick } = {}) {
     }
     for (const el of MARKS) el.style.opacity = i >= 0 ? '' : '0';
     if (i < 0) {
+      placed = false;
       for (const el of MARKS) cancelAnims(el, { id: ENTER });   // 进场途中换到窗口外的月份：标记不再淡入
       return;
     }
+    // 第一次定位、从窗口外回来、从空资料变有资料：标记层加 is-placing（CSS 只过渡 opacity）→ 位置直接跳过去、只淡入，
+    // 不会从旧位置或左上角飞过来（Task 18 C7）。之后在窗口内换月先拿掉再设新位置：同一个同步步骤内，过渡照常从旧的有效位置滑过去
+    marks.classList.toggle('is-placing', !placed);
+    placed = true;
     const [x, y] = pts[i];
     focusAt.style.transform = `translate(${px(x)}, ${py(y)})`;
     guideAt.style.transform = `translateX(${px(x)})`;

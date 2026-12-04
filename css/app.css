@@ -1642,6 +1642,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .trend-focus-at, .trend-guide-at, .trend-tip-at, .trend-tip {
   transition: transform 460ms cubic-bezier(0.3, 1.15, 0.5, 1), opacity 200ms ease;
 }
+/* 第一次定位、从窗口外回来（month-trend.js 在标记层加 is-placing）：位置直接跳过去、只淡入，不从旧位置或左上角飞过来（Task 18 C7） */
+.trend-marks.is-placing .trend-focus-at, .trend-marks.is-placing .trend-guide-at, .trend-marks.is-placing .trend-tip-at, .trend-marks.is-placing .trend-tip { transition: opacity 200ms ease; }
 .trend-focus {
   position: absolute;
   left: -7px;

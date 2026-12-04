@@ -381,6 +381,33 @@ test('playDraw（一般）：窗口与内容反向位移（40 格 easeOutCubic�
   });
 });
 
+// Task 18 C9（裁定 24）：上面那条带路点的期望是用同一套公式（curveYAt）算的，curveYAt 本身写错也会照过 →
+// 补写死的数字（用真的元件跑出来再抄）。第 4、10、20 格落在曲线中间（第 2、6、10 段）；第 0、40 格只会夹在两端，不挑
+test('playDraw 带路点（写死的数字）：一般模式第 4、10、20 格；每个月都是 0 → 41 格的 y 全贴底线', async () => {
+  await withChart(({ chart, card, dom }) => {
+    const penAnim = (from) => {
+      const el = find(card, 'trend-pen-at');
+      const a = dom.anims.slice(from).filter((x) => x.el === el && !x.cancelled);
+      assert.equal(a.length, 1, '带路点一个动画');
+      return a[0];
+    };
+    chart.update({ series: S12, month: '2026-12', kind: 'expense' });
+    let before = dom.anims.length;
+    chart.playDraw();
+    const pen = penAnim(before);
+    assert.equal(pen.keyframes[4].transform, 'translate(27.1%, 89.676%)');
+    assert.equal(pen.keyframes[10].transform, 'translate(57.813%, 68.809%)');
+    assert.equal(pen.keyframes[20].transform, 'translate(87.5%, 51.609%)');
+    chart.update({ series: run('2025-03', ...Array(12).fill(0)), month: '2025-04', kind: 'income' });
+    before = dom.anims.length;
+    chart.playDraw();
+    const flat = penAnim(before);
+    assert.equal(flat.keyframes.length, 41);
+    // 底线 y＝H − PB＝146 → 146 ÷ 156 ≈ 93.59%
+    flat.keyframes.forEach((kf, i) => assert.equal(nums(kf.transform)[1], 93.59, `第 ${i} 格贴底线：${kf.transform}`));
+  });
+});
+
 test('playDraw（减少动态效果）：只淡入（线、标记），不画、不移、没有带路点', async () => {
   await withChart(({ chart, card, dom }) => {
     chart.update({ series: S12, month: '2026-12', kind: 'expense' });
@@ -452,6 +479,33 @@ test('playDraw：进场途中换到窗口外的月份 → 标记的淡入停掉�
     for (const c of ['trend-win', 'trend-inner', 'trend-pen-at']) {
       assert.ok(mine.some((x) => x.el === find(card, c)) && mine.filter((x) => x.el === find(card, c)).every((x) => !x.cancelled), `${c} 照画完`);
     }
+  });
+});
+
+// Task 18 C7（裁定 22）：标记第一次定位、或从窗口外回来时，不要从旧位置／左上角飞过来。
+// 那一次在标记层（.trend-marks）加 is-placing，CSS 让标记只过渡 opacity（位置直接跳过去、只淡入）；之后在窗口内换月先拿掉再设新位置，
+// 同一个同步步骤内，过渡照常从旧的有效位置滑过去（month-trend.js 不准强制重排：下一条锁）
+test('标记第一次定位、从窗口外回来、从空资料变有资料：标记层加 is-placing；接着在窗口内换月、同月再画一次就拿掉', async () => {
+  await withChart(({ chart, card }) => {
+    const layer = find(card, 'trend-marks');
+    const placing = () => layer.classList.contains('is-placing');
+    assert.equal(placing(), false, '还没画');
+    chart.update({ series: S12, month: '2026-12', kind: 'expense' });
+    assert.equal(placing(), true, '第一次定位');
+    chart.update({ series: S12, month: '2026-11', kind: 'expense' });
+    assert.equal(placing(), false, '窗口内换月：拿掉（从旧的有效位置滑过去）');
+    assert.ok(close(nums(find(card, 'trend-focus-at').style.transform)[0], pctX(monthPoints(S12)[10][0])), '位置照设');
+    chart.update({ series: S12, month: '2025-06', kind: 'expense' });
+    assert.equal(find(card, 'trend-focus-at').style.opacity, '0', '窗口外：藏起来');
+    chart.update({ series: S12, month: '2026-03', kind: 'expense' });
+    assert.equal(placing(), true, '从窗口外回来');
+    chart.update({ series: S12, month: '2026-03', kind: 'expense' });
+    assert.equal(placing(), false, '同一个月再画一次（位置没变）也拿掉');
+    chart.update({ series: [], month: '2026-03', kind: 'income' });
+    chart.update({ series: run('2026-02', 0, 1500, 0), month: '2026-03', kind: 'income' });
+    assert.equal(placing(), true, '从空资料变有资料也算第一次');
+    chart.update({ series: run('2026-02', 0, 1500, 0), month: '2026-02', kind: 'income' });
+    assert.equal(placing(), false);
   });
 });
 
@@ -567,6 +621,17 @@ test('标记换月：圆点、虚线、泡泡 transition transform 460ms cubic-b
     assert.doesNotMatch(rule, /transform/);
   }
   assert.equal(found, 1, '减少动态效果的规则刚好一条');
+});
+
+// Task 18 C7（裁定 22）：上面两条的写法不动；新规则每段都加 .trend-marks.is-placing，那两条的选择器计数照过
+test('标记第一次定位、从窗口外回来（标记层 is-placing）：圆点、虚线、泡泡只过渡 opacity（位置直接跳过去）；刚好一条、写在原本的过渡规则之后', () => {
+  const ORIG = '\n.trend-focus-at, .trend-guide-at, .trend-tip-at, .trend-tip {';
+  const SEL = '\n.trend-marks.is-placing .trend-focus-at, .trend-marks.is-placing .trend-guide-at, .trend-marks.is-placing .trend-tip-at, .trend-marks.is-placing .trend-tip {';
+  const a = css.indexOf(SEL);
+  assert.ok(a >= 0, '找不到 is-placing 的规则');
+  assert.equal(css.indexOf(SEL, a + 1), -1, '刚好一条');
+  assert.ok(css.indexOf(ORIG) >= 0 && a > css.indexOf(ORIG), '写在原本的过渡规则之后');
+  assert.match(blockAfter(css, SEL), /^\s*transition:\s*opacity 200ms ease;\s*$/, '只过渡 opacity');
 });
 
 test('泡泡与横轴：泡泡 --toast-bg／--toast-fg、内距 5/10、圆角 12、13px 600 只缩不放、数字等宽；横轴 11px 只缩不放、选中月份 ink 粗体；说明 13px ink-2；点按区不挡捲动', () => {
