@@ -1,0 +1,107 @@
+// 改版 C Task 20-3 ㉑：删掉一笔后的提示条写出删了哪一笔（用户 2026-12-04 同意，HANDOFF ㉑；主控裁定 task-20-rulings.md R3-1）。
+// 原句照 C 预览 docs/redesign-c/full/tp_pages.mjs:95「删掉了 午餐 RM 18.50」（样品 v3 没有这句，扫描 X10）。
+// 格式「删掉了 <名> <金额>」，半角空格：
+//   名＝备注去头尾空白后非空用备注，否则分类名，分类查不到用「未分类」（同首页账单列 js/ui/home.js fillRow）；
+//   名字超过 12 个字（Array.from 数，emoji 算 1 个）截成前 12 个字＋「…」；
+//   金额＝formatRM(amount_minor, { sign: 'none' })：收入也不加「+」，金额永远完整。
+// 两处删除都用同一个纯函数：首页左滑（home.js deleteRow）、编辑面板（entry-sheet.js confirmDelete）。「撤销」照旧。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as toast from '../js/ui/toast.js';
+
+const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const slice = (s, from, to) => {
+  const a = s.indexOf(from);
+  assert.ok(a >= 0, `找不到 ${from}`);
+  const b = s.indexOf(to, a + from.length);
+  assert.ok(b > a, `找不到 ${to}`);
+  return s.slice(a, b);
+};
+// 去掉行尾注释（前面要有空白，不会切到字串里的 https://）
+const code = (s) => s.replace(/(^|\s)\/\/.*$/gm, '$1');
+
+const text = (...a) => {
+  assert.equal(typeof toast.deletedToastText, 'function', 'js/ui/toast.js 要汇出 deletedToastText(tx, cat)');
+  return toast.deletedToastText(...a);
+};
+const tx = (o = {}) => ({ id: 't1', kind: 'expense', amount_minor: 1850, category_id: 'c1', note: '', ...o });
+const meal = { id: 'c1', name: '餐饮', kind: 'expense' };
+
+test('有备注用备注：「删掉了 午餐 RM 18.50」（C 预览原句，半角空格）', () => {
+  assert.equal(text(tx({ note: '午餐' }), meal), '删掉了 午餐 RM 18.50');
+});
+
+test('备注去头尾空白；空的、只有空白、没有（null／undefined）都改用分类名', () => {
+  assert.equal(text(tx({ note: '  午餐 \t' }), meal), '删掉了 午餐 RM 18.50');
+  assert.equal(text(tx({ note: '' }), meal), '删掉了 餐饮 RM 18.50');
+  assert.equal(text(tx({ note: ' \t ' }), meal), '删掉了 餐饮 RM 18.50');
+  assert.equal(text(tx({ note: null }), meal), '删掉了 餐饮 RM 18.50');
+  assert.equal(text(tx({ note: undefined }), meal), '删掉了 餐饮 RM 18.50');
+});
+
+test('分类查不到用「未分类」；已删除的分类照样用它的名字（同首页账单列）', () => {
+  assert.equal(text(tx(), undefined), '删掉了 未分类 RM 18.50');
+  assert.equal(text(tx(), null), '删掉了 未分类 RM 18.50');
+  assert.equal(text(tx(), { id: 'c1', name: '咖啡', kind: 'expense', deleted: true }), '删掉了 咖啡 RM 18.50');
+});
+
+test('收入不加「+」：跟支出一样只写 RM 金额（formatRM sign none，千分位照旧）', () => {
+  assert.equal(text(tx({ kind: 'income', amount_minor: 500000 }), { id: 'c9', name: '薪水', kind: 'income' }), '删掉了 薪水 RM 5,000.00');
+  assert.equal(text(tx({ kind: 'income', amount_minor: 1 }), { id: 'c9', name: '薪水', kind: 'income' }), '删掉了 薪水 RM 0.01');
+});
+
+test('名字超过 12 个字截成前 12 个字＋「…」；刚好 12 个字不截；分类名太长也一样截', () => {
+  assert.equal(text(tx({ note: '一二三四五六七八九十甲乙' }), meal), '删掉了 一二三四五六七八九十甲乙 RM 18.50');
+  assert.equal(text(tx({ note: '一二三四五六七八九十甲乙丙' }), meal), '删掉了 一二三四五六七八九十甲乙… RM 18.50');
+  assert.equal(text(tx({ note: 'Grab to KLCC for lunch' }), meal), '删掉了 Grab to KLCC… RM 18.50');
+  assert.equal(text(tx(), { id: 'c2', name: '很长很长很长很长的分类名字啊', kind: 'expense' }), '删掉了 很长很长很长很长的分类名… RM 18.50');
+});
+
+test('用 Array.from 数字数：emoji 算 1 个（不会切成半个 emoji）', () => {
+  assert.equal(text(tx({ note: '🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜' }), meal), '删掉了 🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜 RM 18.50');
+  assert.equal(text(tx({ note: '早餐🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜' }), meal), '删掉了 早餐🍜🍜🍜🍜🍜🍜🍜🍜🍜🍜… RM 18.50');
+  const out = text(tx({ note: '🍜'.repeat(20) }), meal);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(out), `不能留下半个 emoji：${out}`);
+});
+
+test('金额永远完整：最大金额也不截，长名字只截名字', () => {
+  assert.equal(text(tx({ amount_minor: 9999999999, note: '一二三四五六七八九十甲乙丙丁' }), meal),
+    '删掉了 一二三四五六七八九十甲乙… RM 99,999,999.99');
+  assert.equal(text(tx({ amount_minor: 9999999, note: '午餐' }), meal), '删掉了 午餐 RM 99,999.99');
+});
+
+// ---------- 两处删除都换成新句子（只改 showToast 第一个参数；撤销照旧，home-month.test.js 的切片锚点不动） ----------
+// 失败时只印短讯息（不把整份原始码印出来）
+const has = (s, re, msg) => assert.ok(re.test(s), msg);
+const hasNot = (s, re, msg) => assert.ok(!re.test(s), msg);
+
+test('首页左滑删除：提示条用 deletedToastText（滑掉的那笔＋它的分类），在开始滑出之前就算好', () => {
+  const home = src('js/ui/home.js');
+  has(home, /\nimport \{ showToast, deletedToastText \} from '\.\/toast\.js';/, "home.js 要 import { showToast, deletedToastText } from './toast.js'");
+  const del = code(slice(home, 'function deleteRow(rec) {', '\n  // ---------- 左滑手势'));
+  const at = del.indexOf('deletedToastText(rec.tx, store.categoryById(rec.tx.category_id))');
+  assert.ok(at >= 0, '要用 deletedToastText(rec.tx, store.categoryById(rec.tx.category_id))');
+  const slid = del.indexOf('slideOut(rec.el)');
+  assert.ok(slid > 0 && at < slid, '在开始滑出之前算好（用滑掉时看到的那笔）');
+  has(del, /showToast\(msg, \{\s*actionLabel: '撤销',/, "deleteRow 要 showToast(msg, { actionLabel: '撤销', …");
+  hasNot(del, /showToast\('已删除'/, "deleteRow 还有 showToast('已删除'");
+});
+
+test('编辑面板删除：提示条用 deletedToastText（打开面板时的那笔＋它的分类）', () => {
+  const es = src('js/ui/entry-sheet.js');
+  has(es, /\nimport \{ showToast, deletedToastText \} from '\.\/toast\.js';/, "entry-sheet.js 要 import { showToast, deletedToastText } from './toast.js'");
+  const del = code(slice(es, 'async function confirmDelete()', '\n  // ---------- 打开'));
+  has(del, /showToast\(deletedToastText\(tx, store\.categoryById\(tx\.category_id\)\), \{\s*actionLabel: '撤销',/,
+    "confirmDelete 要 showToast(deletedToastText(tx, store.categoryById(tx.category_id)), { actionLabel: '撤销', …");
+  hasNot(del, /showToast\('已删除'/, "confirmDelete 还有 showToast('已删除'");
+});
+
+test('程式里不再有「已删除」提示条；app.js 的注释跟着改成新句子', () => {
+  for (const f of ['js/ui/home.js', 'js/ui/entry-sheet.js', 'js/app.js']) {
+    hasNot(src(f), /showToast\(\s*'已删除'/, `${f} 还有 showToast('已删除'`);
+  }
+  const app = src('js/app.js');
+  hasNot(app, /「已删除 · 撤销」/, 'app.js 注释还写「已删除 · 撤销」');
+  has(app, /「删掉了 午餐 RM 18\.50 · 撤销」/, 'app.js 注释要改成「删掉了 午餐 RM 18.50 · 撤销」');
+});

@@ -6,7 +6,7 @@ import { icon, iconKey } from './icons.js';
 import { openSheet } from './sheet.js';
 import { actionSheet, messageDialog } from './dialogs.js';
 import { kindSegmented, confirmDiscard } from './components.js';
-import { showToast } from './toast.js';
+import { showToast, deletedToastText } from './toast.js';
 import { announce } from './announce.js';
 import { whenIdle } from './nav.js';
 import { haptic } from '../tg-chrome.js';
@@ -361,8 +361,8 @@ export function openEntrySheet(store, { transaction, onAddCategory } = {}) {
       return;
     }
     sheet.close();
-    // sheet 关闭后才显示（浮层下的 toast 会被设为 inert）
-    showToast('已删除', {
+    // sheet 关闭后才显示（浮层下的 toast 会被设为 inert）；写出删了哪一笔（㉑）：打开面板时的那笔（没存的改动不算）
+    showToast(deletedToastText(tx, store.categoryById(tx.category_id)), {
       actionLabel: '撤销',
       onAction: () => {
         markUndo(id);   // 还原后若不在首页正在看的月份，首页会跳过去（v3.8）

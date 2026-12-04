@@ -10,7 +10,7 @@ import { icon, rowIconAttr } from './icons.js';
 import { openEntrySheet } from './entry-sheet.js';
 import { haptic } from '../tg-chrome.js';
 import { openCategoriesPage } from './categories-page.js';
-import { showToast } from './toast.js';
+import { showToast, deletedToastText } from './toast.js';
 import { messageDialog } from './dialogs.js';
 import { depth, whenIdle, onDepthChange, isIdle } from './nav.js';
 import {
@@ -841,10 +841,11 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     rec.deleting = true;
     if (openRow === rec) openRow = null;   // 滑出中点别处不要再把内容收回来
     const { id } = rec;
+    const msg = deletedToastText(rec.tx, store.categoryById(rec.tx.category_id));   // 提示条写出删了哪一笔（㉑）：滑掉时看到的那笔
     slideOut(rec.el).then(() => store.deleteTransaction(id)).then(() => {
       // 旧 rec 从 rows 拿掉：重画被延后时按撤销，这一笔一定建新节点滑入（旧节点停在透明、也不能操作）
       if (rows.get(id) === rec) rows.delete(id);
-      showToast('已删除', {
+      showToast(msg, {
         actionLabel: '撤销',
         onAction: () => {
           markUndo(id);   // 还原后若不在正在看的月份就跳过去（不然看起来像撤销失败）

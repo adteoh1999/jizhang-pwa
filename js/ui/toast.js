@@ -2,6 +2,18 @@
 // duration: Infinity → 一直显示，直到按下动作或被取代。
 import { h } from './dom.js';
 import { depth, onDepthChange } from './nav.js';
+import { formatRM } from '../money.js';
+
+// 删掉一笔后的提示字（改版 C ㉑；原句照 C 预览「删掉了 午餐 RM 18.50」）：首页左滑、编辑面板删除共用。
+// 名＝备注（去头尾空白）→ 分类名 → 「未分类」（同首页账单列）；超过 12 个字（Array.from 数，emoji 算 1 个）截成前 12 个字＋「…」。
+// 金额永远完整，收入也不加「+」。读屏念的就是这句（提示条是 role="status"）。
+const DELETED_NAME_MAX = 12;
+export function deletedToastText(tx, cat) {
+  const note = typeof tx.note === 'string' ? tx.note.trim() : '';
+  const chars = Array.from(note || (cat ? cat.name : '未分类'));
+  const name = chars.length > DELETED_NAME_MAX ? `${chars.slice(0, DELETED_NAME_MAX).join('')}…` : chars.join('');
+  return `删掉了 ${name} ${formatRM(tx.amount_minor, { sign: 'none' })}`;
+}
 
 let current = null; // { el, timer }
 const idleQueue = [];
