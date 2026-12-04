@@ -353,7 +353,8 @@ test('深色规则只在 token 区与后备区', () => {
   assert.deepEqual(blocks.slice(i, i + 3).map((b) => b.prelude), [':root', '@media (prefers-color-scheme: dark)', ':root[data-theme="dark"]']);
   assert.ok(onlyDecls(blocks[i].body) && onlyDecls(blocks[i + 2].body) && rootTokenRules(blocks[i + 1].body), 'token 区只能宣告 token');
   const allowed = [[blocks[i].start, blocks[i + 2].end], ...fallbackBlocks().map((b) => [b.start, b.end])];
-  const hits = [...css.matchAll(/prefers-color-scheme:\s*dark|\[data-theme=["']?dark["']?\]/g)];
+  // 浅色那边的写法也一样（Task 4 审核 Minor 1，Task 20-1 补）：prefers-color-scheme: light、light-dark(…)、[data-theme="light"] 只准在同一组范围
+  const hits = [...css.matchAll(/prefers-color-scheme:\s*(?:dark|light)|light-dark\(|\[data-theme=["']?(?:dark|light)["']?\]/g)];
   assert.ok(hits.length >= 2, '至少 token 区那两处');
   const outside = hits.filter((m) => !allowed.some(([s, e]) => m.index >= s && m.index < e))
     .map((m) => css.slice(Math.max(0, m.index - 40), m.index + 60).replace(/\s+/g, ' '));
