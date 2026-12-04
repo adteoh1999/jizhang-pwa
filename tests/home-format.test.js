@@ -311,7 +311,7 @@ test('CSS：版面左右边距一律 16（样品 v3；用户 2026-12-02 决定 d
   assert.deepEqual(decls, ['16px'], `--margin 只宣告一次、值 16px：${decls.join(', ')}`);
 });
 
-test('CSS：柠檬卡离月份列 8（＋月份列下距 4 ＝ 样品 12）；「本月结余」行高 20/17rem、眼睛 top 10（样品同一行置中）', async () => {
+test('CSS：柠檬卡离月份列 8（＋月份列下距 4 ＝ 样品 12）；「本月结余」行高 20/17rem、眼睛 top 10/17rem（17px 时 10，样品同一行置中）', async () => {
   const css = await cmp4Css();
   assert.match(cmp4Block(css, '\n.home-card-wrap {'), /margin-top:\s*8px;/);
   assert.match(cmp4Block(css, '\n.month-switch {'), /margin-bottom:\s*4px;/);
@@ -319,7 +319,8 @@ test('CSS：柠檬卡离月份列 8（＋月份列下距 4 ＝ 样品 12）；�
   const iFont = label.search(/font:\s*600 0\.8235rem /);
   const iLh = label.search(/line-height:\s*calc\(1rem \* 20 \/ 17\);/);
   assert.ok(iFont >= 0 && iLh > iFont, label);   // 行高写在 font 简写后面
-  assert.match(cmp4Block(css, '\n.home-card > .home-eye {'), /\btop:\s*10px;/);
+  // 眼睛 top＝行高的一半、同一条 rem 算式（Task 20-3 R3-4：大字级时跟着那一行往下；17px 时照样 10，对齐检查在 eye-align.test.js）
+  assert.match(cmp4Block(css, '\n.home-card > .home-eye {'), /\btop:\s*calc\(1rem \* 10 \/ 17\);/);
 });
 
 test('CSS：结余金额字级 50/24（÷17 的 rem）、上限 56/27；窄屏一般档同倍数、上限 44/21；RM 不加字距；上距 9；超支负号 −6', async () => {

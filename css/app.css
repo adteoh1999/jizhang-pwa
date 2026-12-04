@@ -1153,11 +1153,12 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 .home-card > * { position: relative; }
 /* 眼睛按钮：右上角 44×44 点击区，跟标签同一行（图示中心离卡片右缘 34px，照样品 v3）
-   top 10：样品是标签行（20 高）里置中、上下 −12 → 离卡顶 22＋(20−44)/2 ＝ 10
+   top＝标签行高的一半：样品是标签行（20 高）里置中、上下 −12 → 离卡顶 22＋(20−44)/2 ＝ 10；
+   用跟标签行高同一条 rem 算式（17px 时刚好 10），大字级时眼睛跟着那一行往下、中心照样对齐（Task 20-3 R3-4）
    （.home-card > .home-eye 优先级高于 .home-card > *，position 不会被盖掉） */
 .home-card > .home-eye {
   position: absolute;
-  top: 10px;
+  top: calc(1rem * 10 / 17);
   right: 12px;
   display: flex;
   align-items: center;
