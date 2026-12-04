@@ -70,6 +70,9 @@
   /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+  /* 增加对比度时圆环底圈加深到 .2（设计 §4.3；规则在档尾增加对比度区，Task 20-2）：首页圆环、欢迎页小圆环在柠檬卡上，三块同值；
+     统计小圆环在青色卡上，深色模式用米白 */
+  --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
   /* 改版 C 统计分类卡（Task 13，设计 §5.6，照样品 v3 .cat-card／.sm-ring）：青色卡投影（往上）、每列半白小卡；
      小圆环 浅 ink 28% → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示 */
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
@@ -144,6 +147,7 @@
     --wl-glow: rgba(231, 254, 84, 0.25);
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+    --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
     --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
@@ -182,6 +186,7 @@
   --wl-glow: rgba(231, 254, 84, 0.25);
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+  --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
   --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
@@ -1739,7 +1744,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 /* 每个月一个按钮：盖满整个图高，左右连成一片 */
 .trend-hit { position: absolute; inset: 0; }
 .trend-hit button { position: absolute; top: 0; bottom: 0; border-radius: 12px; }
-.trend-hit button:active { background: rgba(127, 127, 127, 0.08); }
+.trend-hit button:active { background: var(--ink-tint); }   /* 按下的淡底走 token（Task 20-2，Task 12 审核 Minor 5） */
 .trend-hit button:focus-visible { outline-offset: -2px; }
 .trend-axis { position: relative; height: 20px; }
 .trend-axis span {
@@ -2197,6 +2202,8 @@ button.tng-primary { width: 100%; }
 }
 @media (prefers-contrast: more) {
   .tng-switch { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  /* 圆钮的投影换成一圈实线（Task 20-2）：浅色关着白钮压淡轨道只有约 1.2，靠这圈分出圆钮 */
+  .tng-switch::after { box-shadow: 0 0 0 1px var(--ink-2); }
 }
 
 /* 设置页「有新版本 · 更新」：行高保持 44pt，点击区用 ::after 扩大 */
@@ -2460,8 +2467,10 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .login-body { transition: none; }
 }
 
-/* 增加对比度（B 改版，审核 M-2／M-3）：放在档案最后，才压得过前面同优先级的基础规则。
-   图示框、白色面板（近白背景上）加实线边；柠檬卡加一圈深色边（设计 §4.3 的数值之后统一调）。 */
+/* 增加对比度（B 改版，审核 M-2／M-3；改版 C Task 20-2 照设计 §4.3 补齐）：放在档案最后，才压得过前面同优先级的基础规则。
+   图示框、白色面板（近白背景上）加实线边；柠檬卡、账单卡、分组卡、导航岛、对话框、底部选单加一圈实线（box-shadow 外圈，不用 border：版面不位移 1px）。
+   实线一律 --ink-2（柠檬卡 --card-ink-2，都是 .72）：设计写的 .35 压页面底约 2:1，不到非文字对比 3:1（Task 20 裁定 R2-1，设计「量过对比可微调」）。
+   降低透明度只换不透明底色（§3 的后备区），不加边。 */
 @media (prefers-contrast: more) {
   .home-row-icon, .cat-tile-icon, .wl-tx-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
   /* 账单列的分类圆标（改版 C）基础规则 .home-row .home-row-icon 写了 box-shadow: none，上面那条盖不过，另写一条；灰色已删除圆标照旧不加框 */
@@ -2470,5 +2479,27 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .cat-row .home-row-icon:not(.is-muted) { box-shadow: inset 0 0 0 1px var(--ink-2); }
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
   .home-add, .trend-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
-  .home-card, .stats-summary, .wl-card { box-shadow: var(--card-shadow), 0 0 0 1px var(--card-ink-2); }
+  /* 柠檬卡：投影与上缘亮边拿掉，只留一圈实线；右上白光拿掉，背景只留 170deg 三段柠檬（色号同柠檬卡共用规则，测试锁两边一样）；
+     按压亮光也关掉（按压下沉照旧） */
+  .home-card, .stats-summary, .wl-card { box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .home-card, .stats-summary, .wl-card { background: linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%); }
+  .spot { display: none; }
+  /* 导航岛、对话框、底部选单（选项组、取消钮）、账单卡、空月份的圆图示、青色分类卡：浮起阴影（含上缘亮边）换成一圈实线；子页导航条下缘 1px 实线 */
+  .tabbar, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
+  .nav-page-bar { box-shadow: inset 0 -1px 0 var(--ink-2); }
+  /* 已经有实线 border 的米白卡（记一笔的卡片与金额卡在上面那块、登录输入框与验证码六格在登录页那块）：亮边与投影拿掉。
+     聚焦、错误的规则优先度较高（.login-input:focus 等），照旧；金额错误只留红框 */
+  .entry-card, .entry-amount-row, .login-input, .login-cell { box-shadow: none; }
+  .entry-amount.has-error .entry-amount-row { box-shadow: inset 0 0 0 1px var(--red); }
+  /* 统计小圆环中间的分类圆底：加一圈实线（同账单列的分类圆标；已删除／未分类的灰圆照旧不加） */
+  .rg-stats:not(.is-muted) .rg-mid { box-shadow: 0 0 0 1px var(--ink-2); }
+  /* 圆环、走势线改单色（设计 §4.3）：渐变起点换成头端那个 token（首页 #282828、超支 #C42B41、统计浅 #282828／深 #E7FE54），底圈 .2。
+     超支那个写在红层 .rg-over 上（红色只能出现在红层，隐藏金额不露超支）；统计那条要排在 .rg 后面 */
+  .rg, .wl-card::after { --ring-from: var(--ring-to); --ring-track: var(--ring-track-hc); }
+  .rg-stats { --ring-track: var(--ring-s-track-hc); }
+  .rg-over { --over-from: var(--over-to); }
+  .trend-lg0 { stop-color: var(--trend-to); }
 }
+/* 增加对比度时 TNG 图标不要框（Task 20-2）：上面那块的分类圆标内框（0,3,0）也套到 TNG 图标，图片盖不住四个圆角的边缘。
+   这个类名不能写进 @media（tests/home-tng.test.js），所以写在那块 @media 后面、同优先度的最外层规则，靠顺序赢；一般模式本来就没有框 */
+.home-row-content .home-row-icon.is-tng { box-shadow: none; }
