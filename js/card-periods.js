@@ -7,8 +7,8 @@
 
 const DAY_MS = 86400000;
 const MY_OFFSET_MS = 8 * 3600_000;
-const PERIOD_MONTH = /^([0-9]{4})-(0[1-9]|1[0-2])$/;   // 同 js/cards.js 与服务器 paid_through 的检查
-const PERIOD_YEAR = /^[0-9]{4}$/;
+export const PERIOD_MONTH = /^([0-9]{4})-(0[1-9]|1[0-2])$/;   // 同 js/cards.js 与服务器 paid_through 的检查
+export const PERIOD_YEAR = /^[0-9]{4}$/;
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 const isDated = (rule) => rule.due_kind === 'monthly' || rule.due_kind === 'yearly';

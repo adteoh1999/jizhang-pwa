@@ -10,7 +10,7 @@ import { normalizeTs, isUuid } from './timefmt.js';
 import { shouldTakeRemote } from './merge.js';
 import { UPLOAD_COLUMNS } from './rest.js';
 import { buildCard, paymentTxId } from './cards.js';
-import { todayMY, cardState, prevPeriod, firstPeriod } from './card-periods.js';
+import { todayMY, cardState, prevPeriod, firstPeriod, PERIOD_MONTH, PERIOD_YEAR } from './card-periods.js';
 
 // 3e 加关键词（本地 id＝keyword）；第 4 件加卡片（不是资料库的表：存在 meta 的 card:<id>，commit 负责转换）
 const TABLES = ['transactions', 'categories', 'category_keywords', 'cards'];
@@ -192,6 +192,9 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
   const api = {
     init() {
       return enqueue(async () => {
+        // 卡片（listMeta）与 ledgerId（getMeta）是两次独立的读取，不在同一个 transaction（审核 M-7）：中间别的分页换了账号
+        // → 读到的卡全对不上 ledgerId、全进旧卡片键清单；下一次核对账本的写入删掉它们并把 cursor:cards 设成 null，
+        // 卡片完整重拉补回（游标自愈）
         const [t, c, k, cd, lid] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.listMeta(CARD_PREFIX), db.getMeta('ledgerId')]);
         txs.clear(); cats.clear(); kws.clear();
         ledgerId = lid ?? null;
@@ -209,6 +212,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
      */
     reloadFromDb() {
       return enqueue(async () => {
+        // 同 init：卡片与 ledgerId 是两次独立读取；中间别的分页换账号 → 读到的卡全进旧卡片键清单，靠游标自愈补回
         const [t, c, k, cd, lid] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.listMeta(CARD_PREFIX), db.getMeta('ledgerId')]);
         if ((lid ?? null) !== ledgerId) { ledgerChanged(); return 'ledger-changed'; }
         txs.clear(); cats.clear(); kws.clear();
@@ -404,6 +408,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     /**
      * 「改回还没还」（设计 §8 的 A）：paid_through 退回上一期（早于第一期 → ''）；那一期「我还了」记的账目（固定 id）
      * 还在、没删 → 同一次写入标删除（首页改过金额也照删）。paid_through 已经是空 → ValidationError('period')。
+     * paid_through 的格式跟卡片规则对不上（每月不是 'YYYY-MM'、每年不是 'YYYY'；没设到期日的卡却不是空）
+     * → 也是 ValidationError('period')、什么都不写（审核 M-6，纵深防御；正则跟 card-periods.js 共用同一份）。
      * 回 { token, deletedTx：删掉那笔的复制品（提示条用当下的分类与金额），没删 → null }。
      */
     unpayCard(id) {
@@ -412,6 +418,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         if (!card || card.deleted) throw new Error('找不到这张卡');
         const paid = card.paid_through;
         if (typeof paid !== 'string' || paid === '') throw new ValidationError('period');
+        const periodRe = card.due_kind === 'monthly' ? PERIOD_MONTH : card.due_kind === 'yearly' ? PERIOD_YEAR : null;
+        if (periodRe === null || !periodRe.test(paid)) throw new ValidationError('period');
         const at = now();
         const first = firstPeriod(card, card.start_on);
         const prev = prevPeriod(card, paid);
@@ -437,6 +445,9 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
      * 才改回动作前的值；之后又被改过、规则变了、或已删除 → 不动（审核 S12；主控裁定 Task 7 顾虑 1）。
      * 账目：「我还了」之前不存在或已删除 → 标删除；之前有内容（别台记过同一期、被这次覆盖）→ 写回原内容；
      * 「改回还没还」删掉的 → 复活。token 不是这个 store 发的 → 丢错、什么都不写。
+     * 凭证只能用一次（审核 I-4）：撤销成功（写入成功，或这次没东西要写）之后作废，再拿来撤销 → 丢同一个错、什么都不写
+     * （不然「撤销 → 再按同一期」之后拿旧凭证再撤销，会把新的那次一起撤掉）。写入失败（db 丢错、LedgerChanged）
+     * → 凭证不作废，可以再按一次撤销。
      */
     revertCardChange(token) {
       return enqueue(async () => {
@@ -450,6 +461,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         const rec = revertedTx(token, at);
         if (rec) changes.transactions = [rec];
         if (changes.cards || changes.transactions) await commit(changes, { local: true });
+        cardTokens.delete(token); // commit 丢错就到不了这里：凭证留着
       });
     },
 

@@ -229,6 +229,41 @@ test('buildCard 编辑：沿用 id、start_on、paid_through；到期规则（ki
   assert.equal(buildCard(base, { ...monthly, deleted: true }, noNewId).deleted, false);
 });
 
+// 审核 M-5：编辑时没给 recordExpense 不能悄悄改回类型预设
+test('buildCard 编辑时没给 recordExpense → 沿用旧值（信用卡旧值 true 不会被改回 false；其他类型旧值 false 不会被改回 true）；给了布林照用；新增照旧用类型预设', () => {
+  const credit = { ...build({}), id: 'c1', record_expense: true, updated_at: '2026-12-05T09:00:00.000Z' };
+  const loanIn = { ...base, type: '车贷' };
+  const loan = { ...buildCard(loanIn, null, deps), id: 'c3', record_expense: false, updated_at: '2026-12-05T09:00:00.000Z' };
+  // 没给（没有这个键、或 undefined）→ 沿用旧值
+  assert.equal(buildCard(base, credit, noNewId).record_expense, true);
+  assert.equal(buildCard({ ...base, recordExpense: undefined }, credit, noNewId).record_expense, true);
+  assert.equal(buildCard(loanIn, loan, noNewId).record_expense, false);
+  assert.equal(buildCard({ ...loanIn, recordExpense: undefined }, loan, noNewId).record_expense, false);
+  // 规则改了、名称改了也一样沿用（record_expense 跟到期规则无关）
+  assert.equal(buildCard({ ...base, dueDay: 20, name: 'Maybank 白金' }, credit, noNewId).record_expense, true);
+  // 给了布林就用给的
+  assert.equal(buildCard({ ...base, recordExpense: false }, credit, noNewId).record_expense, false);
+  assert.equal(buildCard({ ...loanIn, recordExpense: true }, loan, noNewId).record_expense, true);
+  // 旧列的值不是布林（坏掉的旧资料）→ 用类型预设，不存 undefined（服务器栏位 not null）
+  const { record_expense: _drop, ...noFlag } = credit;
+  assert.equal(buildCard(base, noFlag, noNewId).record_expense, false);
+  assert.equal(buildCard(loanIn, { ...loan, record_expense: null }, noNewId).record_expense, true);
+  // 新增照旧：类型预设
+  assert.equal(build({}).record_expense, false);
+  assert.equal(buildCard(loanIn, null, deps).record_expense, true);
+});
+
+// 审核 M-6 附带：规则没变时沿用旧的 paid_through，旧列缺这栏不能存 undefined
+test("buildCard 编辑时旧列缺 paid_through（规则没变）→ 存成 ''（null 也一样）", () => {
+  const { paid_through: _drop, ...old } = { ...build({}), id: 'c1', start_on: '2026-01-10', updated_at: '2026-12-05T09:00:00.000Z' };
+  const r = buildCard(base, old, noNewId);
+  assert.equal(r.paid_through, '');
+  assert.equal(r.start_on, '2026-01-10'); // 规则没变：其他照旧
+  assert.equal(buildCard(base, { ...old, paid_through: null }, noNewId).paid_through, '');
+  // 有值照旧沿用
+  assert.equal(buildCard(base, { ...old, paid_through: '2026-11' }, noNewId).paid_through, '2026-11');
+});
+
 test('cardLabel：「Maybank／信用卡」→「Maybank 信用卡」；「Public Bank 车贷／车贷」→「Public Bank 车贷」', () => {
   assert.equal(cardLabel({ name: 'Maybank', type: '信用卡' }), 'Maybank 信用卡');
   assert.equal(cardLabel({ name: 'Public Bank 车贷', type: '车贷' }), 'Public Bank 车贷');

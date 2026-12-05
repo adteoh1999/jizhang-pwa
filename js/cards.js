@@ -118,8 +118,11 @@ export function buildCard(input, existing, { now, uuid, today }) {
   const a = input.amountMinor;
   if (a !== undefined && a !== null && (!Number.isInteger(a) || a < 1 || a > MAX_MINOR)) throw new ValidationError('amount');
 
-  // 没给：信用卡预设关（刷卡时多半已经记过，免得重复算钱），其他预设开
-  const recordExpense = typeof input.recordExpense === 'boolean' ? input.recordExpense : kind !== 'credit';
+  // 给了布林就用给的。没给：编辑沿用旧值（不悄悄改掉用户设的开关，审核 M-5；旧值不是布林才用预设）；
+  // 新增用预设——信用卡预设关（刷卡时多半已经记过，免得重复算钱），其他预设开
+  const recordExpense = typeof input.recordExpense === 'boolean' ? input.recordExpense
+    : existing && typeof existing.record_expense === 'boolean' ? existing.record_expense
+      : kind !== 'credit';
   const categoryId = categoryOf(input.categoryId);
 
   const note = input.note === undefined || input.note === null ? '' : String(input.note).trim();
@@ -146,7 +149,7 @@ export function buildCard(input, existing, { now, uuid, today }) {
     record_expense: recordExpense,
     category_id: categoryId,
     note,
-    paid_through: ruleChanged ? '' : existing.paid_through,
+    paid_through: ruleChanged ? '' : (existing.paid_through ?? ''), // 旧列缺这栏 → ''（不存 undefined）
     start_on: ruleChanged ? today : existing.start_on,
     sort: 0,
     updated_at: nextUpdatedAt(existing?.updated_at, now),

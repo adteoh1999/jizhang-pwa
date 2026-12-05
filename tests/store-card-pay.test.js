@@ -524,3 +524,175 @@ test('撤销凭证看不懂（不是这个 store 发的）→ 丢错、什么都
   assert.equal(db.calls.length, before);
   assert.equal((await cardRow(db, A)).paid_through, '2026-12');
 });
+
+// ---------- A0 整段审核修正 ----------
+// 「看不懂的撤销凭证」那个错（拿一个不是 store 发的物件撤销一次，取它的 name 与 message 当标准）
+async function unknownTokenError(store) {
+  const e = await store.revertCardChange({}).then(() => null, (err) => err);
+  assert.ok(e instanceof Error, '不认得的凭证应该丢错');
+  return e;
+}
+const sameErrorAs = (ref) => (e) => {
+  assert.ok(e instanceof Error, `应该丢错，实际是 ${e}`);
+  assert.equal(e.name, ref.name);
+  assert.equal(e.message, ref.message);
+  return true;
+};
+
+// 审核 I-4：撤销成功之后凭证作废；不然「撤销 → 再按同一期」之后拿旧凭证再撤销，会把新的那次一起撤掉、把那笔标删除
+test('撤销凭证只能用一次：我还了 → 撤销 → 再按同一期 → 拿旧凭证再撤销 → 丢错、卡片与账目都没变', async () => {
+  const clock = makeClock();
+  const { db, store } = await setup({ clock });
+  const unknown = await unknownTokenError(store);
+  const first = await store.payCard(A, { period: '2026-12', tx: { ...pay } });
+  clock.advance(1000);
+  await store.revertCardChange(first.token);
+  clock.advance(1000);
+  const again = await store.payCard(A, { period: '2026-12', tx: { ...pay } });
+  const card = await cardRow(db, A);
+  const t = await txRow(db, again.tx.id);
+  assert.equal(card.paid_through, '2026-12');
+  assert.equal(t.deleted, false);
+  clock.advance(1000);
+  const before = db.calls.length;
+  await assert.rejects(store.revertCardChange(first.token), sameErrorAs(unknown));
+  assert.equal(db.calls.length, before);
+  assert.deepEqual(await cardRow(db, A), card);
+  assert.deepEqual(await txRow(db, again.tx.id), t);
+  assert.deepEqual(store.cardById(A), card);
+  assert.deepEqual(store.transactions(), [t]);
+  // 新的那次的凭证照样能用；用过一次也作废
+  await store.revertCardChange(again.token);
+  assert.equal((await cardRow(db, A)).paid_through, '2026-11');
+  assert.equal((await txRow(db, again.tx.id)).deleted, true);
+  const before2 = db.calls.length;
+  await assert.rejects(store.revertCardChange(again.token), sameErrorAs(unknown));
+  assert.equal(db.calls.length, before2);
+
+  // 「改回还没还」的凭证也一样：改回 → 撤销 → 再改回 → 拿旧凭证再撤销 → 丢错（不会把第二次改回也撤掉）
+  const f = await setup({ txs: [paidTx(A, '2026-11')], clock });
+  const un1 = await f.store.unpayCard(A);
+  clock.advance(1000);
+  await f.store.revertCardChange(un1.token);
+  assert.equal((await cardRow(f.db, A)).paid_through, '2026-11');
+  clock.advance(1000);
+  await f.store.unpayCard(A);
+  const cardF = await cardRow(f.db, A);
+  const txF = await txRow(f.db, paidTx(A, '2026-11').id);
+  assert.equal(cardF.paid_through, '2026-10');
+  assert.equal(txF.deleted, true);
+  const beforeF = f.db.calls.length;
+  await assert.rejects(f.store.revertCardChange(un1.token), sameErrorAs(unknown));
+  assert.equal(f.db.calls.length, beforeF);
+  assert.deepEqual(await cardRow(f.db, A), cardF);
+  assert.deepEqual(await txRow(f.db, txF.id), txF);
+});
+
+// A4 附带（实作决定）：撤销这次没东西要写也算用过——不然之后状态变回来（例如又改回同一期），旧凭证还能撤到新的那次
+test('撤销这次没东西要写（卡片之后改了到期规则、只标已还没记账）也算用过：再撤销 → 丢错、什么都没写', async () => {
+  const { db, store } = await setup();
+  const unknown = await unknownTokenError(store);
+  const res = await store.payCard(A, { period: '2026-12' });
+  await store.saveCard(editInput({ dueDay: 10 })); // 规则变了、paid_through 清空 → 撤销时卡片不动；没记账 → 账目也不用写
+  const before = db.calls.length;
+  await store.revertCardChange(res.token);
+  assert.equal(db.calls.length, before);
+  await assert.rejects(store.revertCardChange(res.token), sameErrorAs(unknown));
+  assert.equal(db.calls.length, before);
+});
+
+// 护栏（现在的程式从来不删凭证，所以本来就绿）：凭证要在撤销写入成功之后才作废，写入失败时还能再按一次撤销
+test('护栏：撤销写入失败时凭证还能用：第一次 revert 的 db.write 丢错 → 再 revert 一次成功（LedgerChanged 也一样）', async () => {
+  const clock = makeClock();
+  const { db, store } = await setup({ clock });
+  const res = await store.payCard(A, { period: '2026-12', tx: { ...pay } });
+  clock.advance(1000);
+  const boom = new Error('写入失败（测试）');
+  db.failNextWrite(boom);
+  const before = db.calls.length;
+  await assert.rejects(store.revertCardChange(res.token), (e) => e === boom);
+  assert.equal(db.calls.length, before);
+  assert.equal((await cardRow(db, A)).paid_through, '2026-12');
+  assert.equal((await txRow(db, res.tx.id)).deleted, false);
+  await store.revertCardChange(res.token);
+  assert.equal((await cardRow(db, A)).paid_through, '2026-11');
+  assert.equal((await txRow(db, res.tx.id)).deleted, true);
+
+  // 别的分页换了账本 → 撤销丢 LedgerChanged、什么都没写；账本换回来之后同一张凭证照样能用
+  const f = await setup({ clock });
+  const resF = await f.store.payCard(A, { period: '2026-12', tx: { ...pay } });
+  await f.db.write({ meta: { ledgerId: 'ledger-2' } });
+  const beforeF = f.db.calls.length;
+  await assert.rejects(f.store.revertCardChange(resF.token), (e) => e.name === 'LedgerChanged');
+  assert.equal(f.db.calls.length, beforeF);
+  assert.equal((await cardRow(f.db, A)).paid_through, '2026-12');
+  await f.db.write({ meta: { ledgerId: L1 } });
+  await f.store.revertCardChange(resF.token);
+  assert.equal((await cardRow(f.db, A)).paid_through, '2026-11');
+  assert.equal((await txRow(f.db, resF.tx.id)).deleted, true);
+});
+
+// 护栏（主控裁定 Task 7 顾虑 2，行为不改）：一键路径的后备分类被用户删掉，照样记在它底下，不报错、也不复活分类
+test('护栏：一键路径的后备分类 other 也被删掉 → 照样记在 other 底下、分类仍是已删除、这次写入没有 categories 键（收入用 other_income 也测一段）', async () => {
+  const B = U(2);
+  const { db, store } = await setup({ cards: [rawCard(A), rawCard(B)] });
+  for (const id of ['bills', 'other', 'other_income']) await store.deleteCategory(id);
+  const catsBefore = await db.getAll('categories');
+  const before = db.calls.length;
+  // 支出：给的分类 bills 已删除 → 后备 other（也已删除）
+  const a = await store.payCard(A, { period: '2026-12', tx: { ...pay } });
+  assert.equal(a.tx.kind, 'expense');
+  assert.equal(a.tx.category_id, 'other');
+  assert.equal((await txRow(db, a.tx.id)).category_id, 'other');
+  // 收入：给的分类是支出分类（收支不对）→ 后备 other_income（也已删除）
+  const b = await store.payCard(B, { period: '2026-12', tx: { ...pay, kind: 'income', categoryId: 'food' } });
+  assert.equal(b.tx.kind, 'income');
+  assert.equal(b.tx.category_id, 'other_income');
+  assert.equal((await txRow(db, b.tx.id)).category_id, 'other_income');
+  // 两次都是卡片＋账目同一次写入，没有 categories 键；分类一个都没动
+  assert.deepEqual(writesSince(db, before), [['meta', 'transactions'], ['meta', 'transactions']]);
+  assert.deepEqual(await db.getAll('categories'), catsBefore);
+  assert.equal(store.categoryById('other').deleted, true);
+  assert.equal(store.categoryById('other_income').deleted, true);
+  assert.equal((await cardRow(db, A)).paid_through, '2026-12');
+  assert.equal((await cardRow(db, B)).paid_through, '2026-12');
+});
+
+// 审核 M-6（纵深防御）：paid_through 的格式要跟卡片的规则对得上（同 js/card-periods.js 的 PERIOD_MONTH／PERIOD_YEAR）
+test("改回还没还：paid_through 格式跟规则对不上（每月卡存了 '2026'）→ ValidationError(period)、什么都没写", async () => {
+  const [M, M2, Y, N] = [U(20), U(21), U(22), U(23)];
+  const rows = [
+    rawCard(M, { paid_through: '2026' }), // 每月卡存了每年的期代号
+    rawCard(M2, { paid_through: '2026-13' }), // 每月卡、月份不对
+    rawCard(Y, { due_kind: 'yearly', due_month: 3, due_day: 1, start_on: '2026-01-01', paid_through: '2026-03' }), // 每年卡存了每月的
+    rawCard(N, { due_kind: 'none', due_day: null, paid_through: '2026-11' }), // 没设到期日却有已还
+  ];
+  // 格式本身合法的那几张，先放好那一期「我还了」记的账（没删）：报错时不能被标删除
+  const txs = [paidTx(M, '2026'), paidTx(Y, '2026-03'), paidTx(N, '2026-11')];
+  const { db, store } = await setup({ cards: rows, txs });
+  const before = db.calls.length;
+  for (const row of rows) {
+    await assert.rejects(store.unpayCard(row.id), isField('period'), row.paid_through);
+    assert.deepEqual(await cardRow(db, row.id), row, row.paid_through);
+    assert.deepEqual(store.cardById(row.id), row, row.paid_through);
+  }
+  assert.equal(db.calls.length, before);
+  assert.deepEqual(await allTx(db), txs);
+  // 对照：格式对的照样能改回（每月卡 '2026-11' → '2026-10'）
+  const ok = await setup();
+  await ok.store.unpayCard(A);
+  assert.equal((await cardRow(ok.db, A)).paid_through, '2026-10');
+});
+
+// 护栏（审核：钱不记一半的保证）：带的账目不合格 → 卡片也不写
+test('护栏：payCard 带的 tx 不合格（amountMinor 0）→ ValidationError、卡片 paid_through 没变、账目没写、db 没有写入', async () => {
+  const { db, store } = await setup();
+  const before = db.calls.length;
+  await assert.rejects(store.payCard(A, { period: '2026-12', tx: { ...pay, amountMinor: 0 } }), isField('amount'));
+  assert.equal(db.calls.length, before);
+  assert.deepEqual(await cardRow(db, A), rawCard(A));
+  assert.deepEqual(store.cardById(A), rawCard(A));
+  assert.equal(store.cardById(A).paid_through, '2026-11');
+  assert.deepEqual(await allTx(db), []);
+  assert.deepEqual(store.transactions(), []);
+});
