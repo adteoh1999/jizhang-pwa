@@ -172,7 +172,7 @@ test('06：只有本人读得到、改得到（r3 用户要求）——RLS 开�
   assert.doesNotMatch(s, /disable row level security/i);
   // policy 刚好这三条，每条都只给登录的人
   assert.deepEqual(s.match(/\bcreate policy [^;]*;/g), POLICIES);
-  for (const p of POLICIES) assert.match(p, / to authenticated (using|with check) /);
+  for (const p of s.match(/\bcreate policy [^;]*;/g) ?? []) assert.match(p, / to authenticated (using|with check) /);
   assert.doesNotMatch(s, /using \(true\)|with check \(true\)/i);
   assert.doesNotMatch(s, /\bfor (all|delete)\b/i);
   // 四处条件都是本人
@@ -231,7 +231,7 @@ const DENIED = 'exception when insufficient_privilege then null;';
 const REJECTED = 'ok := false; exception when check_violation then null;';
 const KEYS = ['0', '1', '2a', '2b', '2c', '2d', '3', '4', '5', '6', '7', '8', '9', '11', '10'];
 
-test("verify-cards：本人限定的检查都在——档里有失败讯息 'B看得到A的卡'、'B改得到A的卡'、'B能冒用A新增'、'user_id被改走'、'未登录读得到卡'，有 `get diagnostics`（数 B update A 影响的列数）与 `insufficient_privilege`（B 冒用新增、anon 读写）", () => {
+test("verify-cards：本人限定的检查都在——档里有失败讯息 'B看得到A的卡'、'B改得到A的卡'、'B能冒用A新增'、'user_id被改走'、'未登录读得到卡'，有 `get diagnostics`（数 B update A 影响的列数）与 `insufficient_privilege`（B 冒用新增、anon 读写）；2d 只接 insufficient_privilege、没报错要影响 1 列且 updated_at 变大（审核 I-1）", () => {
   const s = sv();
   for (const msg of ["'B看得到A的卡", "'B改得到A的卡", "'B能冒用A新增", "'user_id被改走'", "'未登录读得到卡"]) {
     assert.ok(s.includes(msg), `少了失败讯息 ${msg}`);
@@ -261,12 +261,21 @@ test("verify-cards：本人限定的检查都在——档里有失败讯息 'B�
     'insert into public.cards (user_id, id,', 'values (a, kx,', `ok := false; ${DENIED}`,
     'values (a, ka,', 'on conflict (user_id, id) do update', `ok := false; ${DENIED}`,
     BACK, 'not exists (select 1 from public.cards where id = kx)', "'B能冒用A新增"], '2c');
-  // 2d：A 把自己的卡改到 B 名下 → 改不成（lww_guard 改回原值，不报错）；照 verify-2b.sql:87-94
-  seq(item(s, '2d'), [AS('a'),
-    "update public.cards set user_id = b, updated_at = now() + interval '2 seconds' where id = ka;",
-    'exception when others then null;', BACK,
-    'select user_id into uid from public.cards where id = ka;',
-    'if uid = a and n = 1 then pass := pass + 1;', "'user_id被改走'"], '2d');
+  // 2d：A 把自己的卡改到 B 名下 → 改不成，而且要有证据（审核 I-1）：update 前、后都用 postgres 身分读 ka 的 updated_at；
+  //     内层只接 insufficient_privilege（触发器不在、由 RLS 挡下也算改不走），其他错误不吞、掉到外层记成「2d:」失败；
+  //     没报错就要影响刚好 1 列、updated_at 变大（证明 update 真的执行了、user_id 是被 lww_guard 改回的，不是被略过）
+  const i2d = item(s, '2d');
+  seq(i2d, ['ok := false;', 'n2 := 0;',
+    'select updated_at into ts from public.cards where id = ka;', AS('a'),
+    "begin update public.cards set user_id = b, updated_at = now() + interval '2 seconds' where id = ka;",
+    'get diagnostics n2 = row_count;',
+    'exception when insufficient_privilege then ok := true; end;', BACK,
+    'select count(*) into n from public.cards where id = ka;',
+    'select user_id, updated_at into uid, ts2 from public.cards where id = ka;',
+    'if uid = a and n = 1 and (ok or (n2 = 1 and ts2 > ts)) then pass := pass + 1;',
+    "elsif uid = a and n = 1 then fails := array_append(fails, format('2d没执行到",
+    "else fails := array_append(fails, 'user_id被改走'::text); end if;"], '2d');
+  assert.equal(count(i2d, 'exception when'), 2, '2d：内层只接 insufficient_privilege，另一个是这一项自己的 exception');
   // 3：本人也不能删（A、B 各删自己的）
   seq(item(s, '3'), [AS('a'), `delete from public.cards where id = ka; ok := false; ${DENIED}`,
     AS('b'), `delete from public.cards where id = kb; ok := false; ${DENIED}`, BACK], '3');
@@ -280,9 +289,8 @@ test("verify-cards：本人限定的检查都在——档里有失败讯息 'B�
     BACK, "if v = '' then pass := pass + 1;"], '4');
   assert.equal(count(i4, DENIED), 4, '4：四个动作都要只认 insufficient_privilege');
   assert.equal(count(i4, 'exception when'), 5, '4：除了四个 insufficient_privilege，只有这一项自己的 exception');
-  // 「预期会报错」只认对应的错误；唯一的 when others then null 在 2d（照 2b，lww_guard 让它不报错）
-  assert.equal(count(s, 'when others then null'), 1);
-  assert.ok(item(s, '2d').includes('when others then null'));
+  // 「预期会报错」只认对应的错误：整档不准有吞掉所有错误的 when others then null（审核 I-1）
+  assert.equal(count(s, 'when others then null'), 0);
   assert.ok(count(s, 'get diagnostics') >= 2);
   assert.ok(count(s, 'insufficient_privilege') >= 8);
 });

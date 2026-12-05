@@ -189,20 +189,30 @@ begin
     fails := array_append(fails, ('2c:' || sqlerrm));
   end;
 
-  -- 2d. A 想把自己的卡改到 B 名下 → 改不成。lww_guard（01-tables.sql）修改时会把 user_id 改回原值，所以不会报错；
-  --     照 verify-2b.sql 第 7 项：带较新的 updated_at 去改、有错误也忽略，之后读回 user_id 还是 A（而且只有一列）
+  -- 2d. A 想把自己的卡改到 B 名下 → 改不成，而且要有证据（不能「有错误也忽略、之后只看 user_id」）。
+  --     lww_guard（01-tables.sql）修改时会把 user_id 改回原值，所以照理不报错：带较新的 updated_at 去改，
+  --     要影响刚好 1 列、updated_at 变大（证明 update 真的执行了、user_id 是被触发器改回的，不是被 LWW 略过），
+  --     之后读回 user_id 还是 A（而且只有一列）。
+  --     触发器不在时，RLS 会挡下（insufficient_privilege）→ 也算改不走；其他错误不吞，掉到外层记成「2d:」失败。
+  --     update 前读 updated_at、之后读回 user_id 与 updated_at，都用 postgres 身分（它看得到全部的列）。
   total := total + 1;
   begin
+    ok := false;   -- 内层接到 insufficient_privilege（被 RLS 挡下）才设 true
+    n2 := 0;       -- update 影响几列（被挡下就停在 0）
+    select updated_at into ts from public.cards where id = ka;
     perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
     perform set_config('role', 'authenticated', true);
     begin
       update public.cards set user_id = b, updated_at = now() + interval '2 seconds' where id = ka;
-    exception when others then null;
+      get diagnostics n2 = row_count;
+    exception when insufficient_privilege then ok := true;
     end;
     perform set_config('role', 'postgres', true);
     select count(*) into n from public.cards where id = ka;
-    select user_id into uid from public.cards where id = ka;
-    if uid = a and n = 1 then pass := pass + 1; else fails := array_append(fails, 'user_id被改走'::text); end if;
+    select user_id, updated_at into uid, ts2 from public.cards where id = ka;
+    if uid = a and n = 1 and (ok or (n2 = 1 and ts2 > ts)) then pass := pass + 1;
+    elsif uid = a and n = 1 then fails := array_append(fails, format('2d没执行到（没报错，影响 %s 列、updated_at %s → %s）', n2, ts, ts2));
+    else fails := array_append(fails, 'user_id被改走'::text); end if;
   exception when others then
     perform set_config('role', 'postgres', true);
     fails := array_append(fails, ('2d:' || sqlerrm));
