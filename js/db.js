@@ -7,7 +7,7 @@ export const BLOCKED_WAIT_MS = 8000;
 const BLOCKED_MSG = '资料库被其他分页占用，请关闭其他分页后重新整理';
 
 /**
- * 开资料库。idb、计时器可注入（测试用）。
+ * 开资料库。idb、计时器、keyRange（IDBKeyRange，meta 前缀读取与清除用）可注入（测试用）。
  * 升级按 oldVersion 分段（不能无条件建全部 store：旧用户会 ConstraintError）。
  * blocked（别的分页还开着旧连线）：先等 BLOCKED_WAIT_MS；那段时间开成功就照常用，等不到才显示「请关闭其他分页」。
  * 超时之后才开成功的连线没人要 → 马上关掉（不留会挡住下次升级的连线）。画面已经是「请关闭其他分页后重新整理」，
@@ -16,6 +16,7 @@ const BLOCKED_MSG = '资料库被其他分页占用，请关闭其他分页后�
 export function openDatabase(name = 'jizhang', {
   idb = globalThis.indexedDB, blockedWaitMs = BLOCKED_WAIT_MS,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t),
+  keyRange = globalThis.IDBKeyRange,
 } = {}) {
   return new Promise((resolve, reject) => {
     if (!idb) { reject(new Error('此浏览器不支持本地资料库')); return; }
@@ -70,7 +71,7 @@ export function openDatabase(name = 'jizhang', {
       };
       // 连线被系统意外关闭（储存空间清理等）：同一条阻挡画面路径
       db.onclose = () => globalThis.window?.dispatchEvent(new CustomEvent('jizhang:db-versionchange'));
-      resolve(makeAdapter(db));
+      resolve(makeAdapter(db, keyRange));
     };
   });
 }
@@ -86,10 +87,12 @@ export function whenSlow(promise, ms, onSlow, { setTimer = (fn, t) => setTimeout
   return promise.then((v) => { finish(); return v; }, (e) => { finish(); throw e; });
 }
 
-const WRITE_KEYS = ['remove', 'clear', 'meta', 'clearMeta', 'expect'];
+const WRITE_KEYS = ['remove', 'clear', 'meta', 'clearMeta', 'clearMetaPrefix', 'removeMeta', 'expect'];
 const promisify = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
-function makeAdapter(db) {
+function makeAdapter(db, keyRange) {
+  // meta 键前缀范围（卡片 card:<id>）：两端都含；'\uffff' 是最大的 UTF-16 码元
+  const prefixRange = (prefix) => keyRange.bound(prefix, prefix + '\uffff');
   // 单一 readwrite transaction，oncomplete 才 resolve
   // fn(tx, abortWith)：abortWith(err) 中止整个 transaction，以 err 回 reject
   const run = (storeNames, fn) => new Promise((resolve, reject) => {
@@ -122,19 +125,27 @@ function makeAdapter(db) {
       const rm = changes.remove || {};
       const cl = changes.clear || [];
       // changes.clearMeta = true：清空整个 meta（登出、删号用），再写 changes.meta
-      // changes.expect = {meta 键: 值}：同一个 transaction 里先读，不符就整个中止（MetaMismatch），什么都不写
+      // changes.clearMetaPrefix = ['card:']：清掉这些前缀的 meta 键；changes.removeMeta = ['card:<id>']：删这些 meta 键
+      // 顺序：clearMeta → clearMetaPrefix → removeMeta → 各表 put → meta put（同一键先删后写 → 留下新值）
+      const cmp = changes.clearMetaPrefix || [];
+      const rmMeta = changes.removeMeta || [];
+      // changes.expect = {meta 键: 值}：同一个 transaction 里先读，不符就整个中止（MetaMismatch），什么都不删不写
       const exp = Object.entries(changes.expect || {});
       // 不认识的资料键（例如漏加进 STORES 的新表）→ 报错，不能静默不写
       for (const k of Object.keys(changes)) {
         if (!STORES.includes(k) && !WRITE_KEYS.includes(k)) throw new Error(`未知的资料键：${k}`);
       }
       for (const s of [...cl, ...Object.keys(rm)]) if (!STORES.includes(s)) throw new Error(`未知的资料表：${s}`);
-      const names = [...STORES.filter((s) => changes[s] || rm[s] || cl.includes(s)), ...(changes.meta || changes.clearMeta || exp.length ? ['meta'] : [])];
+      // 只带 removeMeta／clearMetaPrefix 时也要含 meta（不然 objectStore('meta') 丢 NotFoundError）
+      const usesMeta = changes.meta || changes.clearMeta || changes.clearMetaPrefix || changes.removeMeta || exp.length;
+      const names = [...STORES.filter((s) => changes[s] || rm[s] || cl.includes(s)), ...(usesMeta ? ['meta'] : [])];
       if (names.length === 0) return Promise.resolve();
       return run(names, (tx, abortWith) => {
         const writeAll = () => {
           for (const s of STORES) if (cl.includes(s)) tx.objectStore(s).clear();
           if (changes.clearMeta) tx.objectStore('meta').clear();
+          for (const p of cmp) tx.objectStore('meta').delete(prefixRange(p));
+          for (const key of rmMeta) tx.objectStore('meta').delete(key);
           for (const s of STORES) for (const id of rm[s] || []) tx.objectStore(s).delete(id);
           for (const s of STORES) for (const r of changes[s] || []) tx.objectStore(s).put(r);
           for (const [key, value] of Object.entries(changes.meta || {})) tx.objectStore('meta').put({ key, value });
@@ -159,6 +170,11 @@ function makeAdapter(db) {
     async getMeta(key) {
       const rec = await promisify(db.transaction('meta').objectStore('meta').get(key));
       return rec ? rec.value : undefined;
+    },
+    // 按前缀读 meta（卡片 card:<id>）：IndexedDB 的 getAll 本来就依键由小到大
+    async listMeta(prefix) {
+      const recs = await promisify(db.transaction('meta').objectStore('meta').getAll(prefixRange(prefix)));
+      return recs.map((r) => ({ key: r.key, value: r.value }));
     },
     clear() {
       const all = [...STORES, 'meta'];

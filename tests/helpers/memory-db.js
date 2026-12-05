@@ -1,7 +1,9 @@
 // 记忆体版 DbAdapter：行为对齐 IndexedDB（深拷贝存取）。表清单跟 js/db.js 同一份（3e：加关键词表）。
 import { STORES } from '../../js/db.js';
 
-const WRITE_KEYS = ['remove', 'clear', 'meta', 'clearMeta', 'expect'];
+const WRITE_KEYS = ['remove', 'clear', 'meta', 'clearMeta', 'clearMetaPrefix', 'removeMeta', 'expect'];
+// 跟 js/db.js 的 keyRange.bound(prefix, prefix + '\uffff') 同一个范围（两端都含、按 UTF-16 码元比）
+const inPrefix = (key, prefix) => key >= prefix && key <= prefix + '\uffff';
 
 export function createMemoryDb() {
   const stores = Object.fromEntries(STORES.map((s) => [s, new Map()]));
@@ -21,7 +23,10 @@ export function createMemoryDb() {
       }
       calls.push(Object.keys(changes).filter((k) => k !== 'expect'));
       const rm = changes.remove || {};
+      // 顺序跟 db.js 一样：clearMeta → clearMetaPrefix → removeMeta → 各表 → meta put
       if (changes.clearMeta) meta.clear();
+      for (const p of changes.clearMetaPrefix || []) for (const k of [...meta.keys()]) if (inPrefix(k, p)) meta.delete(k);
+      for (const k of changes.removeMeta || []) meta.delete(k);
       for (const s of changes.clear || []) known(s).clear();
       for (const s of Object.keys(rm)) known(s);
       for (const s of STORES) {
@@ -32,6 +37,9 @@ export function createMemoryDb() {
     },
     metaKeys() { return [...meta.keys()].sort(); },
     async getMeta(key) { return meta.has(key) ? structuredClone(meta.get(key)) : undefined; },
+    async listMeta(prefix) {
+      return [...meta.keys()].filter((k) => inPrefix(k, prefix)).sort().map((key) => ({ key, value: structuredClone(meta.get(key)) }));
+    },
     async clear() { for (const m of Object.values(stores)) m.clear(); meta.clear(); },
     close() {},
   };
