@@ -344,7 +344,7 @@ test('增加对比度／降低透明度：四个材质改不透明', () => {
   for (const b of blocks) assert.ok(!/backdrop-filter/.test(b.body), b.prelude);
 });
 
-test('深色规则只在 token 区与后备区', () => {
+test('分深浅的规则（prefers-color-scheme: dark／light、light-dark()、[data-theme]）只在 token 区与后备区', () => {
   // 设计 §4.1：浅深不同一律走 token。Telegram 用 data-theme 决定深浅，元件规则写进 @media dark 会在 Telegram 主题跟系统不同时用错颜色
   const blocks = topLevelBlocks(css);
   const i = blocks.findIndex((b) => b.prelude === ':root');
