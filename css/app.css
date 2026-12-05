@@ -672,6 +672,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   transition: opacity 0.2s ease, transform 0.2s var(--ease-out);
 }
 .toast.is-visible { opacity: 1; transform: translateY(0); }
+/* 没有「撤销」等按钮（toast.js 加 is-text-only）：右边留得跟左边一样 16（用户 2026-12-05 ⑫；样品左右也一样） */
+.toast.is-text-only { padding-right: 16px; }
 /* 长邮箱（Telegram 登录后的提示）能断行（㉒）：flex 子项预设最小宽＝整串邮箱，23px 时会撑出提示条与画面；只在放不下时才断 */
 .toast-message { flex: 1; min-width: 0; padding: 6px 0; font-weight: 400; overflow-wrap: anywhere; }
 .toast-action {

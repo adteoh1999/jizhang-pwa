@@ -63,7 +63,8 @@ export function showToast(message, { actionLabel, onAction, duration = 4000 } = 
       },
     }, actionLabel)
     : null;
-  t.el = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' },
+  // 没有按钮时加 is-text-only：右内距照左边（基础右内距 6 是留给按钮的；Task 20-4 ⑫）
+  t.el = h('div', { class: action ? 'toast' : 'toast is-text-only', role: 'status', 'aria-live': 'polite' },
     h('span', { class: 'toast-message' }, message), action);
   t.el.inert = depth() > 0;
   document.body.append(t.el);
