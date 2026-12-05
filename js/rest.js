@@ -6,6 +6,9 @@ export const UPLOAD_COLUMNS = Object.freeze({
   transactions: Object.freeze(['id', 'kind', 'amount_minor', 'category_id', 'occurred_on', 'note', 'created_at', 'updated_at', 'deleted']),
   categories: Object.freeze(['id', 'kind', 'name', 'icon', 'sort', 'updated_at', 'deleted']),
   category_keywords: Object.freeze(['keyword', 'category_id', 'updated_at', 'deleted']),
+  // 卡包（第 4 件）：服务器 public.cards（06-cards.sql）的栏位；本机存在 meta 的 card:<id>（本机多带 dirty、sync_error、ledgerId）
+  cards: Object.freeze(['id', 'kind', 'type', 'name', 'first4', 'last4', 'due_kind', 'due_month', 'due_day',
+    'amount_minor', 'record_expense', 'category_id', 'note', 'paid_through', 'start_on', 'sort', 'updated_at', 'deleted']),
 });
 // 下载栏位（auto）：transactions 多拿 via（服务器标的「怎么记的」，'tng'＝TNG 通知自动记；服务器说了算，
 // 只下载、绝不上传——上面的 UPLOAD_COLUMNS 不能加）；其他表＝上传栏位。
@@ -14,11 +17,15 @@ export const PULL_COLUMNS = Object.freeze({
   transactions: Object.freeze([...UPLOAD_COLUMNS.transactions, 'via']),
   categories: UPLOAD_COLUMNS.categories,
   category_keywords: UPLOAD_COLUMNS.category_keywords,
+  cards: UPLOAD_COLUMNS.cards,
 });
 // 每张表的主键栏位（3e）：关键词表没有 id，主键是 (user_id, keyword)。本地把 id 当 keyword 的别名，
 // 只在这里设定：上传 on_conflict、回传与拉取用 PostgREST 别名 id:keyword、排序与 keyset 用 keyword。
+// TABLE_KEY 维持这三个键（tests/rest-keywords.test.js:16 锁住；第 4 件主控裁定）。
+// TABLE_KEY 没写、但在 UPLOAD_COLUMNS 里 → 'id'（卡片）；都不是 → undefined（未知的表跟以前一样拿不到主键）
 export const TABLE_KEY = Object.freeze({ transactions: 'id', categories: 'id', category_keywords: 'keyword' });
-const keyOf = (table) => TABLE_KEY[table];
+const own = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k); // 不用 Object.hasOwn：旧 WebView 没有
+const keyOf = (table) => (own(TABLE_KEY, table) ? TABLE_KEY[table] : own(UPLOAD_COLUMNS, table) ? 'id' : undefined);
 // select 的 id：主键就是 id → 'id'；否则 PostgREST 别名 'id:<主键>'
 const idSelect = (table) => (keyOf(table) === 'id' ? 'id' : `id:${keyOf(table)}`);
 const DEFAULT_TIMEOUT_MS = 15_000;

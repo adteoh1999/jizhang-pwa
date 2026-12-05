@@ -9,8 +9,13 @@ import { toCSV, parseCSV, planImport } from './csv.js';
 import { normalizeTs, isUuid } from './timefmt.js';
 import { shouldTakeRemote } from './merge.js';
 import { UPLOAD_COLUMNS } from './rest.js';
+import { buildCard } from './cards.js';
+import { todayMY } from './card-periods.js';
 
-const TABLES = ['transactions', 'categories', 'category_keywords']; // 3e 加关键词（本地 id＝keyword）
+// 3e 加关键词（本地 id＝keyword）；第 4 件加卡片（不是资料库的表：存在 meta 的 card:<id>，commit 负责转换）
+const TABLES = ['transactions', 'categories', 'category_keywords', 'cards'];
+const CARD_PREFIX = 'card:';
+const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k); // 不用 Object.hasOwn：旧 WebView 没有
 // 设备设定（不属于任何账号）：清空本机账本时保留
 export const INSTALL_HINT_KEY = 'installHintDismissed';
 const DEVICE_META = [INSTALL_HINT_KEY];
@@ -26,6 +31,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
   const txs = new Map(); // 含已删除
   const cats = new Map(); // 含已删除
   const kws = new Map(); // 关键词（含已删除），key＝id＝keyword
+  const cardMap = new Map(); // 卡片（含已删除）；快取的列不带 ledgerId
+  let staleCardKeys = []; // 旧卡片键：载入时 ledgerId 对不上的 card:*，下一次核对账本的写入一起删（审核 S1）
   const listeners = new Set();
   const localListeners = new Set(); // 只有用户的写入才通知（同步用来排程上传）
   const ledgerListeners = new Set(); // 账本被别的分页换掉（换账号清除）时通知画面
@@ -76,16 +83,63 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     if (table === 'transactions') return txs;
     if (table === 'categories') return cats;
     if (table === 'category_keywords') return kws;
+    if (table === 'cards') return cardMap;
     throw new Error(`未知的表：${table}`);
   };
+
+  // 载入卡片（init、reloadFromDb）：值不是物件、ledgerId 不是目前账本（含值里没有 ledgerId 键）、键跟值的 id 对不上
+  // → 当不存在，键记进旧卡片键。清单每次整份换掉（不累加）：别的分页以目前账本写回同一个键后，重读就不算旧了。
+  // 目前账本 ledgerId 永远不是 undefined（没有＝null），所以值里没有 ledgerId 键也一定对不上。
+  function loadCards(recs) {
+    cardMap.clear();
+    const stale = [];
+    for (const { key, value } of recs) {
+      if (!value || typeof value !== 'object' || value.ledgerId !== ledgerId
+        || typeof value.id !== 'string' || key !== CARD_PREFIX + value.id) { stale.push(key); continue; }
+      const { ledgerId: _drop, ...row } = value;
+      cardMap.set(row.id, row);
+    }
+    staleCardKeys = stale;
+  }
+
+  // 卡片不是资料库的表（本机资料库不升版本）：changes.cards → meta 的 card:<id>（值多带 ledgerId）、
+  // remove.cards → removeMeta、clear 里的 'cards' → clearMetaPrefix ['card:']。db 永远看不到 cards 键。
+  // withStale（这次写入核对账本）→ 旧卡片键一起 removeMeta；同一次写入又写了同一个键的不删。
+  // 没东西要删就不送 removeMeta（不送空阵列：没卡片的写入，db 收到的键跟以前一样）。
+  function toDbChanges(changes, withStale) {
+    const { cards: rows, ...out } = changes;
+    const rmCards = (changes.remove && changes.remove.cards) || [];
+    if (changes.remove && hasOwn(changes.remove, 'cards')) {
+      const { cards: _drop, ...rm } = changes.remove;
+      if (Object.keys(rm).length) out.remove = rm; else delete out.remove;
+    }
+    const cl = changes.clear || [];
+    if (cl.includes('cards')) {
+      const rest = cl.filter((s) => s !== 'cards');
+      if (rest.length) out.clear = rest; else delete out.clear;
+      out.clearMetaPrefix = [...(changes.clearMetaPrefix || []), CARD_PREFIX];
+    }
+    if (rows && rows.length) {
+      out.meta = { ...changes.meta };
+      for (const r of rows) out.meta[CARD_PREFIX + r.id] = { ...r, ledgerId };
+    }
+    const written = out.meta || {};
+    const drop = [...(changes.removeMeta || []), ...rmCards.map((id) => CARD_PREFIX + id), ...(withStale ? staleCardKeys : [])];
+    const rmMeta = [...new Set(drop)].filter((k) => !hasOwn(written, k));
+    if (rmMeta.length) out.removeMeta = rmMeta; else delete out.removeMeta;
+    return out;
+  }
 
   // 写入 db，成功后套用到快取并通知。local：用户的写入（同步会排程上传）；silent：不通知画面。
   // 用户的写入一律核对账本代号（审核 M-2）：别的分页已清除换账号 → 不写、通知画面、丢 LedgerChanged。
   // expect：额外要核对的 meta（引擎写回核对 owner，审核 S-1：与写入同一个 transaction）。
+  // 旧卡片键只搭在核对账本（expect 带 ledgerId）的写入上：init 补默认分类、换账号、清空、没带 owner 的写回都不搭。
   async function commit(changes, { local = false, silent = false, expect } = {}) {
     const exp = local ? { ...expect, ledgerId } : expect;
+    const withStale = !!exp && hasOwn(exp, 'ledgerId');
+    const dbChanges = toDbChanges(changes, withStale);
     try {
-      await db.write(exp ? { ...changes, expect: exp } : changes);
+      await db.write(exp ? { ...dbChanges, expect: exp } : dbChanges);
     } catch (e) {
       if (local && e && e.name === 'MetaMismatch') {
         ledgerChanged();
@@ -95,6 +149,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       }
       throw e;
     }
+    // 写入成功：旧卡片键已经一起删了（或全部卡片都清掉了）→ 清单清空；失败就留到下一次
+    if (withStale || (changes.clear || []).includes('cards')) staleCardKeys = [];
     for (const s of changes.clear || []) mapOf(s).clear();
     const rm = changes.remove || {};
     for (const t of TABLES) {
@@ -109,12 +165,13 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
   const api = {
     init() {
       return enqueue(async () => {
-        const [t, c, k, lid] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.getMeta('ledgerId')]);
+        const [t, c, k, cd, lid] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.listMeta(CARD_PREFIX), db.getMeta('ledgerId')]);
         txs.clear(); cats.clear(); kws.clear();
         ledgerId = lid ?? null;
         for (const r of t) txs.set(r.id, r);
         for (const r of c) cats.set(r.id, r);
         for (const r of k) kws.set(r.id, r);
+        loadCards(cd);
         if (cats.size === 0) await commit({ categories: defaultCategories() });
       });
     },
@@ -125,12 +182,13 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
      */
     reloadFromDb() {
       return enqueue(async () => {
-        const [t, c, k, lid] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.getMeta('ledgerId')]);
+        const [t, c, k, cd, lid] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.listMeta(CARD_PREFIX), db.getMeta('ledgerId')]);
         if ((lid ?? null) !== ledgerId) { ledgerChanged(); return 'ledger-changed'; }
         txs.clear(); cats.clear(); kws.clear();
         for (const r of t) txs.set(r.id, r);
         for (const r of c) cats.set(r.id, r);
         for (const r of k) kws.set(r.id, r);
+        loadCards(cd);
         notify();
         return 'ok';
       });
@@ -239,6 +297,52 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       });
     },
 
+    // ---------- 卡片（第 4 件）：存在 meta 的 card:<id>，对外跟其他表一样 ----------
+    /** 没删除的卡片，复制品（不排序：画面用 card-periods.js 的 sortCards）。 */
+    cards() {
+      return [...cardMap.values()].filter((r) => !r.deleted).map(copy);
+    },
+    /** 已删除或不存在 → undefined。 */
+    cardById(id) {
+      const r = cardMap.get(id);
+      return r && !r.deleted ? copy(r) : undefined;
+    },
+    /** 新增或修改卡片（检查见 js/cards.js 的 buildCard，不合格丢 ValidationError）。今天＝马来西亚日期。 */
+    saveCard(input) {
+      return enqueue(async () => {
+        const existing = typeof input.id === 'string' ? cardMap.get(input.id) || null : null;
+        // 卡 id 一定是小写 uuid（服务器栏位是 uuid、paymentTxId 也只收 uuid）：带的 id 本地找不到又不是 → 换新 uuid
+        if (!existing && typeof input.id === 'string' && !(isUuid(input.id) && input.id === input.id.toLowerCase())) {
+          input = { ...input, id: undefined };
+        }
+        const at = now();
+        const rec = buildCard(input, existing, { now: at, uuid, today: todayMY(at) });
+        await commit({ cards: [rec] }, { local: true });
+        return copy(rec);
+      });
+    },
+    deleteCard(id) {
+      return enqueue(async () => {
+        const c = cardMap.get(id);
+        if (!c) throw new Error('找不到这张卡');
+        if (c.deleted) return;
+        await commit({ cards: [markDeleted(c, now())] }, { local: true });
+      });
+    },
+
+    /**
+     * 同步游标（读 cursor:<table>，没有回 null）。卡片的游标绑账本（设计 §6.1）：值里的 ledgerId
+     * 不是目前账本（含没有这个键）→ null，从头完整拉取（防退回旧版换账号后，接着上一个账号的游标拉）。
+     */
+    cursorOf(table) {
+      return enqueue(async () => {
+        const cur = await db.getMeta(`cursor:${table}`);
+        if (cur === undefined || cur === null) return null;
+        if (table === 'cards' && (typeof cur !== 'object' || cur.ledgerId !== ledgerId)) return null; // 没有这个键＝undefined，一定对不上
+        return cur;
+      });
+    },
+
     getMeta: (key) => db.getMeta(key),
     /**
      * 写一个 meta 键。owner（同步引擎用，2f-2 审核小事）：写入前核对 owner_user_id 与账本代号，
@@ -268,17 +372,18 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         await db.write({ meta: { ...obj } });
       });
     },
-    /** 有 sync_error 的账目（含已删除）与分类（设置页「无法同步」明细用），复制品。 */
+    /** 有 sync_error 的账目（含已删除）、分类、关键词、卡片（设置页「无法同步」明细用），复制品。 */
     syncErrorRows() {
       return {
         txs: [...txs.values()].filter((t) => t.sync_error).sort(compareTx).map(copy),
         cats: [...cats.values()].filter((c) => c.sync_error).map(copy),
         kws: [...kws.values()].filter((k) => k.sync_error).map(copy),
+        cards: [...cardMap.values()].filter((r) => r.sync_error).map(copy),
       };
     },
-    /** 这台设备有没有「属于某个人」的资料：任何账目列（含已删除），或自建 / 改过的分类（默认分类不算）。 */
+    /** 这台设备有没有「属于某个人」的资料：任何账目、关键词、卡片列（含已删除），或自建 / 改过的分类（默认分类不算）。 */
     hasOwnedData() {
-      if (txs.size > 0 || kws.size > 0) return true;
+      if (txs.size > 0 || kws.size > 0 || cardMap.size > 0) return true;
       for (const c of cats.values()) if (c.updated_at !== DEFAULT_EPOCH) return true;
       return false;
     },
@@ -413,6 +518,9 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         }
         if (skipped) console.warn(`[store] 拉回 ${table} 有 ${skipped} 笔时间看不懂，跳过`);
         if (!out.length && !meta) return 0;
+        // 卡片的游标绑账本：写 cursor:cards 时值里加目前账本（cursorOf 对不上当没有游标）
+        const cc = meta && meta['cursor:cards'];
+        if (cc && typeof cc === 'object') meta = { ...meta, 'cursor:cards': { ...cc, ledgerId } };
         const ok = await ownerCommit(owner, { ...(out.length ? { [table]: out } : {}), ...(meta ? { meta } : {}) }, { silent: silent || !out.length });
         return ok === null ? null : out.length;
       });
@@ -432,6 +540,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
      * 换账号（spec §7.7、审核 M5）：同一次写入清空账与分类、重建默认分类（dirty 1，epoch：传到已有账号会被 LWW 略过）、
      * owner 换成 userId、清游标与完整对账时间（第一轮完整拉取）、清「关掉提醒」。meta：要一起写的（session、lastUserId）。
      * 不清 session 以外的登录资料（loginPending 由登录流程处理）与 localStorage。
+     * 卡片：TABLES 含 cards → 同一次写入 clearMetaPrefix 清掉所有 card:*（含这个分页不知道的），cursor:cards 也清。
      */
     resetForAccount(userId, { meta = {} } = {}) {
       return enqueue(async () => {
@@ -446,6 +555,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
             'cursor:transactions': null,
             'cursor:categories': null,
             'cursor:category_keywords': null,
+            'cursor:cards': null,
             fullSyncAt: null,
             syncPromptDismissed: null,
           },
@@ -484,6 +594,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       for (const t of txs.values()) if (un(t)) { any = true; if (!t.deleted) txCount++; }
       for (const c of cats.values()) if (un(c) && c.updated_at !== DEFAULT_EPOCH) any = true;
       for (const k of kws.values()) if (un(k)) any = true;
+      for (const r of cardMap.values()) if (un(r)) any = true;
       return { any, txCount };
     },
 
@@ -496,7 +607,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     /** 通知画面重画（同步一轮结束时有拉回变化才叫一次）。 */
     notifyChanged() { notify(); },
 
-    /** pending：待上传（三表合计，含删除）；errors：有 sync_error。tx*：只数账目（设置页显示用）。 */
+    /** pending：待上传（各表合计，含删除；含卡片）；errors：有 sync_error。tx*：只数账目（设置页显示用）。 */
     syncCounts() {
       const count = (map) => {
         let p = 0, e = 0;
@@ -509,7 +620,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       const [tp, te] = count(txs);
       const [cp, ce] = count(cats);
       const [kp, ke] = count(kws);
-      return { pending: tp + cp + kp, errors: te + ce + ke, txPending: tp, txErrors: te };
+      const [dp, de] = count(cardMap);
+      return { pending: tp + cp + kp + dp, errors: te + ce + ke + de, txPending: tp, txErrors: te };
     },
 
     /**
@@ -534,10 +646,12 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         }
         const outCat = [...cats.values()].filter((c) => c.dirty !== 1).map((c) => ({ ...c, dirty: 1 }));
         const outKw = [...kws.values()].filter((k) => k.dirty !== 1).map((k) => ({ ...k, dirty: 1 }));
+        const outCard = [...cardMap.values()].filter((r) => r.dirty !== 1).map((r) => ({ ...r, dirty: 1 }));
         const changes = {};
         if (outTx.length) changes.transactions = outTx;
         if (outCat.length) changes.categories = outCat;
         if (outKw.length) changes.category_keywords = outKw;
+        if (outCard.length) changes.cards = outCard;
         if (removeTx.length) changes.remove = { transactions: removeTx };
         if (meta) changes.meta = meta;
         // 认领：账本还是这一本、而且还没有主人才写（别的分页刚清除换账号 → MetaMismatch，复审 3）

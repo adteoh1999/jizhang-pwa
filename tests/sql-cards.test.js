@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { UPLOAD_COLUMNS } from '../js/rest.js';
 
 // 读档放进函数（档案还不存在时每条测试各自红，看得出缺什么）
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -85,9 +86,8 @@ const CARDS_TABLE = `create table if not exists public.cards (
   constraint cards_numbers_only_cards check (kind in ('credit', 'debit') or (first4 = '' and last4 = ''))
 )`.replace(/\s+/g, ' ');
 
-// Task 6 rest.js 的 UPLOAD_COLUMNS.cards（计划 Task 6 原文）：服务器栏位名要对得上
-const UPLOAD_COLUMNS_CARDS = ['id', 'kind', 'type', 'name', 'first4', 'last4', 'due_kind', 'due_month', 'due_day',
-  'amount_minor', 'record_expense', 'category_id', 'note', 'paid_through', 'start_on', 'sort', 'updated_at', 'deleted'];
+// Task 6 rest.js 的 UPLOAD_COLUMNS.cards：服务器栏位名要对得上（Task 6 起直接从 rest.js 取，不再手抄）
+const UPLOAD_COLUMNS_CARDS = [...UPLOAD_COLUMNS.cards];
 
 // create table 括号里最外层用逗号分开的各段（字串内容先换成 ''，里面的括号、逗号不算）
 const topLevelParts = (st) => {
