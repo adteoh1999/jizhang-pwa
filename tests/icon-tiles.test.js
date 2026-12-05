@@ -106,7 +106,7 @@ test('首页「记一笔」：深色实心胶囊（--btn-bg 底、--btn-fg 字�
   assert.match(bodyOf('.home-add svg'), /color:\s*var\(--sel-ink\)/);
 });
 
-test('「储存」深绿字，且写在 :disabled 之前（同优先级，禁用时才会变灰）', () => {
+test('「储存」用 --accent-text 字（浅色墨色、深色柠檬），且写在 :disabled 之前（同优先级，禁用时才会变灰）', () => {
   const bold = css.indexOf('\n.modal-sheet-action.is-bold {');
   const dis = css.indexOf('\n.modal-sheet-action:disabled {');
   assert.ok(bold >= 0 && dis >= 0, 'both rules exist');
@@ -162,7 +162,7 @@ test('I-2：已删除的分类被选中（编辑旧记录）仍显示选中样�
 });
 
 test('M-1：按压回馈只给没选中的格（选中的白字形不会被浅色底吃掉）', () => {
-  assert.ok(!css.includes('\n.cat-tile:active .cat-tile-icon {'), '旧的按压规则会盖掉选中的深绿底');
+  assert.ok(!css.includes('\n.cat-tile:active .cat-tile-icon {'), '旧的按压规则会盖掉选中的 --sel-bg 底（浅色墨色、深色柠檬）');
   assert.match(blockAfter(css, '\n.cat-tile:not([aria-pressed="true"]):active .cat-tile-icon {'), /background:\s*var\(--press-bg\)/);
   assert.match(blockAfter(css, '\n.cat-tile[aria-pressed="true"]:active .cat-tile-icon {'), /opacity:\s*0\.7/);
 });

@@ -1,4 +1,4 @@
-// 欢迎页（B 改版 2026-11-27）：示例深绿卡的字由 tests/green-card.test.js 负责；
+// 欢迎页（B 改版 2026-11-27）：示例卡（改版 C 换成柠檬卡，跟首页结余卡共用规则）的字由 tests/green-card.test.js 负责；
 // 这里测账单小卡（白面板 --drawer）上的字，以及第二张小卡整组半透明（opacity）叠在背景上的情况。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

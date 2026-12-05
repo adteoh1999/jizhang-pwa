@@ -67,7 +67,7 @@ test('设置页接线：tg-help 按钮只建一次、在登出兜底之前；关
   assert.match(src, /buttonRow\('隐私说明', \(\) => openInfoPage\('privacy'\), \{ chevron: true \}\)/);
 });
 
-test('说明页样式：段落在白卡片里；「打开 @adjizhangbot」是这页唯一的深绿主按钮（≥44px、白字）', async () => {
+test('说明页样式：段落在白卡片里；「打开 @adjizhangbot」是这页唯一的主按钮（≥44px、--btn-bg 底、--btn-fg 字：浅色墨底米白字、深色柠檬底深字）', async () => {
   const { css } = await import('./helpers/css-tokens.js');
   assert.match(css, /\.info-card \{[^}]*background: var\(--bg-grouped-secondary\);/);
   const rule = css.match(/\.info-action \{([^}]*)\}/);

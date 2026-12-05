@@ -696,7 +696,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 
 /* ---------- 10b. 资料库已更新（不可关闭的阻挡画面） ---------- */
-/* 阻挡画面：整页背景（不透明，盖住后面不可操作的内容）+ 深绿主按钮 */
+/* 阻挡画面：整页背景（不透明，盖住后面不可操作的内容）+ 主按钮（--btn-bg：浅色墨色底、深色柠檬底） */
 .overlay-blocking { z-index: 300; opacity: 1; }   /* 底色：整页晨雾渐变（与 .sky 共用，见 §3 .sky 规则），不透明 */
 .overlay-blocking .alert-buttons { box-shadow: none; padding: 0 16px 16px; }
 .overlay-blocking .alert-button:focus-visible { outline-offset: 2px; } /* 黑色药丸四周有留白：焦点框画在外面才看得到 */
