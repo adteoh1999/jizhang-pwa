@@ -24,6 +24,7 @@ import { openInvitesPage } from './invites-page.js';
 import { runSignOut, SIGNOUT_TEXT } from './sign-out.js';
 import { openInfoPage } from './info-page.js';
 import { openTngPage } from './tng-page.js';
+import { cardLabel } from '../cards.js';
 
 /**
  * 设置页「同步」列的文字（纯函数）。回 {text, action}；action：可点时做什么（'relogin' | 'errors' | 'start' | 'reload'），不能点为 null。
@@ -97,8 +98,11 @@ export function syncDiagParts(diag, { now = Date.now(), realtime = null } = {}) 
 }
 
 const ERROR_LIST_MAX = 8;
-/** 「无法同步」明细（纯函数）：账目「日期 · 分类 · 金额」（已删除标出）、分类「分类 · 名称」、关键词「关键词 · grab」；最多列 8 行。 */
-export function syncErrorMessage({ txs = [], cats = [], kws = [] }, categoryById) {
+/**
+ * 「无法同步」明细（纯函数）：账目「日期 · 分类 · 金额」（已删除标出）、分类「分类 · 名称」、关键词「关键词 · grab」、
+ * 卡片「卡包 · Maybank 信用卡」（第 4 件，排在关键词后面）；全部合计最多列 8 行。
+ */
+export function syncErrorMessage({ txs = [], cats = [], kws = [], cards = [] }, categoryById) {
   const all = [
     ...txs.map((t) => {
       const c = categoryById(t.category_id);
@@ -107,6 +111,7 @@ export function syncErrorMessage({ txs = [], cats = [], kws = [] }, categoryById
     }),
     ...cats.map((c) => `分类 · ${c.name}`),
     ...kws.map((k) => `关键词 · ${k.keyword}`),
+    ...cards.map((card) => `卡包 · ${cardLabel(card)}`),
   ];
   const lines = all.slice(0, ERROR_LIST_MAX);
   if (all.length > ERROR_LIST_MAX) lines.push(`还有 ${all.length - ERROR_LIST_MAX} 项`);

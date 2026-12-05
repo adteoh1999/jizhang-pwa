@@ -216,7 +216,8 @@ test('init：ledgerId 对不上（或没有 ledgerId 键、值不是物件、键
   const before = db.calls.length;
   await store.saveTransaction(tx);
   assert.equal(db.calls.length - before, 1);
-  assert.deepEqual(db.calls.at(-1).sort(), ['removeMeta', 'transactions']);
+  assert.deepEqual(db.calls.at(-1).sort(), ['meta', 'removeMeta', 'transactions']);
+  assert.equal(await db.getMeta('cursor:cards'), null);
   assert.deepEqual(cardKeys(db), [key(U(101))]);
   // 再下一次就没东西要删：不送 removeMeta
   await store.saveTransaction(tx);

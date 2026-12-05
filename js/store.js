@@ -147,6 +147,9 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       out.meta = { ...changes.meta };
       for (const r of rows) out.meta[CARD_PREFIX + r.id] = { ...r, ledgerId };
     }
+    // 游标自愈（主控裁定，Task 8）：两个分页同时开时，落后的分页可能把别的分页刚用目前账本写回的好卡当旧键删掉。
+    // 真的有旧卡片键要删 → 同一次写入把 cursor:cards 设成 null（这次自己带的游标也盖掉），下一轮卡片完整重拉、补回误删的。
+    if (withStale && staleCardKeys.some((k) => !hasOwn(out.meta || {}, k))) out.meta = { ...out.meta, 'cursor:cards': null };
     const written = out.meta || {};
     const drop = [...(changes.removeMeta || []), ...rmCards.map((id) => CARD_PREFIX + id), ...(withStale ? staleCardKeys : [])];
     const rmMeta = [...new Set(drop)].filter((k) => !hasOwn(written, k));
