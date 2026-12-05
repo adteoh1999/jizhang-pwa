@@ -31,13 +31,16 @@ const one = (body, prop, what) => {
 };
 const RESERVE = 'clamp(0px, (40px + 218rem / 17 - 100%) * 1000, min(116rem / 17, 100%))';
 
-test('.home-row-content 允许换行；换行时两行间距 4（同统计页 row-gap）；原本的 flex、置中、间距 12 照旧', () => {
+test('.home-row-content 允许换行；换行时两行间距 4（同统计页 row-gap，写在 gap 之后）；原本的 flex、置中、间距 12 照旧', () => {
   const b = only('.home-row-content');
   assert.equal(one(b, 'display', '.home-row-content'), 'flex');
   assert.equal(one(b, 'flex-wrap', '.home-row-content'), 'wrap');
   assert.equal(one(b, 'row-gap', '.home-row-content'), 'calc(4rem / 17)');
   assert.equal(one(b, 'gap', '.home-row-content'), 'calc(12rem / 17)');
   assert.equal(one(b, 'align-items', '.home-row-content'), 'center');
+  // 先后：gap 是简写（同时设 row-gap 与 column-gap），写在 row-gap 后面会把行距盖回 12，所以 row-gap 一定要写在 gap 之后
+  const at = (prop) => b.search(new RegExp(`(?<![\\w-])${prop}\\s*:`));
+  assert.ok(at('row-gap') > at('gap'), `.home-row-content 的 row-gap 要写在 gap 之后（现在 row-gap 在第 ${at('row-gap')} 字、gap 在第 ${at('gap')} 字）`);
 });
 
 test('.home-row-text：名称区最小宽 78/17rem（伸缩基准），可以长也可以缩到 0', () => {
