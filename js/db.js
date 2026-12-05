@@ -136,6 +136,14 @@ function makeAdapter(db, keyRange) {
         if (!STORES.includes(k) && !WRITE_KEYS.includes(k)) throw new Error(`未知的资料键：${k}`);
       }
       for (const s of [...cl, ...Object.keys(rm)]) if (!STORES.includes(s)) throw new Error(`未知的资料表：${s}`);
+      // removeMeta／clearMetaPrefix 有给就要是「非空字串的阵列」（审核）：字串会被 for…of 拆成一个个字、
+      // 空字串前缀会清掉几乎整个 meta、非字串在真浏览器丢 DataError → 开 transaction 前就报错，什么都不删不写
+      for (const k of ['clearMetaPrefix', 'removeMeta']) {
+        const v = changes[k];
+        if (v !== undefined && !(Array.isArray(v) && v.every((x) => typeof x === 'string' && x !== ''))) {
+          throw new Error(`资料键格式不对：${k} 要是非空字串的阵列`);
+        }
+      }
       // 只带 removeMeta／clearMetaPrefix 时也要含 meta（不然 objectStore('meta') 丢 NotFoundError）
       const usesMeta = changes.meta || changes.clearMeta || changes.clearMetaPrefix || changes.removeMeta || exp.length;
       const names = [...STORES.filter((s) => changes[s] || rm[s] || cl.includes(s)), ...(usesMeta ? ['meta'] : [])];

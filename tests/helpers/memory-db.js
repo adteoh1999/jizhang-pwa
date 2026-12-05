@@ -17,6 +17,13 @@ export function createMemoryDb() {
     async getAll(store) { return [...known(store).values()].map((r) => structuredClone(r)); },
     async write(changes) {
       for (const k of Object.keys(changes)) if (!stores[k] && !WRITE_KEYS.includes(k)) throw new Error(`未知的资料键：${k}`);
+      // 跟 db.js 同一条检查：removeMeta／clearMetaPrefix 有给就要是「非空字串的阵列」，否则报错、什么都不做、calls 不记
+      for (const k of ['clearMetaPrefix', 'removeMeta']) {
+        const v = changes[k];
+        if (v !== undefined && !(Array.isArray(v) && v.every((x) => typeof x === 'string' && x !== ''))) {
+          throw new Error(`资料键格式不对：${k} 要是非空字串的阵列`);
+        }
+      }
       if (failure) { const e = failure; failure = null; throw e; }
       for (const [k, v] of Object.entries(changes.expect || {})) {
         if (((meta.has(k) ? meta.get(k) : null) ?? null) !== (v ?? null)) { const e = new Error('meta 不符'); e.name = 'MetaMismatch'; throw e; }

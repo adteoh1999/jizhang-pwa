@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { openDatabase, DB_VERSION, STORES } from '../js/db.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 
@@ -229,4 +230,60 @@ test('memory-db：listMeta／removeMeta／clearMetaPrefix 行为同上；calls �
   // 未知写入键照旧报错
   await assert.rejects(db.write({ cards: [{ id: 'c1' }] }), /未知的资料键：cards/);
   await assert.rejects(db.write({ removeMetas: ['x'] }), /未知的资料键：removeMetas/);
+});
+
+// 审核修正（修正回合 1）：两个删除键传错参数会静默多删 → 开 transaction 前就报错，什么都不删不写。
+// 字串会被 for…of 拆成一个个字当前缀／键；空字串前缀 bound('', …) 几乎清掉整个 meta；
+// 非字串在真浏览器丢 DataError、memory-db 却静默成功（两边不一致）。
+const BAD_META_ARGS = [
+  ['clearMetaPrefix 给字串（忘了方括号）', { clearMetaPrefix: 'card:' }, 'clearMetaPrefix'],
+  ['removeMeta 给字串（忘了方括号）', { removeMeta: 'x' }, 'removeMeta'],
+  ['clearMetaPrefix 有空字串', { clearMetaPrefix: ['card:', ''] }, 'clearMetaPrefix'],
+  ['removeMeta 有空字串', { removeMeta: [''] }, 'removeMeta'],
+  ['clearMetaPrefix 有 null', { clearMetaPrefix: [null] }, 'clearMetaPrefix'],
+  ['removeMeta 有 undefined', { removeMeta: [undefined] }, 'removeMeta'],
+  ['removeMeta 有数字', { removeMeta: [1] }, 'removeMeta'],
+  ['clearMetaPrefix 是 null（不是阵列）', { clearMetaPrefix: null }, 'clearMetaPrefix'],
+];
+const BAD_SEED = { 'card:a': { n: 1 }, 'cursor:cards': { ts: 'T' }, cardx: 1, ':x': 2, x: 3, '': 4, owner_user_id: 'u', ledgerId: 'L1' };
+const NEW_META = { 'card:new': { n: 9 } }; // 一起送的写入：报错时这笔也不能写进去
+const badArgError = (err, key) => err !== null && new RegExp(`资料键格式不对：${key}`).test(err.message);
+
+test('审核修正：write 的 removeMeta／clearMetaPrefix 不是「非空字串的阵列」→ 开 transaction 前就报错，资料不动', async () => {
+  const missed = [];
+  for (const [label, bad, key] of BAD_META_ARGS) {
+    const { f, db } = await open(BAD_SEED);
+    const n = f.log.length;
+    let err = null;
+    try { await db.write({ ...bad, meta: NEW_META }); } catch (e) { err = e; }
+    const after = since(f, n);
+    const ok = badArgError(err, key) && txs(after).length === 0 && storeOps(after).length === 0 && isDeepStrictEqual(metaOf(f), BAD_SEED);
+    if (!ok) missed.push(`${label}（${err ? err.message : '没报错'}；资料${isDeepStrictEqual(metaOf(f), BAD_SEED) ? '没动' : '被改了'}）`);
+  }
+  assert.deepEqual(missed, []);
+  // 对照组：参数对就照常删、写（检查不会误挡）
+  const { f, db } = await open(BAD_SEED);
+  await db.write({ clearMetaPrefix: ['card:'], removeMeta: ['x', 'cursor:cards'], meta: NEW_META });
+  assert.deepEqual(metaOf(f), { 'card:new': { n: 9 }, cardx: 1, ':x': 2, '': 4, owner_user_id: 'u', ledgerId: 'L1' });
+});
+
+test('审核修正：memory-db 同一条检查——参数不对就报错、资料不动、calls 不记', async () => {
+  const all = async (db) => Object.fromEntries(await Promise.all(db.metaKeys().map(async (k) => [k, await db.getMeta(k)])));
+  const missed = [];
+  for (const [label, bad, key] of BAD_META_ARGS) {
+    const db = createMemoryDb();
+    await db.write({ meta: BAD_SEED });
+    const c0 = db.calls.length;
+    let err = null;
+    try { await db.write({ ...bad, meta: NEW_META }); } catch (e) { err = e; }
+    const same = isDeepStrictEqual(await all(db), BAD_SEED);
+    const ok = badArgError(err, key) && db.calls.length === c0 && same;
+    if (!ok) missed.push(`${label}（${err ? err.message : '没报错'}；资料${same ? '没动' : '被改了'}；calls +${db.calls.length - c0}）`);
+  }
+  assert.deepEqual(missed, []);
+  // 对照组：参数对就照常删、写
+  const db = createMemoryDb();
+  await db.write({ meta: BAD_SEED });
+  await db.write({ clearMetaPrefix: ['card:'], removeMeta: ['x', 'cursor:cards'], meta: NEW_META });
+  assert.deepEqual(await all(db), { 'card:new': { n: 9 }, cardx: 1, ':x': 2, '': 4, owner_user_id: 'u', ledgerId: 'L1' });
 });
