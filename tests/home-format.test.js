@@ -284,8 +284,9 @@ test('CSS：飘字在标签那一行（眼睛左边），不压在结余数字�
   const f = css.slice(css.indexOf('\n.home-card > .home-float {'));
   const body = f.slice(0, f.indexOf('}'));
   // 改版 C：卡片上内距 22px、标签行高 20px（样品 v3）→ 标签中线 32px；飘字一行 22px（headline），top 21 → 中线 32，跟标签同一行
+  // Task 20-4 ⑬：top 改成 rem 算式（17px 时照样 21；大字级跟着那一行，对齐检查在 float-align.test.js）
   assert.match(blockOf(css, '\n.home-card {'), /padding:\s*22px 24px;/);
-  assert.match(body, /top:\s*21px/);
+  assert.match(body, /top:\s*calc\(22px \+ 1rem \* 10 \/ 17 - 1rem \* 11 \/ 17\);/);
   assert.match(body, /right:\s*60px/);
   // 不压到眼睛：眼睛（44 宽）右距＋44 ≤ 飘字右距
   const eyeRight = Number(blockOf(css, '\n.home-card > .home-eye {').match(/\bright:\s*(\d+)px/)[1]);

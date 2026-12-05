@@ -1251,10 +1251,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .home-over-note { margin-top: 2px; font: 600 0.7647rem/1.2 var(--font-family); color: var(--over-text); }
 .rg-home { margin-left: auto; }   /* 圆环换到下一行时也靠右 */
 /* 记账飘字：在「本月结余」那一行、眼睛左边，往上飘（不压在结余数字上）；动画结束就移除（.home-card > * 的 position 要压过）。
-   top 21：卡片上内距 22、标签行高 20 → 标签中线 32，飘字一行 22 → 中线也是 32；right 60：眼睛右距 12＋44 宽再空 4 */
+   top＝卡片上内距 22＋标签行高一半（1rem × 10 ÷ 17）−飘字行高一半（headline 一行 1rem × 22 ÷ 17 的一半）：17px 时 22＋10−11＝21；
+   跟眼睛一样用 rem 算式，大字级时中线照样跟「本月结余」那一行对齐（Task 20-4 ⑬）；right 60：眼睛右距 12＋44 宽再空 4 */
 .home-card > .home-float {
   position: absolute;
-  top: 21px;
+  top: calc(22px + 1rem * 10 / 17 - 1rem * 11 / 17);
   right: 60px;
   z-index: 2;
   font: var(--font-headline);
