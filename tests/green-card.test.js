@@ -210,15 +210,40 @@ test('首页卡后叠两张（用户 2026-12-02 真机后改，设计 §5.1）�
 });
 
 // ---------- 增加对比度 / 降低透明度 ----------
-test('增加对比度／降低透明度：后叠两张与欢迎页光晕关掉，卡片维持柠檬（不改成 --glass）', () => {
-  const marker = '@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {\n  .home-card-wrap::before';
-  const i = css.indexOf(marker);
-  assert.ok(i >= 0, 'fallback block');
-  const block = css.slice(i, css.indexOf('\n}', i));
-  // 三张卡的反光边已拿掉（决定 a），这里只剩后叠两张与光晕
-  for (const s of ['.home-card-wrap::before', '.home-card-wrap::after', '.wl-hero::before']) {
-    assert.ok(block.includes(s), s);
+// Task 20-4 ②（用户 2026-12-05「留着，不藏。」）：后叠两张在增加对比度、降低透明度时照常显示（两张的底 --aqua、--peek-2 本来就不透明）；
+// 增加对比度时两张的投影都换成一圈 --ink-2 实线（同 20-2 其他卡片）；降低透明度不加边；欢迎页光晕照旧关掉。两张一起管（Task 7 审核：不会只剩一张）
+test('增加对比度／降低透明度：后叠两张照常显示、增加对比度时两张一起加一圈 --ink-2 实线；欢迎页光晕照旧关掉；卡片维持柠檬（不改成 --glass）', () => {
+  const PEEKS = ['.home-card-wrap::before', '.home-card-wrap::after'];
+  const isPeek = (s) => /home-card-wrap[^,]*::(?:before|after)/.test(s);
+  const tops = [];
+  for (let k = 0, depth = 0, from = 0, open = -1; k < css.length; k++) {
+    if (css[k] === '{') { if (depth++ === 0) open = k; }
+    else if (css[k] === '}') { if (--depth === 0) { tops.push({ prelude: css.slice(from, open).trim(), body: css.slice(open + 1, k) }); from = k + 1; } }
+    else if (css[k] === ';' && depth === 0) from = k + 1;
   }
-  assert.match(block, /display:\s*none/);
-  assert.ok(!/var\(--glass\)/.test(block), '卡片不改成玻璃色');
+  const fallback = tops.filter((b) => /^@media\b/.test(b.prelude) && /prefers-contrast|prefers-reduced-transparency/.test(b.prelude));
+  assert.ok(fallback.length >= 2, '增加对比度／降低透明度区块');
+  // 1) 两种 @media（含合写的）里都不藏后叠两张：display none、visibility hidden、opacity 0、content none 都不行
+  const hide = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?![.\d])|content\s*:\s*none)/;
+  for (const b of fallback) for (const r of rules(b.body)) {
+    for (const s of selList(r.sel)) if (isPeek(s)) assert.doesNotMatch(r.body, hide, `${b.prelude}：${s} 不能藏`);
+  }
+  // 2) 增加对比度：两张在同一条规则里，投影换成一圈 --ink-2 实线
+  const hc = fallback.filter((b) => b.prelude === '@media (prefers-contrast: more)').flatMap((b) => rules(b.body))
+    .filter((r) => selList(r.sel).some(isPeek) && /(?:^|;)\s*box-shadow\s*:/.test(r.body));
+  assert.equal(hc.length, 1, `后叠两张的增加对比度 box-shadow 规则要刚好一条（现在 ${hc.length} 条）`);
+  for (const p of PEEKS) assert.ok(selList(hc[0].sel).includes(p), `${p} 也要在那条里（两张一起）`);
+  assert.match(hc[0].body, /(?:^|;)\s*box-shadow:\s*0 0 0 1px var\(--ink-2\);/);
+  // 降低透明度（含跟增加对比度合写的）不加边
+  for (const b of fallback.filter((x) => /prefers-reduced-transparency/.test(x.prelude))) for (const r of rules(b.body)) {
+    for (const s of selList(r.sel)) if (isPeek(s)) assert.doesNotMatch(r.body, /(?:^|;)\s*(?:box-shadow|border)/, `${b.prelude}：${s} 降低透明度不加边`);
+  }
+  // 3) 欢迎页光晕照旧关掉（增加对比度、降低透明度合写那块）；柠檬卡不改成玻璃色
+  const halo = fallback.filter((b) => /prefers-contrast: more/.test(b.prelude) && /prefers-reduced-transparency: reduce/.test(b.prelude))
+    .flatMap((b) => rules(b.body)).filter((r) => selList(r.sel).includes('.wl-hero::before'));
+  assert.equal(halo.length, 1, '光晕规则');
+  assert.match(halo[0].body, /display:\s*none/);
+  for (const b of fallback) for (const r of rules(b.body)) {
+    if (/\.(home-card|stats-summary|wl-card)\b/.test(r.sel)) assert.ok(!/var\(--glass\)/.test(r.body), `${r.sel} 不改成玻璃色`);
+  }
 });

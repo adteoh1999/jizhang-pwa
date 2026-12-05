@@ -1282,12 +1282,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   .wl-card .wl-flow-v { font-size: 14px; }
 }
 
-/* 增加对比度 / 降低透明度：拿掉后叠两张（两张一起，不会只剩一张）与欢迎页光晕；卡片本来就是不透明柠檬，不用改 */
-@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
-  .home-card-wrap::before,
-  .home-card-wrap::after,
-  .wl-hero::before { display: none; }
-}
+/* 增加对比度 / 降低透明度：卡片本来就是不透明柠檬，不用改。首页后叠两张照常显示（用户 2026-12-05 ②：留着，不藏）：
+   两张的底 --aqua、--peek-2 本来就不透明；增加对比度时的实线边在档尾那块。欢迎页光晕照旧关掉（在欢迎页段） */
 
 /* ---------- 圆环（改版 C §5.4；js/ui/ring.js 的 mountRing，结构照样品 v3） ----------
    只用 transform 转：两个半圆窗口（.rg-rot）旋转露出画好的渐变圆环（.rg-con）；窗口里的圆环反向补正，窗口＋圆环＝圆头角度；圆头（.rg-head）跟着转。
@@ -2464,6 +2460,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .login-spam { margin-top: -4px; font: var(--font-footnote); color: var(--ink-2); }
 .login-link { min-height: var(--hit); padding: 0; font: var(--font-subhead); font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .wl-hero::before { display: none; }   /* 欢迎页光晕关掉（原本跟首页后叠两张写在首页段，Task 20-4 ② 后叠留着，光晕搬来这里） */
   .wl-layer-tx2 .wl-tx { opacity: 1; }
   .login-input, .login-cell { border-color: var(--ink-2); }
 }
@@ -2491,6 +2488,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .home-card, .stats-summary, .wl-card { box-shadow: 0 0 0 1px var(--card-ink-2); }
   .home-card, .stats-summary, .wl-card { background: linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%); }
   .spot { display: none; }
+  /* 首页卡后叠两张（Task 20-4 ②：留着不藏）：投影换成一圈实线，两张一起；压在页面底上，浅深都用 --ink-2（深色时两张是深底，线要浅） */
+  .home-card-wrap::before, .home-card-wrap::after { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 导航岛、对话框、底部选单（选项组、取消钮）、账单卡、空月份的圆图示、青色分类卡：浮起阴影（含上缘亮边）换成一圈实线；子页导航条下缘 1px 实线 */
   .tabbar, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
   .nav-page-bar { box-shadow: inset 0 -1px 0 var(--ink-2); }
