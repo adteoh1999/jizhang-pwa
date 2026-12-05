@@ -234,3 +234,34 @@ test('cardLabel：「Maybank／信用卡」→「Maybank 信用卡」；「Publi
   assert.equal(cardLabel({ name: 'Public Bank 车贷', type: '车贷' }), 'Public Bank 车贷');
   assert.equal(cardLabel({ name: '孩子学费', type: '其他' }), '孩子学费 其他');
 });
+
+// ---- 审核修正（r3 Task 4 审核后主控裁定）：数字组之间只隔分隔符算同一串，同一串里相邻几组接起来 13–19 位都检查 ----
+const ZW_SAMPLE = '4111\u200b1111\u200b1111\u200b1111';
+const SHY_SAMPLE = '4111\u00ad1111\u00ad1111\u00ad1111';
+
+test('looksLikeCardNumber（审核修正）：卡号后面接有效期、背面 3 码也挡；零宽空格、软连字符夹在中间也挡', () => {
+  for (const s of ['4111 1111 1111 1111 12/28', '4111 1111 1111 1111 123', '4111111111111111 12/28', ZW_SAMPLE, SHY_SAMPLE]) {
+    assert.equal(looksLikeCardNumber(s), true, JSON.stringify(s));
+  }
+});
+test('护栏（审核修正）：13、19 位两端——13 位过 Luhn、19 位 62 开头挡；12 位、20 位单一组（62 开头）与两个 10 位电话不挡', () => {
+  for (const s of ['4222222222222', '6212345678901234567']) assert.equal(looksLikeCardNumber(s), true, s);
+  for (const s of ['621234567890', '62123456789012345678', '0123456789 0312345678']) assert.equal(looksLikeCardNumber(s), false, s);
+});
+test('looksLikeCardNumber（审核修正，实作后补）：卡号前面还隔空格接着别的数字组也挡（不只从每串第一组开始接）', () => {
+  // 12＋4111…1111 接成 14、18 位都不过 Luhn（总和 28、34），要从第二组开始接 16 位才对到
+  assert.equal(looksLikeCardNumber('分行 12 4111 1111 1111 1111'), true);
+});
+test('looksLikeCardNumber（审核修正）：软连字符 U+00AD、零宽 U+200B、U+200C、U+200D、U+2060、长音符 U+30FC 也当分隔', () => {
+  for (const cp of [0x00AD, 0x200B, 0x200C, 0x200D, 0x2060, 0x30FC]) {
+    const sep = String.fromCodePoint(cp);
+    assert.equal(looksLikeCardNumber(['4111', '1111', '1111', '1111'].join(sep)), true, cp.toString(16));
+    assert.equal(looksLikeCardNumber(['4111', '1111', '1111', '1112'].join(sep)), false, cp.toString(16));
+  }
+});
+test('护栏：零宽空格、软连字符样本本身没被改写（各夹 3 个 U+200B／U+00AD，去掉后是 16 位）', () => {
+  assert.equal(ZW_SAMPLE.split(String.fromCodePoint(0x200B)).length, 4);
+  assert.equal(SHY_SAMPLE.split(String.fromCodePoint(0x00AD)).length, 4);
+  assert.equal(ZW_SAMPLE.split(String.fromCodePoint(0x200B)).join(''), '4111111111111111');
+  assert.equal(SHY_SAMPLE.split(String.fromCodePoint(0x00AD)).join(''), '4111111111111111');
+});

@@ -13,8 +13,10 @@ const DEFAULT_CATEGORY = 'bills';
 // 每年的到期日：各月最多几号（2 月可以填 29，平年由期的计算算月底）
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const FOUR_DIGITS = /^[0-9]{4}$/;
-// 空白与各种横线：半形 -、全形横线 U+FF0D、U+2010–2015 各种长短横线、减号 U+2212（iOS 会把 -- 自动换成长横线）
-const SEPARATORS = /[\s\-\uFF0D\u2010-\u2015\u2212]/g;
+// 一串数字：数字组之间只隔着 1 个以上分隔符的算同一串。分隔符＝空白、半形 -、全形横线 U+FF0D、
+// U+2010 到 U+2015 各种长短横线、减号 U+2212（iOS 会把 -- 自动换成长横线）、软连字符 U+00AD、
+// 零宽 U+200B 到 U+200D、U+2060、长音符 U+30FC（复制贴上时常夹带这些看不见、或长得像横线的字）
+const DIGIT_SERIES = /[0-9]+(?:[\s\-\uFF0D\u2010-\u2015\u2212\u00AD\u200B-\u200D\u2060\u30FC]+[0-9]+)*/g;
 const PERIOD_MONTH = /^([0-9]{4})-(0[1-9]|1[0-2])$/;
 const PERIOD_YEAR = /^[0-9]{4}$/;
 
@@ -41,12 +43,23 @@ function luhnOk(digits) {
   return sum % 10 === 0;
 }
 
-// 像完整卡号：全形转半形、去掉空白与横线后，有一段（最长的）连续 13–19 位数字，而且 62 开头或通过 Luhn 校验
+const cardLike = (digits) => digits.startsWith('62') || luhnOk(digits);
+
+// 像完整卡号：全形转半形后，同一串里任何相邻几组数字接起来（含只有一组、含整串）是 13 到 19 位，
+// 而且 62 开头或通过 Luhn 校验。卡号后面紧接有效期、背面 3 码（「4111 1111 1111 1111 12/28」）也挡得到；
+// 单一组不拆开（20 位以上的一整组不挡）。
 export function looksLikeCardNumber(text) {
   if (typeof text !== 'string' || text === '') return false;
-  const s = text.normalize('NFKC').replace(SEPARATORS, '');
-  for (const run of s.match(/[0-9]+/g) || []) {
-    if (run.length >= 13 && run.length <= 19 && (run.startsWith('62') || luhnOk(run))) return true;
+  for (const series of text.normalize('NFKC').match(DIGIT_SERIES) || []) {
+    const groups = series.match(/[0-9]+/g);
+    for (let i = 0; i < groups.length; i += 1) {
+      let joined = '';
+      for (let j = i; j < groups.length; j += 1) {
+        joined += groups[j];
+        if (joined.length > 19) break; // 再接下去只会更长
+        if (joined.length >= 13 && cardLike(joined)) return true;
+      }
+    }
   }
   return false;
 }
