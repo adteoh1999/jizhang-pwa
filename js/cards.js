@@ -1,0 +1,164 @@
+// 卡片模型（卡包）：类型、栏位检查、挡完整卡号、「我还了」那笔账目的固定 id、显示名（纯函数，不碰时间与储存）
+import { MAX_MINOR } from './money.js';
+import { nextUpdatedAt, ValidationError } from './model.js';
+
+export const TYPE_PRESETS = Object.freeze(['信用卡', '借记卡', '车贷', '房贷', '保险']);
+// 字数一律用码点数（跟服务器 char_length 一样，emoji 算 1）
+export const CARD_NAME_MAX = 30;
+export const CARD_TYPE_MAX = 12;
+export const CARD_NOTE_MAX = 200;
+const CATEGORY_ID_MAX = 64;
+const OTHER_TYPE = '其他';
+const DEFAULT_CATEGORY = 'bills';
+// 每年的到期日：各月最多几号（2 月可以填 29，平年由期的计算算月底）
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const FOUR_DIGITS = /^[0-9]{4}$/;
+// 空白与各种横线：半形 -、全形横线 U+FF0D、U+2010–2015 各种长短横线、减号 U+2212（iOS 会把 -- 自动换成长横线）
+const SEPARATORS = /[\s\-\uFF0D\u2010-\u2015\u2212]/g;
+const PERIOD_MONTH = /^([0-9]{4})-(0[1-9]|1[0-2])$/;
+const PERIOD_YEAR = /^[0-9]{4}$/;
+
+const codePoints = (s) => [...s].length;
+
+export function kindOfType(type) {
+  if (type === '信用卡') return 'credit';
+  if (type === '借记卡') return 'debit';
+  return 'other';
+}
+
+function luhnOk(digits) {
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let d = digits.charCodeAt(i) - 48;
+    if (double) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
+// 像完整卡号：全形转半形、去掉空白与横线后，有一段（最长的）连续 13–19 位数字，而且 62 开头或通过 Luhn 校验
+export function looksLikeCardNumber(text) {
+  if (typeof text !== 'string' || text === '') return false;
+  const s = text.normalize('NFKC').replace(SEPARATORS, '');
+  for (const run of s.match(/[0-9]+/g) || []) {
+    if (run.length >= 13 && run.length <= 19 && (run.startsWith('62') || luhnOk(run))) return true;
+  }
+  return false;
+}
+
+// 卡号前 4／后 4：没填＝空字串，有填就要刚好 4 个半形数字
+function fourDigits(value, field) {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || !FOUR_DIGITS.test(value)) throw new ValidationError(field);
+  return value;
+}
+
+function dueOf(kind, month, day) {
+  if (kind === 'none') return { due_kind: 'none', due_month: null, due_day: null };
+  if (kind === 'monthly') {
+    if (!Number.isInteger(day) || day < 1 || day > 31) throw new ValidationError('due');
+    return { due_kind: 'monthly', due_month: null, due_day: day };
+  }
+  if (kind === 'yearly') {
+    if (!Number.isInteger(month) || month < 1 || month > 12) throw new ValidationError('due');
+    if (!Number.isInteger(day) || day < 1 || day > MONTH_DAYS[month - 1]) throw new ValidationError('due');
+    return { due_kind: 'yearly', due_month: month, due_day: day };
+  }
+  throw new ValidationError('due');
+}
+
+function categoryOf(id) {
+  if (id === undefined || id === null || id === '') return DEFAULT_CATEGORY;
+  if (typeof id !== 'string') throw new ValidationError('category');
+  const v = id.trim();
+  const n = codePoints(v);
+  if (n < 1 || n > CATEGORY_ID_MAX) throw new ValidationError('category');
+  return v;
+}
+
+const newId = (id, uuid) => (typeof id === 'string' && id !== '' ? id : uuid());
+
+// 检查顺序照编辑面板由上到下：名称、类型、卡号前后 4、到期、金额、分类、备注
+export function buildCard(input, existing, { now, uuid, today }) {
+  if (typeof input.name !== 'string') throw new ValidationError('name');
+  const name = input.name.trim();
+  if (name === '' || codePoints(name) > CARD_NAME_MAX) throw new ValidationError('name');
+  if (looksLikeCardNumber(name)) throw new ValidationError('name-cardno');
+
+  if (typeof input.type !== 'string') throw new ValidationError('type');
+  const type = input.type.trim() || OTHER_TYPE;
+  if (codePoints(type) > CARD_TYPE_MAX) throw new ValidationError('type');
+  const kind = kindOfType(type);
+
+  // 只有信用卡、借记卡才有卡号前后 4；其他类型不管填了什么一律存空字串
+  const hasNumbers = kind === 'credit' || kind === 'debit';
+  const first4 = hasNumbers ? fourDigits(input.first4, 'first4') : '';
+  const last4 = hasNumbers ? fourDigits(input.last4, 'last4') : '';
+
+  const due = dueOf(input.dueKind, input.dueMonth, input.dueDay);
+
+  const a = input.amountMinor;
+  if (a !== undefined && a !== null && (!Number.isInteger(a) || a < 1 || a > MAX_MINOR)) throw new ValidationError('amount');
+
+  // 没给：信用卡预设关（刷卡时多半已经记过，免得重复算钱），其他预设开
+  const recordExpense = typeof input.recordExpense === 'boolean' ? input.recordExpense : kind !== 'credit';
+  const categoryId = categoryOf(input.categoryId);
+
+  const note = input.note === undefined || input.note === null ? '' : String(input.note).trim();
+  if (codePoints(note) > CARD_NOTE_MAX) throw new ValidationError('note');
+  if (looksLikeCardNumber(note)) throw new ValidationError('note-cardno');
+
+  // 新增、或到期规则（几月几号、每月每年）改了 → 从今天重新算期，旧的「已还到」作废
+  const ruleChanged = !existing
+    || existing.due_kind !== due.due_kind
+    || (existing.due_month ?? null) !== due.due_month
+    || (existing.due_day ?? null) !== due.due_day;
+
+  return {
+    id: existing ? existing.id : newId(input.id, uuid),
+    kind,
+    type,
+    name,
+    first4,
+    last4,
+    due_kind: due.due_kind,
+    due_month: due.due_month,
+    due_day: due.due_day,
+    amount_minor: a === undefined || a === null ? null : a,
+    record_expense: recordExpense,
+    category_id: categoryId,
+    note,
+    paid_through: ruleChanged ? '' : existing.paid_through,
+    start_on: ruleChanged ? today : existing.start_on,
+    sort: 0,
+    updated_at: nextUpdatedAt(existing?.updated_at, now),
+    deleted: false,
+    dirty: 1,
+  };
+}
+
+// 「我还了」记的那笔账目 id：卡 id 的随机部分（跳过它自己的版本位、变体位，共 18 个十六进制）＋期代号。
+// 版本位写 8（App 自己产生的 id 都是 v4，永远撞不到）；同一张卡不同期一定不同；同一期不管按几次都是同一个 id。
+export function paymentTxId(cardId, period) {
+  const c = typeof cardId === 'string' ? cardId.replace(/-/g, '').toLowerCase() : '';
+  if (!/^[0-9a-f]{32}$/.test(c)) throw new Error('paymentTxId: card id 不是 uuid');
+  const p = typeof period === 'string' ? period : '';
+  const m = PERIOD_MONTH.exec(p);
+  let digits;
+  if (m) digits = m[1] + m[2];
+  else if (PERIOD_YEAR.test(p)) digits = `${p}00`;
+  else throw new Error('paymentTxId: 期代号不对');
+  const r = c.slice(0, 12) + c.slice(13, 16) + c.slice(17, 20);
+  const h = `${r.slice(0, 12)}8${r.slice(12, 15)}8${r.slice(15, 18)}000000${digits}`;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+// 显示名：名称已经以类型结尾（「Public Bank 车贷」）就只用名称，不然接上类型（「Maybank 信用卡」）
+export function cardLabel(card) {
+  return card.name.endsWith(card.type) ? card.name : `${card.name} ${card.type}`;
+}

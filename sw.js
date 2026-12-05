@@ -15,6 +15,7 @@ const ASSETS = [
   './js/ui/tng-page.js',
   './js/app.js',
   './js/auth.js',
+  './js/cards.js',
   './js/chart.js',
   './js/config.js',
   './js/csv.js',
