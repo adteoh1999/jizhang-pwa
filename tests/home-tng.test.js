@@ -80,8 +80,8 @@ test('fillRow：非 tng 照旧画分类图示（muted 才加 is-muted、data-ico
   assert.match(src, /h\('span', \{ class: `home-row-icon\$\{kind === 'muted' \? ' is-muted' : ''\}`, 'data-icon': rowIconAttr\(cat\) \}, icon\(cat \? cat\.icon : 'other', 22\)\)/);
 });
 
-test('fillRow：名称前的读屏字「TNG 自动记账，」只在 tng 时加，列标题照旧是分类名', () => {
-  assert.match(fillRowSrc(), /h\('span', \{ class: 'home-row-name' \}, kind === 'tng' \? h\('span', \{ class: 'sr-only' \}, 'TNG 自动记账，'\) : null, name\)/);
+test('fillRow：名称前的读屏字「TNG 自动记账，」只在 tng 而且分类名不含「TNG」时加（分类「TNG 自动」不念两次），列标题照旧是分类名', () => {
+  assert.match(fillRowSrc(), /h\('span', \{ class: 'home-row-name' \}, kind === 'tng' && !name\.includes\('TNG'\) \? h\('span', \{ class: 'sr-only' \}, 'TNG 自动记账，'\) : null, name\)/);
 });
 
 // ---------- CSS ----------

@@ -459,7 +459,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const amount = tx.kind === 'income'
       ? formatRM(tx.amount_minor, { sign: 'always' })
       : formatRM(-tx.amount_minor);
-    // TNG 图标纯装饰（alt 空、格子 aria-hidden），读屏靠名称前的 sr-only「TNG 自动记账，」；列标题照旧是分类名
+    // TNG 图标纯装饰（alt 空、格子 aria-hidden），读屏靠名称前的 sr-only「TNG 自动记账，」（分类名本身含「TNG」就不加，免得念两次）；列标题照旧是分类名
     const iconEl = kind === 'tng'
       ? h('span', { class: 'home-row-icon is-tng', 'aria-hidden': 'true' },
         h('img', { src: './icons/tng-ewallet.jpg', alt: '', width: 40, height: 40, decoding: 'async' }))
@@ -467,7 +467,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     rec.content.replaceChildren(
       iconEl,
       h('span', { class: 'home-row-text' },
-        h('span', { class: 'home-row-name' }, kind === 'tng' ? h('span', { class: 'sr-only' }, 'TNG 自动记账，') : null, name),
+        h('span', { class: 'home-row-name' }, kind === 'tng' && !name.includes('TNG') ? h('span', { class: 'sr-only' }, 'TNG 自动记账，') : null, name),
         tx.note ? h('span', { class: 'home-row-note' }, tx.note) : null),
       h('span', { class: `home-row-amount${tx.kind === 'income' ? ' is-income' : ''}` }, amount));
     rec.del.setAttribute('aria-label', `删除 ${name} ${amount}`);
