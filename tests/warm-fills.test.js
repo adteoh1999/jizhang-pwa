@@ -7,14 +7,16 @@ import assert from 'node:assert/strict';
 import { css, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
 // token → [浅色 :root, 深色（@media dark 的 :root:not([data-theme="light"]) 与 :root[data-theme="dark"]）]
+// Task 20-4 ⑦（用户 2026-12-05「加深，至少跟换暖色前一样清楚」）：--fill、--ink-tint 只加深透明度（RGB 照暖色），
+// 取「刚好跟换暖色前一样清楚」的最小值（对比在 fill-clarity.test.js）；--ink-sel 照 C 预览没改。
 const WARM = {
-  '--fill': ['rgba(40, 40, 40, 0.08)', 'rgba(241, 243, 230, 0.10)'],
-  '--ink-tint': ['rgba(40, 40, 40, 0.05)', 'rgba(241, 243, 230, 0.06)'],
+  '--fill': ['rgba(40, 40, 40, 0.16)', 'rgba(241, 243, 230, 0.19)'],
+  '--ink-tint': ['rgba(40, 40, 40, 0.10)', 'rgba(241, 243, 230, 0.11)'],
   '--ink-sel': ['rgba(40, 40, 40, 0.14)', 'rgba(241, 243, 230, 0.2)'],
 };
 
 for (const [name, [l, d]] of Object.entries(WARM)) {
-  test(`${name} 照 C 预览换暖色：浅 ${l}、深 ${d}（三块都有、两块深色同值）`, () => {
+  test(`${name} 暖色（RGB 照 C 预览）：浅 ${l}、深 ${d}（三块都有、两块深色同值）`, () => {
     assert.deepEqual([light[name], mediaDark[name], attrDark[name]], [l, d, d]);
   });
 }
