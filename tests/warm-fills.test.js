@@ -8,11 +8,13 @@ import { css, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
 // token → [浅色 :root, 深色（@media dark 的 :root:not([data-theme="light"]) 与 :root[data-theme="dark"]）]
 // Task 20-4 ⑦（用户 2026-12-05「加深，至少跟换暖色前一样清楚」）：--fill、--ink-tint 只加深透明度（RGB 照暖色），
-// 取「刚好跟换暖色前一样清楚」的最小值（对比在 fill-clarity.test.js）；--ink-sel 照 C 预览没改。
+// 取「刚好跟换暖色前一样清楚」的最小值（对比在 fill-clarity.test.js）。
+// Task 20-4 ⑦ 补（主控裁定 2026-12-05）：--ink-tint 加深后「显示更多」按下跟平常差太少，--ink-sel 也只加深透明度，
+// 取按下 vs 平常回到跟换暖色前一样看得出来的最小值（对比同样在 fill-clarity.test.js）。
 const WARM = {
   '--fill': ['rgba(40, 40, 40, 0.16)', 'rgba(241, 243, 230, 0.19)'],
   '--ink-tint': ['rgba(40, 40, 40, 0.10)', 'rgba(241, 243, 230, 0.11)'],
-  '--ink-sel': ['rgba(40, 40, 40, 0.14)', 'rgba(241, 243, 230, 0.2)'],
+  '--ink-sel': ['rgba(40, 40, 40, 0.20)', 'rgba(241, 243, 230, 0.22)'],
 };
 
 for (const [name, [l, d]] of Object.entries(WARM)) {

@@ -107,10 +107,11 @@
   --tab-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(40, 40, 40, 0.07), 0 6px 14px -6px rgba(60, 66, 20, 0.25), 0 22px 40px -18px rgba(60, 66, 20, 0.4);
 
   /* 淡色三个（灰圆底、开关轨道、按下底色、淡底框、选取底色）：照 cfull.css 的暖色——浅＝墨色淡层、深＝米白淡层（Task 20-1 ⑤，用户 2026-12-04 同意）；
-     --fill、--ink-tint 再加深透明度，取跟换暖色前一样清楚的最小值（Task 20-4 ⑦，用户 2026-12-05；对比在 tests/fill-clarity.test.js） */
+     --fill、--ink-tint 再加深透明度，取跟换暖色前一样清楚的最小值（Task 20-4 ⑦，用户 2026-12-05；对比在 tests/fill-clarity.test.js）；
+     --ink-sel 跟着加深，让「显示更多」按下 vs 平常回到跟换暖色前一样看得出来（Task 20-4 ⑦ 补） */
   --fill: rgba(40, 40, 40, 0.16);
   --ink-tint: rgba(40, 40, 40, 0.10);
-  --ink-sel: rgba(40, 40, 40, 0.14);
+  --ink-sel: rgba(40, 40, 40, 0.20);
   --press-bg: #EEF1E2;   /* 设置列、分类列按下的底色（照 cfull）；记一笔分类格按下另外变淡 .7（跟 --icon-bg 几乎一样） */
   --separator: rgba(40, 40, 40, 0.12);
   --bar-material: rgba(241, 243, 230, 0.94);   /* ≈ sky-top：子页面导航条与状态栏同色 */
@@ -161,7 +162,7 @@
     --tab-island: rgba(34, 35, 31, 0.86); --tab-pill: #E7FE54; --tab-on: #282828; --tab-off: rgba(241, 243, 230, 0.72);
     --tab-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(241, 243, 230, 0.08), 0 20px 40px -18px rgba(0, 0, 0, 0.8);
     --fill: rgba(241, 243, 230, 0.19);
-    --ink-tint: rgba(241, 243, 230, 0.11); --ink-sel: rgba(241, 243, 230, 0.2);
+    --ink-tint: rgba(241, 243, 230, 0.11); --ink-sel: rgba(241, 243, 230, 0.22);
     --press-bg: #23241F; --separator: rgba(241, 243, 230, 0.12);
     --bar-material: rgba(18, 19, 16, 0.94);
     --alert-material: rgba(38, 39, 34, 0.94); --sheet-material: rgba(38, 39, 34, 0.94);
@@ -200,7 +201,7 @@
   --tab-island: rgba(34, 35, 31, 0.86); --tab-pill: #E7FE54; --tab-on: #282828; --tab-off: rgba(241, 243, 230, 0.72);
   --tab-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(241, 243, 230, 0.08), 0 20px 40px -18px rgba(0, 0, 0, 0.8);
   --fill: rgba(241, 243, 230, 0.19);
-  --ink-tint: rgba(241, 243, 230, 0.11); --ink-sel: rgba(241, 243, 230, 0.2);
+  --ink-tint: rgba(241, 243, 230, 0.11); --ink-sel: rgba(241, 243, 230, 0.22);
   --press-bg: #23241F; --separator: rgba(241, 243, 230, 0.12);
   --bar-material: rgba(18, 19, 16, 0.94);
   --alert-material: rgba(38, 39, 34, 0.94); --sheet-material: rgba(38, 39, 34, 0.94);
