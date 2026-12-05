@@ -34,6 +34,11 @@ const editInput = (o = {}) => ({
   id: A, name: 'Maybank', type: '信用卡', last4: '1234', dueKind: 'monthly', dueDay: 3,
   amountMinor: 125000, recordExpense: true, categoryId: 'bills', ...o,
 });
+// 那一期「我还了」先前记好的那笔（还没删）
+const paidTx = (cardId, period, o = {}) => ({
+  id: paymentTxId(cardId, period), kind: 'expense', amount_minor: 125000, category_id: 'bills', occurred_on: '2026-12-03',
+  note: 'Maybank 还款', created_at: '2026-12-03T04:00:00.000Z', updated_at: '2026-12-03T04:00:00.000Z', deleted: false, dirty: 0, ...o,
+});
 
 // cards：init 前先写进资料库的卡（值带 ledgerId）；txs：先放好的账目
 async function setup({ cards = [rawCard(A)], txs = [], clock = makeClock() } = {}) {
@@ -259,6 +264,82 @@ test('revert：卡片之后又被改过（paid_through 不是这次写的值）�
   assert.deepEqual(await cardRow(f.db, B), gone);
   assert.equal((await txRow(f.db, resB.tx.id)).deleted, true);
   assert.deepEqual(writesSince(f.db, beforeB), [['transactions']]);
+});
+
+// 护栏（本来就绿）：上一条改了到期日，修正顾虑 1 之后规则比对也会挡；这条只改 paid_through，单独测「paid_through 比对」
+test('护栏：到期规则没变、只有 paid_through 之后被改过（别的分页／同步）→ 卡片不动、只还原账目', async () => {
+  const { db, store } = await setup();
+  const res = await store.payCard(A, { period: '2026-12', tx: { ...pay } });
+  const edited = { ...(await cardRow(db, A)), paid_through: '2027-01' };
+  await db.write({ meta: { [`card:${A}`]: { ...edited, ledgerId: L1 } } });
+  assert.equal(await store.reloadFromDb(), 'ok');
+  const before = db.calls.length;
+  await store.revertCardChange(res.token);
+  assert.deepEqual(await cardRow(db, A), edited);
+  assert.equal((await txRow(db, res.tx.id)).deleted, true);
+  assert.deepEqual(writesSince(db, before), [['transactions']]);
+});
+
+// 主控裁定（Task 7 顾虑 1）：还原卡片还要到期规则（due_kind、due_month、due_day、start_on）跟动作当时一样
+test('revert：改回还没还退到 "" 之后改了到期规则（paid_through 仍是 ""）→ 卡片不动、只还原账目', async () => {
+  const E = U(10); // 11-04 开始、每月 3 号 → 第一期 2026-12；已还到 12 月、那期的账还在
+  const clock = makeClock();
+  const { db, store } = await setup({
+    cards: [rawCard(E, { start_on: '2026-11-04', paid_through: '2026-12' })], txs: [paidTx(E, '2026-12')], clock,
+  });
+  const res = await store.unpayCard(E);
+  assert.equal((await cardRow(db, E)).paid_through, '');
+  const deleted = await txRow(db, paidTx(E, '2026-12').id);
+  assert.equal(deleted.deleted, true);
+  // 编辑面板把「每月 3 号」改成「每年 3 月 1 号」：paid_through 重设成 ''（跟这次写的值一样）、start_on 改成今天
+  clock.advance(1000);
+  await store.saveCard(editInput({ id: E, dueKind: 'yearly', dueMonth: 3, dueDay: 1 }));
+  const changed = await cardRow(db, E);
+  assert.equal(changed.paid_through, '');
+  assert.equal(changed.due_kind, 'yearly');
+  const before = db.calls.length;
+  await store.revertCardChange(res.token);
+  assert.deepEqual(await cardRow(db, E), changed); // 不会把每月的 '2026-12' 写到每年的卡上
+  const t = await txRow(db, deleted.id);
+  assert.deepEqual(t, { ...deleted, deleted: false, updated_at: t.updated_at });
+  assert.ok(later(t.updated_at, deleted.updated_at));
+  assert.deepEqual(writesSince(db, before), [['transactions']]);
+});
+
+test('revert：到期规则四个栏位（due_kind、due_month、due_day、start_on）任何一个跟动作当时不同 → 卡片不动、只还原账目；都相同 → 卡片照样改回', async () => {
+  const E = U(10);
+  const Y = U(12);
+  const eRow = rawCard(E, { start_on: '2026-11-04', paid_through: '2026-12' }); // 每月 3 号、第一期 2026-12
+  const yRow = rawCard(Y, { due_kind: 'yearly', due_month: 3, due_day: 1, start_on: '2026-01-01', paid_through: '2026' }); // 每年、第一期 2026
+  // 改回还没还退到 '' 之后，别的分页／同步只改了一个栏位（paid_through 仍是 ''）：直接写资料库再 reloadFromDb。
+  // patch 是 null＝对照组（什么都没改，卡片照样改回）
+  const cases = [
+    ['对照组', eRow, '2026-12', null],
+    ['due_kind', eRow, '2026-12', { due_kind: 'none' }],
+    ['due_month', yRow, '2026', { due_month: 4 }],
+    ['due_day', eRow, '2026-12', { due_day: 10 }],
+    ['start_on', eRow, '2026-12', { start_on: '2026-11-20' }],
+  ];
+  for (const [name, row, period, patch] of cases) {
+    const { db, store } = await setup({ cards: [row], txs: [paidTx(row.id, period)] });
+    const res = await store.unpayCard(row.id);
+    const after = await cardRow(db, row.id);
+    assert.equal(after.paid_through, '', name);
+    const edited = { ...after, ...patch };
+    await db.write({ meta: { [`card:${row.id}`]: { ...edited, ledgerId: L1 } } });
+    assert.equal(await store.reloadFromDb(), 'ok', name);
+    const before = db.calls.length;
+    await store.revertCardChange(res.token);
+    const card = await cardRow(db, row.id);
+    if (patch === null) {
+      assert.equal(card.paid_through, period, name);
+      assert.deepEqual(writesSince(db, before), [['meta', 'transactions']], name);
+    } else {
+      assert.deepEqual(card, edited, name);
+      assert.deepEqual(writesSince(db, before), [['transactions']], name);
+    }
+    assert.equal((await txRow(db, paidTx(row.id, period).id)).deleted, false, name);
+  }
 });
 
 test('period 不是 payTarget（例如提早两期）→ ValidationError(period)', async () => {

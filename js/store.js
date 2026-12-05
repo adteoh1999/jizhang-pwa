@@ -20,6 +20,11 @@ const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k); // 不�
 export const INSTALL_HINT_KEY = 'installHintDismissed';
 const DEVICE_META = [INSTALL_HINT_KEY];
 const withoutSyncError = (r) => { const { sync_error: _drop, ...rest } = r; return rest; };
+// 卡片的到期规则（四个栏位）。撤销「我还了」「改回还没还」时，规则要跟动作当时一样才改卡片：改规则会把 paid_through
+// 重设成 ''，跟「退到 ''」写的值一样，不比规则就会把旧规则的期代号写到新规则的卡上（主控裁定 Task 7 顾虑 1）
+const RULE_FIELDS = ['due_kind', 'due_month', 'due_day', 'start_on'];
+const ruleOf = (card) => Object.freeze(Object.fromEntries(RULE_FIELDS.map((k) => [k, card[k] ?? null])));
+const sameRule = (card, rule) => RULE_FIELDS.every((k) => (card[k] ?? null) === rule[k]);
 // via（auto）：只有账目有。服务器标的「怎么记的」（'tng'＝TNG 通知自动记），服务器说了算、不参加 LWW、App 不上传。
 // 格式同服务器的检查；不合格当 null。本机的 null 一律「不放键」（旧资料、旧测试的形状不变）。
 const VIA_RE = /^[a-z][a-z0-9_]{1,19}$/;
@@ -372,6 +377,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           let categoryId = input.categoryId;
           if (!cat || cat.deleted || cat.kind !== kind) {
             if (strictCategory) throw new ValidationError('category');
+            // 刻意不再检查后备分类：other／other_income 被用户删掉也照样记在它底下
+            // （跟分类被删、旧账目照样算一致；主控裁定 Task 7 顾虑 2）
             categoryId = kind === 'income' ? 'other_income' : 'other';
           }
           const txId = paymentTxId(id, period);
@@ -384,7 +391,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         await commit({ cards: [cardRec], ...(rec ? { transactions: [rec] } : {}) }, { local: true });
         return {
           token: issueCardToken({
-            op: 'pay', cardId: id, wrote: period, before: card.paid_through,
+            op: 'pay', cardId: id, wrote: period, before: card.paid_through, rule: ruleOf(card),
             txId: rec ? rec.id : null, txBefore: txBefore ? copy(txBefore) : null,
           }),
           tx: rec ? copy(rec) : null,
@@ -413,7 +420,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         await commit({ cards: [cardRec], ...(del ? { transactions: [del] } : {}) }, { local: true });
         return {
           token: issueCardToken({
-            op: 'unpay', cardId: id, wrote: value, before: paid,
+            op: 'unpay', cardId: id, wrote: value, before: paid, rule: ruleOf(card),
             txId: del ? txId : null, txBefore: del ? copy(t) : null,
           }),
           deletedTx: del ? copy(del) : null,
@@ -423,7 +430,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     /**
      * 撤销 payCard／unpayCard（提示条的「撤销」），卡片与账目同一次写入。所有还原都是一次新的修改（审核 M10）：
      * 新的 updated_at、dirty 1、拿掉 sync_error，绝不把旧列原样写回（旧 updated_at 上传会被服务器略过）。
-     * 卡片：paid_through 还是这次写的值才改回动作前的值；之后又被改过、或已删除 → 不动（审核 S12）。
+     * 卡片：paid_through 还是这次写的值、而且到期规则（due_kind、due_month、due_day、start_on）跟动作当时一样，
+     * 才改回动作前的值；之后又被改过、规则变了、或已删除 → 不动（审核 S12；主控裁定 Task 7 顾虑 1）。
      * 账目：「我还了」之前不存在或已删除 → 标删除；之前有内容（别台记过同一期、被这次覆盖）→ 写回原内容；
      * 「改回还没还」删掉的 → 复活。token 不是这个 store 发的 → 丢错、什么都不写。
      */
@@ -433,7 +441,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         const at = now();
         const changes = {};
         const card = cardMap.get(token.cardId);
-        if (card && !card.deleted && card.paid_through === token.wrote) {
+        if (card && !card.deleted && card.paid_through === token.wrote && sameRule(card, token.rule)) {
           changes.cards = [{ ...withoutSyncError(card), paid_through: token.before, updated_at: nextUpdatedAt(card.updated_at, at), dirty: 1 }];
         }
         const rec = revertedTx(token, at);
