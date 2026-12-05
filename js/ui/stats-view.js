@@ -52,9 +52,9 @@ export function mountStats(root, store, { viewMonth }) {
     onNext: () => { const { month, max } = viewMonth.resolve(store.transactions()); if (month < max) goMonth(1); },
   });
 
-  // ---------- 摘要：晨雾玻璃卡，一行三格（金额上万或窄屏改三行） ----------
+  // ---------- 摘要：柠檬卡（跟首页结余卡同一套柠檬卡规则），一行三格（金额上万或窄屏改三行） ----------
   // 看得到的金额拆成「符号＋小 RM＋数字」（aria-hidden），读屏读 .sr-only 的完整金额
-  // is-income 目前没有样式（v3.4.1 深绿卡上收入改白），留着当语意标记
+  // is-income 目前没有样式（柠檬卡上收入跟支出、结余同色，都是卡片墨色字 --card-ink），留着当语意标记
   const incomeEl = h('span', { class: 'stats-sum-v is-income', 'aria-hidden': 'true' });
   const expenseEl = h('span', { class: 'stats-sum-v', 'aria-hidden': 'true' });
   const balanceEl = h('span', { class: 'stats-sum-v', 'aria-hidden': 'true' });

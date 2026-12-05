@@ -140,7 +140,7 @@ export function entranceKeyframes() {
   return [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }];
 }
 
-// 欢迎页示例卡：App 自己的晨雾结余卡＋两张账单卡（假资料，整块对读屏隐藏）。
+// 欢迎页示例卡：App 自己的柠檬结余卡（.wl-card 跟首页结余卡共用柠檬卡规则）＋两张账单卡（假资料，整块对读屏隐藏）。
 // 外层 .wl-layer 给进场动画用，内层 .wl-card / .wl-tx 负责倾斜，两者不抢 transform。
 const SAMPLE = Object.freeze({
   label: '本月结余', cur: 'RM', int: '2,486', dec: '.50',

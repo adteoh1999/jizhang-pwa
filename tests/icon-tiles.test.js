@@ -161,7 +161,7 @@ test('I-2：已删除的分类被选中（编辑旧记录）仍显示选中样�
   assert.match(b, /color:\s*var\(--sel-ink\)/);
 });
 
-test('M-1：按压回馈只给没选中的格（选中的白字形不会被浅色底吃掉）', () => {
+test('M-1：按压回馈只给没选中的格（选中格的字形 --sel-ink：浅色柠檬、深色墨色，不会被按下的 --press-bg 底吃掉）', () => {
   assert.ok(!css.includes('\n.cat-tile:active .cat-tile-icon {'), '旧的按压规则会盖掉选中的 --sel-bg 底（浅色墨色、深色柠檬）');
   assert.match(blockAfter(css, '\n.cat-tile:not([aria-pressed="true"]):active .cat-tile-icon {'), /background:\s*var\(--press-bg\)/);
   assert.match(blockAfter(css, '\n.cat-tile[aria-pressed="true"]:active .cat-tile-icon {'), /opacity:\s*0\.7/);

@@ -600,7 +600,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   // 飘字：记账后卡片上飘出「+RM x / −RM x」再淡出（aria-hidden，读屏不重复读）
   function floatUp(tx) {
     for (const old of summary.querySelectorAll('.home-float')) old.remove(); // 连记两笔：不叠在一起
-    // is-income 目前没有样式（v3.4.1 卡上收入改白，只靠 +／− 区分），留着当语意标记
+    // is-income 目前没有样式（柠檬卡上的飘字一律是卡片墨色字 --card-ink，只靠 +／− 区分），留着当语意标记
     const el = h('span', { class: `home-float${tx.kind === 'income' ? ' is-income' : ''}`, 'aria-hidden': 'true' }, floatText(tx));
     summary.append(el);
     const kf = reducedMotion()
