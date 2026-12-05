@@ -2495,9 +2495,9 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .tabbar, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
   .nav-page-bar { box-shadow: inset 0 -1px 0 var(--ink-2); }
   /* 已经有实线 border 的米白卡（记一笔的卡片与金额卡在上面那块、登录输入框与验证码六格在登录页那块）：亮边与投影拿掉。
-     聚焦、错误的规则优先度较高（.login-input:focus 等），照旧；金额错误只留红框 */
+     聚焦、错误的规则优先度较高（.login-input:focus 等），照旧；金额错误只留红框，外圈墨色 border 也换成红，整个框看起来是红的（Task 20-4 ⑨） */
   .entry-card, .entry-amount-row, .login-input, .login-cell { box-shadow: none; }
-  .entry-amount.has-error .entry-amount-row { box-shadow: inset 0 0 0 1px var(--red); }
+  .entry-amount.has-error .entry-amount-row { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
   /* 统计小圆环中间的分类圆底：加一圈实线（同账单列的分类圆标；已删除／未分类的灰圆照旧不加） */
   .rg-stats:not(.is-muted) .rg-mid { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 圆环、走势线改单色（设计 §4.3）：渐变起点换成头端那个 token（首页 #282828、超支 #C42B41、统计浅 #282828／深 #E7FE54），底圈 .2。

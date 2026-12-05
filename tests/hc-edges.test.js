@@ -80,7 +80,7 @@ test('R2-2 亮边拿掉：每个用 --row-shadow（上缘亮边＋细框＋投�
 
 test('R2-2 已有实线 border 的米白卡（记一笔的卡片、金额卡，登录输入框、验证码六格）：增加对比度时 box-shadow: none；金额错误只留红框', () => {
   for (const sel of ['.entry-card', '.entry-amount-row', '.login-input', '.login-cell']) assert.equal(hcOne(sel, 'box-shadow'), 'none', sel);
-  assert.equal(hcOne('.entry-amount.has-error .entry-amount-row', 'box-shadow'), 'inset 0 0 0 1px var(--red)');
+  assert.deepEqual(['box-shadow', 'border-color'].map((p) => hcOne('.entry-amount.has-error .entry-amount-row', p)), ['inset 0 0 0 1px var(--red)', 'var(--red)']);   // Task 20-4 ⑨：外圈 border 也红
   // 登录框聚焦、错误的规则（.login-input:focus 等，优先度 0,2,0）要照旧压得过：增加对比度那条只能是单一 class（0,1,0）
   for (const r of hcRules().filter((x) => x.sels.some((s) => /^\.login-(input|cell)$/.test(s)) && 'box-shadow' in x.d)) {
     for (const s of r.sels) assert.match(s, /^\.[\w-]+$/, `${s} 要是单一 class`);
