@@ -58,7 +58,7 @@ test('上传与拉取顺序：分类 → 账目 → 关键词', async () => {
   assert.equal(await sync.syncNow(), 'ok');
   assert.deepEqual(server.log, [
     'POST categories', 'POST transactions', 'POST category_keywords',
-    'GET categories', 'GET transactions', 'GET category_keywords',
+    'GET categories', 'GET transactions', 'GET category_keywords', 'GET cards',
   ]);
   assert.equal(store.syncCounts().pending, 0);
 });

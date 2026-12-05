@@ -1,10 +1,11 @@
-// 第 4 件 Task 8：卡片的同步——旧卡片键的游标自愈、设置页「无法同步」明细、护栏。
+// 第 4 件 Task 8：卡片的同步——旧卡片键的游标自愈、设置页「无法同步」明细、护栏、同步引擎的第四张表（cards）。
 // 测试绝不连网：store 用真的＋记忆体资料库；用到同步引擎的 fetch 一律是假的。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createStore } from '../js/store.js';
-import { ensureClaimed } from '../js/sync.js';
+import { createSync, ensureClaimed, backoffDelay } from '../js/sync.js';
+import { UPLOAD_COLUMNS } from '../js/rest.js';
 import { syncErrorMessage } from '../js/ui/settings.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 
@@ -188,4 +189,146 @@ test('护栏：只有卡片、没有账目的设备登录 → ensureClaimed 直�
   assert.equal((await db.getMeta(key(U(1)))).dirty, 1);
   assert.equal(store.cardById(U(1)).dirty, 1);
   assert.deepEqual((await store.pendingRows('cards')).map((r) => r.id), [U(1)]);
+});
+
+// ---------- 同步引擎：第四张表 cards ----------
+const SESSION = { access_token: 'tok-1', refresh_token: 'r', expires_at: 0, user_id: ME, email: 'me@x.com' };
+const T0 = Date.parse('2026-12-05T10:00:00.000Z');
+const jsonRes = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+
+// 假服务器（不连网）：记下每个请求的方法、表、网址、送出的列。get(table, url)／post(table, rows) 回 Response 就用它，
+// 回 null 用默认：GET 回空页；POST 回送出的 id、updated_at（关键词表的 id 是 keyword）
+function fakeServer({ post, get } = {}) {
+  const reqs = [];
+  const f = async (url, init = {}) => {
+    const u = new URL(url);
+    const table = u.pathname.split('/').pop();
+    const method = init.method || 'GET';
+    const rows = method === 'GET' ? null : JSON.parse(init.body);
+    reqs.push({ method, table, url: u, rows });
+    if (method === 'GET') return (get && get(table, u)) || jsonRes(200, []);
+    return (post && post(table, rows)) || jsonRes(201, rows.map((r) => ({ id: r.id ?? r.keyword, updated_at: r.updated_at })));
+  };
+  f.reqs = reqs;
+  f.log = () => reqs.map((r) => `${r.method} ${r.table}`);
+  return f;
+}
+// 同一张表连续几页只记一次
+const squash = (log) => log.filter((x, i) => x !== log[i - 1]);
+const firstGet = (server, table) => {
+  const r = server.reqs.find((x) => x.method === 'GET' && x.table === table);
+  assert.ok(r, `没有 GET ${table}`);
+  return r.url;
+};
+
+// 已认领的账本（owner＝ME）、完整对账刚做过（不到期）；meta 可以再加游标
+async function syncSetup(server, meta = {}) {
+  const db = await seed({ ledgerId: L1, owner_user_id: ME, syncErrorVersion: 'v', fullSyncAt: T0, ...meta });
+  const store = await openStore(db);
+  const timers = [];
+  const sync = createSync({
+    store, fetchFn: server, userId: ME, appVersion: 'v',
+    getSession: async () => ({ session: SESSION }),
+    now: () => T0, setTimer: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimer: () => {}, isOnline: () => true,
+    win: new EventTarget(), doc: Object.assign(new EventTarget(), { visibilityState: 'visible' }), locks: null,
+  });
+  return { db, store, sync, timers };
+}
+
+test('同步一轮：上传与拉取顺序 categories → transactions → category_keywords → cards（假 fetch 记网址）', async () => {
+  const server = fakeServer();
+  const { db, store, sync } = await syncSetup(server);
+  const card = await store.saveCard(credit); // 卡片最先存：顺序不跟着存的先后
+  await store.saveKeyword({ keyword: 'grab', categoryId: 'transport' });
+  await store.saveTransaction(tx);
+  await store.saveCategory({ kind: 'expense', name: '宠物', icon: 'other' });
+  assert.equal(await sync.syncNow(), 'ok');
+  assert.deepEqual(server.log(), [
+    'POST categories', 'POST transactions', 'POST category_keywords', 'POST cards',
+    'GET categories', 'GET transactions', 'GET category_keywords', 'GET cards',
+  ]);
+  // 卡片上传：主键 id、只送上传栏位（没有 dirty、ledgerId）
+  const post = server.reqs.find((r) => r.method === 'POST' && r.table === 'cards');
+  assert.equal(post.url.pathname, '/rest/v1/cards');
+  assert.equal(post.url.searchParams.get('on_conflict'), 'user_id,id');
+  assert.deepEqual(post.rows.map((r) => r.id), [card.id]);
+  assert.deepEqual(Object.keys(post.rows[0]).sort(), [...UPLOAD_COLUMNS.cards].sort());
+  // 卡片拉取：照 server_updated_at、id 排序；没游标 → 完整拉取
+  const get = firstGet(server, 'cards');
+  assert.equal(get.searchParams.get('order'), 'server_updated_at.asc,id.asc');
+  assert.equal(get.searchParams.get('or'), null);
+  assert.equal(get.searchParams.get('server_updated_at'), null);
+  assert.equal(store.syncCounts().pending, 0);
+  assert.equal((await db.getMeta(key(card.id))).dirty, 0);
+});
+
+test('卡片上传 500：照样拉取四张表，这轮回 fail（退避）', async () => {
+  const botTx = {
+    id: U(88), kind: 'expense', amount_minor: 700, category_id: 'food', occurred_on: '2026-12-05', note: 'bot 记的',
+    created_at: '2026-12-05T08:00:00.000Z', updated_at: '2026-12-05T08:00:00.000Z', deleted: false, server_updated_at: '2026-12-05T08:00:00.000001+00:00',
+  };
+  const other = remoteCard(U(7), { name: '别台的卡' });
+  const served = new Set();
+  const once = (table, body) => (served.has(table) ? null : (served.add(table), jsonRes(200, body)));
+  const server = fakeServer({
+    post: (table) => (table === 'cards' ? jsonRes(500, { code: 'XX000' }) : null),
+    get: (table) => (table === 'transactions' ? once(table, [botTx]) : table === 'cards' ? once(table, [other]) : null),
+  });
+  const { store, sync, timers } = await syncSetup(server);
+  const mine = await store.saveCard(credit);
+  await store.saveTransaction(tx);
+  assert.equal(await sync.syncNow(), 'fail');
+  assert.deepEqual(squash(server.log()), [
+    'POST transactions', 'POST cards',
+    'GET categories', 'GET transactions', 'GET category_keywords', 'GET cards',
+  ]);
+  assert.deepEqual(store.transactions().map((t) => t.id).sort(), [botTx.id, server.reqs.find((r) => r.table === 'transactions' && r.method === 'POST').rows[0].id].sort(), 'bot 记的账有拉回');
+  assert.equal(store.cardById(U(7)).name, '别台的卡', '别台的卡有拉回');
+  assert.equal(store.syncCounts().txPending, 0, '账目已上传');
+  assert.deepEqual((await store.pendingRows('cards')).map((r) => r.id), [mine.id], '自己的卡还在等，没标「无法同步」');
+  assert.deepEqual(store.syncErrorRows().cards, []);
+  // 这轮算失败：状态 error、连续失败 1 次、照退避排下一次重试
+  assert.equal(sync.status().state, 'error');
+  assert.equal(sync.diagnostics().failures, 1);
+  assert.equal(sync.status().retryInMs, backoffDelay(1));
+  assert.ok(timers.includes(backoffDelay(1)), String(timers));
+
+  // 对照：只有关键词、卡片照样拉——账目上传 500 → 这轮马上停：不拉取，后面的卡片也不上传
+  const s2 = fakeServer({ post: (table) => (table === 'transactions' ? jsonRes(500, { code: 'XX000' }) : null) });
+  const r2 = await syncSetup(s2);
+  await r2.store.saveCard(credit);
+  await r2.store.saveTransaction(tx);
+  assert.equal(await r2.sync.syncNow(), 'fail');
+  assert.deepEqual(s2.log(), ['POST transactions']);
+});
+
+test('卡片的游标带 ledgerId；ledgerId 对不上 → 完整拉取（网址没有 or= 也没有 server_updated_at=gt）', async () => {
+  const TS = '2026-12-05T08:00:00.000001+00:00';
+  // 游标到达超过 5 分钟：有效的游标会用 keyset（or=）接着拉
+  const cur = (extra = {}) => ({ ts: TS, id: U(9), at: T0 - 10 * 60_000, ...extra });
+  const incremental = (u) => u.searchParams.get('or') !== null || u.searchParams.get('server_updated_at') !== null;
+  for (const [label, cc] of [['别的账本的游标', cur({ ledgerId: OLD })], ['没有 ledgerId 键的游标', cur()]]) {
+    const remote = remoteCard(U(7), { server_updated_at: '2026-12-05T09:00:00.000002+00:00' });
+    let served = false;
+    const server = fakeServer({ get: (table) => (table === 'cards' && !served ? (served = true, jsonRes(200, [remote])) : null) });
+    const { db, store, sync } = await syncSetup(server, { 'cursor:cards': cc, 'cursor:transactions': cur() });
+    assert.equal(await sync.syncNow(), 'ok', label);
+    const c1 = firstGet(server, 'cards');
+    assert.equal(c1.searchParams.get('or'), null, label);
+    assert.equal(c1.searchParams.get('server_updated_at'), null, label);
+    assert.ok(incremental(firstGet(server, 'transactions')), `${label}：对照——账目照游标增量`);
+    // 拉完：卡片游标换成这一页最后一列，带目前账本
+    assert.deepEqual(await db.getMeta('cursor:cards'), { ts: remote.server_updated_at, id: U(7), at: T0, ledgerId: L1 }, label);
+    assert.ok(store.cardById(U(7)), label);
+    // 下一轮：游标是目前账本的 → 卡片照游标增量拉
+    server.reqs.length = 0;
+    assert.equal(await sync.syncNow(), 'ok', label);
+    assert.ok(incremental(firstGet(server, 'cards')), `${label}：下一轮增量`);
+  }
+  // 对照：一开始就是目前账本的游标 → 第一轮就接着游标拉（or= 带游标的 id）
+  const server = fakeServer();
+  const { sync } = await syncSetup(server, { 'cursor:cards': cur({ ledgerId: L1 }) });
+  assert.equal(await sync.syncNow(), 'ok');
+  const or = firstGet(server, 'cards').searchParams.get('or');
+  assert.ok(or !== null && or.includes(U(9)), String(or));
 });

@@ -77,9 +77,9 @@ export const FOREGROUND_FORCE_MS = 30_000; // 回前景时不管退避、马上�
 export const LOCK_RETRY_MS = 10_000; // 别的分页在同步：稍后再看一次（不算失败）
 const ALL_BAD_MIN = 10;   // 逐笔时至少这么多笔、全是资料错、没有一笔成功 → 当系统错误（前后端不一致），一笔都不标
 const ALL_BAD_STOP = 20;  // 连续这么多笔全错、没有成功 → 提早停
-// 先分类、再账目、最后关键词（上传与拉取都是）。关键词放最后（用户 2026-11-27 决定），不连累账目：
-// 关键词上传失败 → 照样拉取（审核 I-1），这轮回 fail；关键词拉取失败 → 分类、账目这轮已经拉完。
-const TABLES = ['categories', 'transactions', 'category_keywords'];
+// 先分类、再账目、再关键词、最后卡片（上传与拉取都是）。关键词放在账目后面（用户 2026-11-27 决定），不连累账目；
+// 卡片（第 4 件）比照关键词：关键词或卡片上传失败 → 照样拉取（审核 I-1），这轮回 fail；它们拉取失败 → 分类、账目这轮已经拉完。
+const TABLES = ['categories', 'transactions', 'category_keywords', 'cards'];
 const cursorKey = (table) => `cursor:${table}`;
 const SYNC_LOCK = 'jizhang-sync';
 
@@ -248,12 +248,12 @@ export function createSync({
       }
       return null;
     };
-    // 关键词上传失败（'fail'）不能挡住拉取（审核 I-1）：照样拉分类、账目（bot 记的账才收得到），这轮最后仍回 fail、保留退避
-    let kwUploadFailed = false;
+    // 关键词或卡片上传失败（'fail'）不能挡住拉取（审核 I-1）：照样拉分类、账目（bot 记的账才收得到），这轮最后仍回 fail、保留退避
+    let sideUploadFailed = false;
     for (const table of TABLES) {
       const u = await uploadTable(table);
       if (u === null) continue;
-      if (u === 'fail' && table === 'category_keywords') { kwUploadFailed = true; continue; }
+      if (u === 'fail' && (table === 'category_keywords' || table === 'cards')) { sideUploadFailed = true; continue; }
       return u;
     }
 
@@ -269,7 +269,7 @@ export function createSync({
         try { onPulled(); } catch (e) { console.error(e); }
       }
     }
-    return res === 'ok' && kwUploadFailed ? 'fail' : res;
+    return res === 'ok' && sideUploadFailed ? 'fail' : res;
 
     async function pull(acc) {
       const fullAt = await store.getMeta('fullSyncAt');
@@ -277,7 +277,8 @@ export function createSync({
       const fullDue = !(typeof fullAt === 'number' && fullAt <= now() && now() - fullAt < FULL_SYNC_EVERY_MS);
       let missing = 0;
       for (const table of TABLES) {
-        let stored = await store.getMeta(cursorKey(table));
+        // 游标经 store.cursorOf 读：卡片的游标不是目前账本的 → null（完整拉取）；其他表照原值
+        let stored = await store.cursorOf(table);
         const curTs = stored && typeof stored.ts === 'string' && typeof stored.id === 'string' ? normalizeTs(stored.ts) : null;
         const full = fullDue || curTs === null;
         let after = null;
