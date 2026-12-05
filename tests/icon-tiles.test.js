@@ -168,7 +168,10 @@ test('M-1：按压回馈只给没选中的格（选中的白字形不会被浅�
 });
 
 // M-2／M-3：高对比的加框规则必须排在被覆盖的基础规则之后（同优先级靠文件顺序）
-test('M-2／M-3：增加对比度时，图示框、白面板、深绿卡都加实线边，且规则排在基础规则之后', () => {
+// 改版 C Task 20-4 ④（测试清单 ⑨，用户 2026-12-05「照测试清单原本定的做」）：深绿卡那行改柠檬卡；选择器清单跟新元件——
+// 20-2 加了实线边、这条原本没列的元件（柠檬卡家族另两张、账单卡、导航岛、对话框、底部选单、子页导航条下缘、空月份圆图示、
+// 青色分类卡、统计小圆环中间的圆底、TNG 开关圆钮）逐字锁 20-2 的写法：规则刚好一条、值一字不差、排在基础规则之后。
+test('M-2／M-3：增加对比度时，图示框、白面板、柠檬卡都加实线边，且规则排在基础规则之后', () => {
   const marker = '@media (prefers-contrast: more) {';
   const blocks = [];
   for (let i = css.indexOf(marker); i >= 0; i = css.indexOf(marker, i + 1)) blocks.push({ at: i, body: blockAfter(css, marker, i) });
@@ -180,5 +183,28 @@ test('M-2／M-3：增加对比度时，图示框、白面板、深绿卡都加�
     assert.ok(b, `${sel} 高对比加框`);
     assert.ok(b.at > css.indexOf(base), `${sel} 的高对比规则要在基础规则之后`);
   }
-  assert.ok(find(/\.home-card/, /0 0 0 1px var\(--card-ink-2\)/), '深绿卡高对比加一圈');
+  assert.ok(find(/\.home-card/, /0 0 0 1px var\(--card-ink-2\)/), '柠檬卡高对比加一圈');
+  const NEW = [
+    ['.stats-summary', '0 0 0 1px var(--card-ink-2)', '\n.stats-summary {'],
+    ['.wl-card', '0 0 0 1px var(--card-ink-2)', '\n.wl-card {'],
+    ['.home-row', '0 0 0 1px var(--ink-2)', '\n.home-row {'],
+    ['.tabbar', '0 0 0 1px var(--ink-2)', '\n.tabbar {'],
+    ['.alert', '0 0 0 1px var(--ink-2)', '\n.alert {'],
+    ['.sheet-group', '0 0 0 1px var(--ink-2)', '\n.sheet-group {'],
+    ['.sheet-cancel', '0 0 0 1px var(--ink-2)', '\n.sheet-cancel {'],
+    ['.nav-page-bar', 'inset 0 -1px 0 var(--ink-2)', '\n.nav-page-bar {'],
+    ['.home-empty-icon', '0 0 0 1px var(--ink-2)', '\n.home-empty-icon {'],
+    ['.stats-drawer', '0 0 0 1px var(--ink-2)', '\n.stats-drawer {'],
+    ['.rg-stats:not(.is-muted) .rg-mid', '0 0 0 1px var(--ink-2)', '\n.rg-stats .rg-mid {'],
+    ['.tng-switch::after', '0 0 0 1px var(--ink-2)', '\n.tng-switch::after {'],
+  ];
+  for (const [sel, value, base] of NEW) {
+    const hits = blocks.flatMap((b) => [...b.body.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => m[1].split(',').map((s) => s.trim()).includes(sel) && /(?:^|;)\s*box-shadow\s*:/.test(m[2]))
+      .map((m) => ({ at: b.at, value: m[2].match(/(?:^|;)\s*box-shadow\s*:\s*([^;]+);/)[1].trim() })));
+    assert.equal(hits.length, 1, `${sel} 的高对比 box-shadow 规则要刚好一条（现在 ${hits.length} 条）`);
+    assert.equal(hits[0].value, value, `${sel} 高对比实线边`);
+    assert.ok(css.lastIndexOf(base) >= 0, `找不到基础规则 ${base.trim()}`);
+    assert.ok(hits[0].at > css.lastIndexOf(base), `${sel} 的高对比规则要在基础规则之后`);
+  }
 });
