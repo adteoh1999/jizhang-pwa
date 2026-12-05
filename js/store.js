@@ -2,15 +2,15 @@
 import { uuid as defaultUuid } from './uuid.js';
 import {
   defaultCategories, buildTransaction, buildCategory, markDeleted, markRestored, ValidationError, DEFAULT_EPOCH,
-  normalizeKeyword, checkKeyword, buildKeyword,
+  nextUpdatedAt, normalizeKeyword, checkKeyword, buildKeyword,
 } from './model.js';
 import { compareTx } from './stats.js';
 import { toCSV, parseCSV, planImport } from './csv.js';
 import { normalizeTs, isUuid } from './timefmt.js';
 import { shouldTakeRemote } from './merge.js';
 import { UPLOAD_COLUMNS } from './rest.js';
-import { buildCard } from './cards.js';
-import { todayMY } from './card-periods.js';
+import { buildCard, paymentTxId } from './cards.js';
+import { todayMY, cardState, prevPeriod, firstPeriod } from './card-periods.js';
 
 // 3e 加关键词（本地 id＝keyword）；第 4 件加卡片（不是资料库的表：存在 meta 的 card:<id>，commit 负责转换）
 const TABLES = ['transactions', 'categories', 'category_keywords', 'cards'];
@@ -41,6 +41,25 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
 
   const ctx = () => ({ now: now(), uuid });
   const copy = (r) => Object.freeze({ ...r });
+
+  // 「我还了」「改回还没还」的撤销凭证：只在记忆体（画面原样交回 revertCardChange），只认这个 store 发出的那个物件
+  const cardTokens = new WeakSet();
+  function issueCardToken(fields) {
+    const token = Object.freeze(fields);
+    cardTokens.add(token);
+    return token;
+  }
+  // 撤销时账目要写的那一列（一律是新的修改）；不用写 → null（那笔已经不在、或已经是动作前的样子）
+  function revertedTx(token, at) {
+    const t = token.txId === null ? undefined : txs.get(token.txId);
+    if (!t) return null;
+    const b = token.txBefore;
+    if (token.op === 'unpay') return t.deleted ? markRestored(t, at) : null; // 「改回还没还」删掉的 → 复活
+    if (b === null || b.deleted) return t.deleted ? null : markDeleted(t, at); // 「我还了」之前没有这笔 → 标删除
+    return buildTransaction({ // 之前有内容（别台记过、被这次覆盖）→ 写回原内容
+      kind: b.kind, amountMinor: b.amount_minor, categoryId: b.category_id, occurredOn: b.occurred_on, note: b.note,
+    }, t, { now: at, uuid });
+  }
 
   function enqueue(job) {
     const run = queue.then(job);
@@ -327,6 +346,99 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         if (!c) throw new Error('找不到这张卡');
         if (c.deleted) return;
         await commit({ cards: [markDeleted(c, now())] }, { local: true });
+      });
+    },
+    /**
+     * 「我还了」（设计 §6.3）。period 只准等于这张卡今天（马来西亚）的 payTarget，不然 ValidationError('period')、什么都不写
+     * （「这期还了」或没设到期日 → payTarget 是 null → 一律报错；r3）。卡片：paid_through＝period、新的 updated_at、dirty 1、
+     * 拿掉 sync_error。tx（顺便记一笔）：{ amountMinor, categoryId, occurredOn?, note, kind = 'expense' }；日期没给＝马来西亚今天；
+     * 账目 id 固定＝paymentTxId(卡, 期)，本机已有（含已删除）就当旧记录（覆盖、复活）。分类不存在、已删除或收支不对：
+     * strictCategory（面板）→ ValidationError('category')；一键 → 'other'（收入 'other_income'）。卡片与账目同一次写入。
+     * 回 { token（给 revertCardChange）, tx：写入那笔的复制品，只标已还 → null }。
+     */
+    payCard(id, { period, tx: input, strictCategory = false } = {}) {
+      return enqueue(async () => {
+        const card = cardMap.get(id);
+        if (!card || card.deleted) throw new Error('找不到这张卡');
+        const at = now();
+        const today = todayMY(at);
+        const target = cardState(card, today).payTarget;
+        if (target === null || period !== target) throw new ValidationError('period');
+        let rec = null;
+        let txBefore = null;
+        if (input) {
+          const kind = input.kind === undefined ? 'expense' : input.kind;
+          const cat = cats.get(input.categoryId);
+          let categoryId = input.categoryId;
+          if (!cat || cat.deleted || cat.kind !== kind) {
+            if (strictCategory) throw new ValidationError('category');
+            categoryId = kind === 'income' ? 'other_income' : 'other';
+          }
+          const txId = paymentTxId(id, period);
+          txBefore = txs.get(txId) || null;
+          rec = buildTransaction({
+            id: txId, kind, amountMinor: input.amountMinor, categoryId, occurredOn: input.occurredOn ?? today, note: input.note,
+          }, txBefore, { now: at, uuid });
+        }
+        const cardRec = { ...withoutSyncError(card), paid_through: period, updated_at: nextUpdatedAt(card.updated_at, at), dirty: 1 };
+        await commit({ cards: [cardRec], ...(rec ? { transactions: [rec] } : {}) }, { local: true });
+        return {
+          token: issueCardToken({
+            op: 'pay', cardId: id, wrote: period, before: card.paid_through,
+            txId: rec ? rec.id : null, txBefore: txBefore ? copy(txBefore) : null,
+          }),
+          tx: rec ? copy(rec) : null,
+        };
+      });
+    },
+    /**
+     * 「改回还没还」（设计 §8 的 A）：paid_through 退回上一期（早于第一期 → ''）；那一期「我还了」记的账目（固定 id）
+     * 还在、没删 → 同一次写入标删除（首页改过金额也照删）。paid_through 已经是空 → ValidationError('period')。
+     * 回 { token, deletedTx：删掉那笔的复制品（提示条用当下的分类与金额），没删 → null }。
+     */
+    unpayCard(id) {
+      return enqueue(async () => {
+        const card = cardMap.get(id);
+        if (!card || card.deleted) throw new Error('找不到这张卡');
+        const paid = card.paid_through;
+        if (typeof paid !== 'string' || paid === '') throw new ValidationError('period');
+        const at = now();
+        const first = firstPeriod(card, card.start_on);
+        const prev = prevPeriod(card, paid);
+        const value = first === null || prev === null || prev < first ? '' : prev;
+        const txId = paymentTxId(id, paid);
+        const t = txs.get(txId);
+        const del = t && !t.deleted ? markDeleted(t, at) : null;
+        const cardRec = { ...withoutSyncError(card), paid_through: value, updated_at: nextUpdatedAt(card.updated_at, at), dirty: 1 };
+        await commit({ cards: [cardRec], ...(del ? { transactions: [del] } : {}) }, { local: true });
+        return {
+          token: issueCardToken({
+            op: 'unpay', cardId: id, wrote: value, before: paid,
+            txId: del ? txId : null, txBefore: del ? copy(t) : null,
+          }),
+          deletedTx: del ? copy(del) : null,
+        };
+      });
+    },
+    /**
+     * 撤销 payCard／unpayCard（提示条的「撤销」），卡片与账目同一次写入。所有还原都是一次新的修改（审核 M10）：
+     * 新的 updated_at、dirty 1、拿掉 sync_error，绝不把旧列原样写回（旧 updated_at 上传会被服务器略过）。
+     * 卡片：paid_through 还是这次写的值才改回动作前的值；之后又被改过、或已删除 → 不动（审核 S12）。
+     * 账目：「我还了」之前不存在或已删除 → 标删除；之前有内容（别台记过同一期、被这次覆盖）→ 写回原内容；
+     * 「改回还没还」删掉的 → 复活。token 不是这个 store 发的 → 丢错、什么都不写。
+     */
+    revertCardChange(token) {
+      return enqueue(async () => {
+        if (!cardTokens.has(token)) throw new Error('看不懂的撤销凭证');
+        const at = now();
+        const changes = {};
+        const card = cardMap.get(token.cardId);
+        if (card && !card.deleted && card.paid_through === token.wrote) {
+          changes.cards = [{ ...withoutSyncError(card), paid_through: token.before, updated_at: nextUpdatedAt(card.updated_at, at), dirty: 1 }];
+        }
+        const rec = revertedTx(token, at);
+        if (rec) changes.transactions = [rec];
+        if (changes.cards || changes.transactions) await commit(changes, { local: true });
       });
     },
 
