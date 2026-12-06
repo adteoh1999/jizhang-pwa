@@ -1929,9 +1929,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .cards-hero-main:focus-visible { outline: none; }
 .cards-hero-main:focus-visible::before { outline: 2px solid var(--card-ink); outline-offset: -4px; }   /* 焦点框画在整张卡上；全域 --ink 深色是浅色，压在柠檬上看不见 */
 .cards-hero-kicker { font: var(--font-footnote); color: var(--card-ink-2); }
-.cards-hero-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; }
-.cards-hero-name { min-width: 0; font: 600 1.1765rem/1.25 var(--font-family); letter-spacing: -0.01em; overflow-wrap: anywhere; }   /* 长名称换行，不裁掉 */
-.cards-hero-type { flex: none; font: var(--font-caption); color: var(--card-ink-2); }
+/* 名称＋类型一排：名称至少留 6 个字宽（最多整排）才跟类型同一排，放不下（长自订类型、320 宽、大字级）类型整个换到名称下一行；
+   类型自己也能缩、在字中间换行，不撑出卡外、不压到名称（Task 17 量测） */
+.cards-hero-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; }
+.cards-hero-name { flex: 1 1 0; min-width: min(100%, 6em); font: 600 1.1765rem/1.25 var(--font-family); letter-spacing: -0.01em; overflow-wrap: anywhere; }   /* 长名称换行，不裁掉 */
+.cards-hero-type { min-width: 0; font: var(--font-caption); color: var(--card-ink-2); overflow-wrap: anywhere; }
 .cards-hero-status { display: flex; align-items: center; gap: 7px; margin-top: 14px; font: 700 2.1176rem/1.1 var(--font-family); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--card-ink); }
 .cards-hero-status::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
 .cards-hero-status.is-over::before { background: var(--over-text); box-shadow: 0 0 0 3px var(--over-ring); }
@@ -1942,7 +1944,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .cards-hero-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .cards-hero-info { min-width: 0; }
 .cards-hero-num { font: 500 1rem/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
-.cards-hero-amt { font: 600 1rem/1.2 var(--font-family); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.cards-hero-amt { font: 600 1rem/1.2 var(--font-family); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }   /* RM 99,999,999.99 在 320 宽＋大字级放不下就在字中间换行（Task 17 量测） */
 .cards-hero-rule { margin-top: 4px; font: var(--font-footnote); color: var(--card-ink-2); }
 .cards-hero .cards-pay {
   position: relative;

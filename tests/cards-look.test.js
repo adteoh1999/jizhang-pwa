@@ -224,3 +224,40 @@ test('增加对比度：清单圆形图示（.card-row-ic）加一圈 --ink-2 �
     assert.ok(!('box-shadow' in decls(r.body)), `${r.sel} 不准另外写 box-shadow`);
   }
 });
+
+// ---------- Task 17 Step 4：无头 Chrome 量测矩阵量到的（先写测试、再修） ----------
+// 大卡内容宽：卡片左右离画面各 16、卡内距左右各 22（.cards-hero padding 20px 22px）；中文一个字约 1em 宽
+const heroInner = (vw) => vw - 2 * 16 - 2 * 22;
+const fontRem = (d) => Number(/^\d+ ([\d.]+)rem\//.exec(d.font)?.[1]);
+
+test('大卡名称＋类型那一排（.cards-hero-top）放不下就把类型整个换到名称下一行：flex-wrap: wrap；名称 flex: 1 1 0、最少留 min(100%, N em) 才跟类型同一排；类型可以缩、长字在字中间换行（不撑出卡外、不压到名称）——Task 17 量测：自订类型 12 字在 320 宽＋字级 28 把名称挤成一字一行、类型盖到名称第一个字，字级 40 起类型超出卡片', () => {
+  const top = rule('.cards-hero-top').d;
+  assert.equal(top['flex-wrap'], 'wrap', '放不下时类型换到下一行');
+  const name = rule('.cards-hero-name').d;
+  assert.match(name.flex || '', /^1 1 0(%|px)?$/, `名称吃掉同一排剩下的空间、基准 0（现在 ${name.flex}）`);
+  const m = /^min\(100%,\s*([\d.]+)em\)$/.exec(name['min-width'] || '');
+  assert.ok(m, `名称最少宽要是 min(100%, N em)（现在 ${name['min-width']}）`);
+  const n = Number(m[1]);
+  assert.equal(name['overflow-wrap'], 'anywhere', '长名称照样换行、不裁掉');
+  const type = rule('.cards-hero-type').d;
+  assert.ok(!('flex' in type) || /^0 1 auto$/.test(type.flex), `类型要能缩（现在 flex: ${type.flex}）`);
+  assert.equal(type['min-width'], '0', '类型能缩到比整串字窄');
+  assert.equal(type['overflow-wrap'], 'anywhere', '类型一个长英文字也能在字中间换行');
+  // 模型（同一排的条件：min(内容宽, N × 名称字级) ＋ 间距 ＋ 类型字数 × 类型字级 ≤ 内容宽）
+  const nameRem = fontRem(name);
+  assert.ok(nameRem > 1, `名称字级（${name.font}）`);
+  const gap = parseFloat(top.gap);
+  const CAPTION = 0.7059;   // --font-caption 12/16（类型用的字级）
+  assert.match(type.font, /var\(--font-caption\)/, '类型照用 --font-caption');
+  const sameRow = (vw, root, chars) => Math.min(heroInner(vw), n * nameRem * root) + gap + chars * CAPTION * root <= heroInner(vw);
+  assert.ok(sameRow(375, 17, 3), '预设字级、375 宽：「信用卡」照旧跟名称同一排');
+  assert.ok(sameRow(375, 17, 12), '预设字级、375 宽：12 字的自订类型也照旧同一排（不改预设字级的样子）');
+  assert.ok(sameRow(320, 17, 3), '预设字级、320 宽：「信用卡」照旧同一排');
+  assert.ok(!sameRow(320, 17, 12), '320 宽：12 字的自订类型换到下一行（不然名称只剩不到 5 个字宽）');
+  assert.ok(!sameRow(320, 53, 3), '320 宽＋字级 53：「信用卡」换到下一行，名称拿整排（CIMB 不再断成 CIM／B）');
+});
+
+test('大卡金额那行（.cards-hero-amt）放不下就在字中间换行（overflow-wrap: anywhere，同名称、大字一句）——Task 17 量测：RM 99,999,999.99 / 月在 320 宽＋字级 40 超出卡片', () => {
+  assert.equal(rule('.cards-hero-amt').d['overflow-wrap'], 'anywhere');
+  assert.equal(rule('.cards-hero-info').d['min-width'], '0', '底部一排的左边一块能缩，金额才会换行');
+});
