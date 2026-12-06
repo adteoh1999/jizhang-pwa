@@ -112,6 +112,45 @@ test('rowSubText：类型 · 有金额显示金额、没有才显示卡号；两
   assert.equal(V.rowSubText(mk({ type: '借记卡' }), true), '借记卡');
 });
 
+// 修正轮 1（差异 3、5）：卡号中间那段画面要变淡、清单卡号要等宽字 → 画面拆段，字一个都不变
+const NUM_CASES = [
+  mk({ first4: '5412', last4: '3456' }), mk({ first4: '5412' }), mk({ last4: '3456' }), mk({ type: '借记卡' }),
+  mk({ type: '车贷', amountMinor: 125000 }), mk({ first4: '5412', last4: '3456', amountMinor: 125000 }),
+  mk({ type: '保险', dueKind: 'yearly', dueMonth: 3, dueDay: 8, amountMinor: 240000 }),
+  none({ type: '学费', amountMinor: 50000 }), none({ type: '借记卡', first4: '4026', last4: '7788' }),
+  mk({ type: '子女教育储蓄分期付款计划', last4: '0001' }),
+];
+
+test('numberParts（修正轮 1）：卡号拆三段 [前 4 位, 中间 ****, 后 4 位]，接起来（空一格）＝numberText；只填一边另一边是 ****；隐藏 [圆点, ****, 圆点]；都没填 → null', () => {
+  assert.deepEqual(V.numberParts(mk({ first4: '5412', last4: '3456' }), false), ['5412', '****', '3456']);
+  assert.deepEqual(V.numberParts(mk({ first4: '5412' }), false), ['5412', '****', '****']);
+  assert.deepEqual(V.numberParts(mk({ last4: '3456' }), false), ['****', '****', '3456']);
+  assert.deepEqual(V.numberParts(mk({ first4: '5412', last4: '3456' }), true), [MASK, '****', MASK]);
+  assert.equal(V.numberParts(mk({}), false), null);
+  assert.equal(V.numberParts(mk({}), true), null);
+  for (const c of NUM_CASES) {
+    for (const hidden of [false, true]) {
+      const p = V.numberParts(c, hidden);
+      assert.equal(p === null ? '' : p.join(' '), V.numberText(c, hidden), `${c.type} ${c.first4}/${c.last4} hidden=${hidden}`);
+      if (p !== null) assert.equal(p[1], '****', '中间那段一律 ****');
+    }
+  }
+});
+
+test('rowSubParts（修正轮 1）：清单第二行拆成 { text, num }——有金额（或什么都没有）num＝null、text 就是整句；只有卡号 text＝「类型 · 」、num＝numberParts；接起来（text＋num 空一格）＝rowSubText，一个字都不差', () => {
+  assert.deepEqual(V.rowSubParts(mk({ first4: '5412', last4: '3456' }), false), { text: '信用卡 · ', num: ['5412', '****', '3456'] });
+  assert.deepEqual(V.rowSubParts(mk({ first4: '5412', last4: '3456' }), true), { text: '信用卡 · ', num: [MASK, '****', MASK] });
+  assert.deepEqual(V.rowSubParts(mk({ type: '车贷', amountMinor: 125000 }), false), { text: '车贷 · RM 1,250.00 / 月', num: null });
+  assert.deepEqual(V.rowSubParts(mk({ type: '借记卡' }), true), { text: '借记卡', num: null });
+  for (const c of NUM_CASES) {
+    for (const hidden of [false, true]) {
+      const p = V.rowSubParts(c, hidden);
+      assert.equal(p.text + (p.num === null ? '' : p.num.join(' ')), V.rowSubText(c, hidden), `${c.type} hidden=${hidden}`);
+      assert.deepEqual(p.num, V.amountText(c, hidden) === '' ? V.numberParts(c, hidden) : null, '有金额就不显示卡号');
+    }
+  }
+});
+
 test('dayText：「12 月 15 号」，月日不补 0、不写年', () => {
   assert.equal(V.dayText('2026-12-15'), '12 月 15 号');
   assert.equal(V.dayText('2027-01-05'), '1 月 5 号');

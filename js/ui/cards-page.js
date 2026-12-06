@@ -13,7 +13,7 @@ import { onHiddenChange, setHiddenAll } from './hidden-sync.js';
 import { attachSpotlight } from './spotlight.js';
 import { reducedMotion } from './motion.js';
 import { depth } from './nav.js';
-import { heroText, statusText, dueRuleText, numberText, amountText, payLabel, srHiddenText, rowSubText, rowIcon } from './cards-view.js';
+import { heroText, statusText, dueRuleText, numberText, numberParts, amountText, payLabel, srHiddenText, rowSubText, rowIcon } from './cards-view.js';
 import { mountCardsList } from './cards-list.js';
 import { cardState, heroPick, todayMY } from '../card-periods.js';
 
@@ -184,7 +184,7 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
         open: card, payCard: pay ? card : null,
         view: {
           mode: pick.mode, id: card.id, kicker: t.kicker, name: card.name, type: card.type,
-          status: st.status, statusText: statusText(st), num: numberText(card, hidden), amt: amountText(card, hidden),
+          status: st.status, statusText: statusText(st), num: numberText(card, hidden), numParts: numberParts(card, hidden), amt: amountText(card, hidden),
           rule: dueRuleText(card), hidden, pay, payLabel: pay ? payLabel(card) : '',
         },
       };
@@ -208,6 +208,14 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
       h('span', { 'aria-hidden': 'true' }, text),
       h('span', { class: 'sr-only' }, masked ? srHiddenText : text));
   }
+  // 卡号那一行：同 maskedLine，只是中间「****」另外包 .card-num-mid（照样品 tp_cp.css:47 变淡，修正轮 1）；
+  // parts＝numberParts 的三段，接起来跟 text 一字不差
+  function numberLine(text, masked, parts) {
+    if (text === '' || parts === null) return null;
+    return h('p', { class: 'cards-hero-num' },
+      h('span', { 'aria-hidden': 'true' }, `${parts[0]} `, h('span', { class: 'card-num-mid' }, parts[1]), ` ${parts[2]}`),
+      h('span', { class: 'sr-only' }, masked ? srHiddenText : text));
+  }
   // 开编辑的按钮：点按层（CSS ::before）盖满整张大卡，「我还了」在它旁边、叠在上面（按钮不放进按钮里，审核 M5）
   const mainButton = (...kids) => h('button', {
     type: 'button', class: 'cards-hero-main',
@@ -224,7 +232,7 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
           h('span', { class: 'cards-hero-type' }, view.type)),
         h('span', { class: `cards-hero-status is-${view.status}` }, view.statusText));
       const info = h('div', { class: 'cards-hero-info' },
-        maskedLine('cards-hero-num', view.num, view.hidden),
+        numberLine(view.num, view.hidden, view.numParts),
         maskedLine('cards-hero-amt', view.amt, view.hidden),
         h('p', { class: 'cards-hero-rule' }, view.rule));
       const pay = view.pay

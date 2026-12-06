@@ -2016,6 +2016,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .card-row-text { flex: 1 1 calc(78rem / 17); min-width: 0; display: flex; flex-direction: column; }
 .card-row-name { font: var(--font-body); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-row-sub { font: var(--font-footnote); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 副行的卡号：等宽字（跟大卡卡号同一组字体），照样品 tp_cp.css:133＋:46（修正轮 1） */
+.card-row-num { font: 500 0.7647rem/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+/* 卡号中间「****」（大卡、清单共用）：变淡、字距宽一点，照样品 tp_cp.css:47（修正轮 1）；只是遮罩、不带资料 */
+.card-num-mid { letter-spacing: 0.12em; opacity: 0.72; }
 .card-row-side { flex: none; margin-left: auto; align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; }
 .card-row-side.has-pay { justify-content: flex-end; }   /* 状态＋占位贴底：占位的右下角＝main 的右下内距，按钮才叠得准 */
 .card-row-status { display: inline-flex; align-items: center; gap: 7px; font: 600 0.8824rem/1.2 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }

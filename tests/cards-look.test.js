@@ -316,3 +316,28 @@ test('大卡金额那行（.cards-hero-amt）放不下就在字中间换行（ov
   assert.equal(rule('.cards-hero-amt').d['overflow-wrap'], 'anywhere');
   assert.equal(rule('.cards-hero-info').d['min-width'], '0', '底部一排的左边一块能缩，金额才会换行');
 });
+
+// ---------- Task 17 修正轮 1（主控 16:51）：卡号照样品 ----------
+// 样品 tp_cp.css:46 .cp-num（大卡卡号）、:47 .cp-num .cp-mid（中间 **** 变淡、字距宽一点）、:133 .d3 .cp-rtext .cp-sub .cp-num（清单副行卡号）
+test('卡号中间「****」（.card-num-mid，大卡与清单共用）照样品 tp_cp.css:47：字距 0.12em、不透明度 0.72；不另外写颜色（跟着所在那行的字色）', () => {
+  const mid = rule('.card-num-mid').d;
+  assert.equal(mid['letter-spacing'], '0.12em');
+  assert.equal(mid.opacity, '0.72');
+  for (const p of ['color', 'background', 'font', 'font-size', 'font-family']) assert.ok(!(p in mid), `.card-num-mid 不写 ${p}`);
+  const parts = allRules.filter((r) => r.parts.some((p) => /(^|\s)\.card-num-mid(?![\w-])/.test(p)));
+  assert.equal(parts.length, 1, '只有一条规则（不在别处另外盖掉）');
+});
+
+test('清单副行卡号（.card-row-num）照样品 tp_cp.css:133＋:46：等宽字（跟大卡卡号同一组字体）、500、0.7647rem、字距 0.06em、tabular-nums；大卡卡号照旧', () => {
+  const hero = rule('.cards-hero-num').d;
+  assert.equal(hero.font, '500 1rem/1.2 ui-monospace, "SF Mono", Menlo, monospace', '大卡卡号照旧');
+  assert.equal(hero['letter-spacing'], '0.08em');
+  const row = rule('.card-row-num').d;
+  assert.equal(row.font, '500 0.7647rem/1.2 ui-monospace, "SF Mono", Menlo, monospace');
+  assert.equal(row['letter-spacing'], '0.06em');
+  assert.equal(row['font-variant-numeric'], 'tabular-nums');
+  assert.ok(!('color' in row), '字色跟着副行（--ink-2）');
+  const sub = rule('.card-row-sub').d;
+  assert.equal(sub['white-space'], 'nowrap', '副行照旧一行、放不下用省略号');
+  assert.equal(sub['text-overflow'], 'ellipsis');
+});

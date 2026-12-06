@@ -506,6 +506,36 @@ test('眼睛隐藏（Task 10 审核）：副行画面带圆点、读屏念「类
   });
 });
 
+test('副行的卡号（修正轮 1 差异 5：照样品等宽字、中间变淡）：只有卡号的列，卡号那段包 .card-row-num、中间「****」再包 .card-num-mid；显示与隐藏都一样；有金额、只有类型的列不包；看得到的整句与读屏照旧', async (t) => {
+  const storage = memStorage();
+  await withPage(t, { cards: [...SIX, LOAN], storage }, ({ row }) => {
+    const vis = (li) => li.querySelector('.card-row-sub').children.filter(isEl).find((c) => !c.classList.contains('sr-only'));
+    const shape = (n) => (isEl(n) ? { [n.className]: n.children.map(shape) } : n);
+    const check = (hiddenNow) => {
+      const [a, b] = hiddenNow ? [MASK, MASK] : [null, null];
+      for (const [name, type, first, last] of [['Maybank', '信用卡', '5412', '3456'], ['RHB', '借记卡', '4026', '7788']]) {
+        const v = vis(row(name));
+        assert.deepEqual(v.children.map(shape), [`${type} · `, { 'card-row-num': [`${a ?? first} `, { 'card-num-mid': ['****'] }, ` ${b ?? last}`] }], `${name} hidden=${hiddenNow}`);
+        assert.equal(visibleText(row(name).querySelector('.card-row-sub')), `${type} · ${a ?? first} **** ${b ?? last}`);
+      }
+      for (const name of ['Public Bank', 'Great Eastern', 'Hong Leong', '学贷']) {
+        const v = vis(row(name));
+        assert.equal(v.querySelectorAll('.card-row-num').length, 0, `${name} 不包卡号`);
+        assert.equal(v.querySelectorAll('.card-num-mid').length, 0, `${name} 没有变淡那段`);
+        assert.ok(v.children.every((c) => !isEl(c)), `${name} 照旧一整句字`);
+      }
+    };
+    check(false);
+    try {
+      setHiddenAll(storage, true);
+      check(true);
+    } finally {
+      setHiddenAll(storage, false);
+    }
+    check(false);
+  });
+});
+
 // =====================================================================
 // 按了之后（资料层规则 r3、审核 S2）
 // =====================================================================

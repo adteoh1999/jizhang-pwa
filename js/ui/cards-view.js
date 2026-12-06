@@ -7,7 +7,6 @@ import { MASK } from './home.js';
 
 export const srHiddenText = '已隐藏';          // 隐藏时卡号、金额的读屏
 export const UNDONE_TOAST = '撤销了';
-const HIDDEN_NUMBER = `${MASK} **** ${MASK}`;  // 有填卡号、隐藏时一律这样（看不出填了哪一边）
 const HIDDEN_AMOUNT = `RM ${MASK}`;
 const SUFFIX = { monthly: ' / 月', yearly: ' / 年' }; // 每年规则一律「/ 年」；没设到期日不加后缀
 const ALNUM = /^[A-Za-z0-9]$/;
@@ -52,13 +51,20 @@ export function dueLine(card, st) {
   return rule === '' ? statusText(st) : `${rule} · ${statusText(st)}`;
 }
 
-// 卡号：「5412 **** 3456」，只填一边另一边写 ****，都没填 → ''；隐藏且有填 → 「•••• **** ••••」
-export function numberText(card, hidden) {
+// 卡号拆三段 [前 4 位, '****', 后 4 位]（画面把中间那段变淡，照样品 tp_cp.css:47；修正轮 1）：
+// 只填一边另一边是 ****；隐藏且有填 → [圆点, '****', 圆点]（看不出填了哪一边）；都没填 → null
+export function numberParts(card, hidden) {
   const first = card.first4 || '';
   const last = card.last4 || '';
-  if (first === '' && last === '') return '';
-  if (hidden) return HIDDEN_NUMBER;
-  return `${first || '****'} **** ${last || '****'}`;
+  if (first === '' && last === '') return null;
+  if (hidden) return [MASK, '****', MASK];
+  return [first || '****', '****', last || '****'];
+}
+
+// 卡号：「5412 **** 3456」（三段空一格接起来），都没填 → ''；隐藏 → 「•••• **** ••••」
+export function numberText(card, hidden) {
+  const parts = numberParts(card, hidden);
+  return parts === null ? '' : parts.join(' ');
 }
 
 // 每期金额：「RM 1,250.00 / 月」「RM 2,400.00 / 年」、没设到期日「RM 1,250.00」、没填 → ''；
@@ -69,10 +75,19 @@ export function amountText(card, hidden) {
   return (hidden ? HIDDEN_AMOUNT : formatRM(a)) + (SUFFIX[card.due_kind] || '');
 }
 
-// 清单第二行：类型 ·（有金额显示金额，没有才显示卡号）；两个都没有只写类型
+// 清单第二行拆段（画面用：卡号那段等宽字、中间变淡，照样品 tp_cp.css:133、:47；修正轮 1）：{ text, num }
+// 有金额 → 整句在 text、num null；没有金额、有卡号 → text「类型 · 」、num＝numberParts；两个都没有 → 只有类型
+export function rowSubParts(card, hidden) {
+  const amount = amountText(card, hidden);
+  if (amount !== '') return { text: `${card.type} · ${amount}`, num: null };
+  const num = numberParts(card, hidden);
+  return num === null ? { text: card.type, num: null } : { text: `${card.type} · `, num };
+}
+
+// 清单第二行：类型 ·（有金额显示金额，没有才显示卡号）；两个都没有只写类型（＝rowSubParts 接起来）
 export function rowSubText(card, hidden) {
-  const detail = amountText(card, hidden) || numberText(card, hidden);
-  return detail === '' ? card.type : `${card.type} · ${detail}`;
+  const p = rowSubParts(card, hidden);
+  return p.num === null ? p.text : p.text + p.num.join(' ');
 }
 
 // 清单第二行的读屏（Task 10 审核）：隐藏时金额／卡号那段念「已隐藏」、不念圆点（「信用卡 · 已隐藏」）；

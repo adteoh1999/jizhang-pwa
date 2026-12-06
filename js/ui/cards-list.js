@@ -8,7 +8,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { measureVisible, playStagger } from './stagger.js';
-import { listTitle, rowSubText, rowSubSrText, rowIcon, statusText, payLabel } from './cards-view.js';
+import { listTitle, rowSubText, rowSubParts, rowSubSrText, rowIcon, statusText, payLabel } from './cards-view.js';
 
 // 按下反馈（同 home.js 账单卡，设计 §5.3；tests/cards-list.test.js 读原始码核对两边一样）
 const PRESS_DELAY = 90;      // 按下多久才显示（ms）：从卡片上开始捲动不会闪一下
@@ -37,10 +37,18 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
     return {
       card, payCard: pay ? card : null,
       view: {
-        id: card.id, name: card.name, glyph: ic.glyph, tone: ic.tone, sub: rowSubText(card, hidden), subSr: rowSubSrText(card, hidden),
+        id: card.id, name: card.name, glyph: ic.glyph, tone: ic.tone, sub: rowSubText(card, hidden), subParts: rowSubParts(card, hidden), subSr: rowSubSrText(card, hidden),
         status: st.status, statusText: statusText(st), hidden, pay, payLabel: pay ? payLabel(card) : '',
       },
     };
+  }
+
+  // 副行看得到的字：只有卡号时，卡号那段包 .card-row-num（等宽字）、中间「****」再包 .card-num-mid（变淡），
+  // 照样品 tp_cp.css:133、:47（修正轮 1）；接起来跟 rowSubText 一字不差。有金额、只有类型 → 照旧一整句字
+  function subShown(parts) {
+    if (parts.num === null) return [parts.text];
+    const [a, mid, b] = parts.num;
+    return [parts.text, h('span', { class: 'card-row-num' }, `${a} `, h('span', { class: 'card-num-mid' }, mid), ` ${b}`)];
   }
 
   // 只吃 view 建节点；按钮读 rec 上最新的卡（内容没换时，备注等不显示的栏位变了也拿得到新的）
@@ -54,7 +62,7 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
       h('span', { class: 'card-row-name' }, view.name),
       // 画面字 aria-hidden，读屏念旁边的 .sr-only（隐藏时念「类型 · 已隐藏」，不念圆点；同首页）
       h('span', { class: 'card-row-sub' },
-        h('span', { 'aria-hidden': 'true' }, view.sub),
+        h('span', { 'aria-hidden': 'true' }, ...subShown(view.subParts)),
         h('span', { class: 'sr-only' }, view.subSr))),
     h('span', { class: view.pay ? 'card-row-side has-pay' : 'card-row-side' },
       h('span', { class: `card-row-status is-${view.status}` }, view.status === 'paid' ? icon('check', 16) : null, view.statusText),

@@ -761,6 +761,33 @@ test('眼睛（Task 12 审核）：首页按眼睛（setHiddenAll）→ 大卡�
   });
 });
 
+test('卡号中间「****」包一层 .card-num-mid（修正轮 1 差异 3：照样品 tp_cp.css:47 变淡、字距宽一点）：显示与隐藏都包、只包中间那段；整串字照旧、读屏照旧', (t) => {
+  const storage = memStorage();
+  withPage(t, { cards: MODES.urgent, storage }, ({ one }) => {
+    const visOf = (el) => el.children.find((c) => c instanceof FakeNode && !c.classList.contains('sr-only'));
+    const check = (first, last, label) => {
+      const num = one('.cards-hero-num');
+      const vis = visOf(num);
+      const mids = vis.querySelectorAll('.card-num-mid');
+      assert.equal(mids.length, 1, `${label}：中间那段包一层`);
+      assert.equal(mids[0].textContent, '****', label);
+      assert.equal(mids[0].tagName, 'SPAN', label);
+      assert.deepEqual(vis.children.map((c) => (c instanceof FakeNode ? `<${c.className}>${c.textContent}` : c)), [`${first} `, '<card-num-mid>****', ` ${last}`], `${label}：前后两段不包`);
+      assert.equal(visibleText(num), `${first} **** ${last}`, label);
+    };
+    check('4364', '0921', '显示');
+    try {
+      setHiddenAll(storage, true);
+      check(MASK, MASK, '隐藏');
+      const srOf = (el) => el.children.find((c) => c instanceof FakeNode && c.classList.contains('sr-only'));
+      assert.equal(srOf(one('.cards-hero-num')).textContent, '已隐藏');
+    } finally {
+      setHiddenAll(storage, false);
+    }
+    check('4364', '0921', '再显示');
+  });
+});
+
 // ---------------- 画内容出错不往外丢（Task 12 审核 Minor 1） ----------------
 test('画大卡丢错：mountCards 不丢错、小红点照算、console.error 一次（只记错误种类，不记卡片内容）、大卡藏起来；资料好了又画得出来', (t) => {
   const err = t.mock.method(console, 'error', () => {});
@@ -935,6 +962,14 @@ test('cards-page.js：大卡内容签名＝JSON.stringify(m.view)；urgent 的 v
     // 前面是「.」（view.hidden）、字母或「-」（'aria-hidden'）的不算
     assert.doesNotMatch(body, /(?<![.\w-])hidden\b|cardState\(|canPay\(|heroModel\(/, `${head} 只准吃参数`);
   }
+});
+
+test('cards-page.js（修正轮 1）：卡号那行 numberLine 也只吃参数（三段从 view.numParts 来，不在这里重算卡号、不读 hidden）', () => {
+  const code = noComments(read('js/ui/cards-page.js'));
+  const body = fnBody(code, 'function numberLine(text, masked, parts) {').body;
+  assert.doesNotMatch(body, /(?<![.\w-])hidden\b|cardState\(|canPay\(|heroModel\(|numberParts\(|numberText\(/, 'numberLine 只准吃参数');
+  assert.equal(count(code, 'numberLine(view.num, view.hidden, view.numParts)'), 1, 'heroContent 用 view 的三段');
+  assert.equal(count(code, 'numParts: numberParts(card, hidden)'), 1, '三段在 heroModel 算好放进 view（签名也跟着）');
 });
 
 test('home.js 与它 import 的档（一路往下）都不 import cards-view.js、cards-page.js（会循环、整页载入失败）', () => {
