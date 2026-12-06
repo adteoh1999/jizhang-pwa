@@ -25,6 +25,7 @@ import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 import { ringView, mountRing, ringAnimMode } from './ring.js';
 import { measureVisible, playStagger } from './stagger.js';
 import { attachSpotlight } from './spotlight.js';
+import { onHiddenChange, setHiddenAll } from './hidden-sync.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const ACTION_W = 80;         // 「删除」按钮宽度
@@ -351,9 +352,10 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   // 超支那行：只有超支且没隐藏才显示；读屏由圆环念「支出已超过收入」，这行不重复念
   const overNote = h('p', { class: 'home-over-note', 'aria-hidden': 'true', hidden: true }, '支出已超过收入');
   // 眼睛：切换 aria-label（「隐藏金额 / 显示金额」），不另加 aria-pressed（两个一起读会混乱）
+  // 按下走 setHiddenAll（写一次 storage、通知所有页）；首页自己也靠下面的 onHiddenChange 订阅收到、重画（设计 §6.4）
   const eyeBtn = h('button', {
     type: 'button', class: 'home-eye pressable',
-    on: { click: () => setHidden(!hidden) },
+    on: { click: () => setHiddenAll(storage, !hidden) },
   });
   const cardLabel = h('h2', { class: 'home-card-label', id: 'home-card-label' }, '本月结余');
   const summary = h('section', { class: 'home-card', 'aria-labelledby': 'home-card-label' },
@@ -587,9 +589,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     overNote.hidden = v.ring.mode !== 'over';   // 隐藏金额时 mode 是 hidden：超支也不显示
   }
 
+  // 眼睛切换（任一页按眼睛，经 onHiddenChange 收到；storage 已由 setHiddenAll 写好，这里不再写）
   function setHidden(next) {
     hidden = next;
-    writeHidden(storage, hidden);
     // 正在跑的滚动、飘字立刻停掉：切换眼睛本身不做动画，也不能露出金额（眼睛按钮自己的按压回弹不动）；
     // 圆环：这里不交时机，paintCard 直接 set none（不经过 ringAnimMode）→ 画面变了就取消动画、直接定格
     for (const el of [balanceEl, income.el, expense.el]) cancelAnims(el, { subtree: true });
@@ -1065,6 +1067,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   store.subscribe(() => requestRender('data'));
   // 统计页改了月份 → 跟着重画（首页在背景：不设错开进场的旗标；圆环看月份变了照规则从 0 转）
   viewMonth.subscribe((m, src) => { if (src !== 'home') requestRender('month'); });
+  // 眼睛：首页或卡包页按了（setHiddenAll）→ 这里照 setHidden 停动画、拿掉飘字、重画卡片（设计 §6.4）
+  onHiddenChange((next) => setHidden(next));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && todayLocal() !== today) requestRender('wake');
   });

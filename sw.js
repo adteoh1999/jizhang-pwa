@@ -55,6 +55,7 @@ const ASSETS = [
   './js/ui/dom.js',
   './js/ui/entry-sheet.js',
   './js/ui/export-csv.js',
+  './js/ui/hidden-sync.js',
   './js/ui/home.js',
   './js/ui/icons.js',
   './js/ui/install-hint.js',
