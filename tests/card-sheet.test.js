@@ -930,6 +930,111 @@ test('卡号前后空白去掉再存（「 5412 」→ 5412）', async (t) => {
   });
 });
 
+// 全形数字（中文输入法有时打出来）：用 String.fromCodePoint 组出来，不写跳脱
+const wide = (digits) => [...digits].map((c) => String.fromCodePoint(0xFF10 + Number(c))).join('');
+const IDEO_SPACE = String.fromCodePoint(0x3000);   // 全形空白
+const WIDE_A = String.fromCodePoint(0xFF21);       // 全形 A
+
+test('卡号打成全形数字 → 先转半形（NFKC）再存：送进 saveCard 的是半形 4 位、存得进去；全形加前后空白（含全形空白）也一样', async (t) => {
+  await withSheet(t, {}, async ({ one, save, saves, type, store, dom }) => {
+    type(one('.card-name-input'), 'Maybank');
+    type(one('.card-first4'), wide('5412'));
+    assert.equal(one('.card-first4').value, wide('5412'), '全形 4 位打得进 maxlength 4（前提）');
+    type(one('.card-last4'), wide('3456'));
+    save();
+    await settle();
+    assert.equal(saves.length, 1);
+    assert.deepEqual([saves[0].first4, saves[0].last4], ['5412', '3456'], '送进 saveCard 前就转成半形');
+    assert.equal(store.cards().length, 1, '存进去了（没报卡号错）');
+    assert.deepEqual([store.cards()[0].first4, store.cards()[0].last4], ['5412', '3456']);
+    assert.equal(dom.visible(errorOf(one, '.card-numbers')), false);
+  });
+  await withSheet(t, {}, async ({ one, save, saves, type, store }) => {
+    type(one('.card-name-input'), 'Maybank');
+    type(one('.card-last4'), '3456');
+    // 直接设值（例如自动填入）：前面半形空白、后面全形空白
+    one('.card-first4').value = ` ${wide('5412')}${IDEO_SPACE}`;
+    save();
+    await settle();
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0].first4, '5412');
+    assert.equal(store.cards().length, 1);
+  });
+});
+
+test('卡号打成全形但不是 4 个数字 → 照样「卡号要填 4 个数字」、没存（转半形只换写法，不删字）', async (t) => {
+  await withSheet(t, {}, async ({ one, save, saves, type, store }) => {
+    type(one('.card-name-input'), 'Maybank');
+    type(one('.card-first4'), `${wide('54')}${WIDE_A}${wide('2')}`);
+    save();
+    await settle();
+    assert.equal(errorOf(one, '.card-numbers').textContent, '卡号要填 4 个数字');
+    assert.equal(one('.card-first4').getAttribute('aria-invalid'), 'true');
+    assert.equal(store.cards().length, 0);
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0].first4, '54A2', '送出去的是转半形后的原字（A 没被删掉）');
+  });
+  await withSheet(t, {}, async ({ one, save, type, store }) => {
+    type(one('.card-name-input'), 'Maybank');
+    type(one('.card-last4'), wide('345'));
+    save();
+    await settle();
+    assert.equal(errorOf(one, '.card-numbers').textContent, '卡号要填 4 个数字');
+    assert.equal(one('.card-last4').getAttribute('aria-invalid'), 'true');
+    assert.equal(store.cards().length, 0);
+  });
+});
+
+test('编辑：卡号改打成同样数字的全形 → 不算有改动（按取消直接关、不问），储存的照样是半形；打成不同数字才问', async (t) => {
+  await withSheet(t, { cards: [MAY], open: MAY.id }, ({ one, type, cancel, topDialog, isOpen, saves }) => {
+    type(one('.card-first4'), wide('5412'));
+    type(one('.card-last4'), wide('3456'));
+    cancel();
+    assert.equal(topDialog(), null, '同样的数字：不问');
+    assert.equal(isOpen(), false);
+    assert.equal(saves.length, 0);
+  });
+  await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, type, cancel, topDialog, press, isOpen }) => {
+    type(one('.card-first4'), wide('5413'));
+    cancel();
+    const d = topDialog();
+    assert.ok(d && d.classList.contains('action-sheet'), '不同的数字：要先问（对照组）');
+    press('取消');
+    await settle();
+    assert.ok(isOpen(), '按取消留在面板');
+  });
+  await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, type, save, saves, store }) => {
+    type(one('.card-first4'), wide('5412'));
+    save();
+    await settle();
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0].first4, '5412');
+    assert.equal(store.cardById(MAY.id).first4, '5412');
+  });
+});
+
+test('卡号报错后换成非卡类型再换回信用卡 → 卡号那块的红框、错误字都清掉，说明还原成小字（填过的字留着）', async (t) => {
+  await withSheet(t, {}, async ({ one, save, type, typeBtn, click, dom }) => {
+    type(one('.card-name-input'), 'Maybank');
+    type(one('.card-first4'), '54a2');
+    save();
+    await settle();
+    const e = errorOf(one, '.card-numbers');
+    assert.equal(e.textContent, '卡号要填 4 个数字', '前提：先报错');
+    assert.ok(one('.card-numbers').classList.contains('has-error'), '前提：红框');
+    click(typeBtn('车贷'));
+    click(typeBtn('信用卡'));
+    assert.equal(dom.visible(e), false, '错误字不见');
+    assert.equal(e.textContent, '');
+    assert.equal(one('.card-numbers').classList.contains('has-error'), false, '没有红框');
+    for (const sel of ['.card-first4', '.card-last4']) {
+      assert.equal(one(sel).hasAttribute('aria-invalid'), false, `${sel} 不再标错`);
+      assert.equal(one(sel).getAttribute('aria-describedby'), one('.card-numbers-hint').id, `${sel} 说明还原成小字`);
+    }
+    assert.equal(one('.card-first4').value, '54a2', '填过的字留着（只清错误）');
+  });
+});
+
 test('金额格式不对 → 金额下面「金额格式不对」、没存；名称也没填时先报名称（照栏位顺序）', async (t) => {
   await withSheet(t, {}, async ({ one, save, type, store, dom }) => {
     type(one('.card-name-input'), 'Maybank');

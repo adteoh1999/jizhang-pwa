@@ -239,7 +239,11 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     if (recordHint.hidden) recordSwitch.removeAttribute('aria-describedby');
     else recordSwitch.setAttribute('aria-describedby', recordHint.getAttribute('id'));
   }
+  let shownType = null; // 上次画的类型字：换了类型就清掉卡号那块的旧错误
   function syncType() {
+    const now = currentType();
+    if (shownType !== null && now !== shownType) clearSpot('first4'); // 前后 4 共用一行错误字：红框、错误字、说明一起还原
+    shownType = now;
     for (const b of typeButtons) b.setAttribute('aria-pressed', b.getAttribute('data-type') === typeChoice ? 'true' : 'false');
     customBox.hidden = typeChoice !== CUSTOM;
     numbersField.hidden = !hasNumbers();                         // 卡号只有信用卡、借记卡有（藏起来、填过的留着）
@@ -324,14 +328,16 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
   noteInput.addEventListener('input', () => clearSpot('note'));
 
   // ---------- 状态 ----------
-  // 现在画面上的值（看不到的栏位照存进去的样子算：非卡类型没有卡号、每月没有几月、不用没有几号）
+  // 卡号：中文输入法有时打出全形数字，先 NFKC 转半形再去空白（同 cards.js looksLikeCardNumber 的 NFKC；不删字，不是数字照样由 store 挡）
+  const fourText = (v) => v.normalize('NFKC').trim();
+  // 现在画面上的值（看不到的栏位照存进去的样子算：非卡类型没有卡号、每月没有几月、不用没有几号）。送出与算「有没有改动」都用它
   function snapshot() {
     const numbers = hasNumbers();
     return {
       name: nameInput.value,
       type: currentType(),
-      first4: numbers ? first4.value.trim() : '',
-      last4: numbers ? last4.value.trim() : '',
+      first4: numbers ? fourText(first4.value) : '',
+      last4: numbers ? fourText(last4.value) : '',
       dueKind,
       dueMonth: dueKind === 'yearly' ? Number(monthSel.value) : null,
       dueDay: dueKind === 'none' ? null : Number(daySel.value),
