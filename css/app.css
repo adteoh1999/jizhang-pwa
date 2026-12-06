@@ -2059,6 +2059,66 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   .cards-ibtn.cards-eye { transition: none; }
 }
 
+/* ---------- 编辑面板（Task 15；设计 §6.4「编辑面板」、附录 A）— js/ui/card-sheet.js ----------
+   沿用记一笔面板（第 14 节）：区段标题 .entry-section-label、米白浮起卡 .entry-card、列 .entry-row（标签在左、值在右）、
+   输入框 .entry-input（字 ≥16px，iOS 聚焦不放大）、小字 .settings-footer、错误 .field-error＋抖动、底部按钮 .entry-delete；
+   开关照 TNG 的 .tng-switch-row（role=switch）。这里只补：类型六个按钮、下拉选单的灰胶囊、错误红框、底部两颗按钮。
+   类型＝一组切换按钮（aria-pressed），每颗 ≥44 高；下拉用原生 <select>（iOS 滚轮），样子同记一笔的日期灰胶囊。 */
+/* 类型：平常一排 3 个；字大到一格放不下「3 个字＋内距」就自动变 2 个、1 个（不挤、不裁字）。
+   (100% − 17px) / 3：3 格加 2 个 8px 间距刚好放得下还多 1px（不用 16px：小数误差会变成一排 2 个） */
+.card-types {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(calc((100% - 17px) / 3), calc(3em + 20px)), 1fr));
+  gap: 8px;
+  font: var(--font-subhead);
+}
+.card-type-option {
+  min-height: var(--hit);
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: var(--drawer);
+  box-shadow: var(--row-shadow);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* 选中：同记一笔选中的分类圆标（--sel-bg 底、--sel-ink 字、往下的投影） */
+.card-type-option[aria-pressed="true"] { background: var(--sel-bg); color: var(--sel-ink); box-shadow: var(--sel-shadow); }
+.card-type-option:active { opacity: 0.7; }
+.card-type-custom { margin-top: 8px; }
+/* 列：大字级时标签与值放不下就换行（值换到下一行、靠右），不挤成直排 */
+.card-sheet .entry-row { flex-wrap: wrap; row-gap: 0; }
+.card-sheet .entry-row-label { flex: none; }
+.card-four, .card-amount { flex: 1 1 5em; min-width: 0; padding: 15px 0; text-align: right; font-variant-numeric: tabular-nums; }
+.card-amount::placeholder { color: var(--tertiary-label); }
+/* 下拉（几月、几号、分类）：拿掉系统外框，画成记一笔日期那种灰胶囊（靠右、--seg-track 底、圆角 10、内距 6／10、最小高 34） */
+.card-select {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-left: auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--seg-track);
+  text-align: right;
+  text-align-last: right;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.card-select:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+/* 每月（几月那列藏起来）：几号那列是卡片第一列，上面不画分隔线 */
+.card-month-row[hidden] + .entry-row::before { display: none; }
+.card-due .card-due-rows { margin-top: 8px; }
+/* 错误：那一块的卡片加红框（叠在浮起阴影上，同记一笔的金额卡） */
+.card-sheet .has-error .entry-card { box-shadow: inset 0 0 0 1px var(--red), var(--row-shadow); }
+/* 编辑模式底部：「改回还没还」（一般字色）在上、「删除这张」（红字）在下 */
+.card-sheet-actions { display: flex; flex-direction: column; gap: 10px; }
+.entry-delete.card-unpay { color: var(--ink); }
+/* 增加对比度：类型按钮一圈实线、错误红框整圈红，写在文件后面「R2 亮边拿掉」那块 @media（跟清单列 .card-row 放一起） */
+
 /* =====================================================================
    16. Settings 设置页 — js/ui/settings.js
    - [hig-patterns / settings.md] App 内设定只放常用项目；分组 + 简短说明。
@@ -2704,6 +2764,9 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .tabbar, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的每一列（Task 14）：跟账单卡一样，浮起阴影换成一圈实线 */
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
+  /* 卡包编辑面板（Task 15）：类型按钮同上换一圈实线；错误红框同下面记一笔的金额错误（外圈 border 也换红、只留红色内框） */
+  .card-type-option { box-shadow: 0 0 0 1px var(--ink-2); }
+  .card-sheet .has-error .entry-card { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
   .nav-page-bar { box-shadow: inset 0 -1px 0 var(--ink-2); }
   /* 已经有实线 border 的米白卡（记一笔的卡片与金额卡在上面那块、登录输入框与验证码六格在登录页那块）：亮边与投影拿掉。
      聚焦、错误的规则优先度较高（.login-input:focus 等），照旧；金额错误只留红框，外圈墨色 border 也换成红，整个框看起来是红的（Task 20-4 ⑨） */

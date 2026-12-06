@@ -13,6 +13,7 @@ import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
 import { mountCards, initialTab } from './ui/cards-page.js';
+import { openCardSheet } from './ui/card-sheet.js';
 import { badgeLabel } from './ui/cards-view.js';
 import { onLedgerResetElsewhere, onPulledElsewhere, announcePulled } from './ledger-channel.js';
 import { mountLogin, askReset } from './ui/login.js';
@@ -203,10 +204,10 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   });
 
   // 卡包（第 4 件）：跟首页一样在这里就挂（眼睛同步从一开始就订好）；挂上就回报一次小红点，所以要在 tabbar 建好之后。
-  // onOpenCard、onPay：Task 15 接编辑面板、Task 16 接「我还了」
+  // onOpenCard：编辑面板（在点击里同步呼叫，名称框才叫得出键盘）；onPay 与面板的 onUnpay：Task 16 接「我还了」「改回还没还」
   const cards = mountCards(screens.get('cards'), store, {
     onBadge: (n) => tabbar.setBadge('cards', n, badgeLabel(n)),
-    onOpenCard: () => {},
+    onOpenCard: (card) => openCardSheet(store, { card, onUnpay: () => {} }),
     onPay: () => {},
   });
   if (active === 'cards') cards.enter(); // 深链：一开始就在卡包
