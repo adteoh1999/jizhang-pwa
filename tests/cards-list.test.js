@@ -1371,7 +1371,7 @@ test('CSS「我还了」小按钮：看起来 28 高（最少）、点按范围�
   assert.equal(pay.right, pad[1], '右边对齐 main 的右内距');
   assert.equal(pay.bottom, pad[2], '下面对齐 main 的下内距');
   const box = rule('.card-row-pay, .card-row-ghost').d;
-  assert.equal(box['min-height'], '28px');
+  assert.equal(box['min-height'], 'max(28px, 1.6em)');
   assert.equal(box.padding, '0 12px');
   assert.equal(rule('.card-row-ghost').d.visibility, 'hidden');
   const hit = rule('.card-row-pay::after').d;

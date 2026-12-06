@@ -225,6 +225,29 @@ test('增加对比度：清单圆形图示（.card-row-ic）加一圈 --ink-2 �
   }
 });
 
+test('（Task 14 审核 Minor 5）清单小「我还了」与占位：最小高跟字走 max(28px, N em)——预设字级照旧看起来 28、点按 44；字大时上下各留 ≥ 0.25em（行高 1，字不顶边）；占位同一组、两个都不另外写死高度', () => {
+  const both = rule('.card-row-pay, .card-row-ghost').d;
+  const m = /^max\(28px,\s*([\d.]+)em\)$/.exec(both['min-height']);
+  assert.ok(m, `min-height 要是 max(28px, N em)（现在 ${both['min-height']}）`);
+  const n = Number(m[1]);
+  const f = /^600 ([\d.]+)rem\/1 /.exec(both.font);
+  assert.ok(f, `字级与行高 1 要在同一条（现在 ${both.font}）`);
+  const fontRem = Number(f[1]);
+  assert.ok(n >= 1.5, `上下各留 ≥ 0.25em（${n}em）`);
+  assert.ok(n * fontRem * 17 <= 28, `预设字级 17：${(n * fontRem * 17).toFixed(1)}px 要 ≤ 28，看起来照旧 28 高`);
+  for (const root of [40, 53]) {
+    const font = fontRem * root;
+    assert.ok(Math.max(28, n * font) - font >= 0.5 * font - 0.01, `字级 ${root}：字 ${font.toFixed(1)}px，按钮 ${Math.max(28, n * font).toFixed(1)}px`);
+  }
+  for (const r of allRules.filter((x) => x.parts.some((p) => /^\.card-row-(pay|ghost)(?![\w-])/.test(p)))) {
+    if (r.sel === '.card-row-pay, .card-row-ghost') continue;
+    const d = decls(r.body);
+    assert.ok(!('min-height' in d) && !('height' in d) && !('max-height' in d), `${r.sel} 不准另外写高度`);
+  }
+  const [top, , bottom = top] = rule('.card-row-pay::after').d.inset.split(/\s+/).map(parseFloat);
+  assert.ok(28 - top - bottom >= 44, `预设字级点按范围 ${28 - top - bottom}`);
+});
+
 // ---------- Task 17 Step 4：无头 Chrome 量测矩阵量到的（先写测试、再修） ----------
 // 大卡内容宽：卡片左右离画面各 16、卡内距左右各 22（.cards-hero padding 20px 22px）；中文一个字约 1em 宽
 const heroInner = (vw) => vw - 2 * 16 - 2 * 22;

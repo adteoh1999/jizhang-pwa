@@ -2031,7 +2031,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 28px;
+  min-height: max(28px, 1.6em);   /* 预设字级 1.6 × 13 ≈ 20.8 → 照旧 28；字级 40、53 时上下各留 0.3em，字不顶边（Task 17，主控裁定） */
   padding: 0 12px;
   border-radius: 999px;
   font: 600 0.7647rem/1 var(--font-family);
