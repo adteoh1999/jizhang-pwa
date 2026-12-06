@@ -195,6 +195,23 @@ test('护栏（修正轮 1）：快到期／已过的卡 dueShown 一定等于 n
     }
   }
   assert.ok(seen >= 20, `要真的量到快到期／已过的卡（${seen} 张）`);
+  // 修正轮 2（主控 17:27）：加每年到期的卡——已过、今天到期、快到期（含跨年的第一期），三种都要真的量到
+  const yearly = [
+    [12, 1, '', '2026-12-05'],        // 已过 4 天
+    [11, 20, '2025', '2026-12-05'],   // 已还到去年、今年那期过了
+    [12, 5, '', '2026-12-05'],        // 今天到期
+    [12, 7, '', '2026-12-05'],        // 快到期（还有 2 天）
+    [1, 2, '', '2026-12-31'],         // 跨年：第一期是 2027-01-02，还有 2 天
+  ];
+  const kinds = new Set();
+  for (const [month, day, paid, today] of yearly) {
+    const st = cardState(mk(day, paid, { due_kind: 'yearly', due_month: month }), today);
+    const label = `每年 ${month} 月 ${day} 号、已还到「${paid}」、今天 ${today}`;
+    assert.ok(st.urgent, `${label} 要是快到期／已过（现在 ${st.status}）`);
+    kinds.add(st.status);
+    assert.equal(st.dueShown, st.nextUnpaid.due, label);
+  }
+  assert.deepEqual([...kinds].sort(), ['over', 'soon', 'today'], '每年的卡三种都要量到');
 });
 
 // ---- 以下是补充的护栏／边界（简报 Interfaces 有写、Step 1 没列值的部分） ----

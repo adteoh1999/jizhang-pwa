@@ -286,6 +286,15 @@ test('（修正轮 1，同上一条的做法）大卡「我还了」：最小高
   assert.ok(40 - top - bottom >= 44, `预设字级点按范围 ${40 - top - bottom}`);
 });
 
+test('（修正轮 2）大卡「我还了」圆角 999px（胶囊）：预设高 40 时跟 20px 一样，字级 40／53 长高了照样是胶囊；同清单小「我还了」；别的 .cards-hero .cards-pay 规则不另外写圆角', () => {
+  assert.equal(rule('.cards-hero .cards-pay').d['border-radius'], '999px');
+  assert.equal(rule('.card-row-pay, .card-row-ghost').d['border-radius'], '999px', '清单小「我还了」同一个值');
+  for (const r of allRules.filter((x) => x.parts.some((p) => /^\.cards-hero \.cards-pay(?![\w-])/.test(p)))) {
+    if (r.sel === '.cards-hero .cards-pay') continue;
+    assert.ok(!Object.keys(decls(r.body)).some((k) => /radius/.test(k)), `${r.sel} 不准另外写圆角`);
+  }
+});
+
 // ---------- Task 17 Step 4：无头 Chrome 量测矩阵量到的（先写测试、再修） ----------
 // 大卡内容宽：卡片左右离画面各 --margin（.screen 左右内距；量测时安全区 0）、卡内距左右（.cards-hero padding 的左右值）；中文一个字约 1em 宽
 // Task 17 第二段 A3：这些数值都从 CSS 读，读不到就红；另外锁住现在的值，之后改了 CSS 模型不会悄悄算错
@@ -351,8 +360,15 @@ test('卡号中间「****」（.card-num-mid，大卡与清单共用）照样品
   assert.equal(mid['letter-spacing'], '0.12em');
   assert.equal(mid.opacity, '0.72');
   for (const p of ['color', 'background', 'font', 'font-size', 'font-family']) assert.ok(!(p in mid), `.card-num-mid 不写 ${p}`);
+  // 修正轮 2（主控 17:27 准改）：基础一条＋顶层增加对比度区块一条（opacity 1、排在基础之后），不在别处另外盖掉
   const parts = allRules.filter((r) => r.parts.some((p) => /(^|\s)\.card-num-mid(?![\w-])/.test(p)));
-  assert.equal(parts.length, 1, '只有一条规则（不在别处另外盖掉）');
+  assert.equal(parts.length, 2, `基础一条＋增加对比度一条（现在 ${parts.length} 条）`);
+  const base = rule('.card-num-mid');
+  const hc = parts.filter((r) => outer(r.at) === '@media (prefers-contrast: more)');
+  assert.equal(hc.length, 1, '另一条在顶层的 @media (prefers-contrast: more) 区块（不在别的 @media 里）');
+  assert.equal(hc[0].sel, '.card-num-mid', '选择器单独一条');
+  assert.deepEqual(decls(hc[0].body), { opacity: '1' }, '增加对比度时不变淡，别的都不改');
+  assert.ok(hc[0].at > base.at, '要排在基础规则之后（同优先度靠文件顺序才盖得过）');
 });
 
 test('清单副行卡号（.card-row-num）照样品 tp_cp.css:133＋:46：等宽字（跟大卡卡号同一组字体）、500、0.7647rem、字距 0.06em、tabular-nums；大卡卡号照旧', () => {

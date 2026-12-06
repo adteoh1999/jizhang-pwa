@@ -1956,7 +1956,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   justify-content: center;
   min-height: max(40px, 1.6em);   /* 预设字级 1.6 × 16 ≈ 25.6 → 照旧 40；字级 40、53 时上下各留 0.3em（对行框，行高 1），字不顶边、不掉出胶囊（修正轮 1，同清单小「我还了」） */
   padding: 0 20px;
-  border-radius: 20px;
+  border-radius: 999px;   /* 胶囊：预设高 40 时跟 20px 一样；字级 40、53 长高了也照样是胶囊（同清单小「我还了」，修正轮 2） */
   font: 600 0.9412rem/1 var(--font-family);
   background: var(--card-ink);
   color: var(--card-btn-fg);
@@ -2775,6 +2775,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */
   .card-row-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  /* 卡号中间「****」（大卡、清单）：一般模式照样品变淡 .72（浅色清单约 3.2:1），增加对比度时不变淡（修正轮 2） */
+  .card-num-mid { opacity: 1; }
   /* 卡包编辑面板（Task 15）：类型按钮同上换一圈实线；错误红框同下面记一笔的金额错误（外圈 border 也换红、只留红色内框） */
   .card-type-option { box-shadow: 0 0 0 1px var(--ink-2); }
   .card-sheet .has-error .entry-card { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }

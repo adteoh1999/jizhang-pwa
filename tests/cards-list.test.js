@@ -1279,6 +1279,17 @@ test('cards-list.js：「我还了」有没有只经过传进来的 canPay（pay
   assert.doesNotMatch(content, /(?<![.\w-])hidden\b|cardState\(|canPay\(|rowModel\(/, 'rowContent 只准吃参数');
 });
 
+test('cards-list.js（修正轮 2）：view 不再放 sub（副行画面只用 subParts 拆段、读屏用 subSr，sub 没人读）；签名照样有 subParts，副行的字变了照样换；没用到的 rowSubText 不 import', () => {
+  const code = list();
+  const view = fnBody(code, 'function rowModel(card, st) {').match(/view: \{([^{}]*)\}/);
+  assert.ok(view, '要有 view');
+  assert.doesNotMatch(view[1], /(^|[\s,])sub:/, 'view 不放 sub');
+  assert.match(view[1], /(^|[\s,])subParts: rowSubParts\(card, hidden\)/, 'view 有 subParts（签名靠它）');
+  assert.match(view[1], /(^|[\s,])subSr: rowSubSrText\(card, hidden\)/, '读屏那段照旧');
+  assert.doesNotMatch(code, /view\.sub\b/, '画面不读 view.sub');
+  assert.equal(count(code, 'rowSubText'), 0, '没用到就不 import');
+});
+
 test('cards-list.js：触控监听挂在清单 ul 与按下的那个元素上（不挂 document 的 touchstart）；捲动听 document 的 scroll（passive）', () => {
   const code = list();
   assert.equal(count(code, "document.addEventListener('touch"), 0);

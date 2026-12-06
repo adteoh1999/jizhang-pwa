@@ -8,7 +8,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { measureVisible, playStagger } from './stagger.js';
-import { listTitle, rowSubText, rowSubParts, rowSubSrText, rowIcon, statusText, payLabel } from './cards-view.js';
+import { listTitle, rowSubParts, rowSubSrText, rowIcon, statusText, payLabel } from './cards-view.js';
 
 // 按下反馈（同 home.js 账单卡，设计 §5.3；tests/cards-list.test.js 读原始码核对两边一样）
 const PRESS_DELAY = 90;      // 按下多久才显示（ms）：从卡片上开始捲动不会闪一下
@@ -37,7 +37,7 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
     return {
       card, payCard: pay ? card : null,
       view: {
-        id: card.id, name: card.name, glyph: ic.glyph, tone: ic.tone, sub: rowSubText(card, hidden), subParts: rowSubParts(card, hidden), subSr: rowSubSrText(card, hidden),
+        id: card.id, name: card.name, glyph: ic.glyph, tone: ic.tone, subParts: rowSubParts(card, hidden), subSr: rowSubSrText(card, hidden),
         status: st.status, statusText: statusText(st), hidden, pay, payLabel: pay ? payLabel(card) : '',
       },
     };
