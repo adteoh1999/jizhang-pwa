@@ -1876,6 +1876,39 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .stats-body { display: flex; flex-direction: column; flex: 1 0 auto; }   /* 月份列以下的内容（换月份只有分类列淡出，这块不动） */
 
 /* =====================================================================
+   15b. 卡包 Cards 页 — js/ui/cards-page.js（第 4 件，设计 §6.4、§8；外观照预览 tp_cp.css 方向 3）
+   - 页首：大标题＋右边两个 44×44 圆形按钮（眼睛＝淡底 --fill、墨色图示；「＋」＝主按钮色 --btn-bg、--add-shadow，同「记一笔」）。
+   - 空白提示：两行置中（字与留白同首页空月份提示，不放图示）。大卡（Task 13）、清单（Task 14）各自一个容器。
+   - 没有模糊、没有持续动画；按下照 .pressable（减少动态时第 12 节已拿掉缩放）。
+   ===================================================================== */
+/* 大卡后面叠两张（Task 13）要用：卡包分页自成层叠上下文（照首页） */
+.screen[data-screen="cards"] { isolation: isolate; }
+.cards-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.cards-head .large-title { flex: 1; min-width: 0; }
+/* 按钮列：预览是 40 的钮、下距 10；钮放大到 44 后下距改 8，钮的中线跟预览一样离标题框底 30 */
+.cards-actions { flex: none; display: flex; gap: 10px; padding: 0 2px 8px 0; }
+.cards-ibtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--ink);
+}
+.cards-ibtn.cards-add { background: var(--btn-bg); color: var(--btn-fg); box-shadow: var(--add-shadow); }
+.cards-ibtn:focus-visible { outline-offset: 3px; }
+/* 增加对比度：「＋」的浮起阴影换成一圈实线（同「记一笔」） */
+@media (prefers-contrast: more) {
+  .cards-ibtn.cards-add { box-shadow: 0 0 0 1px var(--ink-2); }
+}
+.cards-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 36px 24px 44px; }
+.cards-empty-title { font: var(--font-headline); color: var(--ink); }
+.cards-empty-sub { font: var(--font-subhead); color: var(--secondary-label); max-width: 22em; text-wrap: balance; }
+.cards-empty-sub .nowrap { display: inline-block; white-space: normal; }   /* 两组各自整组换行；单组比画面宽（大字级）才在组内换行 */
+
+/* =====================================================================
    16. Settings 设置页 — js/ui/settings.js
    - [hig-patterns / settings.md] App 内设定只放常用项目；分组 + 简短说明。
    - [hig-components-layout / lists-and-tables.md] inset grouped：组标题 footnote 次要色、

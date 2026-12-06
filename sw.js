@@ -42,6 +42,7 @@ const ASSETS = [
   './js/ui/announce.js',
   './js/ui/categories-page.js',
   './js/ui/cards-view.js',
+  './js/ui/cards-page.js',
   './js/ui/keywords-page.js',
   './js/ui/info-page.js',
   './js/ui/month-switch.js',

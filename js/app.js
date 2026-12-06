@@ -1,4 +1,4 @@
-// 进入点：开 DB → 建 store → init → 读登录状态：没登录 → 登录页（2d）；有 → 挂载 Tab Bar 与三个分页 → 安装提示。
+// 进入点：开 DB → 建 store → init → 读登录状态：没登录 → 登录页（2d）；有 → 挂载 Tab Bar 与四个分页（含卡包） → 安装提示。
 // Telegram Mini App（3b-9）：同时判断平台；在 Telegram 里改走 runTgBoot（凭 initData 问服务器），
 // 进 App 后在线就确认一次连接，回前景最多 30 分钟一次；服务器说已解除连接 → runTgGone。
 // 最后注册 Service Worker（离线 + 更新提示）。
@@ -12,6 +12,8 @@ import { mountHome } from './ui/home.js';
 import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
+import { mountCards, initialTab } from './ui/cards-page.js';
+import { badgeLabel } from './ui/cards-view.js';
 import { onLedgerResetElsewhere, onPulledElsewhere, announcePulled } from './ledger-channel.js';
 import { mountLogin, askReset } from './ui/login.js';
 import { loadSession, bootTarget, getValidSession, replaceSessionIfSameUser, wipeLocalLocked, logoutServer } from './auth.js';
@@ -37,6 +39,7 @@ import { animate, fade, cancelAnims, reducedMotion, clipSupported, DUR, EASE_OUT
 const TABS = [
   { id: 'home', label: '首页', icon: 'tab-home', title: '记账' }, // v3.8 起月份在首页内容里的切换器上
   { id: 'stats', label: '统计', icon: 'tab-stats', title: '统计' },
+  { id: 'cards', label: '卡包', icon: 'tab-cards', title: '卡包' }, // 第 4 件（设计 §6.4）
   { id: 'settings', label: '设置', icon: 'tab-settings', title: '设置' },
 ];
 
@@ -108,7 +111,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   const hintSlot = h('div', { class: 'hint-slot' });
   const screens = new Map();
   const scrollPos = new Map(); // 每个分页各自记住滚动位置（只在记忆体）
-  let active = TABS[0].id;
+  let active = initialTab(location.search); // 深链 ?tab=cards（bot 按钮）一开始就在卡包；不改网址
 
   const main = h('main', { class: 'screens' }, TABS.map((t) => {
     const s = h('section', {
@@ -194,9 +197,19 @@ function mountShell(root, store, session, { telegram = null } = {}) {
       }
       if (id === 'home') homeView.enter();
       if (id === 'stats') stats.enter();
+      if (id === 'cards') cards.enter();
       if (id === 'settings') settings.enter(); // 站主判断（最多一天问一次服务器，S16）
     },
   });
+
+  // 卡包（第 4 件）：跟首页一样在这里就挂（眼睛同步从一开始就订好）；挂上就回报一次小红点，所以要在 tabbar 建好之后。
+  // onOpenCard、onPay：Task 15 接编辑面板、Task 16 接「我还了」
+  const cards = mountCards(screens.get('cards'), store, {
+    onBadge: (n) => tabbar.setBadge('cards', n, badgeLabel(n)),
+    onOpenCard: () => {},
+    onPay: () => {},
+  });
+  if (active === 'cards') cards.enter(); // 深链：一开始就在卡包
 
   // 有浮层时，底下的画面不可操作（VoiceOver 也不会读到）
   onDepthChange((d) => {
@@ -248,7 +261,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   }
 }
 
-/** 登录成功后进 App（PWA 与 Telegram 共用）：挂好画面、焦点移到首页大标题。 */
+/** 登录成功后进 App（PWA 与 Telegram 共用）：挂好画面、焦点移到目前分页的大标题（深链进来时是卡包）。 */
 function enterApp(root, store, s, opts) {
   window.scrollTo(0, 0); // 键盘曾让页面滚动过：首页从顶端开始
   try {
@@ -258,7 +271,7 @@ function enterApp(root, store, s, opts) {
     renderDbError(root, err); // 不要留白屏：显示「重新整理」
     return;
   }
-  const title = root.querySelector('.large-title');
+  const title = root.querySelector('.screen:not([hidden]) .large-title');
   if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
 }
 
