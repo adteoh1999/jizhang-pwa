@@ -146,3 +146,81 @@ test('卡包段（15b）没有 backdrop-filter、will-change；大卡的规则�
   assert.doesNotMatch(seg, /backdrop-filter|will-change/);
   for (const r of heroRules()) assert.ok(seg.includes(`${r.sel} {`), `${r.sel} 要写在卡包段`);
 });
+
+// ---------- Task 17 Step 2：颜色只走 token、减少动态只淡、增加对比度清单图示框 ----------
+// 顶层区块（一般规则或 @media）：start＝区块开头、end＝右大括号；prelude＝大括号前面的字（照 hc-edges.test.js 的写法）
+function topLevelBlocks(src) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  let open = -1;
+  for (let k = 0; k < src.length; k++) {
+    const ch = src[k];
+    if (ch === '{') {
+      if (depth++ === 0) open = k;
+    } else if (ch === '}') {
+      if (--depth === 0) { out.push({ start: from, open, end: k, prelude: src.slice(from, open).trim() }); from = k + 1; }
+    } else if (ch === ';' && depth === 0) from = k + 1;
+  }
+  return out;
+}
+const TOP = topLevelBlocks(css);
+// 规则在哪个顶层 @ 区块里（最外层的规则回 null）
+const outer = (at) => {
+  const b = TOP.find((x) => x.open < at && at < x.end);
+  return b && b.prelude.startsWith('@') ? b.prelude : null;
+};
+// 卡包自己的规则：页首、大卡、清单、编辑面板（选择器清单里有一段是卡包的类名）
+const MINE = (p) => /^(\.cards?-|\.screen\[data-screen="cards"\])/.test(p) || /(^|\s)\.card-sheet\b/.test(p);
+const mineRules = () => allRules.filter((r) => r.parts.some(MINE));
+
+test('卡包的规则（页首、大卡、清单、编辑面板，含 @media 里的）颜色只用 token：color、background、outline、border、box-shadow、fill、stroke 不写死色号（深浅色都靠 token 换）', () => {
+  const rules = mineRules();
+  assert.ok(rules.length >= 60, `要抓得到卡包的规则（${rules.length}）`);
+  assert.ok(rules.some((r) => r.sel === '.card-row') && rules.some((r) => r.sel === '.card-select') && rules.some((r) => r.sel === '.cards-ibtn'), '清单、编辑面板、页首都要抓到');
+  for (const r of rules) {
+    for (const [prop, value] of Object.entries(decls(r.body))) {
+      if (!/^(color|background(-color|-image)?|outline(-color)?|border(-[\w-]+)?|box-shadow|fill|stroke|caret-color|accent-color)$/.test(prop)) continue;
+      assert.ok(!/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch|lab|lch|color-mix)\(/i.test(value), `${r.sel} ${prop}: ${value} 不能写死颜色`);
+      const bare = value.replace(/var\(--[\w-]+\)/g, 'var()');   // token 名（例如 --red）不算颜色名
+      assert.ok(!/\b(white|black|red|gray|grey|silver)\b/i.test(bare), `${r.sel} ${prop}: ${value} 不能用颜色名`);
+    }
+  }
+});
+
+test('减少动态效果：卡包里按下会缩放／位移的（:active、.is-pressed 的 transform／scale／translate），在顶层 @media (prefers-reduced-motion: reduce) 都有同一个选择器改成 none；清单按下的淡墨遮罩不在里面关掉（只淡入淡出）', () => {
+  const RM = '@media (prefers-reduced-motion: reduce)';
+  const moving = [];
+  for (const r of mineRules().filter((x) => outer(x.at) === null)) {
+    const d = decls(r.body);
+    for (const prop of ['transform', 'scale', 'translate']) {
+      if (prop in d && d[prop] !== 'none') for (const p of r.parts) if (MINE(p) && /:active|\.is-pressed/.test(p)) moving.push([p, prop]);
+    }
+  }
+  assert.ok(moving.length >= 3, `要抓得到按下会动的规则（${JSON.stringify(moving)}）`);
+  const rm = allRules.filter((x) => outer(x.at) === RM);
+  for (const [sel, prop] of moving) {
+    assert.ok(rm.some((x) => x.parts.includes(sel) && decls(x.body)[prop] === 'none'), `${sel} 的 ${prop} 在减少动态效果里要改成 none`);
+  }
+  for (const x of rm.filter((y) => y.parts.some((p) => p.startsWith('.card-row') && p.includes('::after')))) {
+    const d = decls(x.body);
+    assert.ok(!('opacity' in d) && !('transition' in d) && !('transition-duration' in d), `${x.sel}：遮罩照样淡入淡出，不准关`);
+  }
+});
+
+test('增加对比度：清单圆形图示（.card-row-ic）加一圈 --ink-2 内框，同首页账单列的分类圆标（图示底色对列底只有约 1.1–1.4:1）；写在顶层增加对比度区块、排在基础规则之后，只有一条', () => {
+  const HC = '@media (prefers-contrast: more)';
+  const base = rule('.card-row-ic');
+  assert.equal(base.d['box-shadow'], undefined, '一般模式没有框');
+  const hits = allRules.filter((r) => outer(r.at) === HC && r.parts.includes('.card-row-ic') && 'box-shadow' in decls(r.body));
+  assert.equal(hits.length, 1, `.card-row-ic 的增加对比度框要刚好一条（现在 ${hits.length} 条）`);
+  const home = allRules.filter((r) => outer(r.at) === HC && r.parts.includes('.home-row .home-row-icon:not(.is-muted)'));
+  assert.equal(home.length, 1);
+  assert.equal(decls(hits[0].body)['box-shadow'], decls(home[0].body)['box-shadow'], '跟首页账单列的分类圆标同一个值');
+  assert.equal(decls(hits[0].body)['box-shadow'], 'inset 0 0 0 1px var(--ink-2)');
+  assert.ok(hits[0].at > base.at, '要排在基础规则之后');
+  // 其他选择器（例如 .card-row-ic.is-credit）没有在别处把框拿掉或改掉
+  for (const r of allRules.filter((x) => x.parts.some((p) => /^\.card-row-ic\./.test(p)))) {
+    assert.ok(!('box-shadow' in decls(r.body)), `${r.sel} 不准另外写 box-shadow`);
+  }
+});

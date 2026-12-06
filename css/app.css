@@ -2764,6 +2764,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .tabbar, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的每一列（Task 14）：跟账单卡一样，浮起阴影换成一圈实线 */
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
+  /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */
+  .card-row-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
   /* 卡包编辑面板（Task 15）：类型按钮同上换一圈实线；错误红框同下面记一笔的金额错误（外圈 border 也换红、只留红色内框） */
   .card-type-option { box-shadow: 0 0 0 1px var(--ink-2); }
   .card-sheet .has-error .entry-card { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
