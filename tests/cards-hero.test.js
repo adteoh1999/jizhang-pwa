@@ -169,6 +169,8 @@ function fakeStore(list) {
   return {
     list,
     cards() { return this.list.map((c) => ({ ...c })); },
+    // Task 14：「我还了」结束后看那张卡的 paid_through（同真的 store：删了回 undefined）
+    cardById(id) { const c = this.list.find((x) => x.id === id); return c ? { ...c } : undefined; },
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     notify() { for (const fn of [...subs]) fn(); },
   };
@@ -216,13 +218,14 @@ function readable(n) {
  * 注意：hidden-sync 的订阅是模组层级、前面测试挂的页也会收到后面的 setHiddenAll，每条测试只检查自己这一页。
  */
 function withPage(t, { cards = [], reduced = false, storage = memStorage(), store = null } = {}, fn) {
-  const keys = ['document', 'Node', 'Element', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'];
+  const keys = ['document', 'Node', 'Element', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'window'];
   const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
   const dom = fakeDom();
   let clock = 50000;
   let rm = reduced;
   const raf = new Map();
   let rid = 0;
+  globalThis.window = { innerHeight: 844 };   // Task 14：enter() 的清单错开进场量视窗高
   globalThis.document = dom.document;
   globalThis.Node = FakeNode;
   globalThis.Element = FakeNode;

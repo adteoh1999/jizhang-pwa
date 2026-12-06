@@ -75,6 +75,13 @@ export function rowSubText(card, hidden) {
   return detail === '' ? card.type : `${card.type} · ${detail}`;
 }
 
+// 清单第二行的读屏（Task 10 审核）：隐藏时金额／卡号那段念「已隐藏」、不念圆点（「信用卡 · 已隐藏」）；
+// 不隐藏、或只有类型 → 跟画面同一句
+export function rowSubSrText(card, hidden) {
+  const shown = rowSubText(card, false);
+  return hidden && shown !== card.type ? `${card.type} · ${srHiddenText}` : shown;
+}
+
 // 「下一笔：Maybank · 12 月 15 号」；next＝heroPick 的 { card, due }
 export function nextLine(next) {
   return `下一笔：${next.card.name} · ${dayText(next.due)}`;

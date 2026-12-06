@@ -1,7 +1,8 @@
 // 卡包页（第 4 件 A1；设计 §6.4、§8，字照附录 A「分页与页面」「大卡与清单」「卡片上」）。
 // Task 12：页首（大标题＋右边眼睛、「＋」两个圆形按钮）、空白提示、大卡与清单的容器、导航岛小红点的张数。
 // Task 13：大卡（最急的一张做成首页那种柠檬卡；没有急的写「这期都还了 ✓／这几天不用还／没有要还的」）。
-// Task 14：大卡拆成同档的 mountHero（mountCards 只管页首、资料、什么时候重画）；清单是 Task 14。
+// Task 14：大卡拆成同档的 mountHero（mountCards 只管页首、资料、什么时候重画）；清单在 cards-list.js；
+// 「我还了」的连按闸与「过期才按的那张，这次进卡包先不显示」在这里（大卡与清单共用）。
 // app.js 在 mountShell 时就挂（跟首页同时，不等第一次切进卡包），整个页面寿命只挂一次：
 // 眼睛一开始读 storage，之后只靠 onHiddenChange 的通知（storage 存不了时，首页与卡包照样由同一串通知带着走）。
 // 「今天」一律 todayMY(new Date())（马来西亚日期），每次重算都重新取。
@@ -11,7 +12,8 @@ import { readHidden, eyeButtonState } from './home.js';
 import { onHiddenChange, setHiddenAll } from './hidden-sync.js';
 import { attachSpotlight } from './spotlight.js';
 import { reducedMotion } from './motion.js';
-import { heroText, statusText, dueRuleText, numberText, amountText, payLabel, srHiddenText } from './cards-view.js';
+import { heroText, statusText, dueRuleText, numberText, amountText, payLabel, srHiddenText, rowSubText, rowIcon } from './cards-view.js';
+import { mountCardsList } from './cards-list.js';
 import { cardState, heroPick, todayMY } from '../card-periods.js';
 
 // 按住看亮光之后放开不算点（设计 §6.4）：跟 spotlight.js 同一组数值（按住多久才跟随、跟随之前移动多少当成捲动；
@@ -19,6 +21,8 @@ import { cardState, heroPick, todayMY } from '../card-periods.js';
 const HOLD = 200;
 const SLOP = 8;
 const CLICK_WINDOW = 500;
+// 连按闸（审核 M4）：任何一次「我还了」开始后，卡包页所有「我还了」停用，到这次动作结束（onPay 的 Promise：写入完成、或面板关闭）再过这么久（ms）
+const PAY_GATE = 800;
 
 /** 深链（bot 按钮的网址）：?tab=cards → 一开始就在卡包；没带或别的值 → 首页。只读，不改网址。 */
 export function initialTab(search) {
@@ -33,20 +37,43 @@ export function urgentCount(cards, today) {
 // console 只记错误种类（TypeError 等），不记讯息：讯息里可能有名称、卡号、金额
 const errName = (err) => (err && typeof err.name === 'string' && err.name !== '' ? err.name : '未知');
 
+// 这张卡在 logged 集合里的代号（读 id 本身丢错也不往外丢）
+function cardKey(card) {
+  try { return String(card.id); } catch { return '?'; }
+}
+
 /**
- * 算得出到期状态的卡（审核：资料坏掉的一张，例如缺 start_on，cardState 会丢错）：先试算一次，丢错的那张跳过、
- * console 只记错误种类。小红点、大卡、清单（Task 14）都只用这里回的；card-periods.js 不改。
+ * 算得出到期状态、画得出字的卡（审核：资料坏掉的一张，例如缺 start_on，cardState 会丢错；金额坏掉，清单副行的 formatRM 会丢错）：
+ * 每张先试算 cardState 与清单、大卡会用到的字，丢错的那张跳过、console 只记错误种类；同一张卡（logged：mountCards 的集合）
+ * 在这个页面只印一次（Task 13 复审）。小红点、大卡、清单都只用这里回的 usable；states＝每张的 cardState（清单直接用，不必再算）。
+ * card-periods.js 不改。
  */
-function usableCards(cards, today) {
-  return cards.filter((card) => {
+function usableCards(cards, today, logged) {
+  const usable = [];
+  const states = new Map();
+  for (const card of cards) {
     try {
-      cardState(card, today);
-      return true;
+      const st = cardState(card, today);
+      rowSubText(card, false);   // 金额、卡号（hidden 的版本不经过 formatRM）
+      rowIcon(card);
+      dueRuleText(card);
+      statusText(st);
+      usable.push(card);
+      states.set(card, st);
     } catch (err) {
-      console.error(`[cards] 有一张卡算不出到期状态，先跳过：${errName(err)}`);
-      return false;
+      const key = cardKey(card);
+      if (logged.has(key)) continue;
+      logged.add(key);
+      console.error(`[cards] 有一张卡的资料算不出来，先跳过：${errName(err)}`);
     }
-  });
+  }
+  return { usable, states };
+}
+
+// 「过期才按」记下的那一期，资料真的已还到那一期了没有（同一种规则的期代号可以直接比字串；格式不同＝规则改了，不算）
+function reachedPeriod(card, period) {
+  const paid = card ? card.paid_through : null;
+  return typeof paid === 'string' && paid.length === period.length && paid >= period;
 }
 
 /** 拿到 localStorage；取用本身就可能 throw（Safari 停用网站资料时）。同 home.js。 */
@@ -56,7 +83,7 @@ function defaultStorage() {
 
 /**
  * 大卡（Task 13；Task 14 从 mountCards 拆出来）：最急的一张做成首页结余卡那种柠檬卡，后叠两张、按住有亮光，
- * 全部吃首页结余卡的类名与样式。放进 heroSlot；回传 { paint(cards, today, hidden), clear() }。
+ * 全部吃首页结余卡的类名与样式。放进 heroSlot；回传 { paint(pick, today, hidden), clear(), setGate(busy) }。
  * onOpenCard(card)：点大卡；onPay(card)：大卡的「我还了」；canPay(card, st)：「我还了」有没有（mountCards 给，大卡与清单共用）。
  */
 function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
@@ -64,9 +91,10 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
 
   // 元素只建一次、亮光只挂一次（照 home.js）；重画只换 .cards-hero-body 的内容、而且内容变了才换（见 paintHero）——
   // 亮光层 .spot-clip 是大卡第一个子元素，对大卡本身 replaceChildren 会把它清掉（审核 M6）。按在「我还了」上不按压、不亮（exclude）。
+  // 包装层先藏着：第一次画成功才由内容决定打开（挂上那次读不到资料时，不露出空的柠檬卡壳）
   const heroBody = h('div', { class: 'cards-hero-body' });
   const hero = h('article', { class: 'home-card cards-hero' }, heroBody);
-  const heroWrap = h('div', { class: 'home-card-wrap cards-hero-wrap' }, hero);
+  const heroWrap = h('div', { class: 'home-card-wrap cards-hero-wrap', hidden: true }, hero);
   heroSlot.append(heroWrap);
   attachSpotlight(hero, { exclude: '.cards-pay', wrap: heroWrap });
 
@@ -212,9 +240,8 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
     return [];
   }
 
-  // 画大卡：签名变了才换内容；内容先全部建好才换上（建到一半丢错，画面不会只换一半）
-  function paintHero(cards, today) {
-    const pick = heroPick(cards, today);
+  // 画大卡：签名变了才换内容；内容先全部建好才换上（建到一半丢错，画面不会只换一半）。pick 由 mountCards 算一次、大卡与清单共用
+  function paintHero(pick, today) {
     const m = heroModel(pick, today);
     const sig = JSON.stringify(m.view);
     if (sig !== heroSig) {
@@ -228,9 +255,9 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
   }
 
   return {
-    paint(cards, today, nextHidden) {
+    paint(pick, today, nextHidden) {
       hidden = nextHidden;
-      paintHero(cards, today);
+      paintHero(pick, today);
     },
     // 画失败：大卡那块留空、签名作废（资料回到原样也一定重画）
     clear() {
@@ -240,13 +267,21 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
       heroOpen = null;
       heroPayCard = null;
     },
+    // 连按闸：停用期间「我还了」aria-disabled="true"（只改属性、不换节点，读屏焦点留着；点了不做事由 startPay 挡）
+    setGate(busy) {
+      for (const b of heroBody.querySelectorAll('.cards-pay')) {
+        if (busy) b.setAttribute('aria-disabled', 'true');
+        else b.removeAttribute('aria-disabled');
+      }
+    },
   };
 }
 
 /**
  * 挂卡包页。screenEl＝app.js 建的 section[data-screen="cards"]（里面有 h1.large-title 与 div.screen-content）。
  * onBadge(n)：快到期张数（挂上就回报一次；之后 store 通知、回前景、enter()、rerender() 都重算回报）。
- * onOpenCard(card)：「＋」→ onOpenCard(null)＝新增一张（Task 15 接编辑面板）；onPay：Task 13、14 的「我还了」用。
+ * onOpenCard(card)：「＋」→ onOpenCard(null)＝新增一张（Task 15 接编辑面板）；点大卡、清单那一列 → onOpenCard(那张)。
+ * onPay(card)：大卡、清单的「我还了」（Task 16 接 payFlow）；要回一个 Promise，写入完成或面板关闭才结束（连按闸从那时算 800ms）。
  */
 export function mountCards(screenEl, store, {
   storage = defaultStorage(), onBadge = () => {}, onOpenCard = () => {}, onPay = () => {},
@@ -270,23 +305,68 @@ export function mountCards(screenEl, store, {
   head.append(title, h('div', { class: 'cards-actions' }, eyeBtn, addBtn));
 
   // ---------- 内容：空白提示（附录 A 两行）、大卡与清单的容器 ----------
-  // 第二行在逗号处分两组、各自不拆开（整句平衡换行会断在「放／进来」中间）
-  const emptyEl = h('div', { class: 'cards-empty' },
+  // 第二行在逗号处分两组、各自不拆开（整句平衡换行会断在「放／进来」中间）。
+  // 三块都先藏着（Task 13 复审）：第一次 render 读到资料才由内容决定打开——挂上那次 store.cards() 就丢错时不露出空白提示或空的柠檬卡壳
+  const emptyEl = h('div', { class: 'cards-empty', hidden: true },
     h('p', { class: 'cards-empty-title' }, '这里还空空的'),
     h('p', { class: 'cards-empty-sub' },
       h('span', { class: 'nowrap' }, '把信用卡、贷款、保险放进来，'),
       h('span', { class: 'nowrap' }, '快到期一眼就看到')));
-  const heroSlot = h('div', { class: 'cards-hero-slot' });
-  const listSlot = h('div', { class: 'cards-list-slot' });
+  const heroSlot = h('div', { class: 'cards-hero-slot', hidden: true });
+  const listSlot = h('div', { class: 'cards-list-slot', hidden: true });
   content.append(emptyEl, heroSlot, listSlot);
 
-  // 「我还了」有没有：大卡与清单（Task 14）一律经过这里。现在只看资料层（「这期还了」、没设到期日没有期可以标）；
-  // Task 14、16 要再加「过期才按的那张，这次打开卡包期间先不显示」与连按闸
+  // ---------- 「我还了」：过期才按的先不显示、连按闸（大卡与清单共用） ----------
+  // 过期才按「我还了」、而且真的标了的卡（用户 2026-12-06 选 a）：这次进卡包期间先不显示按钮，免得以为没按到又按一次、
+  // 把下一期也标掉。只改画面、资料层规则不变；enter()（切进卡包）清空——离开再进来才回来。
+  const overPaid = new Set();
+  let visit = 0;               // 第几次进卡包（enter 加一）：动作跨过 enter 才结束的，不算进新的这次
+  let payBusy = false;         // 连按闸：true＝所有「我还了」停用
+
+  // 「我还了」有没有：大卡与清单一律经过这里（payTarget 只准在这里读，tests/cards-hero.test.js 锁）
   function canPay(card, st) {
+    if (overPaid.has(card.id)) return false;
     return st.payTarget !== null;
   }
 
-  const heroView = mountHero(heroSlot, { onOpenCard, onPay, canPay });
+  function setGate() {
+    heroView.setGate(payBusy);
+    listView.setGate(payBusy);
+  }
+
+  // 按「我还了」（大卡、清单都走这里）：停用期间点了不做事。onPay(card) 回 Promise（Task 16 的 payFlow：写入完成或面板关闭才结束），
+  // await 它之后才开始算 PAY_GATE。过期才按的：按下时记下卡 id 与那一期，结束后看资料（store.cardById 的 paid_through）
+  // 真的到那一期才算标了——取消、失败、卡被删都不算；不靠 onPay 的回传值。onPay 丢错只记错误种类，闸照样恢复。
+  async function startPay(card) {
+    if (payBusy) return;
+    payBusy = true;
+    setGate();
+    try {
+      const st = cardState(card, todayMY(new Date()));
+      // 已过期时 cardState 的 payTarget 就是 cur（最近没还的那一期，见 card-periods.js）
+      const over = st.status === 'over' ? { id: card.id, period: st.cur, visit } : null;
+      try {
+        await onPay(card);
+      } catch (err) {
+        console.error(`[cards] 「我还了」没做完：${errName(err)}`);
+      }
+      if (over && over.visit === visit && reachedPeriod(store.cardById(over.id), over.period)) {
+        overPaid.add(over.id);
+        render();
+      }
+    } catch (err) {
+      console.error(`[cards] 「我还了」之后更新失败：${errName(err)}`);
+    } finally {
+      setTimeout(() => {
+        payBusy = false;
+        setGate();
+      }, PAY_GATE);
+    }
+  }
+
+  const heroView = mountHero(heroSlot, { onOpenCard, onPay: startPay, canPay });
+  const listView = mountCardsList(listSlot, { canPay, onOpenCard, onPay: startPay });
+  const logged = new Set();    // 印过「资料算不出来」的卡（同一张在这个页面只印一次；不放模组层，每个页面各自一份）
 
   function paintEye() {
     const eye = eyeButtonState(hidden);
@@ -306,26 +386,45 @@ export function mountCards(screenEl, store, {
       return;
     }
     const today = todayMY(new Date());
-    const usable = usableCards(cards, today);
+    const { usable, states } = usableCards(cards, today, logged);
     onBadge(urgentCount(usable, today));
     // 空白提示看「有没有卡」：有卡但全部算不出来时不说「这里还空空的」
     const none = cards.length === 0;
     emptyEl.hidden = !none;
     heroSlot.hidden = none;
     listSlot.hidden = none;
-    // 画内容出错不能让 App 打不开（Task 12 审核 Minor 1）：挂上那一次与之后每次都包起来，丢错 → 大卡那块留空、
-    // 只记错误种类（不记名称、卡号、金额）；小红点上面已经算好
+    // 画内容出错不能让 App 打不开（Task 12 审核 Minor 1）：挂上那一次与之后每次都包起来，丢错 → 那一块留空、
+    // 只记错误种类（不记名称、卡号、金额）；小红点上面已经算好。大卡、清单各包各的（一块坏了另一块照画）
+    let pick;
     try {
-      heroView.paint(usable, today, hidden);
+      pick = heroPick(usable, today);
+    } catch (err) {
+      heroView.clear();
+      listView.clear();
+      console.error(`[cards] 排不出大卡与清单：${errName(err)}`);
+      return;
+    }
+    try {
+      heroView.paint(pick, today, hidden);
     } catch (err) {
       heroView.clear();
       console.error(`[cards] 画大卡失败：${errName(err)}`);
     }
+    try {
+      listView.paint(pick, states, hidden);
+    } catch (err) {
+      listView.clear();
+      console.error(`[cards] 画清单失败：${errName(err)}`);
+    }
+    setGate();   // 停用期间重画、新建的「我还了」也要停用
   }
 
-  // 切进卡包（app.js 呼叫；深链一开始就在卡包也叫一次）
+  // 切进卡包（app.js 呼叫；深链一开始就在卡包也叫一次）：「过期才按的」这次重新算；清单错开进场只在这里播（照统计页）
   function enter() {
+    visit += 1;
+    overPaid.clear();
     render();
+    listView.stagger();
   }
 
   // ---------- 更新时机（整个页面寿命只订一次） ----------

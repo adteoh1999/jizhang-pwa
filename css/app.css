@@ -1901,6 +1901,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 .cards-ibtn.cards-add { background: var(--btn-bg); color: var(--btn-fg); box-shadow: var(--add-shadow); }
 .cards-ibtn:focus-visible { outline-offset: 3px; }
+/* 眼睛按下的手感同首页眼睛（Task 12 审核 Minor 3；设计 §6.1 图示按钮）：缩 .9（盖过 .pressable 的 .97）、放开 160ms --ease-out 回来、
+   变淡 .7 照 .pressable；「＋」照 .pressable（同「记一笔」）。减少动态效果的覆盖写在本段最后（要在这两条后面才盖得过） */
+.cards-ibtn.cards-eye { transition: transform 160ms var(--ease-out), opacity 0.12s ease; }
+.cards-ibtn.cards-eye:active { transform: scale(0.9); }
 /* 增加对比度：「＋」的浮起阴影换成一圈实线（同「记一笔」） */
 @media (prefers-contrast: more) {
   .cards-ibtn.cards-add { box-shadow: 0 0 0 1px var(--ink-2); }
@@ -1955,6 +1959,101 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 .cards-hero .cards-pay::after { content: ""; position: absolute; inset: -2px 0; }   /* 看起来 40 高，点按范围上下各多 2 ＝ 44 */
 .cards-hero .cards-pay:focus-visible { outline-color: var(--card-ink); }
+
+/* ---------- 清单（Task 14；设计 §8「清单」；数值照预览 tp_cp.css .d3 .cp-rows／.cp-row*，按压照首页账单列 .home-row） ----------
+   js 给 .cards-list-slot > h2.cards-list-title ＋ ul.cards-list > li.card-row > [button.card-row-main、button.card-row-pay（有期可还才有）]。
+   main 是整列（图示、名称、副行、右边状态都在里面，读屏点到整列念得到）；「我还了」不能放进按钮里，所以叠在 main 右下：
+   右边一块 .card-row-side 在状态下面留一个同字同大的隐形占位 .card-row-ghost（贴底），按钮绝对定位在 main 右下内距的位置、刚好盖在占位上。
+   放不下（320 宽、大字级）：右边一块整块换到下一行、靠右（同首页账单列的金额），占位跟着到 main 右下、按钮照样对准。
+   按下（js 按下 90ms 后加 .is-pressed）：整列缩 0.98（单独的 scale 属性）＋淡墨色遮罩，同首页账单列；按「我还了」只按钮自己缩。 */
+.cards-list-title { font: var(--font-footnote); color: var(--ink-2); padding: 18px 4px 8px; }
+.cards-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; list-style: none; margin: 0; padding: 0; isolation: isolate; }
+.card-row {
+  position: relative;
+  border-radius: 20px;
+  background: var(--drawer);
+  box-shadow: var(--row-shadow);
+  transition: scale 420ms var(--spring);   /* 放开：回弹（同首页账单列） */
+}
+.card-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+.card-row.is-pressed { scale: 0.98; transition: scale 140ms ease-out; }
+.card-row.is-pressed::after { opacity: 0.05; transition-duration: 100ms; }
+.card-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  row-gap: 4px;
+  width: 100%;
+  min-height: 66px;
+  padding: 10px 14px 10px 12px;
+  border-radius: inherit;
+  text-align: left;
+  color: var(--ink);
+  -webkit-touch-callout: none;
+}
+.card-row-main:focus-visible { outline-offset: -2px; }   /* 焦点框画在卡片里面（同首页账单列），不被旁边的列盖住 */
+.card-row-ic { flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--icon-bg); color: var(--ink); }
+.card-row-ic.is-credit { background: var(--btn-bg); color: var(--btn-fg); }
+.card-row-ic.is-loan { background: var(--aqua); }
+.card-row-ic.is-plain { background: var(--peek-2); }
+.card-row-ic.is-debit { background: var(--icon-bg); }
+/* 名称区最小宽 78（同首页账单列 .home-row-text）：比这个还挤时右边一块换到下一行 */
+.card-row-text { flex: 1 1 calc(78rem / 17); min-width: 0; display: flex; flex-direction: column; }
+.card-row-name { font: var(--font-body); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-row-sub { font: var(--font-footnote); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-row-side { flex: none; margin-left: auto; align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; }
+.card-row-side.has-pay { justify-content: flex-end; }   /* 状态＋占位贴底：占位的右下角＝main 的右下内距，按钮才叠得准 */
+.card-row-status { display: inline-flex; align-items: center; gap: 7px; font: 600 0.8824rem/1.2 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.card-row-status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.card-row-status.is-over::before { background: var(--over-text); box-shadow: 0 0 0 3px var(--over-ring); }
+.card-row-status.is-far { color: var(--ink-2); }
+.card-row-status.is-paid { color: var(--ink-2); }
+.card-row-status.is-none { font: var(--font-footnote); color: var(--ink-2); }
+.card-row-status.is-far::before, .card-row-status.is-paid::before, .card-row-status.is-none::before { display: none; }
+.card-row-status svg { flex: none; width: 16px; height: 16px; }
+/* 小「我还了」：看起来 28 高（大字级跟着字长高），点按范围上下各多 8 ＝ 44；占位同一组尺寸、看不见 */
+.card-row-pay, .card-row-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: 600 0.7647rem/1 var(--font-family);
+  white-space: nowrap;
+}
+.card-row-ghost { visibility: hidden; }
+.card-row-pay {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  z-index: 1;
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  transition: transform 160ms var(--ease-out);
+}
+.card-row-pay::after { content: ""; position: absolute; inset: -8px 0; }
+.card-row-pay:active { transform: scale(0.96); }
+
+/* 减少动态效果：清单按下不缩、只留遮罩；「我还了」与页首眼睛按下不缩、不过渡（同首页账单列、首页眼睛） */
+@media (prefers-reduced-motion: reduce) {
+  .card-row.is-pressed { scale: none; }
+  .card-row-pay:active { transform: none; }
+  .card-row-pay { transition: none; }
+  .cards-ibtn.cards-eye:active { transform: none; }
+  .cards-ibtn.cards-eye { transition: none; }
+}
 
 /* =====================================================================
    16. Settings 设置页 — js/ui/settings.js
@@ -2599,6 +2698,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .home-card-wrap::before, .home-card-wrap::after { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 导航岛、对话框、底部选单（选项组、取消钮）、账单卡、空月份的圆图示、青色分类卡：浮起阴影（含上缘亮边）换成一圈实线；子页导航条下缘 1px 实线 */
   .tabbar, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
+  /* 卡包清单的每一列（Task 14）：跟账单卡一样，浮起阴影换成一圈实线 */
+  .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
   .nav-page-bar { box-shadow: inset 0 -1px 0 var(--ink-2); }
   /* 已经有实线 border 的米白卡（记一笔的卡片与金额卡在上面那块、登录输入框与验证码六格在登录页那块）：亮边与投影拿掉。
      聚焦、错误的规则优先度较高（.login-input:focus 等），照旧；金额错误只留红框，外圈墨色 border 也换成红，整个框看起来是红的（Task 20-4 ⑨） */

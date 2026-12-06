@@ -85,6 +85,8 @@ function fakeDom() {
         return out;
       },
       querySelector(sel) { return el.querySelectorAll(sel)[0] ?? null; },
+      // Task 14：enter() 的清单错开进场量位置
+      getBoundingClientRect: () => ({ left: 16, top: 300, right: 374, bottom: 366, width: 358, height: 66 }),
       focus() {},
     });
     Object.defineProperty(el, 'className', { get: () => cls, set: (v) => { cls = String(v); } });
@@ -161,11 +163,12 @@ const NODUE = Object.freeze({ id: 'c-none', name: '学费', type: '学费', due_
  * 每条测试只检查自己这一页，不数全部订阅者。
  */
 function withPage({ cards = [], storage = memStorage(), onOpenCard = () => {}, onPay = () => {} } = {}, fn) {
-  const keys = ['document', 'Node'];
+  const keys = ['document', 'Node', 'window'];
   const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
   const dom = fakeDom();
   globalThis.document = dom.document;
   globalThis.Node = FakeNode;
+  globalThis.window = { innerHeight: 844 };   // Task 14：enter() 的清单错开进场量视窗高
   try {
     const { screen, title, content } = cardsScreen(dom.mk);
     const store = fakeStore([...cards]);
