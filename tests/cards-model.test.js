@@ -1,6 +1,7 @@
 // 卡片模型（js/cards.js）：类型、挡完整卡号、栏位检查、「我还了」那笔账目的固定 id、显示名
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   TYPE_PRESETS, kindOfType, CARD_NAME_MAX, CARD_TYPE_MAX, CARD_NOTE_MAX,
   looksLikeCardNumber, buildCard, paymentTxId, cardLabel,
@@ -352,4 +353,37 @@ test('looksLikeCardNumber（A0 补做 2c）：三段分隔符不一样不算年�
   // 2026-12.05 1234 5671 → 2026120512345671；05.12-2026 1234 5671 → 0512202612345671，都是 16 位、通过 Luhn
   assert.equal(looksLikeCardNumber('2026-12.05 1234 5671'), true);
   assert.equal(looksLikeCardNumber('05.12-2026 1234 5671'), true);
+});
+
+// ---- A0 补做修正回合 1（审核 Important 1；主控：不准用正则 lookbehind）----
+test('年-月-日黏在别的数字组后面（「-」或「.」）不算日期：4111-1111-1111-2028-12-28、4111.1111.1111.2028.12.28 照挡', () => {
+  // 测试卡号 4111111111112028（16 位、通过 Luhn），后面用同一个分隔符接有效期 12-28：「2028-12-28」前面是「1-」，不算日期
+  assert.equal(looksLikeCardNumber('4111111111112028'), true);
+  for (const s of ['4111-1111-1111-2028-12-28', '4111.1111.1111.2028.12.28']) {
+    assert.equal(looksLikeCardNumber(s), true, s);
+    assert.equal(errOf({ note: s }), 'note-cardno', s);
+  }
+  // 代价（可接受）：没空格的保期，第一个日期照样跳过；第二个黏在 05 后面不算日期，只留下 2027 12 04 共 8 位 → 不挡
+  assertSaves('2026-12-05-2027-12-04');
+});
+
+// 去掉注释（块注释换成同样多的换行，行号不变；行注释前面是冒号的不算，免得吃掉网址）
+const stripJsComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, '')).replace(/(^|[^:])\/\/.*$/gm, '$1');
+const lookbehindLines = (code) => stripJsComments(code).split('\n')
+  .map((line, i) => (line.includes('(?<=') || line.includes('(?<!') ? i + 1 : 0)).filter((n) => n > 0);
+
+// 较旧的 iOS Safari 不支援正则 lookbehind：载入那个档就语法错误（store.js import cards.js → 整个 App 打不开）
+test('护栏：js/ 底下所有 .js 都不用正则 lookbehind（(?<= 、(?<!）', () => {
+  // 先确认量法：程式里的 lookbehind 抓得到，注释里的不算，命名捕获组「(?<名字>」不算
+  assert.deepEqual(lookbehindLines('const a = /(?<!x)y/;\nconst b = /(?<=x)y/;'), [1, 2]);
+  assert.deepEqual(lookbehindLines('// (?<!x)\n/* (?<=x)\n(?<!x) */\nconst c = /(?<year>[0-9]{4})/; // (?<!x)'), []);
+  assert.deepEqual(lookbehindLines('/* 多行\n注释 */\nconst d = /(?<!x)/;'), [3]);
+  const root = new URL('../js/', import.meta.url);
+  const files = readdirSync(root, { recursive: true }).map(String).filter((f) => f.endsWith('.js')).sort();
+  for (const f of ['cards.js', 'store.js', 'ui/settings.js']) assert.ok(files.includes(f), `没扫到 ${f}（共 ${files.length} 个档）`);
+  const bad = [];
+  for (const f of files) {
+    for (const n of lookbehindLines(readFileSync(new URL(f, root), 'utf8'))) bad.push(`js/${f}:${n}`);
+  }
+  assert.deepEqual(bad, []);
 });
