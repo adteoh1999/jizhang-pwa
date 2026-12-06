@@ -1,6 +1,7 @@
 // 卡包页（第 4 件 A1；设计 §6.4、§8，字照附录 A「分页与页面」「大卡与清单」「卡片上」）。
 // Task 12：页首（大标题＋右边眼睛、「＋」两个圆形按钮）、空白提示、大卡与清单的容器、导航岛小红点的张数。
-// Task 13：大卡（最急的一张做成首页那种柠檬卡；没有急的写「这期都还了 ✓／这几天不用还／没有要还的」）。清单是 Task 14。
+// Task 13：大卡（最急的一张做成首页那种柠檬卡；没有急的写「这期都还了 ✓／这几天不用还／没有要还的」）。
+// Task 14：大卡拆成同档的 mountHero（mountCards 只管页首、资料、什么时候重画）；清单是 Task 14。
 // app.js 在 mountShell 时就挂（跟首页同时，不等第一次切进卡包），整个页面寿命只挂一次：
 // 眼睛一开始读 storage，之后只靠 onHiddenChange 的通知（storage 存不了时，首页与卡包照样由同一串通知带着走）。
 // 「今天」一律 todayMY(new Date())（马来西亚日期），每次重算都重新取。
@@ -54,43 +55,13 @@ function defaultStorage() {
 }
 
 /**
- * 挂卡包页。screenEl＝app.js 建的 section[data-screen="cards"]（里面有 h1.large-title 与 div.screen-content）。
- * onBadge(n)：快到期张数（挂上就回报一次；之后 store 通知、回前景、enter()、rerender() 都重算回报）。
- * onOpenCard(card)：「＋」→ onOpenCard(null)＝新增一张（Task 15 接编辑面板）；onPay：Task 13、14 的「我还了」用。
+ * 大卡（Task 13；Task 14 从 mountCards 拆出来）：最急的一张做成首页结余卡那种柠檬卡，后叠两张、按住有亮光，
+ * 全部吃首页结余卡的类名与样式。放进 heroSlot；回传 { paint(cards, today, hidden), clear() }。
+ * onOpenCard(card)：点大卡；onPay(card)：大卡的「我还了」；canPay(card, st)：「我还了」有没有（mountCards 给，大卡与清单共用）。
  */
-export function mountCards(screenEl, store, {
-  storage = defaultStorage(), onBadge = () => {}, onOpenCard = () => {}, onPay = () => {},
-} = {}) {
-  let hidden = readHidden(storage);
+function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
+  let hidden = false;          // 这次画的眼睛状态（paint 带进来）
 
-  // ---------- 页首：原本的大标题包进 .cards-head，右边眼睛与「＋」 ----------
-  const title = screenEl.querySelector('.large-title');
-  const content = screenEl.querySelector('.screen-content');
-  // 眼睛：标签说「按了会怎样」（同首页 eyeButtonState），不另加 aria-pressed；按下走 setHiddenAll，自己也靠下面的订阅重画
-  const eyeBtn = h('button', {
-    type: 'button', class: 'cards-ibtn cards-eye pressable',
-    on: { click: () => setHiddenAll(storage, !hidden) },
-  });
-  const addBtn = h('button', {
-    type: 'button', class: 'cards-ibtn cards-add pressable', 'aria-label': '新增',
-    on: { click: () => onOpenCard(null) },
-  }, icon('plus', 20));
-  const head = h('div', { class: 'cards-head' });
-  screenEl.insertBefore(head, title);
-  head.append(title, h('div', { class: 'cards-actions' }, eyeBtn, addBtn));
-
-  // ---------- 内容：空白提示（附录 A 两行）、大卡与清单的容器（Task 13、14 填） ----------
-  // 第二行在逗号处分两组、各自不拆开（整句平衡换行会断在「放／进来」中间）
-  const emptyEl = h('div', { class: 'cards-empty' },
-    h('p', { class: 'cards-empty-title' }, '这里还空空的'),
-    h('p', { class: 'cards-empty-sub' },
-      h('span', { class: 'nowrap' }, '把信用卡、贷款、保险放进来，'),
-      h('span', { class: 'nowrap' }, '快到期一眼就看到')));
-  const heroSlot = h('div', { class: 'cards-hero-slot' });
-  const listSlot = h('div', { class: 'cards-list-slot' });
-  content.append(emptyEl, heroSlot, listSlot);
-
-  // ---------- 大卡（Task 13）：柠檬卡、后叠两张、按住有亮光，全部吃首页结余卡的类名与样式 ----------
   // 元素只建一次、亮光只挂一次（照 home.js）；重画只换 .cards-hero-body 的内容、而且内容变了才换（见 paintHero）——
   // 亮光层 .spot-clip 是大卡第一个子元素，对大卡本身 replaceChildren 会把它清掉（审核 M6）。按在「我还了」上不按压、不亮（exclude）。
   const heroBody = h('div', { class: 'cards-hero-body' });
@@ -165,12 +136,6 @@ export function mountCards(screenEl, store, {
   function clickAllowed() {
     if (touch) release();
     return performance.now() >= swallowClickUntil;
-  }
-
-  // 「我还了」有没有：大卡与清单（Task 14）一律经过这里。现在只看资料层（「这期还了」、没设到期日没有期可以标）；
-  // Task 14、16 要再加「过期才按的那张，这次打开卡包期间先不显示」与连按闸
-  function canPay(card, st) {
-    return st.payTarget !== null;
   }
 
   // 大卡的内容分两步（审核：内容没变就不换节点，按着的元素不会被换掉、读屏焦点不跳）：
@@ -262,6 +227,67 @@ export function mountCards(screenEl, store, {
     heroWrap.hidden = pick.mode === 'empty';
   }
 
+  return {
+    paint(cards, today, nextHidden) {
+      hidden = nextHidden;
+      paintHero(cards, today);
+    },
+    // 画失败：大卡那块留空、签名作废（资料回到原样也一定重画）
+    clear() {
+      heroBody.replaceChildren();
+      heroWrap.hidden = true;
+      heroSig = null;
+      heroOpen = null;
+      heroPayCard = null;
+    },
+  };
+}
+
+/**
+ * 挂卡包页。screenEl＝app.js 建的 section[data-screen="cards"]（里面有 h1.large-title 与 div.screen-content）。
+ * onBadge(n)：快到期张数（挂上就回报一次；之后 store 通知、回前景、enter()、rerender() 都重算回报）。
+ * onOpenCard(card)：「＋」→ onOpenCard(null)＝新增一张（Task 15 接编辑面板）；onPay：Task 13、14 的「我还了」用。
+ */
+export function mountCards(screenEl, store, {
+  storage = defaultStorage(), onBadge = () => {}, onOpenCard = () => {}, onPay = () => {},
+} = {}) {
+  let hidden = readHidden(storage);
+
+  // ---------- 页首：原本的大标题包进 .cards-head，右边眼睛与「＋」 ----------
+  const title = screenEl.querySelector('.large-title');
+  const content = screenEl.querySelector('.screen-content');
+  // 眼睛：标签说「按了会怎样」（同首页 eyeButtonState），不另加 aria-pressed；按下走 setHiddenAll，自己也靠下面的订阅重画
+  const eyeBtn = h('button', {
+    type: 'button', class: 'cards-ibtn cards-eye pressable',
+    on: { click: () => setHiddenAll(storage, !hidden) },
+  });
+  const addBtn = h('button', {
+    type: 'button', class: 'cards-ibtn cards-add pressable', 'aria-label': '新增',
+    on: { click: () => onOpenCard(null) },
+  }, icon('plus', 20));
+  const head = h('div', { class: 'cards-head' });
+  screenEl.insertBefore(head, title);
+  head.append(title, h('div', { class: 'cards-actions' }, eyeBtn, addBtn));
+
+  // ---------- 内容：空白提示（附录 A 两行）、大卡与清单的容器 ----------
+  // 第二行在逗号处分两组、各自不拆开（整句平衡换行会断在「放／进来」中间）
+  const emptyEl = h('div', { class: 'cards-empty' },
+    h('p', { class: 'cards-empty-title' }, '这里还空空的'),
+    h('p', { class: 'cards-empty-sub' },
+      h('span', { class: 'nowrap' }, '把信用卡、贷款、保险放进来，'),
+      h('span', { class: 'nowrap' }, '快到期一眼就看到')));
+  const heroSlot = h('div', { class: 'cards-hero-slot' });
+  const listSlot = h('div', { class: 'cards-list-slot' });
+  content.append(emptyEl, heroSlot, listSlot);
+
+  // 「我还了」有没有：大卡与清单（Task 14）一律经过这里。现在只看资料层（「这期还了」、没设到期日没有期可以标）；
+  // Task 14、16 要再加「过期才按的那张，这次打开卡包期间先不显示」与连按闸
+  function canPay(card, st) {
+    return st.payTarget !== null;
+  }
+
+  const heroView = mountHero(heroSlot, { onOpenCard, onPay, canPay });
+
   function paintEye() {
     const eye = eyeButtonState(hidden);
     if (eyeBtn.getAttribute('aria-label') === eye.label) return; // 状态没变不重建图示
@@ -290,13 +316,9 @@ export function mountCards(screenEl, store, {
     // 画内容出错不能让 App 打不开（Task 12 审核 Minor 1）：挂上那一次与之后每次都包起来，丢错 → 大卡那块留空、
     // 只记错误种类（不记名称、卡号、金额）；小红点上面已经算好
     try {
-      paintHero(usable, today);
+      heroView.paint(usable, today, hidden);
     } catch (err) {
-      heroBody.replaceChildren();
-      heroWrap.hidden = true;
-      heroSig = null;
-      heroOpen = null;
-      heroPayCard = null;
+      heroView.clear();
       console.error(`[cards] 画大卡失败：${errName(err)}`);
     }
   }
