@@ -13,7 +13,8 @@ const raw = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 const allRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
   sel: m[1].trim(), parts: m[1].split(',').map((s) => s.trim()), body: m[2], at: m.index,
 }));
-const decls = (body) => Object.fromEntries([...body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+// 规则最后一条没写分号也要认（Task 17 第二段 A1：不然最后一条写死颜色会整条跳过）
+const decls = (body) => Object.fromEntries([...body.matchAll(/([\w-]+)\s*:\s*([^;]+)(?:;|$)/g)].map((m) => [m[1], m[2].trim()]));
 // 选择器单独一条、写在行首，而且只有一条
 function rule(sel) {
   const marker = `\n${sel} {`;
@@ -174,33 +175,43 @@ const outer = (at) => {
 const MINE = (p) => /^(\.cards?-|\.screen\[data-screen="cards"\])/.test(p) || /(^|\s)\.card-sheet\b/.test(p);
 const mineRules = () => allRules.filter((r) => r.parts.some(MINE));
 
-test('卡包的规则（页首、大卡、清单、编辑面板，含 @media 里的）颜色只用 token：color、background、outline、border、box-shadow、fill、stroke 不写死色号（深浅色都靠 token 换）', () => {
+// 颜色类属性的值除了 var(--…)、数字与单位，只准有这些英文字（Task 17 第二段 A1：颜色名不列举，yellow、blue、orange 都要红）：
+// none、transparent、currentColor、inherit，加上边框／外框的线型与阴影的 inset
+const COLOR_WORDS_OK = ['none', 'transparent', 'currentColor', 'inherit', 'solid', 'dashed', 'dotted', 'double', 'inset'];
+test('卡包的规则（页首、大卡、清单、编辑面板，含 @media 里的）颜色只用 token：color、background、outline、border、box-shadow、fill、stroke 不写死色号、不用颜色名（值里只准 var(--…)、数字与单位、none、transparent、currentColor、inherit、线型与 inset）', () => {
   const rules = mineRules();
   assert.ok(rules.length >= 60, `要抓得到卡包的规则（${rules.length}）`);
   assert.ok(rules.some((r) => r.sel === '.card-row') && rules.some((r) => r.sel === '.card-select') && rules.some((r) => r.sel === '.cards-ibtn'), '清单、编辑面板、页首都要抓到');
+  const ok = new Set(COLOR_WORDS_OK.map((w) => w.toLowerCase()));
   for (const r of rules) {
     for (const [prop, value] of Object.entries(decls(r.body))) {
       if (!/^(color|background(-color|-image)?|outline(-color)?|border(-[\w-]+)?|box-shadow|fill|stroke|caret-color|accent-color)$/.test(prop)) continue;
       assert.ok(!/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch|lab|lch|color-mix)\(/i.test(value), `${r.sel} ${prop}: ${value} 不能写死颜色`);
-      const bare = value.replace(/var\(--[\w-]+\)/g, 'var()');   // token 名（例如 --red）不算颜色名
-      assert.ok(!/\b(white|black|red|gray|grey|silver)\b/i.test(bare), `${r.sel} ${prop}: ${value} 不能用颜色名`);
+      // 去掉 token（token 名例如 --red 不算颜色名）与数字（含单位），剩下的英文字都要在允许清单里
+      const bare = value.replace(/var\(--[\w-]+\)/g, ' ').replace(/(^|[\s,(])-?(\d+\.?\d*|\.\d+)(px|r?em|%|vh|vw|deg)?(?=$|[\s,)])/gi, '$1 ');
+      for (const w of bare.match(/[a-z][\w-]*/gi) || []) {
+        assert.ok(ok.has(w.toLowerCase()), `${r.sel} ${prop}: ${value} 不能有「${w}」（颜色名或写死的值；只准 token）`);
+      }
     }
   }
 });
 
-test('减少动态效果：卡包里按下会缩放／位移的（:active、.is-pressed 的 transform／scale／translate），在顶层 @media (prefers-reduced-motion: reduce) 都有同一个选择器改成 none；清单按下的淡墨遮罩不在里面关掉（只淡入淡出）', () => {
+test('减少动态效果：卡包里按下会缩放／位移的（:active、.is-pressed 的 transform／scale／translate），在顶层 @media (prefers-reduced-motion: reduce) 都有同一个选择器改成 none，而且写在基础规则之后（同优先度靠文件顺序才盖得过）；清单按下的淡墨遮罩不在里面关掉（只淡入淡出）', () => {
   const RM = '@media (prefers-reduced-motion: reduce)';
   const moving = [];
   for (const r of mineRules().filter((x) => outer(x.at) === null)) {
     const d = decls(r.body);
     for (const prop of ['transform', 'scale', 'translate']) {
-      if (prop in d && d[prop] !== 'none') for (const p of r.parts) if (MINE(p) && /:active|\.is-pressed/.test(p)) moving.push([p, prop]);
+      if (prop in d && d[prop] !== 'none') for (const p of r.parts) if (MINE(p) && /:active|\.is-pressed/.test(p)) moving.push([p, prop, r.at]);
     }
   }
   assert.ok(moving.length >= 3, `要抓得到按下会动的规则（${JSON.stringify(moving)}）`);
   const rm = allRules.filter((x) => outer(x.at) === RM);
-  for (const [sel, prop] of moving) {
+  for (const [sel, prop, baseAt] of moving) {
     assert.ok(rm.some((x) => x.parts.includes(sel) && decls(x.body)[prop] === 'none'), `${sel} 的 ${prop} 在减少动态效果里要改成 none`);
+    // Task 17 第二段 A2（照 tests/cards-list.test.js:1408）：覆盖写在基础规则前面会被基础规则盖回去
+    const offs = rm.filter((x) => x.parts.includes(sel) && prop in decls(x.body));
+    assert.ok(offs.every((x) => x.at > baseAt), `${sel} 的 ${prop}：减少动态效果的覆盖要写在基础规则之后（基础 ${baseAt}，覆盖 ${offs.map((x) => x.at).join('、')}）`);
   }
   for (const x of rm.filter((y) => y.parts.some((p) => p.startsWith('.card-row') && p.includes('::after')))) {
     const d = decls(x.body);
@@ -249,9 +260,26 @@ test('（Task 14 审核 Minor 5）清单小「我还了」与占位：最小高�
 });
 
 // ---------- Task 17 Step 4：无头 Chrome 量测矩阵量到的（先写测试、再修） ----------
-// 大卡内容宽：卡片左右离画面各 16、卡内距左右各 22（.cards-hero padding 20px 22px）；中文一个字约 1em 宽
-const heroInner = (vw) => vw - 2 * 16 - 2 * 22;
-const fontRem = (d) => Number(/^\d+ ([\d.]+)rem\//.exec(d.font)?.[1]);
+// 大卡内容宽：卡片左右离画面各 --margin（.screen 左右内距；量测时安全区 0）、卡内距左右（.cards-hero padding 的左右值）；中文一个字约 1em 宽
+// Task 17 第二段 A3：这些数值都从 CSS 读，读不到就红；另外锁住现在的值，之后改了 CSS 模型不会悄悄算错
+const remOfFont = (d) => Number(/^\d+ ([\d.]+)rem\//.exec(d.font)?.[1]);
+function heroModelInputs() {
+  // 版面 token（--margin、--font-caption）在第二块顶层 :root（颜色那块之后），helpers 的 light 只读第一块；这里把顶层 :root 依序合起来
+  const roots = TOP.filter((b) => b.prelude === ':root');
+  assert.ok(roots.length >= 2, `要抓得到顶层 :root（${roots.length} 块）`);
+  const tok = {};
+  for (const b of roots) for (const m of css.slice(b.open + 1, b.end).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) tok[m[1]] = m[2].trim();
+  const screen = rule('.screen').d;
+  assert.equal(screen['padding-left'], 'calc(var(--margin) + var(--safe-left))', '页面左边距吃 --margin');
+  assert.equal(screen['padding-right'], 'calc(var(--margin) + var(--safe-right))', '页面右边距吃 --margin');
+  const margin = /^(\d+(?:\.\d+)?)px$/.exec(tok['--margin'] || '');
+  assert.ok(margin, `读不到 --margin（${tok['--margin']}）`);
+  const pad = (rule('.cards-hero').d.padding || '').split(/\s+/).filter(Boolean);
+  assert.ok(pad.length >= 1 && pad.length <= 4 && pad.every((v) => /^\d+(\.\d+)?px$/.test(v)), `读不到 .cards-hero 的内距（${pad.join(' ')}）`);
+  const caption = remOfFont({ font: tok['--font-caption'] || '' });
+  assert.ok(caption > 0 && caption < 1, `读不到 --font-caption 的字级（${tok['--font-caption']}）`);
+  return { margin: Number(margin[1]), padL: parseFloat(pad[3] ?? pad[1] ?? pad[0]), padR: parseFloat(pad[1] ?? pad[0]), caption };
+}
 
 test('大卡名称＋类型那一排（.cards-hero-top）放不下就把类型整个换到名称下一行：flex-wrap: wrap；名称 flex: 1 1 0、最少留 min(100%, N em) 才跟类型同一排；类型可以缩、长字在字中间换行（不撑出卡外、不压到名称）——Task 17 量测：自订类型 12 字在 320 宽＋字级 28 把名称挤成一字一行、类型盖到名称第一个字，字级 40 起类型超出卡片', () => {
   const top = rule('.cards-hero-top').d;
@@ -266,13 +294,17 @@ test('大卡名称＋类型那一排（.cards-hero-top）放不下就把类型�
   assert.ok(!('flex' in type) || /^0 1 auto$/.test(type.flex), `类型要能缩（现在 flex: ${type.flex}）`);
   assert.equal(type['min-width'], '0', '类型能缩到比整串字窄');
   assert.equal(type['overflow-wrap'], 'anywhere', '类型一个长英文字也能在字中间换行');
-  // 模型（同一排的条件：min(内容宽, N × 名称字级) ＋ 间距 ＋ 类型字数 × 类型字级 ≤ 内容宽）
-  const nameRem = fontRem(name);
+  // 模型（同一排的条件：min(内容宽, N × 名称字级) ＋ 间距 ＋ 类型字数 × 类型字级 ≤ 内容宽）；页边距、大卡内距、类型字级从 CSS 读
+  const { margin, padL, padR, caption } = heroModelInputs();
+  assert.equal(rule('.cards-hero').d.padding, '20px 22px', '大卡内距还是 20px 22px（改了要重看这个模型与量测截图）');
+  assert.equal(margin, 16, '页边距 --margin 还是 16px（改了要重看这个模型）');
+  assert.equal(caption, 0.7059, '类型字级 --font-caption 还是 12/16（改了要重看这个模型）');
+  const heroInner = (vw) => vw - 2 * margin - padL - padR;
+  const nameRem = remOfFont(name);
   assert.ok(nameRem > 1, `名称字级（${name.font}）`);
   const gap = parseFloat(top.gap);
-  const CAPTION = 0.7059;   // --font-caption 12/16（类型用的字级）
   assert.match(type.font, /var\(--font-caption\)/, '类型照用 --font-caption');
-  const sameRow = (vw, root, chars) => Math.min(heroInner(vw), n * nameRem * root) + gap + chars * CAPTION * root <= heroInner(vw);
+  const sameRow = (vw, root, chars) => Math.min(heroInner(vw), n * nameRem * root) + gap + chars * caption * root <= heroInner(vw);
   assert.ok(sameRow(375, 17, 3), '预设字级、375 宽：「信用卡」照旧跟名称同一排');
   assert.ok(sameRow(375, 17, 12), '预设字级、375 宽：12 字的自订类型也照旧同一排（不改预设字级的样子）');
   assert.ok(sameRow(320, 17, 3), '预设字级、320 宽：「信用卡」照旧同一排');
