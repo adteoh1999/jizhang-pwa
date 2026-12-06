@@ -51,6 +51,8 @@ function fakeDom() {
       removeAttribute(k) { delete el.attrs[k]; },
       append(...cs) { for (const c of cs) adopt(el, c, el.children.length); },
       appendChild(c) { el.append(c); return c; },
+      // Task 13：大卡挂亮光（attachSpotlight）要用
+      prepend(...cs) { cs.forEach((c, i) => adopt(el, c, i)); },
       insertBefore(c, ref) {
         const at = ref ? el.children.indexOf(ref) : el.children.length;
         assert.ok(at >= 0, 'insertBefore 的参考元素不在这个父元素里');

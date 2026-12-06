@@ -57,6 +57,7 @@
   --card-ink: #282828;
   --card-ink-2: rgba(40, 40, 40, 0.72);           /* 卡上次要字、眼睛 */
   --card-ink-dec: rgba(40, 40, 40, 0.72);         /* 金额小数（审核 R5：原 .55 对比不够） */
+  --card-btn-fg: #E7FE54;                         /* 柠檬卡上深色按钮的字（卡包大卡「我还了」，底 --card-ink）；不用 --btn-fg：深色主题的按钮是柠檬底，压在柠檬卡上看不见 */
   --card-line: rgba(40, 40, 40, 0.14);            /* 统计摘要卡格间分隔线（柠檬卡上用深灰，样品 v3 .sum-item） */
   /* 柠檬卡投影：浅色橄榄色、深色中性黑（设计 §4.2）；上缘一道白亮边 */
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 4px rgba(60, 72, 0, 0.12), 0 30px 50px -28px rgba(70, 84, 0, 0.55);
@@ -142,7 +143,7 @@
     --income: #C3DD6A; --red: rgb(255, 66, 69);
     --login-error: #FF6B6F;
     --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-    --card-line: rgba(40, 40, 40, 0.14);
+    --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54;
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
     --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
     --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
@@ -181,7 +182,7 @@
   --income: #C3DD6A; --red: rgb(255, 66, 69);
   --login-error: #FF6B6F;
   --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-  --card-line: rgba(40, 40, 40, 0.14);
+  --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54;
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
   --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
   --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
@@ -1907,6 +1908,51 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .cards-empty-title { font: var(--font-headline); color: var(--ink); }
 .cards-empty-sub { font: var(--font-subhead); color: var(--secondary-label); max-width: 22em; text-wrap: balance; }
 .cards-empty-sub .nowrap { display: inline-block; white-space: normal; }   /* 两组各自整组换行；单组比画面宽（大字级）才在组内换行 */
+
+/* ---------- 大卡（Task 13；设计 §8「大卡显示什么」；数值照预览 tp_cp.css .cp-hero*，审核 M11） ----------
+   js 给 div.home-card-wrap.cards-hero-wrap > article.home-card.cards-hero：柠檬底、按压下沉、后叠两张、亮光、减少动态、增加对比度
+   全部吃首页结余卡的规则（spotlight.test.js 锁那几条的选择器字串，这里不加进去）；这里只盖掉高度与内距、排内容。
+   层叠（照首页，跟预览不同）：大卡有 isolation；亮光层 .spot-clip z-index 0 排第一个，.cards-hero-body（.home-card > * 给的 relative、z auto）
+   排在它后面、画在亮光上面；预览的内容是 z-index 1，这里不跟（首页卡也是 auto）。
+   点按：button.cards-hero-main 的 ::before 往外撑到卡片边（＝.cards-hero 的内距），卡号、到期规则、卡片内距都点得到；
+   「我还了」z-index 1 叠在上面。卡上字只用 --card-*，已过期的大字 --over-text（浅深都是柠檬卡）。 */
+.cards-hero-wrap { margin-top: 6px; }
+.cards-hero { min-height: auto; padding: 20px 22px; }
+.cards-hero-main { display: flex; flex-direction: column; width: 100%; text-align: left; }
+.cards-hero-main::before { content: ""; position: absolute; inset: -20px -22px; border-radius: 30px; }
+.cards-hero-main:focus-visible { outline: none; }
+.cards-hero-main:focus-visible::before { outline: 2px solid var(--card-ink); outline-offset: -4px; }   /* 焦点框画在整张卡上；全域 --ink 深色是浅色，压在柠檬上看不见 */
+.cards-hero-kicker { font: var(--font-footnote); color: var(--card-ink-2); }
+.cards-hero-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; }
+.cards-hero-name { min-width: 0; font: 600 1.1765rem/1.25 var(--font-family); letter-spacing: -0.01em; overflow-wrap: anywhere; }   /* 长名称换行，不裁掉 */
+.cards-hero-type { flex: none; font: var(--font-caption); color: var(--card-ink-2); }
+.cards-hero-status { display: flex; align-items: center; gap: 7px; margin-top: 14px; font: 700 2.1176rem/1.1 var(--font-family); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.cards-hero-status::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.cards-hero-status.is-over { color: var(--over-text); }
+/* 没有急的：大字一句＋下一行「下一笔：…」（预览没有这几种，字级跟大字状态同一级） */
+.cards-hero-title { font: 700 2.1176rem/1.1 var(--font-family); letter-spacing: -0.02em; }
+.cards-hero-sub { margin-top: 8px; font: var(--font-subhead); color: var(--card-ink-2); }
+/* 底部一排：左边卡号、金额、到期规则，右边「我还了」；放不下（320 宽、大字级）「我还了」整个换到下一行、靠右（同首页卡圆环），卡号不被挤成两行 */
+.cards-hero-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.cards-hero-info { min-width: 0; }
+.cards-hero-num { font: 500 1rem/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+.cards-hero-amt { font: 600 1rem/1.2 var(--font-family); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.cards-hero-rule { margin-top: 4px; font: var(--font-footnote); color: var(--card-ink-2); }
+.cards-hero .cards-pay {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin-left: auto;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 20px;
+  font: 600 0.9412rem/1 var(--font-family);
+  background: var(--card-ink);
+  color: var(--card-btn-fg);
+  box-shadow: var(--add-shadow);
+}
+.cards-hero .cards-pay::after { content: ""; position: absolute; inset: -2px 0; }   /* 看起来 40 高，点按范围上下各多 2 ＝ 44 */
+.cards-hero .cards-pay:focus-visible { outline-color: var(--card-ink); }
 
 /* =====================================================================
    16. Settings 设置页 — js/ui/settings.js
