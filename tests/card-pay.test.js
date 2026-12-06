@@ -1109,6 +1109,18 @@ test('app.js：import payFlow、todayMY、openCategoriesPage；卡包的 onPay �
   assert.ok(src.indexOf('const onAddCategory = ') < a, 'onAddCategory 在 mountCards 之前定义');
 });
 
+test('app.js：import { payFlow, unpayFlow }；编辑面板的 onUnpay 接 unpayFlow(store, c, { onStale: cards.rerender })', () => {
+  const src = noComments(read('js/app.js'));
+  assert.match(src, /\nimport \{ payFlow, unpayFlow \} from '\.\/ui\/card-pay\.js';/);
+  const a = src.indexOf('const cards = mountCards(');
+  assert.ok(a >= 0);
+  const b = src.indexOf('\n  });\n', a);
+  assert.ok(b > a);
+  const block = src.slice(a, b);
+  assert.match(block, /\n {4}onOpenCard: \(card\) => openCardSheet\(store, \{ card, onUnpay: \(c\) => unpayFlow\(store, c, \{ onStale: cards\.rerender \}\) \}\),\n/);
+  assert.doesNotMatch(block, /onUnpay: \(\) => \{\}/);
+});
+
 test('sw.js：离线清单有 card-pay.js', () => {
   assert.ok(read('sw.js').includes("'./js/ui/card-pay.js'"));
 });

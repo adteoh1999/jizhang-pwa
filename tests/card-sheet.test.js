@@ -1443,7 +1443,7 @@ test('读原始码：卡包页的「＋」、大卡、清单都在 click 里同�
   assert.doesNotMatch(page.slice(ca, cb), /await|async|\.then\(/, 'clickAllowed 是同步的');
 });
 
-test('读原始码：app.js import openCardSheet（最上面那排），卡包的 onOpenCard 接到 openCardSheet(store, { card, onUnpay: () => {} })', () => {
+test('读原始码：app.js import openCardSheet（最上面那排），卡包的 onOpenCard 接到 openCardSheet(store, { card, onUnpay: (c) => unpayFlow(store, c, { onStale: cards.rerender }) })', () => {
   const src = noComments(read('js/app.js'));
   const imp = "import { openCardSheet } from './ui/card-sheet.js';";
   const at = src.indexOf(imp);
@@ -1455,7 +1455,7 @@ test('读原始码：app.js import openCardSheet（最上面那排），卡包�
   const b = src.indexOf('\n  });\n', a);
   assert.ok(b > a);
   const block = src.slice(a, b);
-  assert.match(block, /\n {4}onOpenCard: \(card\) => openCardSheet\(store, \{ card, onUnpay: \(\) => \{\} \}\),\n/);
+  assert.match(block, /\n {4}onOpenCard: \(card\) => openCardSheet\(store, \{ card, onUnpay: \(c\) => unpayFlow\(store, c, \{ onStale: cards\.rerender \}\) \}\),\n/);
   assert.doesNotMatch(block, /onOpenCard: \(\) => \{\}/);
   assert.doesNotMatch(block, /onOpenCard: async/);
 });
