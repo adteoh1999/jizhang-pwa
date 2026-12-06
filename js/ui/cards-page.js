@@ -43,9 +43,10 @@ function cardKey(card) {
 }
 
 /**
- * 算得出到期状态、画得出字的卡（审核：资料坏掉的一张，例如缺 start_on，cardState 会丢错；金额坏掉，清单副行的 formatRM 会丢错）：
+ * 算得出到期状态、画得出字的卡（审核：资料坏掉的一张，例如缺 start_on，cardState 会丢错；金额坏掉，清单副行的 formatRM 会丢错；
+ * 缺名称，排序的 byName 会丢错、整页大卡与清单一起空掉）：
  * 每张先试算 cardState 与清单、大卡会用到的字，丢错的那张跳过、console 只记错误种类；同一张卡（logged：mountCards 的集合）
- * 在这个页面只印一次（Task 13 复审）。小红点、大卡、清单都只用这里回的 usable；states＝每张的 cardState（清单直接用，不必再算）。
+ * 在这个页面只印一次（Task 13 复审）。小红点、大卡、清单都只用这里回的 usable；states＝卡 id → 那张的 cardState（清单直接用，不必再算）。
  * card-periods.js 不改。
  */
 function usableCards(cards, today, logged) {
@@ -53,13 +54,15 @@ function usableCards(cards, today, logged) {
   const states = new Map();
   for (const card of cards) {
     try {
+      // 名称要是非空字串（修正轮 1）：排序比名称（card-periods.js 的 byName）、「我还了」的读屏字（payLabel 的 name.normalize）都靠它
+      if (typeof card.name !== 'string' || card.name === '') throw new TypeError('name');
       const st = cardState(card, today);
       rowSubText(card, false);   // 金额、卡号（hidden 的版本不经过 formatRM）
       rowIcon(card);
       dueRuleText(card);
       statusText(st);
       usable.push(card);
-      states.set(card, st);
+      states.set(card.id, st);   // 照卡 id 存（修正轮 1：不靠 heroPick 原样回传同一批物件）
     } catch (err) {
       const key = cardKey(card);
       if (logged.has(key)) continue;
@@ -343,7 +346,7 @@ export function mountCards(screenEl, store, {
     setGate();
     try {
       const st = cardState(card, todayMY(new Date()));
-      // 已过期时 cardState 的 payTarget 就是 cur（最近没还的那一期，见 card-periods.js）
+      // 已过期时 cardState 的 payTarget 就是 cur（最近没还的那一期，见 card-periods.js；tests/cards-list.test.js「护栏：已过期的卡…」锁着）
       const over = st.status === 'over' ? { id: card.id, period: st.cur, visit } : null;
       try {
         await onPay(card);

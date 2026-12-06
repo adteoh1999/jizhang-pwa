@@ -20,7 +20,7 @@ const PRESS_SLOP = 8;        // 按住时手指移动超过这个距离 → 收�
  * 挂清单到 slot（mountCards 建的 .cards-list-slot）。
  * canPay(card, st)：「我还了」有没有（mountCards 的，大卡与清单共用）；onOpenCard(card)：点整列；onPay(card)：点「我还了」。
  * 回传 { paint(pick, states, hidden), clear(), setGate(busy), stagger() }：
- * pick＝heroPick 的结果（清单列 pick.rest），states＝每张卡的 cardState（mountCards 试算坏卡时已经算好）。
+ * pick＝heroPick 的结果（清单列 pick.rest），states＝卡 id → 那张的 cardState（mountCards 试算坏卡时已经算好；照 id 取，pick.rest 是复制品也对得上）。
  */
 export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
   let hidden = false;          // 这次画的眼睛状态（paint 带进来）
@@ -72,7 +72,7 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
   function paint(pick, states, nextHidden) {
     hidden = nextHidden;
     const head = listTitle(pick);
-    const models = pick.rest.map((card) => rowModel(card, states.get(card)));
+    const models = pick.rest.map((card) => rowModel(card, states.get(card.id)));
     const plans = models.map((m) => {
       const rec = recs.get(m.card.id);
       const sig = JSON.stringify(m.view);

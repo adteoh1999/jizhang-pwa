@@ -15,6 +15,7 @@ import { setHiddenAll } from '../js/ui/hidden-sync.js';
 import { MASK } from '../js/ui/home.js';
 import { ICON_DATA } from '../js/ui/icons.js';
 import { staggerDelay } from '../js/ui/stagger.js';
+import { mountCardsList } from '../js/ui/cards-list.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -52,6 +53,23 @@ test('假资料前提：六张卡与学贷在 2026-12-18 的状态', () => {
     'c-cimb': ['over', 6], 'c-pb': ['today', 0], 'c-may': ['soon', 2], 'c-hl': ['far', 14],
     'c-ge': ['paid', 10], 'c-rhb': ['none', null], 'c-loan': ['over', 3],
   });
+});
+
+// 护栏（修正轮 1）：cards-page.js 的 startPay 记「过期才按的那一期」用 st.cur（payTarget 只准在 canPay 里读），
+// 靠的是 card-periods.js「已过期时 payTarget＝cur」。哪天那边改了这个规则，这条马上红，要回头改 startPay
+test('护栏：已过期的卡 cardState 的 payTarget 就是 cur（每月、每年、过期好几期都一样）', () => {
+  const cases = [
+    [CIMB, TODAY],                                   // 每月 12 号，过 6 天
+    [LOAN, TODAY],                                   // 每月 15 号，过 3 天
+    [{ ...CIMB, paid_through: '2026-09' }, TODAY],   // 10、11、12 月都没还（过期好几期）
+    [{ ...GE, paid_through: '2025' }, '2026-12-30'], // 每年 12 月 28 号，过 2 天
+  ];
+  for (const [card, today] of cases) {
+    const st = cardState(card, today);
+    assert.equal(st.status, 'over', `前提：${card.id} ${card.paid_through} 在 ${today} 是已过期`);
+    assert.notEqual(st.cur, null);
+    assert.equal(st.payTarget, st.cur, `${card.id} ${card.paid_through}`);
+  }
 });
 
 // ---------------- 假 DOM ----------------
@@ -509,6 +527,20 @@ test('far 的卡按完变「这期还了」→ 重画后那列没有按钮；tod
 // =====================================================================
 // 内容签名：内容没变就不换节点（保住键盘、读屏焦点）
 // =====================================================================
+test('清单的状态照卡 id 对（修正轮 1）：pick.rest 是复制出来的卡（不是 states 里那批物件）也画得出来，状态、按钮都对', async (t) => {
+  await withPage(t, { cards: [] }, ({ dom }) => {
+    const slot = dom.mk('div');
+    const view = mountCardsList(slot, { canPay: (c, st) => st.payTarget !== null, onOpenCard: () => {}, onPay: () => {} });
+    const states = new Map([PB, GE].map((c) => [c.id, cardState(c, TODAY)]));
+    // 哪天 heroPick／sortCards 复制卡片清单：rest 里是内容一样、物件不同的卡
+    view.paint({ mode: 'urgent', card: CIMB, rest: [{ ...PB }, { ...GE }] }, states, false);
+    const lis = slot.querySelectorAll('.card-row');
+    assert.deepEqual(lis.map((li) => li.querySelector('.card-row-name').textContent), ['Public Bank', 'Great Eastern']);
+    assert.deepEqual(lis.map((li) => visibleText(li.querySelector('.card-row-status'))), ['今天到期', '这期还了']);
+    assert.deepEqual(lis.map((li) => li.querySelector('.card-row-pay') !== null), [true, false]);
+  });
+});
+
 test('同样资料重画（store 通知、rerender、enter、新物件同内容）：标题、每一列与列里所有节点都是同一批（===）', async (t) => {
   await withPage(t, { cards: SIX }, ({ one, store, page }) => {
     const slot = one('.cards-list-slot');
@@ -631,6 +663,34 @@ test('清单副行的字算不出来的卡（金额是 BigInt，formatRM 会丢�
       assert.deepEqual(badges, [2]);
       assert.equal(err.mock.callCount(), 1);
       assert.ok(err.mock.calls[0].arguments.map(String).join(' ').includes('TypeError'));
+    });
+  } finally {
+    store.list = [];
+  }
+});
+
+test('名称不是非空字串的卡（缺名称、空字串、数字）也先滤掉（修正轮 1）：mountCards 不丢错、大卡与清单照画好卡、小红点只算好卡；每张只印一次错误种类、不印卡片内容', async (t) => {
+  // 三张都照 Public Bank（今天到期、urgent）：没滤掉的话小红点会多算，两张同状态同日期排序时会比名称（byName）丢错
+  const NONAME = { ...PB, id: 'c-noname', name: undefined };
+  const EMPTY = { ...PB, id: 'c-empty', name: '' };
+  const NUM = { ...PB, id: 'c-num', name: 42 };
+  const err = t.mock.method(console, 'error', () => {});
+  const store = fakeStore([NONAME, CIMB, EMPTY, MAY, NUM]);
+  try {
+    await withPage(t, { store }, ({ rows, one, badges }) => {
+      assert.equal(one('.cards-hero-name').textContent, 'CIMB', '大卡照画好卡');
+      assert.deepEqual(names(rows()), ['Maybank'], '清单只有好卡');
+      assert.deepEqual(badges, [2], '小红点只算好卡（CIMB、Maybank）');
+      assert.equal(err.mock.callCount(), 3, '三张各印一次');
+      for (const call of err.mock.calls) {
+        const logged = call.arguments.map(String).join(' ');
+        assert.match(logged, /^\[cards\]/);
+        assert.ok(logged.includes('TypeError'), logged);
+        for (const leak of ['车贷', '1,250', 'c-noname', 'c-empty', 'c-num', '42']) assert.ok(!logged.includes(leak), `console 不能有 ${leak}：${logged}`);
+      }
+      store.notify();
+      assert.equal(err.mock.callCount(), 3, '同一张这页只印一次');
+      assert.deepEqual(badges, [2, 2]);
     });
   } finally {
     store.list = [];
@@ -1196,6 +1256,13 @@ test('cards-list.js：触控监听挂在清单 ul 与按下的那个元素上（
   assert.match(code, /list\.addEventListener\('touchstart', onStart, \{ passive: true \}\);/);
 });
 
+test('原始码：states 的键是卡 id（修正轮 1：cards-page.js 的 usableCards 用 id 存、cards-list.js 用 id 取；不拿卡片物件当键）', () => {
+  assert.match(page(), /states\.set\(card\.id, st\)/);
+  assert.equal(count(page(), 'states.set('), 1);
+  assert.match(list(), /states\.get\(card\.id\)/);
+  assert.equal(count(list(), 'states.get('), 1);
+});
+
 test('cards-page.js：连按闸 800ms（PAY_GATE）；onPay 一定 await 之后才计时', () => {
   const code = page();
   assert.match(code, /^const PAY_GATE = 800;/m);
@@ -1340,6 +1407,24 @@ test('CSS 页首眼睛（Task 12 审核 Minor 3）：按下缩 .9、放开 160ms
   assert.ok(rmActive.some((r) => r.d.transform === 'none'));
   assert.ok(rmActive.every((r) => r.at > rule('.cards-ibtn.cards-eye:active').at), '减少动态的覆盖写在后面才盖得过');
   assert.ok(reducedOf('.cards-ibtn.cards-eye').some((r) => r.d.transition === 'none'));
+});
+
+test('CSS 停用中的「我还了」（连按闸 aria-disabled="true"，修正轮 1）按下去不缩：大卡、清单各一条盖掉按下的缩放（优先度较高）；不另外变淡', () => {
+  // 清单：平常 :active 缩 0.96（上面那条锁着）；停用时盖回不缩
+  assert.equal(rule('.card-row-pay[aria-disabled="true"]:active').d.transform, 'none');
+  // 大卡：「我还了」带 .pressable（按下缩 .97、变淡 .7）；停用时两个都盖回来
+  assert.match(page(), /class: 'cards-pay pressable'/, '前提：大卡的「我还了」按下吃 .pressable');
+  const hero = rule('.cards-hero .cards-pay[aria-disabled="true"]:active').d;
+  assert.equal(hero.transform, 'none');
+  assert.equal(hero.opacity, '1', '盖掉 .pressable 按下的变淡（不是另外变淡）');
+  // 不另外加「停用变淡」：选择器里有停用的「我还了」规则，都不能有 filter，opacity 只准是盖回的 1
+  const off = allRules.filter((r) => /(\.card-row-pay|\.cards-pay)\[aria-disabled="true"\]/.test(r.sel));
+  assert.ok(off.length >= 2);
+  for (const r of off) {
+    const d = decls(r.body);
+    assert.ok(!('filter' in d), `${r.sel} 不能有 filter`);
+    assert.ok(!('opacity' in d) || d.opacity === '1', `${r.sel} 不能变淡`);
+  }
 });
 
 // 「增加对比度」区块（只认单独的 @media (prefers-contrast: more)）里的最内层规则；at＝区块开头的位置

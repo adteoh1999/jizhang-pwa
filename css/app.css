@@ -1959,6 +1959,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 .cards-hero .cards-pay::after { content: ""; position: absolute; inset: -2px 0; }   /* 看起来 40 高，点按范围上下各多 2 ＝ 44 */
 .cards-hero .cards-pay:focus-visible { outline-color: var(--card-ink); }
+/* 连按闸停用中（aria-disabled）：盖掉 .pressable 按下的缩放与变淡（点了不做事，不给按下的感觉）；不另外变淡 */
+.cards-hero .cards-pay[aria-disabled="true"]:active { transform: none; opacity: 1; }
 
 /* ---------- 清单（Task 14；设计 §8「清单」；数值照预览 tp_cp.css .d3 .cp-rows／.cp-row*，按压照首页账单列 .home-row） ----------
    js 给 .cards-list-slot > h2.cards-list-title ＋ ul.cards-list > li.card-row > [button.card-row-main、button.card-row-pay（有期可还才有）]。
@@ -2045,6 +2047,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 .card-row-pay::after { content: ""; position: absolute; inset: -8px 0; }
 .card-row-pay:active { transform: scale(0.96); }
+/* 连按闸停用中（aria-disabled）：按下去不缩（点了不做事，不给按下的感觉）；不另外变淡 */
+.card-row-pay[aria-disabled="true"]:active { transform: none; }
 
 /* 减少动态效果：清单按下不缩、只留遮罩；「我还了」与页首眼睛按下不缩、不过渡（同首页账单列、首页眼睛） */
 @media (prefers-reduced-motion: reduce) {

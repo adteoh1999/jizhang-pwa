@@ -53,7 +53,8 @@ const MODES = {
 
 // ---------------- 假 DOM ----------------
 class FakeNode {}
-function fakeDom() {
+// onReplace(el, kids)：每次 replaceChildren 先叫它（Task 14 修正轮 1：「画大卡丢错」那条用来在换内容时丢错）
+function fakeDom({ onReplace = null } = {}) {
   const docListeners = [];
   const adopt = (parent, c, at) => {
     if (c === null || c === undefined) return;
@@ -87,6 +88,7 @@ function fakeDom() {
         return c;
       },
       replaceChildren(...cs) {
+        if (onReplace) onReplace(el, cs);
         for (const c of el.children) if (c instanceof FakeNode) c.parent = null;
         el.children = [];
         el.append(...cs);
@@ -217,10 +219,10 @@ function readable(n) {
  * 换上假 DOM、挂好卡包页跑 fn；结束还原全域与假计时器（同一条测试可以再呼叫一次）。
  * 注意：hidden-sync 的订阅是模组层级、前面测试挂的页也会收到后面的 setHiddenAll，每条测试只检查自己这一页。
  */
-function withPage(t, { cards = [], reduced = false, storage = memStorage(), store = null } = {}, fn) {
+function withPage(t, { cards = [], reduced = false, storage = memStorage(), store = null, onReplace = null } = {}, fn) {
   const keys = ['document', 'Node', 'Element', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'window'];
   const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
-  const dom = fakeDom();
+  const dom = fakeDom({ onReplace });
   let clock = 50000;
   let rm = reduced;
   const raf = new Map();
@@ -762,9 +764,14 @@ test('眼睛（Task 12 审核）：首页按眼睛（setHiddenAll）→ 大卡�
 // ---------------- 画内容出错不往外丢（Task 12 审核 Minor 1） ----------------
 test('画大卡丢错：mountCards 不丢错、小红点照算、console.error 一次（只记错误种类，不记卡片内容）、大卡藏起来；资料好了又画得出来', (t) => {
   const err = t.mock.method(console, 'error', () => {});
-  // 名称一读就丢错（丢的讯息里有名称：确认不会被写进 console）；store 原样回传（不复制，免得复制时就丢）
-  const bad = { ...OVER };
-  Object.defineProperty(bad, 'name', { enumerable: true, get() { throw new TypeError('CIMB 4364 坏掉了'); } });
+  // 画的那一步丢错（Task 14 修正轮 1：资料坏掉的卡在页面层就先滤掉，这里卡本身是好的）：假 DOM 的 .cards-hero-body
+  // 要换上内容时丢错（清空不丢），丢的讯息里有名称与卡号（确认不会被写进 console）。broken 开关照资料切换的流程开关
+  let broken = true;
+  const onReplace = (el, kids) => {
+    if (broken && kids.length > 0 && el.className === 'cards-hero-body') throw new TypeError('CIMB 4364 坏掉了');
+  };
+  // 跟 OVER 只差金额：内容签名不同，画的时候才会真的去换内容
+  const bad = { ...OVER, amount_minor: 125100 };
   const store = {
     list: [bad],
     subs: new Set(),
@@ -773,7 +780,7 @@ test('画大卡丢错：mountCards 不丢错、小红点照算、console.error �
     notify() { for (const fn of [...this.subs]) fn(); },
   };
   try {
-    withPage(t, { store }, ({ one, badges }) => {
+    withPage(t, { store, onReplace }, ({ one, badges }) => {
       assert.deepEqual(badges, [1], '小红点照算');
       assert.equal(err.mock.callCount(), 1);
       const logged = err.mock.calls[0].arguments.map(String).join(' ');
@@ -786,6 +793,7 @@ test('画大卡丢错：mountCards 不丢错、小红点照算、console.error �
       store.notify();
       assert.deepEqual(badges, [1, 1]);
       assert.equal(err.mock.callCount(), 2, '之后每次画也包起来');
+      broken = false;
       store.list = [OVER];
       store.notify();
       assert.equal(one('.cards-hero-wrap').hidden, false);
@@ -793,9 +801,11 @@ test('画大卡丢错：mountCards 不丢错、小红点照算、console.error �
       assert.equal(one('.cards-hero').children[0].className, 'spot-clip');
       assert.equal(err.mock.callCount(), 2);
       // 画好 → 丢错（清空）→ 资料回到跟丢错前一模一样：内容签名一样也要重画（丢错时签名作废）
+      broken = true;
       store.list = [bad];
       store.notify();
       assert.equal(one('.cards-hero-body').children.length, 0);
+      broken = false;
       store.list = [OVER];
       store.notify();
       assert.equal(one('.cards-hero-wrap').hidden, false);
@@ -803,6 +813,7 @@ test('画大卡丢错：mountCards 不丢错、小红点照算、console.error �
       assert.equal(err.mock.callCount(), 3);
     });
   } finally {
+    broken = false;
     store.list = [];   // 这一页还订着 hidden-sync：后面的测试按眼睛时不要再丢错
   }
 });
