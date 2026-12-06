@@ -232,3 +232,53 @@ test('cardState：paid_through 格式不合（含不存在的月份、非字串�
   assert.equal(cardState(y, T).status, 'over');
   assert.equal(cardState({ ...y, paid_through: '2026' }, T).status, 'far');
 });
+
+// ---- A1-0：Task 5 审核 minor 补的三个边界（护栏：程式本来就该对；期待值照设计 §6.2 手算，算法写在每条注释） ----
+
+test('护栏 A1-0-1：还没到第一期（cur 是 null）但已提早还了第一期 → 这期还了、没有按钮、3 天内也不算快到期', () => {
+  // 每月 15 号、今天＝开始日＝2026-12-13。第一期：12 月的到期日 12-15 ≥ 12-13 → '2026-12'。
+  // cur：12 月的到期日 12-15 > 今天 → 退一期 '2026-11'，早于第一期 → 没有 cur（null）；next＝第一期 '2026-12'。
+  // paid_through＝'2026-12' ≥ next → 「这期还了」，显示 next 的到期日 12-15，days＝15−13＝2，没有按钮、不急。
+  const s = cardState(mk(15, '2026-12', { start_on: '2026-12-13' }), '2026-12-13');
+  assert.equal(s.cur, null);                               // 前提：真的是 cur 为 null 这一支
+  assert.equal(s.next, '2026-12');
+  assert.deepEqual(pick(s), { status: 'paid', days: 2, payTarget: null, urgent: false, dueShown: '2026-12-15' });
+  // 对照组：同一张卡没还 → 2 天内到期（soon）、按钮标第一期、算快到期
+  assert.deepEqual(pick(cardState(mk(15, '', { start_on: '2026-12-13' }), '2026-12-13')),
+    { status: 'soon', days: 2, payTarget: '2026-12', urgent: true, dueShown: '2026-12-15' });
+});
+
+test('护栏 A1-0-2：start_on＝到期日＝今天、还没还 → 第一期就是今天到期', () => {
+  // 每月 5 号、开始日＝今天＝2026-12-05。第一期：12 月到期日 12-05 ≥ 开始日 12-05（等于算这一期）→ '2026-12'。
+  // cur：12 月到期日 12-05 ≤ 今天 → '2026-12'，不早于第一期 → cur＝第一期；paid_through 空（''）< cur → 「今天到期」。
+  // days＝今天−到期日＝0，按钮标第一期 '2026-12'，算快到期。
+  const s = cardState(mk(5, '', { start_on: '2026-12-05' }), '2026-12-05');
+  assert.equal(s.cur, '2026-12');                          // 前提：第一期就是 cur
+  assert.deepEqual(pick(s), { status: 'today', days: 0, payTarget: '2026-12', urgent: true, dueShown: '2026-12-05' });
+});
+
+test('护栏 A1-0-3：每年规则提早还——今年已还、明年还没到 → far／soon（看天数）、按钮标明年；明年也还了 → 这期还了、没有按钮', () => {
+  // (a) 每年 3 月 8 号、开始日 2025-01-01（第一期 '2025'）、今天 2026-12-05。
+  //     cur：2026 的到期日 2026-03-08 ≤ 今天 → '2026'；next＝'2027'（到期日 2027-03-08）。
+  //     paid_through＝'2026'：不小于 cur、也没到 next → 看天数：12-05→12-31 是 26 天＋1 月 31＋2 月 28（2027 平年）＋8＝93 天 > 3 → far。
+  const y38 = (paid) => ({ due_kind: 'yearly', due_month: 3, due_day: 8, paid_through: paid, start_on: '2025-01-01' });
+  assert.deepEqual(pick(cardState(y38('2026'), '2026-12-05')), { status: 'far', days: 93, payTarget: '2027', urgent: false, dueShown: '2027-03-08' });
+  //     明年也标已还（paid_through＝'2027' ≥ next）→ 这期还了，显示 next 的到期日 2027-03-08（同样 93 天），没有按钮、不急。
+  assert.deepEqual(pick(cardState(y38('2027'), '2026-12-05')), { status: 'paid', days: 93, payTarget: null, urgent: false, dueShown: '2027-03-08' });
+  // (b) 每年 1 月 2 号、开始日 2025-06-01（第一期 '2026'）、今天 2026-12-30（跨年前几天）。
+  //     cur：2026 的到期日 2026-01-02 ≤ 今天 → '2026'；next＝'2027'（到期日 2027-01-02）。
+  //     paid_through＝'2026' → 看天数：12-30→12-31 是 1 天＋2＝3 天 ≤ 3 → soon、按钮标 '2027'、算快到期。
+  const y12 = (paid) => ({ due_kind: 'yearly', due_month: 1, due_day: 2, paid_through: paid, start_on: '2025-06-01' });
+  assert.deepEqual(pick(cardState(y12('2026'), '2026-12-30')), { status: 'soon', days: 3, payTarget: '2027', urgent: true, dueShown: '2027-01-02' });
+  //     明年也还了 → 这期还了（3 天内也不急）、没有按钮。
+  assert.deepEqual(pick(cardState(y12('2027'), '2026-12-30')), { status: 'paid', days: 3, payTarget: null, urgent: false, dueShown: '2027-01-02' });
+});
+
+test('护栏 A1-0-4：每年规则跨年过期——12 月 20 号到期、今天隔年 1 月 10 号、去年那期没还 → 已过 21 天、按钮标去年', () => {
+  // 每年 12 月 20 号、开始日 2025-06-01（第一期 '2025'）、已还到 '2025'、今天 2027-01-10。
+  // cur：2027 的到期日 2027-12-20 > 今天 → 退一期 '2026'（到期日 2026-12-20），不早于第一期；next＝'2027'。
+  // paid_through＝'2025' < cur '2026' → 到期日早于今天 → 「已过」；days＝12-20→12-31 是 11 天＋10＝21；按钮标 '2026'，算快到期。
+  const s = cardState({ due_kind: 'yearly', due_month: 12, due_day: 20, paid_through: '2025', start_on: '2025-06-01' }, '2027-01-10');
+  assert.equal(s.cur, '2026'); assert.equal(s.next, '2027');   // 前提：跨年退回去年那期
+  assert.deepEqual(pick(s), { status: 'over', days: 21, payTarget: '2026', urgent: true, dueShown: '2026-12-20' });
+});
