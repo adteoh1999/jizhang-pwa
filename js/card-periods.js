@@ -137,16 +137,18 @@ const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const byDate = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const URGENT_RANK = { over: 0, today: 1, soon: 2 };
 
-// 排序：快到期／已过的在前（按 dueShown）→ 其他有到期日的（按 dueShown）→ 没到期日的（按名称）；同值按名称、再按 id。
+// 排序（设计 §6.2）：快到期／已过的在前（按到期日 dueShown）→ 其他有到期日的（按下次到期日＝下一期还没还的
+// nextUnpaid.due：「这期还了」的卡排到它下一期的到期日，修正轮 1）→ 没到期日的（按名称）；同值按名称、再按 id。
 // 回新阵列，不改传进来的。
 export function sortCards(cards, today) {
   const states = new Map(cards.map((c) => [c, cardState(c, today)]));
   const group = (s) => (s.urgent ? 0 : s.status === 'none' ? 2 : 1);
+  const dateKey = (s) => (group(s) === 1 ? s.nextUnpaid.due : s.dueShown);   // 没到期日的是 null
   return [...cards].sort((a, b) => {
     const sa = states.get(a);
     const sb = states.get(b);
     return group(sa) - group(sb)
-      || byDate(sa.dueShown, sb.dueShown)   // 没到期日的两边都是 null → 0，直接比名称
+      || byDate(dateKey(sa), dateKey(sb))   // 同一组才比到这里；没到期日的两边都是 null → 0，直接比名称
       || byName(a, b)
       || byId(a, b);
   });

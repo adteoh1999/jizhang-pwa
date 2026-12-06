@@ -324,7 +324,7 @@ test('清单结构：.cards-list-slot 里 h2.cards-list-title「其他 5 张」�
     assert.equal(title.hidden, false);
     assert.equal(list.tagName, 'UL');
     assert.deepEqual(rows().map((li) => [li.tagName, li.className]), Array(5).fill(['LI', 'card-row']));
-    assert.deepEqual(names(rows()), ['Public Bank', 'Maybank', 'Great Eastern', 'Hong Leong', 'RHB']);
+    assert.deepEqual(names(rows()), ['Public Bank', 'Maybank', 'Hong Leong', 'Great Eastern', 'RHB']);
     assert.equal(one('.cards-hero-name').textContent, 'CIMB', '最急的在大卡、不在清单');
   });
 });
@@ -452,7 +452,7 @@ test('标题（listTitle）：大卡是某一张 →「其他 N 张」，没有�
   });
   for (const [cards, title, list] of [
     [[GE, RHB], '共 2 张', ['Great Eastern', 'RHB']],       // allPaid
-    [[HL, GE], '共 2 张', ['Great Eastern', 'Hong Leong']], // quiet
+    [[HL, GE], '共 2 张', ['Hong Leong', 'Great Eastern']], // quiet
     [[RHB], '共 1 张', ['RHB']],                            // noDue
   ]) {
     await withPage(t, { cards }, ({ one, rows }) => {
@@ -579,7 +579,7 @@ test('顺序变了（Maybank 改到期日变最后）：li 是同一个元素、
     const may = row('Maybank');
     const pb = row('Public Bank');
     store.update('c-may', { due_kind: 'none', due_day: null });
-    assert.deepEqual(names(rows()), ['Public Bank', 'Great Eastern', 'Hong Leong', 'Maybank', 'RHB']);
+    assert.deepEqual(names(rows()), ['Public Bank', 'Hong Leong', 'Great Eastern', 'Maybank', 'RHB']);
     assert.ok(row('Maybank') === may);
     assert.ok(row('Public Bank') === pb);
     assert.equal(visibleText(may.querySelector('.card-row-status')), '没设到期日');

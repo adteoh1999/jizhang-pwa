@@ -96,7 +96,7 @@ test('heroPick 五种 mode 照判断顺序；全部没到期日是 noDue 不是 
   h = heroPick([paidToday, noneA, maybank], T);
   assert.equal(h.mode, 'quiet'); assert.equal(h.card, null);
   assert.deepEqual(h.next, { card: maybank, due: '2026-12-15' });
-  assert.deepEqual(ids(h.rest), ['p3', 'm1', 'n1']);
+  assert.deepEqual(ids(h.rest), ['m1', 'p3', 'n1']);   // 不急的按下一期还没还的到期日：m1 12-15 在 p3 2027-01-05 前（修正轮 1）
 
   // quiet 的 next 看全部有到期日的卡（也看「这期还了」那几张的下一期），不是只看 far 那几张
   const yearlyFar = { id: 'y1', name: 'Allianz', due_kind: 'yearly', due_month: 3, due_day: 8, paid_through: '2026', start_on: '2026-01-01' };  // far，nextUnpaid 2027-03-08
@@ -149,14 +149,14 @@ test('heroPick：urgent 同级排序（over > today > soon；同级到期早的�
   assert.deepEqual(ids(h.rest), ['s5', 's4', 'p1', 'n1']);
 });
 
-test('sortCards：urgent → 其他有到期日 → 没到期日（名称）', () => {
+test('sortCards：urgent（按到期日）→ 其他有到期日（按下一期还没还的到期日 nextUnpaid.due：「这期还了」的排到下一期）→ 没到期日（名称）', () => {
   const over = card('o1', 'Zulu', 15, '');                 // urgent，dueShown 11-15
   const soon = card('s1', 'Yankee', 8, '2026-11');         // urgent，dueShown 12-08
-  const paidToday = card('p1', 'Alpha', 5, '2026-12');     // 不急，dueShown 12-05（比 soon 早，但排在 urgent 后面）
+  const paidToday = card('p1', 'Alpha', 5, '2026-12');     // 不急，这期还了：dueShown 12-05，下一期没还的 2027-01-05（排在 12-15 那几张后面）
   const farCimb = card('f0', 'CIMB', 15, '2026-11');       // 不急，12-15
   const farBank = card('f2', 'bank', 15, '2026-11');       // 同到期日按名称（bank 在 CIMB 前；id 故意排反）
   const farBank1 = card('f1', 'bank', 15, '2026-11');      // 同名按 id（放在 f2 后面传进去）
-  const paid20 = card('p2', 'Aaa', 20, '2026-12');         // 不急，12-20
+  const paid20 = card('p2', 'Aaa', 20, '2026-12');         // 不急，这期还了：dueShown 12-20，下一期没还的 2027-01-20
   const nZeta = none('n1', 'Zeta');
   const nAlpha = none('n2', 'alpha');
   const nAlpha0 = none('n0', 'alpha');
@@ -165,9 +165,36 @@ test('sortCards：urgent → 其他有到期日 → 没到期日（名称）', (
   const input = [nZeta, paid20, farCimb, soon, nAlpha, nZhong, farBank, paidToday, over, farBank1, nAn, nAlpha0];
   const before = [...input];
   const out = sortCards(input, T);
-  assert.deepEqual(ids(out), ['o1', 's1', 'p1', 'f1', 'f2', 'f0', 'p2', 'n4', 'n3', 'n0', 'n2', 'n1']);
+  assert.deepEqual(ids(out), ['o1', 's1', 'f1', 'f2', 'f0', 'p1', 'p2', 'n4', 'n3', 'n0', 'n2', 'n1']);
   assert.deepEqual(input, before);                           // 不改传进来的阵列
   assert.deepEqual(sortCards([], T), []);
+});
+
+test('sortCards（修正轮 1，设计 §6.2「其他有到期日的按下次到期日」）：卡包样品那组——12-18 Great Eastern 每年 12 月 28 号这期还了、Hong Leong 每月 1 号还没还 → Hong Leong（1 月 1 号）在前，Great Eastern（下一期 2027-12-28）在后', () => {
+  const T18 = '2026-12-18';
+  const ge = { id: 'c-ge', name: 'Great Eastern', due_kind: 'yearly', due_month: 12, due_day: 28, paid_through: '2026', start_on: '2026-12-02' };
+  const hl = { id: 'c-hl', name: 'Hong Leong', due_kind: 'monthly', due_month: null, due_day: 1, paid_through: '', start_on: '2026-12-02' };
+  assert.equal(cardState(ge, T18).status, 'paid', '前提：Great Eastern 这期还了');
+  assert.equal(cardState(ge, T18).dueShown, '2026-12-28', '前提：画面照旧写这期 12-28');
+  assert.equal(cardState(ge, T18).nextUnpaid.due, '2027-12-28');
+  assert.equal(cardState(hl, T18).status, 'far', '前提：Hong Leong 还没还、不急');
+  assert.deepEqual(ids(sortCards([ge, hl], T18)), ['c-hl', 'c-ge']);
+  assert.deepEqual(ids(sortCards([hl, ge], T18)), ['c-hl', 'c-ge']);
+});
+
+test('护栏（修正轮 1）：快到期／已过的卡 dueShown 一定等于 nextUnpaid.due（第一组照旧按 dueShown；两个值一样，所以第一组用哪个比结果都相同）', () => {
+  let seen = 0;
+  for (const day of [1, 3, 5, 6, 8, 15, 28, 31]) {
+    for (const paid of ['', '2026-10', '2026-11', '2026-12']) {
+      for (const today of ['2026-12-01', '2026-12-05', '2026-12-31', '2027-01-02']) {
+        const st = cardState(mk(day, paid), today);
+        if (!st.urgent) continue;
+        seen++;
+        assert.equal(st.dueShown, st.nextUnpaid.due, `每月 ${day} 号、已还到「${paid}」、今天 ${today}`);
+      }
+    }
+  }
+  assert.ok(seen >= 20, `要真的量到快到期／已过的卡（${seen} 张）`);
 });
 
 // ---- 以下是补充的护栏／边界（简报 Interfaces 有写、Step 1 没列值的部分） ----
