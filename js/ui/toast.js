@@ -57,6 +57,8 @@ export function showToast(message, { actionLabel, onAction, duration = 4000 } = 
       type: 'button', class: 'toast-action pressable',
       on: {
         click: () => {
+          // 只算第一下：按下去就收起，但收起动画期间还点得到（卡包「撤销」的凭证只能用一次，第二下会跳假的「撤销失败」）
+          if (t.gone) return;
           dismiss(t);
           if (onAction) onAction();
         },

@@ -95,7 +95,8 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
         const hadFocus = !!focused && rec.li.contains(focused);
         rec.li.replaceChildren(...kids);
         rec.sig = sig;
-        if (hadFocus) rec.li.querySelector('.card-row-main').focus({ preventScroll: true });
+        const main = hadFocus ? rec.li.querySelector('.card-row-main') : null; // 找不到就算了（同大卡），不丢错、后面的列照常更新
+        if (main) main.focus({ preventScroll: true });
       }
     }
     // 不在清单里了（删掉、搬上大卡）：拿掉那列；按着的就是它 → 收起

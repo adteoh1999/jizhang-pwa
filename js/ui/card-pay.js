@@ -113,13 +113,21 @@ function payInSheet(store, card, period, { today, openEntry, toast, onStale, onA
         aborted.name = 'SaveAborted'; // 面板自己关、不弹窗（entry-sheet.js）
         throw aborted;
       }
-      throw err; // 分类不对等：面板照旧显示
+      if (err instanceof ValidationError) throw err; // 栏位错误（分类不对等）：面板照旧显示在栏位下面
+      // 其他错误：entry-sheet 会把丢回去的错整个 console.error 出来——这里只记种类，丢回不带讯息的一般错（照旧弹「储存失败」）
+      console.error(`[cards] 记一笔没存成：${errName(err)}`);
+      throw new Error();
     }
     return result;
   };
+  // 在 entry-sheet 的 save() 里呼叫、没人 catch：丢错只记种类，不往外丢
   const onSaved = () => {
-    if (!result || !result.tx) return;
-    undoToast(store, toast, recordedToast(categoryName(store, result.tx.category_id), result.tx.amount_minor, card), result.token);
+    try {
+      if (!result || !result.tx) return;
+      undoToast(store, toast, recordedToast(categoryName(store, result.tx.category_id), result.tx.amount_minor, card), result.token);
+    } catch (err) {
+      console.error(`[cards] 提示条没出来：${errName(err)}`);
+    }
   };
   return new Promise((resolve) => {
     openEntry(store, {
@@ -134,9 +142,18 @@ function payInSheet(store, card, period, { today, openEntry, toast, onStale, onA
 /**
  * 编辑面板的「改回还没还」（设计 §8 的 A）。card：面板打开当下的复制品——只用它的 id，其他一律向 store 重新取。
  * 前提同面板显示这颗按钮的条件：paid_through 不是空、有设到期日；不符合或卡已删除 → 当画面过时 onStale()。
- * 有删账目 →「改回还没还，也删掉了 账单 RM 1,250.00」；没有 →「Maybank 改回还没还」；都可以撤销。回 Promise，每条路都会结束。
+ * 有删账目 →「改回还没还，也删掉了 账单 RM 1,250.00」；没有 →「Maybank 改回还没还」；都可以撤销。回 Promise，每条路都会结束、不会 reject
+ * （card-sheet.js 呼叫 onUnpay 不 await、不 catch：任何地方丢错只记种类）。
  */
-export async function unpayFlow(store, card, { toast = showToast, onStale } = {}) {
+export async function unpayFlow(store, card, opts = {}) {
+  try {
+    await unpay(store, card, opts);
+  } catch (err) {
+    console.error(`[cards] 改回还没还没做完：${errName(err)}`);
+  }
+}
+
+async function unpay(store, card, { toast = showToast, onStale } = {}) {
   const fresh = store.cardById(card.id);
   if (!fresh || typeof fresh.paid_through !== 'string' || fresh.paid_through === '' || fresh.due_kind === 'none') {
     stale(onStale);

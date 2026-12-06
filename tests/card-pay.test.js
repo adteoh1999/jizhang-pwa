@@ -629,6 +629,26 @@ test('撤销失败 →「撤销失败／请稍后再试一次。」对话框（�
   });
 });
 
+// 修正轮 1（审核 Important 1）：真的提示条（toast.js）——按下去提示条开始收起，收起动画期间按钮还点得到
+test('撤销连按两下（真的提示条）：revertCardChange 只叫 1 次、不弹「撤销失败」、「撤销了」只出 1 次', async (t) => {
+  const { store, calls } = await makeStore([MAY]);
+  await withDom(t, async ({ dom, alerts, errors }) => {
+    await payFlow(store, store.cardById(MAY.id), { today: TODAY }); // 不给 toast → 用真的 showToast
+    const btns = dom.doc.querySelectorAll('.toast-action');
+    assert.equal(btns.length, 1, '前提：真的提示条出来了、有「撤销」');
+    fire(btns[0], 'click');
+    fire(btns[0], 'click');
+    await settle();
+    assert.equal(btns[0].isConnected, true, '前提：第二下时提示条还在画面上（收起动画还没跑完）');
+    assert.equal(calls.filter((c) => c.m === 'revertCardChange').length, 1);
+    assert.deepEqual(alerts(), []);
+    const undone = dom.doc.querySelectorAll('.toast-message').filter((m) => dom.textOf(m) === '撤销了');
+    assert.equal(undone.length, 1);
+    assert.equal(store.cardById(MAY.id).paid_through, '2026-11');
+    assert.deepEqual(errors(), []);
+  });
+});
+
 // =====================================================================
 // payFlow：记成支出、没金额 → 记一笔面板
 // =====================================================================
@@ -746,7 +766,8 @@ test('面板：画面过时、onStale 自己丢错 → saveTx 照样丢 SaveAbor
   });
 });
 
-test('面板：其他错误原样丢回面板（面板照旧显示）、不叫 onStale——分类不对（ValidationError category）、卡还在却丢「找不到这张卡」', async (t) => {
+// 修正轮 1（审核 Minor 2）改了这条：栏位错误照原样丢；其他错误改丢不带讯息的一般 Error（entry-sheet 的 console.error(e) 才不会印出内容）
+test('面板：其他错误丢回面板（面板照旧显示）、不叫 onStale——分类不对（ValidationError category）原样丢；卡还在却丢「找不到这张卡」→ 换成不带讯息的一般 Error', async (t) => {
   for (const err of [new ValidationError('category'), new Error('找不到这张卡')]) {
     const { store } = await makeStore([FEE]);
     await withDom(t, async () => {
@@ -755,11 +776,50 @@ test('面板：其他错误原样丢回面板（面板照旧显示）、不叫 o
       payFlow(store, store.cardById(FEE.id), { today: TODAY, toast: toastSpy().toast, openEntry, onStale: () => { stale += 1; } });
       store.payCard = () => Promise.reject(err);
       const { o } = opened[0];
-      await assert.rejects(o.saveTx(INPUT({ id: o.id })), (e) => e === err);
+      if (err instanceof ValidationError) await assert.rejects(o.saveTx(INPUT({ id: o.id })), (e) => e === err);
+      else {
+        await assert.rejects(o.saveTx(INPUT({ id: o.id })),
+          (e) => e !== err && !(e instanceof ValidationError) && e.name === 'Error' && e.message === '');
+      }
       assert.equal(stale, 0, err.message);
       o.onClosed();
     });
   }
+});
+
+test('面板：一般错误的讯息里有名称、卡号 → console 只记一次错误种类，丢回面板的错不带讯息', async (t) => {
+  const { store } = await makeStore([FEE]);
+  await withDom(t, async ({ errors }) => {
+    const { opened, openEntry } = entrySpy();
+    payFlow(store, store.cardById(FEE.id), { today: TODAY, toast: toastSpy().toast, openEntry });
+    store.payCard = () => Promise.reject(new TypeError('ABC 学校 5412 3456 RM 45.00'));
+    const { o } = opened[0];
+    let thrown = null;
+    try { await o.saveTx(INPUT({ id: o.id })); } catch (e) { thrown = e; }
+    assert.ok(thrown, '要丢回面板');
+    assert.deepEqual([thrown.name, thrown.message], ['Error', '']);
+    assert.equal(errors().length, 1);
+    assert.match(errors()[0], /^\[cards\] [^：]*：TypeError$/);
+    o.onClosed();
+  });
+});
+
+test('整段（真的面板）：payCard 丢一般错（讯息有名称、卡号）→ 弹「储存失败／请稍后再试一次。」、面板照旧开着、console 里没有名称与卡号', async (t) => {
+  const { store } = await makeStore([FEE]);
+  await withDom(t, async ({ dom, alerts, errors }) => {
+    const s = track(payFlow(store, store.cardById(FEE.id), { today: TODAY, toast: toastSpy().toast }));
+    store.payCard = () => Promise.reject(new Error('ABC 学校 5412 3456 RM 45.00'));
+    const sheet = dom.doc.querySelector('.modal-sheet');
+    const amount = sheet.querySelector('.entry-amount-input');
+    amount.value = '45';
+    fire(amount, 'input');
+    fire(sheet.querySelector('.modal-sheet-right'), 'click');
+    await settle();
+    assert.deepEqual(alerts(), [['储存失败', '请稍后再试一次。']]);
+    assert.ok(errors().length >= 1, '前提：有记错误');
+    assert.doesNotMatch(errors().join('\n'), /ABC|5412|3456|45\.00/);
+    assert.equal(s.done, false, '面板还开着');
+  });
 });
 
 test('openEntry 同步丢错 → Promise 照样结束（不会让连按闸一直锁着）', async (t) => {
@@ -825,6 +885,26 @@ test('整段（真的面板）：开着时别台已经标了 → 按储存：面
     await settle();
     assert.deepEqual([depth(), alerts().length, stale, shown.length, s.done], [0, 0, 1, 0, true]);
     assert.equal(store.transactions().length, 0);
+  });
+});
+
+// 修正轮 1（审核 Minor 4）：onSaved 在 entry-sheet 的 save() 里、没人 catch——丢错会变成没人处理的 rejection
+test('整段（真的面板）：存好后出提示条时丢错 → 面板照常关、Promise 照样结束、console 只记一次错误种类（不记内容）', async (t) => {
+  const { store } = await makeStore([FEE]);
+  await withDom(t, async ({ dom, errors }) => {
+    const toast = () => { throw new TypeError('ABC 学校 RM 45.00'); };
+    const s = track(payFlow(store, store.cardById(FEE.id), { today: TODAY, toast }));
+    const sheet = dom.doc.querySelector('.modal-sheet');
+    const amount = sheet.querySelector('.entry-amount-input');
+    amount.value = '45';
+    fire(amount, 'input');
+    fire(sheet.querySelector('.modal-sheet-right'), 'click');
+    await settle();
+    assert.equal(store.cardById(FEE.id).paid_through, '2026-12', '前提：存好了');
+    assert.equal(depth(), 0, '面板关了');
+    assert.deepEqual([s.done, s.error], [true, null]);
+    assert.equal(errors().length, 1);
+    assert.match(errors()[0], /^\[cards\] [^：]*：TypeError$/);
   });
 });
 
@@ -939,6 +1019,20 @@ test('改回还没还：unpayCard 同步丢错 → Promise 照样结束；撤销
   }
 });
 
+// 修正轮 1（审核 Minor 4）：card-sheet.js 呼叫 onUnpay(card) 不 await、不 catch——unpayFlow 丢错会变成没人处理的 rejection
+test('改回还没还：出提示条时丢错 → Promise 不 reject、console 只记一次错误种类（不记名称、卡号、金额）', async (t) => {
+  const { store } = await makeStore([MAY]);
+  await withDom(t, async ({ errors }) => {
+    const toast = () => { throw new TypeError('Maybank 5412 3456 RM 1,250.00'); };
+    const s = track(unpayFlow(store, store.cardById(MAY.id), { toast }));
+    await settle();
+    assert.equal(store.cardById(MAY.id).paid_through, '2026-10', '前提：改回了');
+    assert.deepEqual([s.done, s.error], [true, null]);
+    assert.equal(errors().length, 1);
+    assert.match(errors()[0], /^\[cards\] [^：]*：TypeError$/);
+  });
+});
+
 // =====================================================================
 // 卡包页的焦点：按完「我还了」那列（或大卡）内容整组换掉 → 焦点移到新的 main
 // =====================================================================
@@ -1028,6 +1122,24 @@ test('焦点：资料从别处变了，焦点所在的大卡内容整组换掉 �
   });
 });
 
+// 修正轮 1（审核 Minor 3）：cards-list.js 换列后找 main 要先判空（同大卡），不然丢 TypeError、后面的列就不更新
+test('焦点：换列时那列找不到 main（防呆）→ 不丢错、后面的列照常更新', async (t) => {
+  const CIMB = rawCard(U(9), { name: 'CIMB', due_day: 25, first4: '4111', last4: '2222', amount_minor: 54000 });
+  await withPage(t, [MAY_OVER, PB, CIMB], async ({ row, screen, dom, errors }) => {
+    const li = row('Public Bank 车贷');
+    const rows = screen.querySelectorAll('.card-row');
+    assert.ok(rows.indexOf(li) < rows.indexOf(row('CIMB')), '前提：焦点那列排在 CIMB 前面');
+    li.querySelector('.card-row-pay').focus();
+    const qs = li.querySelector;
+    li.querySelector = (sel) => (sel === '.card-row-main' ? null : qs(sel)); // 换完内容找不到 main
+    assert.match(dom.textOf(row('CIMB').querySelector('.card-row-sub')), /540\.00/, '前提：CIMB 显示金额');
+    fire(screen.querySelector('.cards-eye'), 'click'); // 眼睛隐藏：每一列的内容都要换
+    await settle();
+    assert.doesNotMatch(dom.textOf(row('CIMB').querySelector('.card-row-sub')), /540\.00/, '后面的列照常更新');
+    assert.deepEqual(errors().filter((e) => e.includes('[cards]')), []);
+  });
+});
+
 test('焦点：面板路径——在那列的「我还了」上按 → 记一笔 → 存好、面板关掉之后焦点在那列新的 main（原本的按钮已经不在，面板还不回去）', async (t) => {
   await withPage(t, [MAY_OVER, FEE], async ({ row, active, store, dom, shown }) => {
     const pay = row('ABC 学校').querySelector('.card-row-pay');
@@ -1076,6 +1188,35 @@ test('焦点：焦点不在被换掉的那块（没有焦点、或在大卡 main
     await settle();
     assert.equal(store.cardById(PB.id).paid_through, '2026-12');
     assert.equal(active(), main, '大卡没换，焦点留着');
+  });
+});
+
+// 修正轮 1（审核 Minor 9）护栏：现在就该过；靠变异证明它抓得到（store 不复活那笔、账目 id 不固定）
+test('护栏：我还了（记成支出）→ 撤销 → 闸过了再按同一期 → 同一笔账目复活（同 id、没删除）、提示条照常', async (t) => {
+  await withPage(t, [MAY_OVER, PB], async ({ row, store, shown, alerts }) => {
+    const id = paymentTxId(PB.id, '2026-12');
+    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    await settle();
+    assert.deepEqual(store.transactions().map((x) => x.id), [id], '前提：第一次记了那笔');
+    await shown[0].onAction();
+    await settle();
+    assert.deepEqual(store.transactions(), [], '前提：撤销把那笔标删除');
+    assert.equal(store.cardById(PB.id).paid_through, '2026-11', '前提：卡退回上一期');
+    t.mock.timers.tick(1000); // 连按闸 800ms
+    await settle();
+    const pay = row('Public Bank 车贷').querySelector('.card-row-pay');
+    assert.ok(pay, '前提：「我还了」回来了');
+    fire(pay, 'click');
+    await settle();
+    const txs = store.transactions();
+    assert.deepEqual(txs.map((x) => [x.id, x.deleted, x.amount_minor]), [[id, false, 98000]]);
+    assert.equal(store.cardById(PB.id).paid_through, '2026-12');
+    assert.deepEqual(shown.map((x) => [x.text, x.action]), [
+      ['记好了：账单 RM 980.00（Public Bank 车贷）', '撤销'],
+      ['撤销了', null],
+      ['记好了：账单 RM 980.00（Public Bank 车贷）', '撤销'],
+    ]);
+    assert.deepEqual(alerts(), []);
   });
 });
 
