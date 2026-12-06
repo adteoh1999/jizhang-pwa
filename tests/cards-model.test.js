@@ -300,3 +300,56 @@ test('护栏：零宽空格、软连字符样本本身没被改写（各夹 3 �
   assert.equal(ZW_SAMPLE.split(String.fromCodePoint(0x200B)).join(''), '4111111111111111');
   assert.equal(SHY_SAMPLE.split(String.fromCodePoint(0x00AD)).join(''), '4111111111111111');
 });
+
+// ---- A0 补做 2c（用户 2026-12-06 Q3）：年月日写法、马来西亚身份证号（6-2-4）先跳过，不接成卡号；半形「.」也当分隔符 ----
+const FW_DOT = String.fromCodePoint(0xFF0E); // 全形句点，NFKC 后是半形「.」
+// 能存：looksLikeCardNumber 回 false，buildCard 存进备注也成功（照原样）
+function assertSaves(s) {
+  assert.equal(looksLikeCardNumber(s), false, JSON.stringify(s));
+  assert.equal(build({ note: s }).note, s);
+}
+
+test('looksLikeCardNumber（A0 补做 2c）：保期年月日写法跳过、能存——2026-12-05 - 2027-12-04、05/12/2026 - 04/12/2027 等五种；2026-01-05 - 2027-01-04 四种', () => {
+  // 用户的保险卡保期例子（两种日期写法），再试「/」年月日、「.」日月年、「-」日月年
+  for (const s of ['2026-12-05 - 2027-12-04', '05/12/2026 - 04/12/2027', '2026/12/05 - 2027/12/04', '05.12.2026 - 04.12.2027', '05-12-2026 - 04-12-2027']) {
+    assertSaves(s);
+  }
+  // 上面几组就算日期没跳过也接不出要挡的号码（变异看不出来），另加一组：没有日期规则时会接成 16 位、通过 Luhn
+  // （年月日 2026010520270104、日月年 0501202604012027）。「/」不是分隔符、本来就接不起来，不另放
+  for (const s of ['2026-01-05 - 2027-01-04', '2026.01.05 - 2027.01.04', '05-01-2026 - 04-01-2027', '05.01.2026 - 04.01.2027']) {
+    assertSaves(s);
+  }
+  // 对照组：同样的数字只用空格隔开（不是年月日写法）→ 照挡
+  assert.equal(looksLikeCardNumber('2026 01 05 2027 01 04'), true);
+  assert.equal(looksLikeCardNumber('05 01 2026 04 01 2027'), true);
+});
+
+test('looksLikeCardNumber（A0 补做 2c）：手机号 012-345 6789 等四种、身份证号 900101-14-5678／900101145678、两者只隔空格或中间有字 → 照原本不挡、能存', () => {
+  for (const s of ['012-345 6789', '0123456789', '+6012-345 6789', '011-1234 5678']) assertSaves(s);
+  for (const s of ['900101-14-5678', '900101145678']) assertSaves(s);
+  assertSaves('900101-14-5678 012-345 6789');
+  assertSaves('身份证 900101-14-5678 手机 012-345 6789');
+  // 上面那组就算身份证没跳过也接不出要挡的号码（变异看不出来），另加一组：没有身份证规则时，身份证后两组接上手机号
+  // 14|5600|012|345|6789 会接成 16 位 1456000123456789、通过 Luhn
+  assertSaves('900101-14-5600 012-345 6789');
+  // 对照组：同样的数字，身份证不是「6-2-4 用 - 连接」的写法 → 照挡
+  assert.equal(looksLikeCardNumber('900101 14 5600 012-345 6789'), true);
+});
+
+test('looksLikeCardNumber（A0 补做 2c）：测试卡号 4111111111111111 夹空格、「-」、半形「.」、全形「．」照挡；后面紧接 2026-12-05 或有效期 12/28 照挡；62 开头 6250 0123 4567 8901 照挡', () => {
+  const dot = '4111.1111.1111.1111';
+  for (const s of ['4111 1111 1111 1111', '4111-1111-1111-1111', dot, ['4111', '1111', '1111', '1111'].join(FW_DOT),
+    '4111 1111 1111 1111 2026-12-05', '4111 1111 1111 1111 12/28', '6250 0123 4567 8901']) {
+    assert.equal(looksLikeCardNumber(s), true, JSON.stringify(s));
+  }
+  assert.equal(errOf({ note: dot }), 'note-cardno');
+  assert.equal(errOf({ name: `Visa ${dot}` }), 'name-cardno');
+  // 「.」只是分隔符：不过校验的号码照样不挡
+  assert.equal(looksLikeCardNumber('4111.1111.1111.1112'), false);
+});
+
+test('looksLikeCardNumber（A0 补做 2c）：三段分隔符不一样不算年月日（2026-12.05、05.12-2026），数字照算——接成 16 位过 Luhn 就挡', () => {
+  // 2026-12.05 1234 5671 → 2026120512345671；05.12-2026 1234 5671 → 0512202612345671，都是 16 位、通过 Luhn
+  assert.equal(looksLikeCardNumber('2026-12.05 1234 5671'), true);
+  assert.equal(looksLikeCardNumber('05.12-2026 1234 5671'), true);
+});
