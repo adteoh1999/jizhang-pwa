@@ -1,12 +1,14 @@
 // 卡包大卡（第 4 件 A1 Task 13；设计 §6.4、§8「大卡显示什么」、附录 A「大卡与清单」「卡片上」）：
 // js/ui/cards-page.js 画的柠檬大卡——五种 mode 画什么、点哪里开哪张、「我还了」；亮光层只挂一次、重画不清掉亮光层；
-// 按住看亮光之后放开不算点（同 spotlight.js 的 HOLD、SLOP）；眼睛隐藏时卡号、金额变圆点、读屏念「已隐藏」；画内容出错不往外丢。
+// 按住看亮光之后放开不算点（同 spotlight.js 的 HOLD、SLOP；按着时被重画也一样）；眼睛隐藏时卡号、金额变圆点、读屏念「已隐藏」；
+// 内容没变不换节点；坏卡先滤掉、画内容出错不往外丢。
 // DOM 用最小的假 DOM（照 tests/cards-page.test.js、tests/spotlight.test.js）；事件从 target 冒泡到它「当下」的祖先（同浏览器）。
 // 时间：Date 与 setTimeout 用 node:test 的假计时器、performance.now 换成假时钟，advance 一起推。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mountCards } from '../js/ui/cards-page.js';
+import { cardState } from '../js/card-periods.js';
 import { setHiddenAll } from '../js/ui/hidden-sync.js';
 import { MASK } from '../js/ui/home.js';
 
@@ -288,7 +290,7 @@ test('urgent：上方「最先要还」、名称＋类型、大字状态（已�
     assert.equal(one('.cards-hero-type').textContent, '信用卡');
     const status = one('.cards-hero-status');
     assert.equal(status.textContent, '已过 5 天');
-    assert.ok(status.classList.contains('is-over'), '已过期的大字有 is-over（CSS 用 --over-text）');
+    assert.ok(status.classList.contains('is-over'), '已过期有 is-over（CSS 只把小圆点改成 --over-text＋外圈）');
     assert.equal(visibleText(one('.cards-hero-num')), '4364 **** 0921');
     assert.equal(visibleText(one('.cards-hero-amt')), 'RM 1,250.00 / 月');
     assert.equal(one('.cards-hero-rule').textContent, '每月 1 号');
@@ -322,7 +324,7 @@ test('urgent：卡号、金额没填就没有那一行；到期规则照有（�
   withPage(t, { cards: [TODAY] }, ({ one }) => {
     const status = one('.cards-hero-status');
     assert.equal(status.textContent, '今天到期');
-    assert.ok(!status.classList.contains('is-over'), '今天到期不是已过期的红字');
+    assert.ok(!status.classList.contains('is-over'), '今天到期没有已过期的红点');
     assert.equal(one('.cards-hero-rule').textContent, '每月 6 号');
   });
 });
@@ -511,19 +513,206 @@ test('按在「我还了」上（亮光不亮）按住 250ms 放开 → 照常�
   });
 });
 
-test('按着时大卡内容被重画（手指下的元素被换掉，放开传不到大卡）：之后的 click 照样当成按住放开、被吞', (t) => {
-  withPage(t, { cards: MODES.urgent }, ({ one, store, opened, advance }) => {
+// ---------------- 按着时大卡内容被重画（审核：按下的那个元素本身也挂 move／end／cancel，同 spotlight.js watch） ----------------
+// 同步拉回资料等让画面字变了 → .cards-hero-body 整组换掉；手指下的旧元素离开大卡，之后的移动／放开／取消只送到旧元素（同浏览器）。
+// 资料没变不会重画（见下面「签名」），所以这里一律换金额
+const bumpOver = (list) => list.map((c) => (c.id === 'c-over' ? { ...c, amount_minor: c.amount_minor + 100 } : c));
+// 在名称上按下 → 过 before ms → 资料变了、重画 → 回传旧的名称元素（已经不在大卡里）
+function pressThenRedraw({ one, store, advance }, before, at = [100, 150]) {
+  const name = one('.cards-hero-name');
+  dispatch(name, touchEv('touchstart', name, [at]));
+  advance(before);
+  store.list = bumpOver(store.list);
+  store.notify();
+  assert.ok(!one('.cards-hero').contains(name), '前提：旧的字已经被换掉、离开大卡');
+  return name;
+}
+// 旧元素上卡包页与亮光挂的触控监听（手势结束要拿掉）
+const touchListeners = (el) => el.listeners.filter((l) => l.type.startsWith('touch')).length;
+
+test('按着时被重画：按住 250ms → 旧元素收到 touchend → 500ms 内的 click 吞（从放开算）；放开后才过 600ms 的键盘 click 照常', (t) => {
+  withPage(t, { cards: MODES.urgent }, (p) => {
+    const name = pressThenRedraw(p, 250);
+    dispatch(name, touchEv('touchend', name, []));   // 只到得了旧元素
+    assert.equal(touchListeners(name), 0, '手势结束：旧元素上的监听拿掉');
+    click(p.one('.cards-hero-main'));
+    assert.deepEqual(p.opened, [], '按住之后的 click 不算点');
+    p.advance(499);
+    click(p.one('.cards-hero-main'));
+    assert.deepEqual(p.opened, [], '放开后 499ms 还在吞');
+    p.advance(1);
+    click(p.one('.cards-hero-main'));
+    assert.equal(p.opened.length, 1, '放开后满 500ms 照常');
+  });
+  withPage(t, { cards: MODES.urgent }, (p) => {
+    const name = pressThenRedraw(p, 250);
+    dispatch(name, touchEv('touchend', name, []));
+    p.advance(600);
+    click(p.one('.cards-hero-main'));
+    assert.equal(p.opened.length, 1, '放开那一刻就算好了：600ms 后的键盘 click 不能再被当成放开吞掉');
+  });
+});
+
+test('按着时被重画、快点（100ms、没移动）→ 旧元素收到 touchend：之后（150ms 后）的键盘式 click 照常', (t) => {
+  withPage(t, { cards: MODES.urgent }, (p) => {
+    const name = pressThenRedraw(p, 100);
+    dispatch(name, touchEv('touchend', name, []));
+    p.advance(150);
+    click(p.one('.cards-hero-main'));
+    assert.deepEqual(p.opened.map((c) => c.id), ['c-over'], '快点不算按住；放开时就结束，不会拖到 250ms 才算');
+  });
+});
+
+test('按着时被重画 → 旧元素收到 touchcancel：之后的键盘式 click 照常（手势取消，不算按住放开）', (t) => {
+  withPage(t, { cards: MODES.urgent }, (p) => {
+    const name = pressThenRedraw(p, 250);
+    dispatch(name, touchEv('touchcancel', name, []));
+    assert.equal(touchListeners(name), 0, '手势结束：旧元素上的监听拿掉');
+    click(p.one('.cards-hero-main'));
+    assert.equal(p.opened.length, 1);
+  });
+});
+
+test('按着时被重画 → 旧元素收到超过 8px 的 touchmove：也算移动，放开（100ms，没到按住）后 click 吞', (t) => {
+  withPage(t, { cards: MODES.urgent }, (p) => {
+    const name = pressThenRedraw(p, 50);
+    dispatch(name, touchEv('touchmove', name, [[109, 150]]));
+    p.advance(50);
+    dispatch(name, touchEv('touchend', name, []));
+    click(p.one('.cards-hero-main'));
+    assert.deepEqual(p.opened, [], '移动 9px：这次不算点');
+    p.advance(500);
+    click(p.one('.cards-hero-main'));
+    assert.equal(p.opened.length, 1);
+  });
+  // 刚好 8px 不算（同一条规则）
+  withPage(t, { cards: MODES.urgent }, (p) => {
+    const name = pressThenRedraw(p, 50);
+    dispatch(name, touchEv('touchmove', name, [[108, 150]]));
+    p.advance(50);
+    dispatch(name, touchEv('touchend', name, []));
+    click(p.one('.cards-hero-main'));
+    assert.equal(p.opened.length, 1);
+  });
+});
+
+test('第二道退路：按着时被重画、放开完全没传到（连旧元素也没收到）→ 点下去那一刻当成放开，按住 250ms 照样吞', (t) => {
+  withPage(t, { cards: MODES.urgent }, (p) => {
+    pressThenRedraw(p, 250);
+    click(p.one('.cards-hero-main'));
+    assert.deepEqual(p.opened, []);
+    p.advance(500);
+    click(p.one('.cards-hero-main'));
+    assert.equal(p.opened.length, 1);
+  });
+});
+
+test('两指按下（e.touches.length !== 1）不记录、不吞：两指一起按住 250ms；先一指、再加第二指按住到 250ms 也一样', (t) => {
+  withPage(t, { cards: MODES.urgent }, ({ one, opened, advance }) => {
+    const name = one('.cards-hero-name');
+    dispatch(name, touchEv('touchstart', name, [[100, 150], [200, 150]]));
+    advance(250);
+    dispatch(name, touchEv('touchend', name, []));
+    click(one('.cards-hero-main'));
+    assert.equal(opened.length, 1, '两指一起');
+    dispatch(name, touchEv('touchstart', name, [[100, 150]]));
+    advance(50);
+    dispatch(name, touchEv('touchstart', name, [[100, 150], [200, 150]]));
+    advance(200);
+    dispatch(name, touchEv('touchend', name, [[100, 150]]));
+    dispatch(name, touchEv('touchend', name, []));
+    click(one('.cards-hero-main'));
+    assert.equal(opened.length, 2, '先一指再加一指');
+  });
+});
+
+test('touchcancel（没被重画）之后的 click 照常：按住 250ms 被系统取消（来电、捲动接手），不算按住放开', (t) => {
+  withPage(t, { cards: MODES.urgent }, ({ one, opened, advance }) => {
     const name = one('.cards-hero-name');
     dispatch(name, touchEv('touchstart', name, [[100, 150]]));
     advance(250);
-    store.notify();   // 同步拉回资料等：body 的内容整组换掉
-    assert.notEqual(one('.cards-hero-name'), name, '旧的字已经被换掉');
-    dispatch(name, touchEv('touchend', name, []));   // 只到得了旧元素
-    click(one('.cards-hero-main'));
-    assert.deepEqual(opened, [], '按住之后的 click 不算点');
-    advance(500);
+    dispatch(name, touchEv('touchcancel', name, []));
     click(one('.cards-hero-main'));
     assert.equal(opened.length, 1);
+  });
+});
+
+test('减少动态效果：按着时被重画也不吞（放开传到旧元素、完全没传到都一样）', (t) => {
+  withPage(t, { cards: MODES.urgent, reduced: true }, (p) => {
+    const name = pressThenRedraw(p, 250);
+    dispatch(name, touchEv('touchend', name, []));
+    click(p.one('.cards-hero-main'));
+    assert.equal(p.opened.length, 1, '放开传到旧元素');
+    pressThenRedraw(p, 250);
+    click(p.one('.cards-hero-main'));
+    assert.equal(p.opened.length, 2, '放开完全没传到');
+  });
+});
+
+// ---------------- 内容签名：内容没变就不换 .cards-hero-body（审核） ----------------
+test('同样资料重画（store 通知、rerender、enter、新物件同内容）：.cards-hero-body 整棵还是同一批节点（===），四种 mode 都一样', (t) => {
+  for (const mode of ['urgent', 'allPaid', 'quiet', 'noDue']) {
+    withPage(t, { cards: MODES[mode] }, ({ one, store, page }) => {
+      const body = one('.cards-hero-body');
+      const before = allEls(body);
+      assert.ok(before.length > 1, `${mode}：前提，有内容`);
+      store.notify();
+      page.rerender();
+      page.enter();
+      store.list = store.list.map((c) => ({ ...c }));
+      store.notify();
+      const after = allEls(body);
+      assert.equal(after.length, before.length, mode);
+      after.forEach((el, i) => assert.ok(el === before[i], `${mode}：第 ${i} 个元素被换掉了（${el.className}）`));
+    });
+  }
+});
+
+test('资料变了（金额）、眼睛切换（隐藏、再显示）→ .cards-hero-body 的内容换掉、字跟着变', (t) => {
+  const storage = memStorage();
+  withPage(t, { cards: MODES.urgent, storage }, ({ one, store }) => {
+    const body = one('.cards-hero-body');
+    let kids = [...body.children];
+    store.list = bumpOver(store.list);
+    store.notify();
+    assert.ok(body.children[0] !== kids[0], '金额变了要换');
+    assert.equal(visibleText(one('.cards-hero-amt')), 'RM 1,251.00 / 月');
+    kids = [...body.children];
+    try {
+      setHiddenAll(storage, true);
+      assert.ok(body.children[0] !== kids[0], '眼睛隐藏要换');
+      assert.equal(visibleText(one('.cards-hero-amt')), `RM ${MASK} / 月`);
+      kids = [...body.children];
+    } finally {
+      setHiddenAll(storage, false);
+    }
+    assert.ok(body.children[0] !== kids[0], '眼睛显示要换');
+    assert.equal(visibleText(one('.cards-hero-amt')), 'RM 1,251.00 / 月');
+  });
+});
+
+test('不显示的栏位变了（备注）：大卡节点不换，但点 main、「我还了」拿到的是新的那张（按钮读最新资料）', (t) => {
+  withPage(t, { cards: MODES.urgent }, ({ one, store, opened, paid }) => {
+    const body = one('.cards-hero-body');
+    const before = allEls(body);
+    store.list = store.list.map((c) => (c.id === 'c-over' ? { ...c, note: '新的备注' } : c));
+    store.notify();
+    const after = allEls(body);
+    assert.equal(after.length, before.length);
+    after.forEach((el, i) => assert.ok(el === before[i], `第 ${i} 个元素被换掉了`));
+    click(one('.cards-hero-main'));
+    click(one('.cards-pay'));
+    assert.deepEqual(opened.map((c) => c.note), ['新的备注']);
+    assert.deepEqual(paid.map((c) => c.note), ['新的备注']);
+  });
+  // 下一笔那张（allPaid／quiet 的 main）也一样
+  withPage(t, { cards: MODES.quiet }, ({ one, store, opened }) => {
+    const main = one('.cards-hero-main');
+    store.list = store.list.map((c) => (c.id === 'c-far' ? { ...c, note: '改了' } : c));
+    store.notify();
+    assert.ok(one('.cards-hero-main') === main, 'main 没换');
+    click(main);
+    assert.deepEqual(opened.map((c) => c.note), ['改了']);
   });
 });
 
@@ -600,9 +789,74 @@ test('画大卡丢错：mountCards 不丢错、小红点照算、console.error �
       assert.equal(one('.cards-hero-name').textContent, 'CIMB');
       assert.equal(one('.cards-hero').children[0].className, 'spot-clip');
       assert.equal(err.mock.callCount(), 2);
+      // 画好 → 丢错（清空）→ 资料回到跟丢错前一模一样：内容签名一样也要重画（丢错时签名作废）
+      store.list = [bad];
+      store.notify();
+      assert.equal(one('.cards-hero-body').children.length, 0);
+      store.list = [OVER];
+      store.notify();
+      assert.equal(one('.cards-hero-wrap').hidden, false);
+      assert.equal(one('.cards-hero-name').textContent, 'CIMB', '丢错后回到原资料照样画出来');
+      assert.equal(err.mock.callCount(), 3);
     });
   } finally {
     store.list = [];   // 这一页还订着 hidden-sync：后面的测试按眼睛时不要再丢错
+  }
+});
+
+// ---------------- 坏卡在页面层先滤掉（审核；不改 card-periods.js） ----------------
+test('坏卡（缺 start_on，cardState 会丢错）先滤掉：mountCards 不丢错、小红点只算好的那张、大卡画好的那张；console.error 恰好一次，只记错误种类', (t) => {
+  const BAD = Object.freeze({ ...FAR, id: 'c-bad', name: 'Zeta Visa', first4: '9999', last4: '8888', start_on: undefined });
+  let msg = null;
+  try { cardState(BAD, '2026-12-06'); } catch (e) { msg = e.message; }
+  assert.ok(msg, '前提：这张卡 cardState 真的会丢错');
+  const err = t.mock.method(console, 'error', () => {});
+  const store = fakeStore([BAD, OVER]);
+  try {
+    withPage(t, { store }, ({ one, badges }) => {
+      assert.deepEqual(badges, [1], '小红点只算好的那张（OVER 已过期）');
+      assert.equal(one('.cards-hero-wrap').hidden, false);
+      assert.equal(one('.cards-hero-name').textContent, 'CIMB', '大卡画好的那张');
+      assert.equal(err.mock.callCount(), 1);
+      const logged = err.mock.calls[0].arguments.map(String).join(' ');
+      assert.match(logged, /^\[cards\]/);
+      assert.ok(logged.includes('TypeError'), `要记错误种类：${logged}`);
+      for (const leak of ['Zeta', 'Visa', '9999', '8888', '2,380', '238000', 'c-bad', msg]) {
+        assert.ok(!logged.includes(leak), `console 不能有 ${leak}：${logged}`);
+      }
+    });
+  } finally {
+    store.list = [];   // 这一页还订着 hidden-sync：后面的测试按眼睛时不要再印错
+  }
+});
+
+test('store.cards() 本身丢错：mountCards 不丢错、不呼叫 onBadge、这次不画；console.error 一次只记种类；资料好了下一次通知照画', (t) => {
+  const err = t.mock.method(console, 'error', () => {});
+  const store = fakeStore([OVER]);
+  let broken = true;
+  const cardsOf = store.cards;
+  store.cards = function cards() {
+    if (broken) throw new RangeError('存储坏了 CIMB 4364');
+    return cardsOf.call(this);
+  };
+  try {
+    withPage(t, { store }, ({ one, badges }) => {
+      assert.deepEqual(badges, [], '不呼叫 onBadge');
+      assert.equal(one('.cards-hero-body').children.length, 0, '这次不画');
+      assert.equal(err.mock.callCount(), 1);
+      const logged = err.mock.calls[0].arguments.map(String).join(' ');
+      assert.match(logged, /^\[cards\]/);
+      assert.ok(logged.includes('RangeError'), `要记错误种类：${logged}`);
+      for (const leak of ['CIMB', '4364', '存储坏了']) assert.ok(!logged.includes(leak), `console 不能有 ${leak}：${logged}`);
+      broken = false;
+      store.notify();
+      assert.deepEqual(badges, [1]);
+      assert.equal(one('.cards-hero-name').textContent, 'CIMB');
+      assert.equal(err.mock.callCount(), 1);
+    });
+  } finally {
+    broken = false;
+    store.list = [];
   }
 });
 
@@ -632,15 +886,41 @@ test('cards-page.js：attachSpotlight 只呼叫一次（exclude「我还了」�
   assert.equal(count(code, 'innerHTML'), 0);
 });
 
-test('cards-page.js：「我还了」有没有，一律经过 canPay(card, st)（现在只看 payTarget；大卡、清单共用）', () => {
+// mountCards 里（缩排两格）某个函数的内文：从定义那行到下一个「\n  }\n」；先断言起点 ≥ 0、终点 > 起点
+function fnBody(code, head) {
+  const a = code.indexOf(head);
+  assert.ok(a >= 0, `找不到 ${head}`);
+  assert.equal(code.indexOf(head, a + 1), -1, `${head} 要刚好一个`);
+  const b = code.indexOf('\n  }\n', a);
+  assert.ok(b > a, `${head} 找不到结尾`);
+  return { a, b, body: code.slice(a, b) };
+}
+
+test('cards-page.js：「我还了」有没有，一律经过 canPay(card, st)：payTarget 只准出现在 canPay 里；画大卡决定按钮的地方（heroModel）呼叫 canPay（清单 Task 14 照同样写法）', () => {
   const code = noComments(read('js/ui/cards-page.js'));
-  const def = code.indexOf('function canPay(card, st) {');
-  assert.ok(def >= 0, '找不到 canPay');
-  const end = code.indexOf('\n  }\n', def);
-  assert.ok(end > def);
-  assert.match(code.slice(def, end), /return st\.payTarget !== null;/);
-  assert.equal(count(code, 'payTarget'), 1, 'payTarget 只在 canPay 里出现');
-  assert.ok(count(code, 'canPay(') >= 2, '大卡要呼叫 canPay');
+  const pay = fnBody(code, 'function canPay(card, st) {');
+  assert.match(pay.body, /return st\.payTarget !== null;/);
+  const hits = [...code.matchAll(/payTarget/g)].map((m) => m.index);
+  assert.ok(hits.length >= 1);
+  for (const i of hits) {
+    assert.ok(i > pay.a && i < pay.b, `payTarget 出现在 canPay 外面（去注释后第 ${code.slice(0, i).split('\n').length} 行）`);
+  }
+  assert.match(fnBody(code, 'function heroModel(pick, today) {').body, /canPay\(card, st\)/, '大卡要呼叫 canPay');
+});
+
+test('cards-page.js：大卡内容签名＝JSON.stringify(m.view)；urgent 的 view 含 hidden 与 canPay 的结果；heroContent 只吃 view（不读 hidden、cardState、canPay）', () => {
+  const code = noComments(read('js/ui/cards-page.js'));
+  assert.equal(count(code, 'const sig = JSON.stringify(m.view);'), 1);
+  const model = fnBody(code, 'function heroModel(pick, today) {').body;
+  assert.match(model, /const pay = canPay\(card, st\);/);
+  const views = [...model.matchAll(/view: \{([^{}]*)\}/g)].map((m) => m[1]);
+  assert.equal(views.length, 4, `四种 view（urgent、allPaid／quiet、noDue、empty）：${views.length}`);
+  for (const key of ['hidden', 'pay']) assert.match(views[0], new RegExp(`(^|[\\s,])${key}(,|\\s|$)`), `urgent 的 view 要有 ${key}`);
+  for (const head of ['function heroContent(view) {', 'function maskedLine(cls, text, masked) {']) {
+    const body = fnBody(code, head).body;
+    // 前面是「.」（view.hidden）、字母或「-」（'aria-hidden'）的不算
+    assert.doesNotMatch(body, /(?<![.\w-])hidden\b|cardState\(|canPay\(|heroModel\(/, `${head} 只准吃参数`);
+  }
 });
 
 test('home.js 与它 import 的档（一路往下）都不 import cards-view.js、cards-page.js（会循环、整页载入失败）', () => {

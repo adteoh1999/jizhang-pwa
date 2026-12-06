@@ -29,6 +29,25 @@ export function urgentCount(cards, today) {
   return cards.filter((c) => cardState(c, today).urgent).length;
 }
 
+// console 只记错误种类（TypeError 等），不记讯息：讯息里可能有名称、卡号、金额
+const errName = (err) => (err && typeof err.name === 'string' && err.name !== '' ? err.name : '未知');
+
+/**
+ * 算得出到期状态的卡（审核：资料坏掉的一张，例如缺 start_on，cardState 会丢错）：先试算一次，丢错的那张跳过、
+ * console 只记错误种类。小红点、大卡、清单（Task 14）都只用这里回的；card-periods.js 不改。
+ */
+function usableCards(cards, today) {
+  return cards.filter((card) => {
+    try {
+      cardState(card, today);
+      return true;
+    } catch (err) {
+      console.error(`[cards] 有一张卡算不出到期状态，先跳过：${errName(err)}`);
+      return false;
+    }
+  });
+}
+
 /** 拿到 localStorage；取用本身就可能 throw（Safari 停用网站资料时）。同 home.js。 */
 function defaultStorage() {
   try { return globalThis.localStorage ?? null; } catch { return null; }
@@ -72,8 +91,8 @@ export function mountCards(screenEl, store, {
   content.append(emptyEl, heroSlot, listSlot);
 
   // ---------- 大卡（Task 13）：柠檬卡、后叠两张、按住有亮光，全部吃首页结余卡的类名与样式 ----------
-  // 元素只建一次、亮光只挂一次（照 home.js）；重画只换 .cards-hero-body 的内容——亮光层 .spot-clip 是大卡第一个子元素，
-  // 对大卡本身 replaceChildren 会把它清掉（审核 M6）。按在「我还了」上不按压、不亮（exclude）。
+  // 元素只建一次、亮光只挂一次（照 home.js）；重画只换 .cards-hero-body 的内容、而且内容变了才换（见 paintHero）——
+  // 亮光层 .spot-clip 是大卡第一个子元素，对大卡本身 replaceChildren 会把它清掉（审核 M6）。按在「我还了」上不按压、不亮（exclude）。
   const heroBody = h('div', { class: 'cards-hero-body' });
   const hero = h('article', { class: 'home-card cards-hero' }, heroBody);
   const heroWrap = h('div', { class: 'home-card-wrap cards-hero-wrap' }, hero);
@@ -82,32 +101,67 @@ export function mountCards(screenEl, store, {
 
   // 按住看亮光（spotlight 跟随）之后放开不算点（设计 §6.4、审核 M5）：大卡上按下时记时间与位置，放开时
   // 按住 ≥ HOLD 或移动 > SLOP → CLICK_WINDOW 内吞掉接着的 click（同 home.js 的 swallowClickUntil）。
-  // 减少动态效果时亮光不跟随 → 不吞（按下当下问，同 spotlight.js）；按在「我还了」上亮光也不亮 → 不记、照常算点。
-  // 这些监听只挂在大卡上（app.js 只准有一处 touchstart，tests/spotlight.test.js 锁）。
+  // 减少动态效果时亮光不跟随 → 不吞（按下当下问，同 spotlight.js）；按在「我还了」上亮光也不亮 → 不记、照常算点；
+  // 两指（e.touches.length !== 1）不记。这些监听只挂在大卡与按下的那个元素上（app.js 只准有一处 touchstart，tests/spotlight.test.js 锁）。
   let touch = null;            // 大卡上按着的那一下：{ t0, x0, y0, moved, reduced }
   let swallowClickUntil = 0;
   const onPayBtn = (target) => target instanceof Element && target.closest('.cards-pay') !== null;
-  hero.addEventListener('touchstart', (e) => {
+  function onStart(e) {
     swallowClickUntil = 0;
     const p = e.touches[0];
     touch = e.touches.length === 1 && !onPayBtn(e.target)
       ? { t0: performance.now(), x0: p.clientX, y0: p.clientY, moved: false, reduced: reducedMotion() }
       : null;
-  }, { passive: true });
-  hero.addEventListener('touchmove', (e) => {
+    if (touch) watch(e.target); else unwatch();
+  }
+  function onMove(e) {
     if (!touch) return;
     const p = e.touches[0];
     if (Math.hypot(p.clientX - touch.x0, p.clientY - touch.y0) > SLOP) touch.moved = true;
-  }, { passive: true });
-  hero.addEventListener('touchend', () => release(), { passive: true });
-  hero.addEventListener('touchcancel', () => { touch = null; }, { passive: true });
+  }
   function release() {
     if (touch && !touch.reduced && (touch.moved || performance.now() - touch.t0 >= HOLD)) {
       swallowClickUntil = performance.now() + CLICK_WINDOW;
     }
     touch = null;
+    unwatch();
   }
-  // 点下去这一刻：按着时大卡内容被重画（手指下的元素被换掉），放开送不到大卡 → 当成这一刻放开
+  function onCancel() {
+    touch = null;
+    unwatch();
+  }
+
+  // 按着的元素被移出大卡（审核，照 spotlight.js watch／unwatch）：touch 事件一律送到按下那一下的元素，再冒泡到它「当下」的祖先。
+  // 按着时资料变了、大卡内容整组换掉（见下面 paintHero），那个元素一离开大卡，之后的移动／放开／取消就到不了大卡。
+  // 所以按下时也在那个元素上挂这三个监听，手势结束才拿掉；它已经不在大卡里才处理，还在就交给冒泡到大卡的那一份（每次只处理一次）。
+  let watched = null;
+  const gone = () => !hero.contains(watched);
+  const onWatchedMove = (e) => { if (gone()) onMove(e); };
+  const onWatchedEnd = () => { if (gone()) release(); };
+  const onWatchedCancel = () => { if (gone()) onCancel(); };
+  function watch(el) {
+    unwatch();
+    // 按在大卡本身：大卡自己收得到，不另外挂；目标不能挂监听（防呆）也不挂
+    if (!el || el === hero || typeof el.addEventListener !== 'function') return;
+    watched = el;
+    el.addEventListener('touchmove', onWatchedMove, { passive: true });
+    el.addEventListener('touchend', onWatchedEnd, { passive: true });
+    el.addEventListener('touchcancel', onWatchedCancel, { passive: true });
+  }
+  function unwatch() {
+    if (!watched) return;
+    watched.removeEventListener('touchmove', onWatchedMove);
+    watched.removeEventListener('touchend', onWatchedEnd);
+    watched.removeEventListener('touchcancel', onWatchedCancel);
+    watched = null;
+  }
+
+  hero.addEventListener('touchstart', onStart, { passive: true });
+  hero.addEventListener('touchmove', onMove, { passive: true });
+  hero.addEventListener('touchend', () => release(), { passive: true });
+  hero.addEventListener('touchcancel', onCancel, { passive: true });
+
+  // 第二道退路：放开连按下的那个元素也没收到（系统没送 touchend 等），点下去这一刻当成放开
   function clickAllowed() {
     if (touch) release();
     return performance.now() >= swallowClickUntil;
@@ -119,57 +173,92 @@ export function mountCards(screenEl, store, {
     return st.payTarget !== null;
   }
 
-  // 卡号、金额：画面字 aria-hidden，读屏念旁边的 .sr-only（隐藏时念「已隐藏」，不念圆点；同首页）。没填 → 没有这一行
-  function maskedLine(cls, text) {
-    if (text === '') return null;
-    return h('p', { class: cls },
-      h('span', { 'aria-hidden': 'true' }, text),
-      h('span', { class: 'sr-only' }, hidden ? srHiddenText : text));
-  }
-  // 开编辑的按钮：点按层（CSS ::before）盖满整张大卡，「我还了」在它旁边、叠在上面（按钮不放进按钮里，审核 M5）
-  const mainButton = (card, ...kids) => h('button', {
-    type: 'button', class: 'cards-hero-main',
-    on: { click: () => { if (clickAllowed()) onOpenCard(card); } },
-  }, ...kids);
-
-  // 大卡的内容（设计 §8；字只用附录 A 与 cards-view.js）。empty → 空阵列（包装层另外藏起来）
-  function heroContent(pick, today) {
+  // 大卡的内容分两步（审核：内容没变就不换节点，按着的元素不会被换掉、读屏焦点不跳）：
+  // heroModel 把要显示的全部算成 view（只有字串与布林：mode、用到的卡片栏位与状态、hidden、canPay 的结果、要显示的字），
+  // 另外回传按钮要用的卡；heroContent 只吃 view 建节点。签名＝JSON.stringify(view)，跟上次一样就不换。
+  // 字只用附录 A 与 cards-view.js（设计 §8）。
+  function heroModel(pick, today) {
     const t = heroText(pick);
     if (pick.mode === 'urgent') {
       const card = pick.card;
       const st = cardState(card, today);
-      const main = mainButton(card,
-        h('span', { class: 'cards-hero-kicker' }, t.kicker),
+      const pay = canPay(card, st);
+      return {
+        open: card, payCard: pay ? card : null,
+        view: {
+          mode: pick.mode, id: card.id, kicker: t.kicker, name: card.name, type: card.type,
+          status: st.status, statusText: statusText(st), num: numberText(card, hidden), amt: amountText(card, hidden),
+          rule: dueRuleText(card), hidden, pay, payLabel: pay ? payLabel(card) : '',
+        },
+      };
+    }
+    if (pick.mode === 'allPaid' || pick.mode === 'quiet') {
+      return { open: pick.next.card, payCard: null, view: { mode: pick.mode, id: pick.next.card.id, title: t.title, sub: t.sub } };
+    }
+    if (pick.mode === 'noDue') return { open: null, payCard: null, view: { mode: pick.mode, title: t.title } };
+    return { open: null, payCard: null, view: { mode: 'empty' } };
+  }
+
+  // 按钮读最新的卡（paintHero 每次都更新）：内容没换时，备注等不显示的栏位变了也拿得到新的
+  let heroOpen = null;
+  let heroPayCard = null;
+  let heroSig = null;          // 上次画上去的 view 签名；画失败设回 null，下次一定重画
+
+  // 卡号、金额：画面字 aria-hidden，读屏念旁边的 .sr-only（隐藏时念「已隐藏」，不念圆点；同首页）。没填 → 没有这一行
+  function maskedLine(cls, text, masked) {
+    if (text === '') return null;
+    return h('p', { class: cls },
+      h('span', { 'aria-hidden': 'true' }, text),
+      h('span', { class: 'sr-only' }, masked ? srHiddenText : text));
+  }
+  // 开编辑的按钮：点按层（CSS ::before）盖满整张大卡，「我还了」在它旁边、叠在上面（按钮不放进按钮里，审核 M5）
+  const mainButton = (...kids) => h('button', {
+    type: 'button', class: 'cards-hero-main',
+    on: { click: () => { if (clickAllowed() && heroOpen) onOpenCard(heroOpen); } },
+  }, ...kids);
+
+  // 只吃 view 建节点。empty → 空阵列（包装层另外藏起来）
+  function heroContent(view) {
+    if (view.mode === 'urgent') {
+      const main = mainButton(
+        h('span', { class: 'cards-hero-kicker' }, view.kicker),
         h('span', { class: 'cards-hero-top' },
-          h('span', { class: 'cards-hero-name' }, card.name),
-          h('span', { class: 'cards-hero-type' }, card.type)),
-        h('span', { class: `cards-hero-status is-${st.status}` }, statusText(st)));
+          h('span', { class: 'cards-hero-name' }, view.name),
+          h('span', { class: 'cards-hero-type' }, view.type)),
+        h('span', { class: `cards-hero-status is-${view.status}` }, view.statusText));
       const info = h('div', { class: 'cards-hero-info' },
-        maskedLine('cards-hero-num', numberText(card, hidden)),
-        maskedLine('cards-hero-amt', amountText(card, hidden)),
-        h('p', { class: 'cards-hero-rule' }, dueRuleText(card)));
-      const pay = canPay(card, st)
+        maskedLine('cards-hero-num', view.num, view.hidden),
+        maskedLine('cards-hero-amt', view.amt, view.hidden),
+        h('p', { class: 'cards-hero-rule' }, view.rule));
+      const pay = view.pay
         ? h('button', {
-          type: 'button', class: 'cards-pay pressable', 'aria-label': payLabel(card),
-          on: { click: () => { if (clickAllowed()) onPay(card); } },
+          type: 'button', class: 'cards-pay pressable', 'aria-label': view.payLabel,
+          on: { click: () => { if (clickAllowed() && heroPayCard) onPay(heroPayCard); } },
         }, '我还了')
         : null;
       return [main, h('div', { class: 'cards-hero-foot' }, info, pay)];
     }
-    if (pick.mode === 'allPaid' || pick.mode === 'quiet') {
-      return [mainButton(pick.next.card,
-        h('span', { class: 'cards-hero-title' }, t.title),
-        h('span', { class: 'cards-hero-sub' }, t.sub))];
+    if (view.mode === 'allPaid' || view.mode === 'quiet') {
+      return [mainButton(
+        h('span', { class: 'cards-hero-title' }, view.title),
+        h('span', { class: 'cards-hero-sub' }, view.sub))];
     }
-    if (pick.mode === 'noDue') return [h('p', { class: 'cards-hero-title' }, t.title)];
+    if (view.mode === 'noDue') return [h('p', { class: 'cards-hero-title' }, view.title)];
     return [];
   }
 
-  // 画大卡：内容先全部建好才换上（建到一半丢错，画面不会只换一半）
+  // 画大卡：签名变了才换内容；内容先全部建好才换上（建到一半丢错，画面不会只换一半）
   function paintHero(cards, today) {
     const pick = heroPick(cards, today);
-    const kids = heroContent(pick, today);
-    heroBody.replaceChildren(...kids);
+    const m = heroModel(pick, today);
+    const sig = JSON.stringify(m.view);
+    if (sig !== heroSig) {
+      const kids = heroContent(m.view);
+      heroBody.replaceChildren(...kids);
+      heroSig = sig;
+    }
+    heroOpen = m.open;
+    heroPayCard = m.payCard;
     heroWrap.hidden = pick.mode === 'empty';
   }
 
@@ -182,9 +271,18 @@ export function mountCards(screenEl, store, {
 
   // 重算小红点、重画（页面藏着时也照画）
   function render() {
-    const cards = store.cards();
+    // 读不到资料（审核）：这次不画、不报小红点，等下一次通知；不往外丢（App 照样打得开）
+    let cards;
+    try {
+      cards = store.cards();
+    } catch (err) {
+      console.error(`[cards] 读不到卡片资料，这次不画：${errName(err)}`);
+      return;
+    }
     const today = todayMY(new Date());
-    onBadge(urgentCount(cards, today));
+    const usable = usableCards(cards, today);
+    onBadge(urgentCount(usable, today));
+    // 空白提示看「有没有卡」：有卡但全部算不出来时不说「这里还空空的」
     const none = cards.length === 0;
     emptyEl.hidden = !none;
     heroSlot.hidden = none;
@@ -192,11 +290,14 @@ export function mountCards(screenEl, store, {
     // 画内容出错不能让 App 打不开（Task 12 审核 Minor 1）：挂上那一次与之后每次都包起来，丢错 → 大卡那块留空、
     // 只记错误种类（不记名称、卡号、金额）；小红点上面已经算好
     try {
-      paintHero(cards, today);
+      paintHero(usable, today);
     } catch (err) {
       heroBody.replaceChildren();
       heroWrap.hidden = true;
-      console.error(`[cards] 画大卡失败：${err && err.name ? err.name : '未知'}`);
+      heroSig = null;
+      heroOpen = null;
+      heroPayCard = null;
+      console.error(`[cards] 画大卡失败：${errName(err)}`);
     }
   }
 
