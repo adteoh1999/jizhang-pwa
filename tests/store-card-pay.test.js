@@ -601,6 +601,72 @@ test('撤销这次没东西要写（卡片之后改了到期规则、只标已�
   assert.equal(db.calls.length, before);
 });
 
+// ---------- A0 补做 2d：同一张卡发新凭证时，之前发出、还没用掉的凭证一律作废 ----------
+// 不然「我还了（凭证 1，没撤）→ 改回还没还 → 再我还了同一期」之后拿凭证 1 撤销：paid_through 又等于凭证 1 写的值、
+// 规则没变 → 卡片退回 11 月、新记的那笔被标删除
+async function payUnpayPay() {
+  const clock = makeClock();
+  const f = await setup({ clock });
+  const first = await f.store.payCard(A, { period: '2026-12', tx: { ...pay } }); // 凭证 1（没用过）
+  clock.advance(1000);
+  const unpaid = await f.store.unpayCard(A); // 凭证 2（没用过）
+  clock.advance(1000);
+  const again = await f.store.payCard(A, { period: '2026-12', tx: { ...pay } }); // 凭证 3（最新）
+  clock.advance(1000);
+  return { ...f, clock, first, unpaid, again };
+}
+
+test('旧凭证没用过、同一张卡之后又有新动作 → 旧凭证作废：我还了 → 改回还没还 → 再我还了同一期 → 用第一张凭证撤销 → 丢错、卡片与账目都没变', async () => {
+  const { db, store, first, unpaid, again } = await payUnpayPay();
+  const unknown = await unknownTokenError(store);
+  const card = await cardRow(db, A);
+  const t = await txRow(db, again.tx.id);
+  assert.equal(card.paid_through, '2026-12');
+  assert.equal(t.deleted, false);
+  const before = db.calls.length;
+  await assert.rejects(store.revertCardChange(first.token), sameErrorAs(unknown));
+  // 中间那张（改回还没还）也一样作废
+  await assert.rejects(store.revertCardChange(unpaid.token), sameErrorAs(unknown));
+  assert.equal(db.calls.length, before);
+  assert.deepEqual(await cardRow(db, A), card);
+  assert.deepEqual(await txRow(db, again.tx.id), t);
+  assert.deepEqual(store.cardById(A), card);
+  assert.deepEqual(store.transactions(), [t]);
+});
+
+// 护栏（本来就绿：改之前凭证从不提早作废；用变异确认会红）
+test('最新那张凭证照样能撤销（上面情境最后一张撤销成功）', async () => {
+  const { db, store, again } = await payUnpayPay();
+  const before = db.calls.length;
+  await store.revertCardChange(again.token);
+  assert.equal((await cardRow(db, A)).paid_through, '2026-11');
+  assert.equal((await txRow(db, again.tx.id)).deleted, true);
+  assert.deepEqual(writesSince(db, before), [['meta', 'transactions']]);
+  assert.deepEqual(store.transactions(), []);
+});
+
+// 护栏（本来就绿：改之前凭证从不提早作废；用变异确认会红）
+test('不同卡的凭证互不影响：A 卡我还了（凭证 a）→ B 卡我还了（凭证 b）→ 凭证 a 照样能撤销', async () => {
+  // paymentTxId 只取卡 id 前段的随机部分，U(n) 只差在最后 12 位 → 同一期会撞同一个账目 id；B 换一个前段不同的 id
+  const B = '00000002-0000-4000-8000-000000000002';
+  assert.notEqual(paymentTxId(B, '2026-12'), paymentTxId(A, '2026-12'));
+  const clock = makeClock();
+  const { db, store } = await setup({ cards: [rawCard(A), rawCard(B)], clock });
+  const a = await store.payCard(A, { period: '2026-12', tx: { ...pay } });
+  clock.advance(1000);
+  const b = await store.payCard(B, { period: '2026-12', tx: { ...pay } });
+  clock.advance(1000);
+  await store.revertCardChange(a.token);
+  assert.equal((await cardRow(db, A)).paid_through, '2026-11');
+  assert.equal((await txRow(db, a.tx.id)).deleted, true);
+  // B 卡没被动到；凭证 b 也照样能撤销
+  assert.equal((await cardRow(db, B)).paid_through, '2026-12');
+  assert.equal((await txRow(db, b.tx.id)).deleted, false);
+  await store.revertCardChange(b.token);
+  assert.equal((await cardRow(db, B)).paid_through, '2026-11');
+  assert.equal((await txRow(db, b.tx.id)).deleted, true);
+});
+
 // 护栏（现在的程式从来不删凭证，所以本来就绿）：凭证要在撤销写入成功之后才作废，写入失败时还能再按一次撤销
 test('护栏：撤销写入失败时凭证还能用：第一次 revert 的 db.write 丢错 → 再 revert 一次成功（LedgerChanged 也一样）', async () => {
   const clock = makeClock();

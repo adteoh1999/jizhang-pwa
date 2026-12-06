@@ -47,11 +47,17 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
   const ctx = () => ({ now: now(), uuid });
   const copy = (r) => Object.freeze({ ...r });
 
-  // 「我还了」「改回还没还」的撤销凭证：只在记忆体（画面原样交回 revertCardChange），只认这个 store 发出的那个物件
+  // 「我还了」「改回还没还」的撤销凭证：只在记忆体（画面原样交回 revertCardChange），只认这个 store 发出的那个物件。
+  // 每张卡只有最新那张有效：同一张卡发新凭证时，之前发出、还没用掉的一律作废（A0 补做 2d：不然「我还了 → 改回还没还
+  // → 再我还了同一期」之后拿第一张撤销，卡片会退回上一期、新记的那笔被标删除）。不同卡互不影响。
   const cardTokens = new WeakSet();
+  const latestCardToken = new Map(); // 卡 id → 这张卡最新发出、还没用掉的凭证
   function issueCardToken(fields) {
     const token = Object.freeze(fields);
+    const old = latestCardToken.get(token.cardId);
+    if (old) cardTokens.delete(old);
     cardTokens.add(token);
+    latestCardToken.set(token.cardId, token);
     return token;
   }
   // 撤销时账目要写的那一列（一律是新的修改）；不用写 → null（那笔已经不在、或已经是动作前的样子）
@@ -447,7 +453,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
      * 「改回还没还」删掉的 → 复活。token 不是这个 store 发的 → 丢错、什么都不写。
      * 凭证只能用一次（审核 I-4）：撤销成功（写入成功，或这次没东西要写）之后作废，再拿来撤销 → 丢同一个错、什么都不写
      * （不然「撤销 → 再按同一期」之后拿旧凭证再撤销，会把新的那次一起撤掉）。写入失败（db 丢错、LedgerChanged）
-     * → 凭证不作废，可以再按一次撤销。
+     * → 凭证不作废，可以再按一次撤销。同一张卡之后又发了新凭证（又按了我还了／改回还没还）→ 这张已经作废（A0 补做 2d）。
      */
     revertCardChange(token) {
       return enqueue(async () => {
@@ -462,6 +468,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         if (rec) changes.transactions = [rec];
         if (changes.cards || changes.transactions) await commit(changes, { local: true });
         cardTokens.delete(token); // commit 丢错就到不了这里：凭证留着
+        if (latestCardToken.get(token.cardId) === token) latestCardToken.delete(token.cardId);
       });
     },
 
