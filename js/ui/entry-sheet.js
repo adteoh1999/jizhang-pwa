@@ -50,22 +50,29 @@ function messageFor(field, { amountText, date }, categoryMissing) {
 }
 
 /**
- * openEntrySheet(store, { transaction?, onAddCategory? }) → { close }
+ * openEntrySheet(store, { transaction?, onAddCategory?, prefill?, id?, saveTx?, onSaved?, onClosed? }) → { close }
  * onAddCategory({ kind, select, refocus })：有给才显示「＋ 新增」。kind 是目前的类型；
  * select(category) 由呼叫者在新增分类成功后呼叫 → 切到该分类的类型并选中它（网格由 store.subscribe 重画）；
  * refocus() 把焦点放回目前的「＋ 新增」格（网格重画后原本的按钮已不在 DOM 时用）。
+ * 第 4 件「我还了」（设计 §6.3）用的选项，只对新增有效（编辑既有记录不管 prefill、id）：
+ * prefill { kind, categoryId, date, note }：初始值（金额空；isDirty 跟它比）。id：新增那笔的 id（预设新的 uuid）。
+ * saveTx(input)：取代 store.saveTransaction（回 Promise）；丢 name 是 'SaveAborted' 的错 → 面板直接关、不弹窗。
+ * onSaved(input)：存好、面板关掉之后呼叫一次。onClosed()：面板任何途径关掉之后呼叫一次。
  */
-export function openEntrySheet(store, { transaction, onAddCategory } = {}) {
+export function openEntrySheet(store, {
+  transaction, onAddCategory, prefill, id: newId, saveTx, onSaved, onClosed,
+} = {}) {
   const tx = transaction || null;
-  const id = tx ? tx.id : uuid(); // 打开时就决定 id：连点储存只会覆盖同一笔
+  const id = tx ? tx.id : (newId || uuid()); // 打开时就决定 id：连点储存只会覆盖同一笔
   const uid = `entry-${++seq}`;
+  const pre = !tx && prefill ? prefill : null;
 
   const initial = {
-    kind: tx ? tx.kind : 'expense',
+    kind: tx ? tx.kind : (pre ? pre.kind : 'expense'),
     amountText: tx ? minorToDecimalString(tx.amount_minor) : '',
-    categoryId: tx ? tx.category_id : (store.categories('expense')[0] || {}).id || null,
-    date: tx ? tx.occurred_on : todayLocal(),
-    note: tx ? tx.note : '',
+    categoryId: tx ? tx.category_id : (pre ? pre.categoryId : (store.categories('expense')[0] || {}).id || null),
+    date: tx ? tx.occurred_on : (pre ? pre.date : todayLocal()),
+    note: tx ? tx.note : (pre ? pre.note : ''),
   };
   // byKind：每个类型各自记住选中的分类，切换类型再切回来时还原（不悄悄换掉使用者没碰过的分类）
   const state = {
@@ -301,6 +308,10 @@ export function openEntrySheet(store, { transaction, onAddCategory } = {}) {
     }
   }
 
+  // saveTx 说这次不存了（画面过时，例如卡包那张卡已经还了或被删）：面板直接关、不弹窗。
+  // 写成 save() 外面的小函数：save() 里第一个关面板的呼叫要是存好那一句（tests/theme-tokens.test.js 锁顺序）
+  function closeAborted() { sheet.close(); }
+
   async function save() {
     if (saving) return;
     clearAllErrors();
@@ -309,17 +320,18 @@ export function openEntrySheet(store, { transaction, onAddCategory } = {}) {
     if (bad) { showError(bad.field, bad.message); haptic('error'); return; }
     saving = true;
     sheet.rightButton.disabled = true;
+    const input = {
+      id, kind: c.kind, amountMinor: parseAmount(c.amountText), categoryId: c.categoryId, occurredOn: c.date, note: c.note,
+    };
     try {
       markSaved(id, !tx); // 本机刚存（新增才飘字；新增与编辑都不补位）；储存前就标记，不依赖首页何时重画
-      await store.saveTransaction({
-        id, kind: c.kind, amountMinor: parseAmount(c.amountText), categoryId: c.categoryId,
-        occurredOn: c.date, note: c.note,
-      });
+      await (saveTx ? saveTx(input) : store.saveTransaction(input));
     } catch (e) {
       saving = false;
       sheet.rightButton.disabled = false;
       unmarkSaved(id); // 没存成：清掉标记（重试时会再标记）
       haptic('error'); // Telegram 里：栏位不合格或储存失败（HIG error）；放在状态复位之后
+      if (e && e.name === 'SaveAborted') { closeAborted(); return; }
       const missing = !!c.categoryId && !store.categoryById(c.categoryId);
       const msg = e instanceof ValidationError ? messageFor(e.field, c, missing) : null;
       if (msg) showError(e.field, msg);
@@ -335,6 +347,7 @@ export function openEntrySheet(store, { transaction, onAddCategory } = {}) {
     sheet.close();
     // 拿掉 ✓ 之后，读屏用户靠这句知道存好了。等面板退场完、首页重画完（焦点不再变动）才念，免得被焦点朗读盖掉
     whenIdle(() => announce('已储存'));
+    if (onSaved) onSaved(input); // 面板已经关了才通知（卡包「我还了」在这里出提示条：浮层下的提示条会被设为 inert）
   }
 
   async function confirmDelete() {
@@ -386,7 +399,7 @@ export function openEntrySheet(store, { transaction, onAddCategory } = {}) {
     leftAction: { label: '取消', onClick: () => sheet.requestDismiss() },
     rightAction: { label: '储存', bold: true, onClick: () => { save(); } },
     onDismissRequest,
-    onClosed: () => unsubscribe(),
+    onClosed: () => { unsubscribe(); if (onClosed) onClosed(); },
   });
   // 必须同步（不能在 await 之后），iOS 才会弹出键盘
   amountInput.focus({ preventScroll: true });

@@ -89,8 +89,13 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
       rec.card = m.card;
       rec.payCard = m.payCard;
       if (kids) {
+        // 焦点（键盘、读屏）在这列被换掉的内容里（例如刚按完的「我还了」，按钮跟着消失）→ 换完移到这列新的 main，
+        // 不让焦点掉回页面开头
+        const focused = document.activeElement;
+        const hadFocus = !!focused && rec.li.contains(focused);
         rec.li.replaceChildren(...kids);
         rec.sig = sig;
+        if (hadFocus) rec.li.querySelector('.card-row-main').focus({ preventScroll: true });
       }
     }
     // 不在清单里了（删掉、搬上大卡）：拿掉那列；按着的就是它 → 收起

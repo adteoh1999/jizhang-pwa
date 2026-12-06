@@ -14,6 +14,9 @@ import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
 import { mountCards, initialTab } from './ui/cards-page.js';
 import { openCardSheet } from './ui/card-sheet.js';
+import { payFlow } from './ui/card-pay.js';
+import { openCategoriesPage } from './ui/categories-page.js';
+import { todayMY } from './card-periods.js';
 import { badgeLabel } from './ui/cards-view.js';
 import { onLedgerResetElsewhere, onPulledElsewhere, announcePulled } from './ledger-channel.js';
 import { mountLogin, askReset } from './ui/login.js';
@@ -204,11 +207,16 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   });
 
   // 卡包（第 4 件）：跟首页一样在这里就挂（眼睛同步从一开始就订好）；挂上就回报一次小红点，所以要在 tabbar 建好之后。
-  // onOpenCard：编辑面板（在点击里同步呼叫，名称框才叫得出键盘）；onPay 与面板的 onUnpay：Task 16 接「我还了」「改回还没还」
+  // onOpenCard：编辑面板（在点击里同步呼叫，名称框才叫得出键盘）；onPay：「我还了」（payFlow 也要在点击里同步呼叫：
+  // 没金额时开记一笔面板）。onStale：画面过时（期对不上、卡被删）重画卡包。面板的 onUnpay：「改回还没还」还没接（见 Task 16 报告）
+  // 记一笔里的「＋ 新增」：同首页——叠一层分类管理子画面，新增后回到记一笔并选中新分类
+  const onAddCategory = ({ kind, select, refocus }) => openCategoriesPage(store, {
+    kind, from: 'entry', onPicked: select, restoreFocus: refocus,
+  });
   const cards = mountCards(screens.get('cards'), store, {
     onBadge: (n) => tabbar.setBadge('cards', n, badgeLabel(n)),
     onOpenCard: (card) => openCardSheet(store, { card, onUnpay: () => {} }),
-    onPay: () => {},
+    onPay: (card) => payFlow(store, card, { today: todayMY(new Date()), onStale: cards.rerender, onAddCategory }),
   });
   if (active === 'cards') cards.enter(); // 深链：一开始就在卡包
 

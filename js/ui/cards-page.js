@@ -12,6 +12,7 @@ import { readHidden, eyeButtonState } from './home.js';
 import { onHiddenChange, setHiddenAll } from './hidden-sync.js';
 import { attachSpotlight } from './spotlight.js';
 import { reducedMotion } from './motion.js';
+import { depth } from './nav.js';
 import { heroText, statusText, dueRuleText, numberText, amountText, payLabel, srHiddenText, rowSubText, rowIcon } from './cards-view.js';
 import { mountCardsList } from './cards-list.js';
 import { cardState, heroPick, todayMY } from '../card-periods.js';
@@ -249,8 +250,13 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
     const sig = JSON.stringify(m.view);
     if (sig !== heroSig) {
       const kids = heroContent(m.view);
+      // 焦点（键盘、读屏）在被换掉的内容里（例如刚按完的「我还了」）→ 换完移到新的 main，不让焦点掉回页面开头
+      const focused = document.activeElement;
+      const hadFocus = !!focused && heroBody.contains(focused);
       heroBody.replaceChildren(...kids);
       heroSig = sig;
+      const main = hadFocus ? heroBody.querySelector('.cards-hero-main') : null;
+      if (main) main.focus({ preventScroll: true });
     }
     heroOpen = m.open;
     heroPayCard = m.payCard;
@@ -337,6 +343,24 @@ export function mountCards(screenEl, store, {
     listView.setGate(payBusy);
   }
 
+  // 按「我还了」时焦点（键盘、读屏）在哪一块：大卡，或清单的哪一列。不在卡包页内容里（触控按下按钮不拿焦点）→ null
+  function focusSpot() {
+    const a = document.activeElement;
+    if (!a || !content.contains(a)) return null;
+    if (heroSlot.contains(a)) return { el: a, box: heroSlot, main: '.cards-hero-main' };
+    const li = a.closest('.card-row');
+    return li ? { el: a, box: li, main: '.card-row-main' } : null;
+  }
+  // 动作结束后：原本那颗按钮已经被换掉、焦点也不在卡包页里、上面没有浮层 → 移到那一块新的 main。
+  // 面板路径要靠这里：存好时那块内容整组换掉（焦点那时在面板里，大卡与清单换内容时不会移），面板关掉要还焦点给原本的按钮，
+  // 它已经不在了，焦点就掉到页面外。一键路径在换内容当下就移好了（见 mountHero 的 paintHero、cards-list.js 的 paint），这里不再动。
+  function refocus(spot) {
+    if (!spot || spot.el.isConnected || !spot.box.isConnected || depth() > 0) return;
+    if (content.contains(document.activeElement)) return;
+    const main = spot.box.querySelector(spot.main);
+    if (main) main.focus({ preventScroll: true });
+  }
+
   // 按「我还了」（大卡、清单都走这里）：停用期间点了不做事。onPay(card) 回 Promise（Task 16 的 payFlow：写入完成或面板关闭才结束），
   // await 它之后才开始算 PAY_GATE。过期才按的：按下时记下卡 id 与那一期，结束后看资料（store.cardById 的 paid_through）
   // 真的到那一期才算标了——取消、失败、卡被删都不算；不靠 onPay 的回传值。onPay 丢错只记错误种类，闸照样恢复。
@@ -344,6 +368,7 @@ export function mountCards(screenEl, store, {
     if (payBusy) return;
     payBusy = true;
     setGate();
+    const spot = focusSpot();
     try {
       const st = cardState(card, todayMY(new Date()));
       // 已过期时 cardState 的 payTarget 就是 cur（最近没还的那一期，见 card-periods.js；tests/cards-list.test.js「护栏：已过期的卡…」锁着）
@@ -357,6 +382,7 @@ export function mountCards(screenEl, store, {
         overPaid.add(over.id);
         render();
       }
+      refocus(spot);
     } catch (err) {
       console.error(`[cards] 「我还了」之后更新失败：${errName(err)}`);
     } finally {
