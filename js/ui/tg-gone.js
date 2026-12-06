@@ -6,6 +6,7 @@
 // 依赖全部注入（不碰 DOM），方便测试。
 
 import { LOGIN_TEXT } from './login.js';
+import { withCardsNote } from './export-csv.js';
 
 export const TG_GONE_TEXT = Object.freeze({
   title: 'Telegram 已解除连接',
@@ -46,7 +47,9 @@ export async function runTgGone(deps) {
       { label: T.clearLabel, destructive: true, value: 'clear' },
     ];
     const hint = canExport ? T.keepHintExport : T.keepHint;
-    const v = await deps.choice({ title: T.title, message: T.message + (info.any ? T.unsynced(info.txCount) + hint : ''), buttons });
+    const message = T.message + (info.any ? T.unsynced(info.txCount) + hint : '');
+    // 有「导出 CSV」：这台设备有卡片时最后另起一行加卡包那句（第 4 件附录 A）
+    const v = await deps.choice({ title: T.title, message: canExport ? withCardsNote(deps.store, message) : message, buttons });
     if (v !== 'clear') {
       try { if (deps.onClosed) deps.onClosed(); } catch { /* 忽略 */ }
       deps.closeMiniApp();

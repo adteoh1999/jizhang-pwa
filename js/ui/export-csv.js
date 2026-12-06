@@ -21,6 +21,15 @@ export const TG_EXPORT_SIGNOUT_TEXT = {
   title: '这里无法导出',
   message: '没上传的记录只在这台设备上。能上传的话，请按「先同步」，等上传完成再继续。',
 };
+// 卡包（第 4 件）不在 CSV 里：会清掉本机账本、又有「导出 CSV」按钮的对话框（登出〔含 Mini App 解除连接〕、Telegram 已解除连接、换账号），
+// 这台设备有卡片时说明最后另起一行加这句（设计附录 A「A1 开工前补的字」，用户 2026-12-06）。删除账号不加（卡片会跟着删）、第一次同步提醒不加（不会清资料）。
+export const CARDS_EXPORT_NOTE = '卡包不会导出；已经同步的，换手机登录还在。';
+
+/** message 后面另起一行加卡包那句：只在 store 有没删除的卡片时加（store 没有 cards() 当作没卡片）。只给有「导出 CSV」按钮的对话框用。 */
+export function withCardsNote(store, message) {
+  const has = !!store && typeof store.cards === 'function' && store.cards().length > 0;
+  return has ? `${message}\n${CARDS_EXPORT_NOTE}` : message;
+}
 const SHARE_STUCK_MS = 30_000; // 分享面板一直没回应：超过这么久再按，就当上一轮已结束
 
 /** 这台设备能不能用分享面板分享 CSV 档（Telegram 里决定对话框要不要放「先导出」）。不会丢错。 */

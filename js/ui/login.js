@@ -5,7 +5,7 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { isIosBrowserTab } from './install-hint.js';
 import { confirmDialog, choiceDialog } from './dialogs.js';
-import { createExporter, canShareCsv, TG_EXPORT_SWITCH_TEXT } from './export-csv.js';
+import { createExporter, canShareCsv, withCardsNote, TG_EXPORT_SWITCH_TEXT } from './export-csv.js';
 import { animate, fade, reducedMotion, EASE_OUT } from './motion.js';
 import { announce } from './announce.js';
 import { onDepthChange } from './nav.js';
@@ -181,7 +181,7 @@ export async function askReset(store, { txCount }, { choice = choiceDialog, conf
   for (;;) {
     const v = await choice({
       title: T.switchTitle(txCount),
-      message: exportable ? T.switchMessage : T.switchMessageNoExport,
+      message: exportable ? withCardsNote(store, T.switchMessage) : T.switchMessageNoExport, // 有卡片时最后加卡包那句（第 4 件）
       // 直排三个：建议动作（导出）最上、红字清除、取消在最下且有焦点（Enter 不会直接清除）
       buttons: [
         ...(exportable ? [{ label: T.switchExport, bold: true, keepOpen: true, onClick: exportCsv }] : []),

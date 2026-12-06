@@ -4,7 +4,7 @@
 // 「先同步」：还没归属先认领（审核 S12；按了就当同意、不再问），再跑一轮同步，之后重新判断（审核 S13：失败说明原因）。
 // 登录已过期、只剩无法同步、账本属于别的账号、离线时不提供「先同步」，改在内文说明。
 import { choiceDialog, confirmDialog, messageDialog, busyOverlay } from './dialogs.js';
-import { createExporter, TG_EXPORT_SIGNOUT_TEXT } from './export-csv.js';
+import { createExporter, withCardsNote, TG_EXPORT_SIGNOUT_TEXT } from './export-csv.js';
 import { HIDE_KEY } from './home.js';
 import { signOut, loadSession } from '../auth.js';
 import { announceLedgerReset } from '../ledger-channel.js';
@@ -122,10 +122,11 @@ async function flow({
       break;
     }
     const reason = noSyncReason({ sync, owner, userId, store, online: !offlineNote, T });
+    // 原因另起一行（2f 截图⑥：接在同一段句尾会落单）；离线那句已含「要连上网络才能再登录」，不再重复
+    const message = T.unsyncedMessage + withBreak(reason) + withBreak(reason === T.reasonOffline ? '' : offlineNote);
     const answer = await dialogs.choiceDialog({
       title: unsyncedTitle(info.txCount),
-      // 原因另起一行（2f 截图⑥：接在同一段句尾会落单）；离线那句已含「要连上网络才能再登录」，不再重复
-      message: T.unsyncedMessage + withBreak(reason) + withBreak(reason === T.reasonOffline ? '' : offlineNote),
+      message: exportable ? withCardsNote(store, message) : message, // 有「导出 CSV」：有卡片时最后加卡包那句（第 4 件）
       // 直排四个（用户决定）；焦点放「取消」（登出会丢资料，Enter 不该往下走）
       buttons: [
         ...(reason ? [] : [{ label: T.syncLabel, value: 'sync' }]),
