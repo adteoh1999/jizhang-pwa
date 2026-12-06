@@ -38,7 +38,7 @@ export function syncLabel(st, { showSyncing = false } = {}) {
   if (st.state === 'other-owner') return { text: '账本属于另一个账号', action: null };
   if (st.state === 'unclaimed') return { text: '尚未开始同步 · 开始', action: 'start' };
   if (st.state === 'stopped') return { text: '已停止', action: null };
-  if (st.errors > 0) return { text: st.txErrors > 0 ? `有 ${st.txErrors} 笔无法同步` : '有分类或关键词无法同步', action: 'errors' };
+  if (st.errors > 0) return { text: st.txErrors > 0 ? `有 ${st.txErrors} 笔无法同步` : '有分类、关键词或卡片无法同步', action: 'errors' };
   if (st.state === 'offline') return { text: n > 0 ? `离线 · 待上传 ${n} 笔` : '离线', action: null };
   if (st.state === 'error') return { text: n > 0 ? `稍后重试 · 待上传 ${n} 笔` : '稍后重试', action: null };
   if (st.state === 'syncing' && showSyncing) return { text: '同步中…', action: null };

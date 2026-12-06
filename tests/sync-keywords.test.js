@@ -150,8 +150,8 @@ test('完整对账：本地已同步、服务器没有的关键词 → 重新标
   assert.ok(server.log.filter((x) => x === 'POST category_keywords').length >= 1, '重新上传了');
 });
 
-test('设置页：只有分类或关键词出错 → 「有分类或关键词无法同步」；明细列出关键词', () => {
-  assert.deepEqual(syncLabel({ state: 'idle', errors: 1, txErrors: 0, txPending: 0 }), { text: '有分类或关键词无法同步', action: 'errors' });
+test('设置页：只有分类或关键词出错 → 「有分类、关键词或卡片无法同步」；明细列出关键词', () => {
+  assert.deepEqual(syncLabel({ state: 'idle', errors: 1, txErrors: 0, txPending: 0 }), { text: '有分类、关键词或卡片无法同步', action: 'errors' });
   const msg = syncErrorMessage({ txs: [], cats: [], kws: [{ keyword: 'grab' }] }, () => undefined);
   assert.match(msg, /关键词 · grab/);
 });

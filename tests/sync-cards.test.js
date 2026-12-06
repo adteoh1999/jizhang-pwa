@@ -7,7 +7,7 @@ import { createStore } from '../js/store.js';
 import { createSync, ensureClaimed, backoffDelay, FULL_SYNC_EVERY_MS } from '../js/sync.js';
 import { UPLOAD_COLUMNS } from '../js/rest.js';
 import { defaultCategories } from '../js/model.js';
-import { syncErrorMessage } from '../js/ui/settings.js';
+import { syncErrorMessage, syncLabel } from '../js/ui/settings.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 
 const ME = 'u-1';
@@ -157,6 +157,23 @@ test('syncErrorMessage：卡片一行「卡包 · Maybank 信用卡」；名字�
   });
   const store = await openStore(db);
   assert.deepEqual(linesOf(syncErrorMessage(store.syncErrorRows(), (id) => store.categoryById(id))), ['卡包 · Public Bank 车贷']);
+});
+
+// A0 补做 2b（用户 2026-12-06 定的字）：只有卡片出错时，同步列不能只写「分类或关键词」
+test('设置页：只有卡片上传不了 → 同步列写「有分类、关键词或卡片无法同步」，明细有「卡包 · 名称」', async () => {
+  // 真 store：一张卡被服务器退回（sync_error），账目没有出错（另记一笔待上传的，确认不会改成「待上传 1 笔」）
+  const db = await seed({
+    ledgerId: L1, owner_user_id: ME,
+    [key(U(5))]: { ...rawCard(U(5), { name: 'Maybank', type: '信用卡', dirty: 1, sync_error: { code: '23514', at: '2026-12-05T00:00:00.000Z' } }), ledgerId: L1 },
+  });
+  const store = await openStore(db);
+  await store.saveTransaction(tx);
+  const counts = store.syncCounts();
+  assert.deepEqual(counts, { pending: 1, errors: 1, txPending: 1, txErrors: 0 });
+  // 设置页的状态＝sync.status()：state 加上 store.syncCounts() 的四个数
+  assert.deepEqual(syncLabel({ state: 'idle', ...counts }), { text: '有分类、关键词或卡片无法同步', action: 'errors' });
+  const msg = syncErrorMessage(store.syncErrorRows(), (id) => store.categoryById(id));
+  assert.ok(msg.split('\n').includes('卡包 · Maybank 信用卡'), msg);
 });
 
 // ---------- 护栏（本来就绿：防以后改坏；用变异确认会红）----------

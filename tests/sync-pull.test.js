@@ -128,7 +128,7 @@ test('keyset（Review Focus 5）：2500 列、第 1000/1001 列 server_updated_a
   assert.equal(cur.id, fakeUuid(7499));
 });
 
-test('拉取顺序：先上传、再拉 categories、再拉 transactions、最后拉 category_keywords（3e）', async () => {
+test('拉取顺序：先上传、再拉 categories、再拉 transactions、再拉 category_keywords、最后拉 cards（3e、卡包）', async () => {
   const server = fakePostgrest();
   const order = [];
   const spy = async (url, init = {}) => { order.push(`${init.method || 'GET'} ${new URL(url).pathname.split('/').pop()}`); return server(url, init); };
