@@ -459,6 +459,19 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   line-height: 12px;
 }
 
+/* 小红点（卡包有快到期的卡，设计 §6.4；tabbar.js setBadge 加／拿）：8×8 系统红圆点，贴在图示右上——
+   按钮高 52、图示 24＋间距 2＋字 12 置中，图示上缘离按钮约 7px、右缘在中线右 12px；点从中线右 9px、上缘 5px 起，
+   不压到卡包图示后面那张卡的右上角。没有动画（出现、消失都直接）；读屏不念点，改念按钮的 aria-label。 */
+.tabbar-badge {
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 9px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+}
+
 /* ---------- 6. 安装提示（顶端） ---------- */
 .install-hint {
   display: flex;

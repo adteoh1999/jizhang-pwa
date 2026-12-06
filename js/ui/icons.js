@@ -44,6 +44,10 @@ const RAW = {
   'eye-off': ['M3 3l18 18', 'M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.8', 'M6.3 7.2A16.6 16.6 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9.3 9.3 0 0 0 4.4-1.1', 'M9.9 9.9a3 3 0 0 0 4.2 4.2'],
   check: ['M5 12.5l4.5 4.5L19 7.5'],   // v2.3.1 起没人用（原本是储存成功的 ✓）；要不要删待用户决定
   'square-arrow-up': ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M12 17V8', 'M8.5 11.5L12 8l3.5 3.5'],
+  // 卡包清单列的圆形图示（设计 §8；路径照预览 tp_cp_inject.js 的 CARD_GLYPH、SHIELD）。不是分类图示，不进 CATEGORY_ICON_CHOICES。
+  // card 外框＝预览的 <rect x="3" y="6" width="18" height="12.5" rx="2.4"/> 换成等价的 path（左上圆角右边起、顺时针）
+  card: ['M5.4 6h13.2a2.4 2.4 0 0 1 2.4 2.4v7.7a2.4 2.4 0 0 1-2.4 2.4H5.4a2.4 2.4 0 0 1-2.4-2.4V8.4a2.4 2.4 0 0 1 2.4-2.4Z', 'M3 10h18', 'M6.5 15h3.5'],
+  shield: ['M12 3.5l7 2.8v5.2c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6.3Z', 'M9 12l2.1 2.1L15.2 10'],
 };
 
 // 深冻结：数据不可被外部改动
@@ -78,10 +82,13 @@ export function rowIconAttr(cat) {
 }
 
 // 导航栏图示（B 改版 2026-11-27，用户选定：房子、圆饼一块分开、齿轮）：线宽 1.8、圆端点圆转角（像 SF Symbols）。
-// line＝线条版（没选中）；solid＝描边＋填色 evenodd（转角跟线条版一样圆）；solidFlat＝只填色不描边（外缘已算好，留出缝）。
+// line＝线条版（没选中）；solid＝描边＋填色 evenodd（转角跟线条版一样圆）；solidFlat＝只填色不描边（外缘已算好，留出缝）；
+// solidLine（可选，没有就当空的）＝实心组里只描边不填色的路径（卡包后面那张卡），画在实心组最前面。
 // 齿轮：8 齿、外 9.0／内 6.9、齿顶半角 9°、齿根半角 15°，第一齿朝上（产生器 scratchpad tp_gen_icons.py 的 gear()）。
 const GEAR = 'M10.21 5.34 L10.59 3.11 L13.41 3.11 L13.79 5.34 L15.45 6.02 L17.29 4.72 L19.28 6.71 L17.98 8.55 L18.66 10.21 L20.89 10.59 L20.89 13.41 L18.66 13.79 L17.98 15.45 L19.28 17.29 L17.29 19.28 L15.45 17.98 L13.79 18.66 L13.41 20.89 L10.59 20.89 L10.21 18.66 L8.55 17.98 L6.71 19.28 L4.72 17.29 L6.02 15.45 L5.34 13.79 L3.11 13.41 L3.11 10.59 L5.34 10.21 L6.02 8.55 L4.72 6.71 L6.71 4.72 L8.55 6.02 Z';
 const HOUSE = 'M4 10.4L12 4l8 6.4v8.2a1.9 1.9 0 0 1-1.9 1.9H5.9A1.9 1.9 0 0 1 4 18.6Z';
+// 卡包＝两张叠着的卡（设计 §8；路径照预览 tp_cp_inject.js 的 TAB_SVG）：后面那张只露上缘与右缘，线条、实心两组都只描边。
+const CARD_BACK = 'M7.5 4.8h11.2a2.3 2.3 0 0 1 2.3 2.3v7.4';
 export const TAB_ICON_DATA = Object.freeze({
   'tab-home': Object.freeze({
     line: Object.freeze([HOUSE, 'M9.8 20.5v-4.6a2.2 2.2 0 0 1 4.4 0v4.6']),
@@ -92,6 +99,13 @@ export const TAB_ICON_DATA = Object.freeze({
     line: Object.freeze(['M11.2 12.8H19.2A8 8 0 1 1 11.2 4.8Z', 'M12.9 11.1V3.7A7.4 7.4 0 0 1 20.3 11.1Z']),
     solid: Object.freeze([]),
     solidFlat: Object.freeze(['M11.2 12.8H20.1A8.9 8.9 0 1 1 11.2 3.9Z', 'M12.9 11.1V2.8A8.3 8.3 0 0 1 21.2 11.1Z']),
+  }),
+  'tab-cards': Object.freeze({
+    line: Object.freeze([CARD_BACK, 'M5.3 8.3h11.4a2.3 2.3 0 0 1 2.3 2.3v6.6a2.3 2.3 0 0 1-2.3 2.3H5.3A2.3 2.3 0 0 1 3 17.2v-6.6a2.3 2.3 0 0 1 2.3-2.3Z', 'M6.6 15.6h3.6']),
+    solid: Object.freeze([]),
+    // 前面那张只填色、卡上的短线挖空（evenodd）
+    solidFlat: Object.freeze(['M5.3 7.4h11.4a3.2 3.2 0 0 1 3.2 3.2v6.6a3.2 3.2 0 0 1-3.2 3.2H5.3a3.2 3.2 0 0 1-3.2-3.2v-6.6a3.2 3.2 0 0 1 3.2-3.2Z M6.6 14.7h3.6a.9.9 0 0 1 0 1.8H6.6a.9.9 0 0 1 0-1.8Z']),
+    solidLine: Object.freeze([CARD_BACK]),
   }),
   'tab-settings': Object.freeze({
     line: Object.freeze([GEAR, 'M9.1 12a2.9 2.9 0 1 0 5.8 0a2.9 2.9 0 1 0 -5.8 0Z']),
@@ -121,7 +135,9 @@ export function tabIcon(name, size = 24) {
   };
   const fill = [['fill', 'currentColor'], ['fill-rule', 'evenodd']];
   svg.appendChild(group('tab-ic-line', d.line.map((p) => [p, []])));
-  svg.appendChild(group('tab-ic-solid', [...d.solid.map((p) => [p, fill]), ...d.solidFlat.map((p) => [p, [...fill, ['stroke', 'none']]])]));
+  const solidLine = d.solidLine ?? [];   // 只有卡包有；只描边：不加属性，继承 svg 的 fill none、stroke
+  svg.appendChild(group('tab-ic-solid', [...solidLine.map((p) => [p, []]), ...d.solid.map((p) => [p, fill]),
+    ...d.solidFlat.map((p) => [p, [...fill, ['stroke', 'none']]])]));
   return svg;
 }
 

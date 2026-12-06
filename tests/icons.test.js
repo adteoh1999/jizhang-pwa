@@ -109,10 +109,10 @@ test('iconKey maps non-category glyph names to other colours', () => {
 });
 
 // ---- 导航栏图示（B 改版 2026-11-27）：线条版（没选中）＋实心版（选中），只切 opacity ----
-const TAB_KEYS = ['tab-home', 'tab-stats', 'tab-settings'];
+const TAB_KEYS = ['tab-home', 'tab-stats', 'tab-cards', 'tab-settings'];
 const PATH_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9\s.,-]+$/;
 
-test('TAB_ICON_DATA：三个导航图示，各有线条版与实心版，路径合法、被冻结；旧的单版图示拿掉', () => {
+test('TAB_ICON_DATA：四个导航图示，各有线条版与实心版，路径合法、被冻结；旧的单版图示拿掉', () => {
   assert.deepEqual(Object.keys(TAB_ICON_DATA).sort(), [...TAB_KEYS].sort());
   assert.ok(Object.isFrozen(TAB_ICON_DATA));
   for (const k of TAB_KEYS) {
