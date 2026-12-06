@@ -649,6 +649,41 @@ test('撤销连按两下（真的提示条）：revertCardChange 只叫 1 次、
   });
 });
 
+// 修正轮 2：toast.js 呼叫 onAction 不 await——撤销之后出「撤销了」、或失败时开对话框丢错，都会变成没人处理的 rejection
+test('撤销：之后出「撤销了」丢错、或失败时开对话框丢错 → onAction 不 reject、console 只记错误种类（不记内容）', async (t) => {
+  {
+    const { store } = await makeStore([MAY]);
+    await withDom(t, async ({ errors }) => {
+      const { toast: spy, shown } = toastSpy();
+      const toast = (text, opts) => {
+        if (shown.length >= 1) throw new TypeError('Maybank 5412 3456 撤销了');
+        return spy(text, opts);
+      };
+      await payFlow(store, store.cardById(MAY.id), { today: TODAY, toast });
+      const s = track(shown[0].onAction());
+      await settle();
+      assert.equal(store.cardById(MAY.id).paid_through, '2026-11', '前提：撤销做完了');
+      assert.deepEqual([s.done, s.error], [true, null]);
+      assert.equal(errors().length, 1);
+      assert.match(errors()[0], /^\[cards\] [^：]*：TypeError$/);
+    });
+  }
+  {
+    const { store } = await makeStore([MAY]);
+    await withDom(t, async ({ dom, errors }) => {
+      const { toast, shown } = toastSpy();
+      await payFlow(store, store.cardById(MAY.id), { today: TODAY, toast });
+      store.revertCardChange = () => Promise.reject(new Error('Maybank 5412 3456'));
+      dom.doc.createElement = () => { throw new TypeError('Maybank 5412 3456 对话框'); }; // 开对话框时丢错
+      const s = track(shown[0].onAction());
+      await settle();
+      assert.deepEqual([s.done, s.error], [true, null]);
+      assert.ok(errors().length >= 1, '前提：有记错误');
+      for (const e of errors()) assert.match(e, /^\[cards\] [^：]*：(Error|TypeError)$/);
+    });
+  }
+});
+
 // =====================================================================
 // payFlow：记成支出、没金额 → 记一笔面板
 // =====================================================================

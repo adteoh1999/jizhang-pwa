@@ -51,14 +51,16 @@ function dismiss(t, replaced = false) {
 
 export function showToast(message, { actionLabel, onAction, duration = 4000 } = {}) {
   dismiss(current, true);
-  const t = { gone: false, timer: 0, el: null };
+  const t = { gone: false, acted: false, timer: 0, el: null };
   const action = actionLabel
     ? h('button', {
       type: 'button', class: 'toast-action pressable',
       on: {
         click: () => {
-          // 只算第一下：按下去就收起，但收起动画期间还点得到（卡包「撤销」的凭证只能用一次，第二下会跳假的「撤销失败」）
-          if (t.gone) return;
+          // 只算第一下：按下去就收起，但收起动画期间还点得到（卡包「撤销」的凭证只能用一次，第二下会跳假的「撤销失败」）。
+          // 用专门的旗标、不看 gone：到期淡出中、被新的取代正在退场时，第一下照旧有效
+          if (t.acted) return;
+          t.acted = true;
           dismiss(t);
           if (onAction) onAction();
         },

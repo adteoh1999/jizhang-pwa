@@ -42,19 +42,27 @@ function categoryName(store, categoryId) {
   return c ? c.name : UNKNOWN_CATEGORY;
 }
 
-// 提示条的「撤销」：同一次写入还原卡片与账目，好了出「撤销了」；失败跳对话框（卡片撤销不一定有账目，不用首页那句）
+// 提示条的「撤销」：同一次写入还原卡片与账目，好了出「撤销了」；失败跳对话框（卡片撤销不一定有账目，不用首页那句）。
+// toast.js 呼叫 onAction 不 await：出「撤销了」、开对话框丢错也只记种类，不往外丢
 function undoToast(store, toast, text, token) {
   toast(text, {
     actionLabel: UNDO_LABEL,
     onAction: async () => {
       try {
-        await store.revertCardChange(token);
+        try {
+          await store.revertCardChange(token);
+        } catch (err) {
+          console.error(`[cards] 撤销没做完：${errName(err)}`);
+          // messageDialog 回 Promise（开不出来是 reject、不是同步丢错）：接住，不 await（不等使用者关掉对话框）
+          messageDialog({ title: '撤销失败', message: '请稍后再试一次。' }).catch((e) => {
+            console.error(`[cards] 撤销失败的对话框没开出来：${errName(e)}`);
+          });
+          return;
+        }
+        toast(UNDONE_TOAST);
       } catch (err) {
-        console.error(`[cards] 撤销没做完：${errName(err)}`);
-        messageDialog({ title: '撤销失败', message: '请稍后再试一次。' });
-        return;
+        console.error(`[cards] 撤销之后的提示没出来：${errName(err)}`);
       }
-      toast(UNDONE_TOAST);
     },
   });
 }

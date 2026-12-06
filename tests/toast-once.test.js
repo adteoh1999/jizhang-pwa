@@ -51,3 +51,37 @@ test('toast.js：同一个提示条的按钮连按两下（第二下在收起动
     t.mock.timers.reset();
   }
 });
+
+// 修正轮 2：只挡「第二下」——提示条到期淡出中、或被新的取代正在退场时，第一下照旧有效（线上原本按得到）
+test('toast.js：提示条已经开始收起（到期、或被新的取代；元素还在）时按按钮 → onAction 照样呼叫 1 次；再按 → 不再呼叫', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    // 到期
+    let n = 0;
+    showToast('删掉了 午餐 RM 18.50', { actionLabel: '撤销', onAction: () => { n += 1; }, duration: 4000 });
+    const el = lastToast();
+    t.mock.timers.tick(4000);
+    assert.equal(document.body.classList.contains('has-toast'), false, '前提：到期、已经开始收起');
+    assert.equal(el.parent, document.body, '前提：元素还在（后备计时器还没跑）');
+    click(button(el));
+    assert.equal(n, 1, '淡出中第一下照样有效');
+    click(button(el));
+    assert.equal(n, 1, '第二下不再呼叫');
+    t.mock.timers.tick(400);
+
+    // 被新的取代
+    let a = 0;
+    showToast('Maybank 这期还了 ✓', { actionLabel: '撤销', onAction: () => { a += 1; }, duration: Infinity });
+    const old = lastToast();
+    showToast('CIMB 这期还了 ✓', { actionLabel: '撤销', onAction() {}, duration: Infinity });
+    assert.notEqual(lastToast(), old, '前提：新的提示条出来了');
+    assert.equal(old.parent, document.body, '前提：旧的还在退场');
+    click(button(old));
+    assert.equal(a, 1, '退场中的旧提示条，第一下照样有效');
+    click(button(old));
+    assert.equal(a, 1, '第二下不再呼叫');
+  } finally {
+    t.mock.timers.tick(400);
+    t.mock.timers.reset();
+  }
+});
