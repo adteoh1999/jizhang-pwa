@@ -106,14 +106,14 @@ test('「我还了」：底 --card-ink、字 --card-btn-fg（不用 --btn-bg：�
   const pay = rule('.cards-hero .cards-pay').d;
   assert.equal(pay.background, 'var(--card-ink)');
   assert.equal(pay.color, 'var(--card-btn-fg)');
-  assert.equal(pay.height, '40px');
+  assert.equal(pay['min-height'], 'max(40px, 1.6em)');   // 修正轮 1：高度跟字走（原本 height: 40px）
   assert.equal(pay.position, 'relative');
   assert.equal(pay['z-index'], '1');
   const hit = rule('.cards-hero .cards-pay::after').d;
   assert.equal(hit.content, '""');
   assert.equal(hit.position, 'absolute');
   const [top, , bottom = top] = hit.inset.split(/\s+/).map(parseFloat);
-  assert.ok(parseFloat(pay.height) - top - bottom >= 44, `点按范围 ${parseFloat(pay.height) - top - bottom}`);
+  assert.ok(40 - top - bottom >= 44, `预设字级（看起来 40 高）点按范围 ${40 - top - bottom}`);
   assert.equal(rule('.cards-hero .cards-pay:focus-visible').d['outline-color'], 'var(--card-ink)', '全域焦点框 --ink 深色是浅色，压在柠檬上看不见');
 });
 
@@ -257,6 +257,33 @@ test('（Task 14 审核 Minor 5）清单小「我还了」与占位：最小高�
   }
   const [top, , bottom = top] = rule('.card-row-pay::after').d.inset.split(/\s+/).map(parseFloat);
   assert.ok(28 - top - bottom >= 44, `预设字级点按范围 ${28 - top - bottom}`);
+});
+
+test('（修正轮 1，同上一条的做法）大卡「我还了」：最小高跟字走 max(40px, N em)——预设字级照旧看起来 40、点按 44；字级 40／53 字上下各留 ≥ 0.25em（行高 1，字不顶边、不掉出胶囊）；字垂直置中；不另外写死高度', () => {
+  const pay = rule('.cards-hero .cards-pay').d;
+  const m = /^max\(40px,\s*([\d.]+)em\)$/.exec(pay['min-height'] ?? '');
+  assert.ok(m, `min-height 要是 max(40px, N em)（现在 ${pay['min-height']}）`);
+  const n = Number(m[1]);
+  const f = /^600 ([\d.]+)rem\/1 /.exec(pay.font);
+  assert.ok(f, `字级与行高 1 要在同一条（现在 ${pay.font}）`);
+  const fontRem = Number(f[1]);
+  assert.ok(n >= 1.5, `上下各留 ≥ 0.25em（${n}em）`);
+  assert.ok(n * fontRem * 17 <= 40, `预设字级 17：${(n * fontRem * 17).toFixed(1)}px 要 ≤ 40，看起来照旧 40 高`);
+  for (const root of [40, 53]) {
+    const font = fontRem * root;
+    assert.ok(Math.max(40, n * font) - font >= 0.5 * font - 0.01, `字级 ${root}：字 ${font.toFixed(1)}px，按钮 ${Math.max(40, n * font).toFixed(1)}px`);
+  }
+  assert.ok(!('height' in pay) && !('max-height' in pay), '不写死高度');
+  assert.equal(pay.display, 'inline-flex', '字垂直置中（同清单小「我还了」）');
+  assert.equal(pay['align-items'], 'center');
+  assert.equal(pay['justify-content'], 'center');
+  for (const r of allRules.filter((x) => x.parts.some((p) => /^\.cards-hero \.cards-pay(?![\w-])/.test(p)))) {
+    if (r.sel === '.cards-hero .cards-pay') continue;
+    const d = decls(r.body);
+    assert.ok(!('min-height' in d) && !('height' in d) && !('max-height' in d), `${r.sel} 不准另外写高度`);
+  }
+  const [top, , bottom = top] = rule('.cards-hero .cards-pay::after').d.inset.split(/\s+/).map(parseFloat);
+  assert.ok(40 - top - bottom >= 44, `预设字级点按范围 ${40 - top - bottom}`);
 });
 
 // ---------- Task 17 Step 4：无头 Chrome 量测矩阵量到的（先写测试、再修） ----------

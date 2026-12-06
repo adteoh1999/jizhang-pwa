@@ -1951,7 +1951,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   z-index: 1;
   flex: none;
   margin-left: auto;
-  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: max(40px, 1.6em);   /* 预设字级 1.6 × 16 ≈ 25.6 → 照旧 40；字级 40、53 时上下各留 0.3em（对行框，行高 1），字不顶边、不掉出胶囊（修正轮 1，同清单小「我还了」） */
   padding: 0 20px;
   border-radius: 20px;
   font: 600 0.9412rem/1 var(--font-family);
