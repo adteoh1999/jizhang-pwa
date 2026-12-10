@@ -35,6 +35,12 @@ export function urgentCount(cards, today) {
   return cards.filter((c) => cardState(c, today).urgent).length;
 }
 
+/** 打开卡片面板要传的参数（Task 17c-2 修正第 1 轮，审核 Minor 6）：是卡（物件、有 id）→ [卡, hooks(卡)]（编辑面板「改回还没还」的两个回呼）；
+ *  「＋」新增的 null、undefined 和其他不是卡的值 → 只传原值，不叫 hooks。 */
+export function openCardArgs(card, hooks) {
+  return card !== null && typeof card === 'object' && card.id != null ? [card, hooks(card)] : [card];
+}
+
 // console 只记错误种类（TypeError 等），不记讯息：讯息里可能有名称、卡号、金额
 const errName = (err) => (err && typeof err.name === 'string' && err.name !== '' ? err.name : '未知');
 
@@ -440,10 +446,10 @@ export function mountCards(screenEl, store, {
     return { onUnpaid, onUndone };
   }
   // 大卡、清单那一列、「＋」都经过这层（三处呼叫点照旧写 onOpenCard(…)）：点某一张才多给改回用的两个回呼；
-  // 「＋」新增（null）照旧只传 null——新增的卡在面板里没有「改回还没还」（card-sheet.js：paid_through 不是空才有；主控 20:51 裁定）
+  // 「＋」新增（null）照旧只传 null——新增的卡在面板里没有「改回还没还」（card-sheet.js：paid_through 不是空才有；主控 20:51 裁定）。
+  // 判断「是不是卡」在 openCardArgs（undefined 等不是卡的值也只传原值，修正第 1 轮 Minor 6）
   function onOpenCard(card) {
-    if (card === null) openCardOuter(null);
-    else openCardOuter(card, unpayHooks(card));
+    openCardOuter(...openCardArgs(card, unpayHooks));
   }
 
   const heroView = mountHero(heroSlot, { onOpenCard, onPay: startPay, canPay });

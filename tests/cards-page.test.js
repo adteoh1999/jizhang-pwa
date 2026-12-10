@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { css } from './helpers/css-tokens.js';
 import { initialTab, mountCards, urgentCount } from '../js/ui/cards-page.js';
+import * as cardsPage from '../js/ui/cards-page.js';   // openCardArgs 用命名空间取：还没有时测试照样载入、在断言红（修正第 1 轮）
 import { onHiddenChange, setHiddenAll } from '../js/ui/hidden-sync.js';
 import { HIDE_KEY } from '../js/ui/home.js';
 import { ICON_DATA } from '../js/ui/icons.js';
@@ -306,6 +307,33 @@ test('「＋」：读屏「新增」、加号图示；按了呼叫 onOpenCard(nu
     add.fire('click');
     assert.deepEqual(calls, [[null]]);
   });
+});
+
+// Task 17c-2 修正第 1 轮（审核 Minor 6）：包装 onOpenCard 原本用 card === null 判断，传 undefined 会走到 unpayHooks(undefined)。
+// 改成「是卡（物件、有 id）才多给改回用的两个回呼，其他一律只传原值」；判断抽成纯函数 openCardArgs，包装只经过它
+test('openCardArgs（Task 17c-2 修正第 1 轮，审核 Minor 6）：是卡（物件、有 id）→ [卡, 两个回呼]；null、undefined、没有 id 的物件、字串 → 只传原值一个参数、不丢错、不叫 hooks', () => {
+  assert.equal(typeof cardsPage.openCardArgs, 'function', 'cards-page.js 要 export openCardArgs');
+  const { openCardArgs } = cardsPage;
+  const calls = [];
+  const hooks = (c) => { calls.push(c); return { onUnpaid() {}, onUndone() {} }; };
+  for (const v of [null, undefined, {}, { name: 'Maybank' }, 'c-1', 0]) {
+    const args = openCardArgs(v, hooks);
+    assert.equal(args.length, 1, `${JSON.stringify(v) ?? 'undefined'}：只传一个参数`);
+    assert.equal(args[0], v);
+  }
+  assert.deepEqual(calls, [], '不是卡不叫 hooks');
+  const card = { id: 'c-1', name: 'Maybank' };
+  const args = openCardArgs(card, hooks);
+  assert.equal(args.length, 2, '是卡：两个参数');
+  assert.equal(args[0], card);
+  assert.deepEqual(Object.keys(args[1]).sort(), ['onUndone', 'onUnpaid']);
+  assert.deepEqual(calls, [card], 'hooks 只叫一次、传那张卡');
+});
+
+test('读原始码：mountCards 里的 onOpenCard 只经过 openCardArgs（不再自己比对 card === null）', () => {
+  const src = noComments(read('js/ui/cards-page.js'));
+  const body = between(src, 'function onOpenCard(card) {', '\n  }');
+  assert.match(body, /^function onOpenCard\(card\) \{\s*openCardOuter\(\.\.\.openCardArgs\(card, unpayHooks\)\);\s*$/);
 });
 
 // ---------------- 眼睛 ----------------
