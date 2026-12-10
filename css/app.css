@@ -1884,10 +1884,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
    ===================================================================== */
 /* 大卡后面叠两张（Task 13）要用：卡包分页自成层叠上下文（照首页） */
 .screen[data-screen="cards"] { isolation: isolate; }
-.cards-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.cards-head .large-title { flex: 1; min-width: 0; }
+.cards-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.cards-head .large-title { flex: 1 1 auto; min-width: 0; }   /* 基础宽＝标题自己的字宽（不是 0）：跟按钮放不下同一排时，按钮整组换到下一行，标题不被挤到字中间断 */
 /* 按钮列：预览是 40 的钮、下距 10；钮放大到 44 后下距改 8，钮的中线跟预览一样离标题框底 30 */
-.cards-actions { flex: none; display: flex; gap: 10px; padding: 0 2px 8px 0; }
+.cards-actions { flex: none; display: flex; gap: 10px; padding: 0 2px 8px 0; margin-inline-start: auto; }   /* 换到下一行时照旧靠右（同 iOS 导航列按钮在尾端） */
 .cards-ibtn {
   display: flex;
   align-items: center;

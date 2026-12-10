@@ -477,11 +477,20 @@ test('CSS：卡包分页自成层叠上下文（大卡后叠两张要用，照�
 
 test('CSS：页首标题撑开、按钮靠右；眼睛、「＋」是 44×44 圆形按钮', () => {
   assert.match(ruleBody('.cards-head'), /display: flex;/);
-  assert.match(ruleBody('.cards-head .large-title'), /flex: 1;[\s\S]*min-width: 0;/);
+  assert.match(ruleBody('.cards-head .large-title'), /^\s*flex: 1 1 auto;\s*min-width: 0;\s*$/);
   const btn = ruleBody('.cards-ibtn');
   assert.match(btn, /width: (44px|var\(--hit\));/);
   assert.match(btn, /height: (44px|var\(--hit\));/);
   assert.match(btn, /border-radius: 50%;/);
+});
+
+// Task 17c-2 第 3 题：大字级＋窄画面时「卡包」不被挤到字中间断（原本 flex: 1 的基础宽是 0，标题被按钮挤窄）
+test('CSS 页首放不下同一排（Task 17c-2 第 3 题）：按钮整组换到下一行（.cards-head flex-wrap: wrap），换行后照旧靠右（margin-inline-start: auto）；按钮列本身不拆、不缩', () => {
+  assert.match(ruleBody('.cards-head'), /^\s*display: flex;\s*flex-wrap: wrap;\s*align-items: flex-end;\s*justify-content: space-between;\s*gap: 12px;\s*$/);
+  const actions = ruleBody('.cards-actions');
+  assert.match(actions, /(^|;)\s*flex: none;/);
+  assert.match(actions, /(^|;)\s*margin-inline-start: auto;/);
+  assert.doesNotMatch(actions, /flex-wrap|margin-left|margin-inline:/, '按钮列不换行；靠右只用 margin-inline-start');
 });
 
 test('CSS：空白提示第二行的两组各自不拆开（整组换行；单组比画面宽时才在组内换行）', () => {
