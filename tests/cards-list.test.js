@@ -1205,9 +1205,10 @@ test('动作跨过 enter()（离开再进来之后才结束）：不算进新的
 
 // Task 17c-1 第 6 题（用户 2026-12-10「撤销后按钮马上回来」）：卡包页呼叫 onPay(card, { onUndone })；
 // 提示条「撤销」成功时 card-pay.js 呼叫 onUndone → 过期才按的那张马上回来（真的 payFlow 整段在 tests/card-pay.test.js）。
-// 这里只测 onUndone 本身：资料不动（CIMB 按完是「还有 25 天」、留在清单好找）
-test('第 6 题：onPay 第二个参数是 { onUndone }；过期才按那次的 onUndone() → 同一次进卡包马上回来（不等 enter）', async (t) => {
-  await withPage(t, { cards: [CIMB, MAY] }, async ({ one, row, store, setPay }) => {
+// 这里只测 onUndone 本身；card-pay.js 是撤销做完才叫 onUndone，所以先把资料退回（Task 17c-2 M1：资料没退回不算，见下面 M1 那条）。
+// CIMB 退回后又过期、回到大卡
+test('第 6 题：onPay 第二个参数是 { onUndone }；过期才按那次撤销（资料退回）后的 onUndone() → 同一次进卡包马上回来（不等 enter）', async (t) => {
+  await withPage(t, { cards: [CIMB, MAY] }, async ({ one, all, row, store, setPay }) => {
     const more = [];
     setPay((c, m) => { payMark(store)(c); more.push(m); });
     click(one('.cards-pay'));
@@ -1216,13 +1217,16 @@ test('第 6 题：onPay 第二个参数是 { onUndone }；过期才按那次的 
     assert.deepEqual(Object.keys(more[0]), ['onUndone']);
     assert.equal(typeof more[0].onUndone, 'function');
     assert.equal(payOf(row('CIMB')), null, '前提：过期才按，先不显示');
+    store.update('c-cimb', { paid_through: '2026-11' });   // 撤销做完：资料退回 → CIMB 又过期、回到大卡
+    assert.equal(one('.cards-hero-name').textContent, 'CIMB', '前提');
+    assert.equal(all('.cards-pay').length, 0, '前提：还没叫 onUndone，照样不显示');
     more[0].onUndone();
-    assert.ok(payOf(row('CIMB')), '马上回来');
+    assert.equal(all('.cards-pay').length, 1, '马上回来');
   });
 });
 
 test('第 6 题：跨过 enter() 的 onUndone 不算——上一次进卡包那次的撤销，不会让这次进卡包又过期才按的那张提早回来', async (t) => {
-  await withPage(t, { cards: [CIMB, MAY] }, async ({ one, row, store, setPay, page, advance }) => {
+  await withPage(t, { cards: [CIMB, MAY] }, async ({ one, all, row, store, setPay, page, advance }) => {
     const undos = [];
     setPay((c, m) => { payMark(store)(c); undos.push(m.onUndone); });
     click(one('.cards-pay'));                               // 第 1 次进卡包：CIMB 过期才按
@@ -1234,10 +1238,13 @@ test('第 6 题：跨过 enter() 的 onUndone 不算——上一次进卡包那�
     click(one('.cards-pay'));                               // 这次进卡包：又过期才按
     await flush();
     assert.equal(payOf(row('CIMB')), null, '前提：这次也先不显示');
+    store.update('c-cimb', { paid_through: '2026-11' });   // 这次的撤销做完：资料退回（Task 17c-2 M1：退回了 onUndone 才算）→ 又回到大卡
+    assert.equal(one('.cards-hero-name').textContent, 'CIMB', '前提');
+    assert.equal(all('.cards-pay').length, 0, '前提：还没叫 onUndone，照样不显示');
     undos[0]();
-    assert.equal(payOf(row('CIMB')), null, '上一次进卡包那次的撤销：不算');
+    assert.equal(all('.cards-pay').length, 0, '上一次进卡包那次的撤销：不算');
     undos[1]();
-    assert.ok(payOf(row('CIMB')), '这次的撤销：马上回来');
+    assert.equal(all('.cards-pay').length, 1, '这次的撤销：马上回来');
   });
 });
 
@@ -1253,6 +1260,52 @@ test('第 6 题：不是过期按的那次（today）呼叫 onUndone → 不动�
     await flush();
     undos[1]();
     assert.equal(payOf(row('CIMB')), null, 'CIMB 照样不显示');
+  });
+});
+
+// Task 17c-2 M1（17c-1 审核）：撤销「成功」不代表卡退回了——卡的规则被改过、别台改过 paid_through 时，store.revertCardChange
+// 不动卡片也算成功（store.js revertCardChange）。onUndone 拿掉前先看资料（store.cardById 的 paid_through）已经不到那期
+// （跟加进集合时的 reachedPeriod 对称）才拿掉、重画
+test('M1：撤销成功但卡没退回（资料还在那期）→ onUndone() 不让按钮回来；资料真的退回之后再叫 → 才回来', async (t) => {
+  await withPage(t, { cards: [CIMB, MAY] }, async ({ one, all, row, store, setPay }) => {
+    const more = [];
+    setPay((c, m) => { payMark(store)(c); more.push(m); });
+    click(one('.cards-pay'));                               // CIMB 过期才按 → 标 2026-12、搬到清单（还有 25 天）
+    await flush();
+    assert.equal(store.cardById('c-cimb').paid_through, '2026-12', '前提');
+    assert.equal(payOf(row('CIMB')), null, '前提：过期才按，先不显示');
+    more[0].onUndone();                                     // 撤销「成功」，但卡没退回（还在 2026-12）
+    assert.equal(payOf(row('CIMB')), null, '卡没退回：不回来');
+    store.update('c-cimb', { paid_through: '2026-11' });   // 资料真的退回 → 又过期、回到大卡
+    assert.equal(one('.cards-hero-name').textContent, 'CIMB', '前提');
+    assert.equal(all('.cards-pay').length, 0, '前提：还没再叫 onUndone，照样不显示');
+    more[0].onUndone();
+    assert.equal(all('.cards-pay').length, 1, '退回之后叫：马上回来');
+  });
+});
+
+// Task 17c-2 M4（17c-1 审核）：不急的（far，还有 14 天）按了也不是「过期才按」——不加进集合，它的撤销也不动集合
+// （同上面 today 那条、tests/card-pay.test.js 的 soon 那条）
+test('M4：不急的（还有 14 天）按了不算过期才按——资料退回，按钮照资料马上回来；它的 onUndone 不让别张过期才按的提早回来', async (t) => {
+  await withPage(t, { cards: [CIMB, MAY, HL] }, async ({ one, row, store, setPay, advance }) => {
+    const undos = [];
+    setPay((c, m) => { payMark(store)(c); undos.push(m.onUndone); });
+    click(one('.cards-pay'));                               // CIMB 过期才按 → 搬到清单、先不显示；大卡换成 Maybank
+    await flush();
+    advance(800);
+    assert.equal(one('.cards-hero-name').textContent, 'Maybank', '前提');
+    assert.equal(payOf(row('CIMB')), null, '前提');
+    assert.equal(cardState(store.cardById('c-hl'), TODAY).status, 'far', '前提：Hong Leong 不急');
+    click(payOf(row('Hong Leong')));                        // 不急的按了 → 这期还了
+    await flush();
+    assert.equal(store.cardById('c-hl').paid_through, '2027-01', '前提');
+    assert.equal(payOf(row('Hong Leong')), null, '前提：这期还了，没有按钮');
+    advance(800);
+    store.update('c-hl', { paid_through: '2026-12' });     // 撤销做完：资料退回
+    assert.ok(payOf(row('Hong Leong')), '不在集合里：资料退回、按钮照资料马上回来（还没叫 onUndone）');
+    undos[1]();
+    assert.ok(payOf(row('Hong Leong')), '它的 onUndone：照样在');
+    assert.equal(payOf(row('CIMB')), null, 'CIMB（过期才按、没撤销）：照样不显示');
   });
 });
 

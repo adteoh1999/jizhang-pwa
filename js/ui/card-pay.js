@@ -43,11 +43,12 @@ function categoryName(store, categoryId) {
 }
 
 // 出提示条「当下」的眼睛（用户 2026-12-10：眼睛藏金额时，卡包提示条的金额也遮）：amountsHidden 由呼叫者给
-// （app.js 用 home.js 的 readHidden），这里不另找来源；没给＝不遮。读的时候丢错 → 当成藏着（宁可遮），只记错误种类
+// （app.js 转交卡包页 mountCards 回传的 amountsHidden＝卡包画面当下的眼睛），这里不另找来源；没给＝不遮。
+// 看真假值、跟画面一样（Task 17c-2 M2）。读的时候丢错 → 当成藏着（宁可遮），只记错误种类
 const NOT_HIDDEN = () => false;
 function hiddenNow(amountsHidden) {
   try {
-    return amountsHidden() === true;
+    return Boolean(amountsHidden());
   } catch (err) {
     console.error(`[cards] 读不到眼睛，提示条金额先遮起来：${errName(err)}`);
     return true;

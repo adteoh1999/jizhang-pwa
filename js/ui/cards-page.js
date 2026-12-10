@@ -385,9 +385,12 @@ export function mountCards(screenEl, store, {
       // 已过期时 cardState 的 payTarget 就是 cur（最近没还的那一期，见 card-periods.js；tests/cards-list.test.js「护栏：已过期的卡…」锁着）
       const over = st.status === 'over' ? { id: card.id, period: st.cur, visit } : null;
       // 按了提示条的「撤销」、而且撤销成功（card-pay.js 呼叫）：过期才按的那张马上拿掉、重画，按钮马上回来——
-      // 撤销完又回到过期那期，这时按就是补那期，不会多记（用户 2026-12-10）。只认这一次按的、而且还在同一次进卡包
+      // 撤销完又回到过期那期，这时按就是补那期，不会多记（用户 2026-12-10）。只认这一次按的、而且还在同一次进卡包。
+      // 撤销「成功」不代表卡退回了（规则被改过、别台改过 paid_through，store 不动卡片也算成功）：资料已经不到那期才拿掉
+      // （跟加进集合时的 reachedPeriod 对称；Task 17c-2 M1）
       const onUndone = () => {
-        if (over && over.visit === visit && overPaid.delete(over.id)) render();
+        if (!over || over.visit !== visit || reachedPeriod(store.cardById(over.id), over.period)) return;
+        if (overPaid.delete(over.id)) render();
       };
       try {
         await onPay(card, { onUndone });

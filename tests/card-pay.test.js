@@ -1317,6 +1317,26 @@ test('第 5 题：amountsHidden 丢错 → 当成藏着（金额遮起来）、�
   }
 });
 
+// Task 17c-2 M2（17c-1 审核）：眼睛判断跟画面一样看真假值（卡包画面 cards-view.js 等写 hidden ? … : …），不是只认布尔 true
+test('M2：amountsHidden 回的不是布尔——真值（1、"1"、{}）→ 遮；假值（0、""、null、undefined）→ 不遮（三条路）', async (t) => {
+  for (const v of [1, '1', {}]) {
+    const got = await threePaths(t, () => v);
+    assert.deepEqual(got, {
+      oneTap: `记好了：账单 ${HIDDEN_RM}（Public Bank 车贷）`,
+      sheet: `记好了：餐饮 ${HIDDEN_RM}（ABC 学校 学费）`,
+      unpay: `改回还没还，也删掉了 账单 ${HIDDEN_RM}`,
+    }, `真值 ${JSON.stringify(v)}`);
+  }
+  for (const v of [0, '', null, undefined]) {
+    const got = await threePaths(t, () => v);
+    assert.deepEqual(got, {
+      oneTap: '记好了：账单 RM 980.00（Public Bank 车贷）',
+      sheet: '记好了：餐饮 RM 45.00（ABC 学校 学费）',
+      unpay: '改回还没还，也删掉了 账单 RM 1,250.00',
+    }, `假值 ${String(v)}`);
+  }
+});
+
 // =====================================================================
 // 卡包页的焦点：按完「我还了」那列（或大卡）内容整组换掉 → 焦点移到新的 main
 // =====================================================================
