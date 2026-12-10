@@ -690,8 +690,16 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .toast.is-visible { opacity: 1; transform: translateY(0); }
 /* 没有「撤销」等按钮（toast.js 加 is-text-only）：右边留得跟左边一样 16（用户 2026-12-05 ⑫；样品左右也一样） */
 .toast.is-text-only { padding-right: 16px; }
-/* 长邮箱（Telegram 登录后的提示）能断行（㉒）：flex 子项预设最小宽＝整串邮箱，23px 时会撑出提示条与画面；只在放不下时才断 */
-.toast-message { flex: 1; min-width: 0; padding: 6px 0; font-weight: 400; overflow-wrap: anywhere; }
+/* 长邮箱（Telegram 登录后的提示）能断行（㉒）：flex 子项预设最小宽＝整串邮箱，23px 时会撑出提示条与画面；只在放不下时才断。
+   字太多（大字级、长名称）放不下时，字在提示条里面上下捲（用户 2026-12-10 选 A）：整条最高到安全区下 16——
+   44＝上面留 16＋下面离导航岛 16＋提示条上下内距 6×2；「撤销」在右边置中，永远看得到。一般长度碰不到上限，画面不变 */
+.toast-message {
+  flex: 1; min-width: 0; padding: 6px 0; font-weight: 400; overflow-wrap: anywhere;
+  max-height: calc(100vh - var(--tabbar-total) - var(--safe-top) - 44px);
+  max-height: calc(100dvh - var(--tabbar-total) - var(--safe-top) - 44px);
+  overflow-y: auto;
+  overscroll-behavior: contain;   /* 捲到底不带动后面的页面 */
+}
 .toast-action {
   flex: none;
   min-height: 36px;
