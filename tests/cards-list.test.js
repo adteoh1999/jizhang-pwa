@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { mountCards } from '../js/ui/cards-page.js';
 import { cardState } from '../js/card-periods.js';
 import { setHiddenAll } from '../js/ui/hidden-sync.js';
-import { MASK } from '../js/ui/home.js';
+import { MASK, readHidden } from '../js/ui/home.js';
 import { ICON_DATA } from '../js/ui/icons.js';
 import { staggerDelay } from '../js/ui/stagger.js';
 import { mountCardsList } from '../js/ui/cards-list.js';
@@ -1253,6 +1253,36 @@ test('第 6 题：不是过期按的那次（today）呼叫 onUndone → 不动�
     await flush();
     undos[1]();
     assert.equal(payOf(row('CIMB')), null, 'CIMB 照样不显示');
+  });
+});
+
+// Task 17c-1 补做（主控 20:0x 裁定，顾虑 3）：提示条遮不遮要跟卡包画面当下一样——mountCards 回传 amountsHidden()＝它记着的眼睛
+// （一开始读 storage，之后跟 onHiddenChange 的通知走），storage 写不进去也跟着画面
+test('补做：mountCards 回传 amountsHidden()＝画面当下的眼睛；storage 写不进去（setItem／removeItem 丢错）也跟着画面走', async (t) => {
+  const broken = (stuck) => ({
+    getItem: () => stuck,
+    setItem: () => { throw new Error('QuotaExceededError'); },
+    removeItem: () => { throw new Error('QuotaExceededError'); },
+  });
+  const sub = (li) => visibleText(li.querySelector('.card-row-sub'));
+  await withPage(t, { cards: [CIMB, PB], storage: broken(null) }, async ({ one, row, page, storage }) => {
+    assert.equal(typeof page.amountsHidden, 'function');
+    assert.equal(page.amountsHidden(), false, '一开始：storage 没存 → 显示');
+    click(one('.cards-eye'));
+    assert.ok(sub(row('Public Bank')).includes(MASK), '前提：画面藏着');
+    assert.equal(readHidden(storage), false, '前提：storage 写不进去，读到的还是「显示」');
+    assert.equal(page.amountsHidden(), true, '跟着画面：藏着');
+    click(one('.cards-eye'));
+    assert.ok(sub(row('Public Bank')).includes('1,250.00'), '前提：画面显示');
+    assert.equal(page.amountsHidden(), false, '跟着画面：显示');
+  });
+  await withPage(t, { cards: [CIMB, PB], storage: broken('1') }, async ({ one, row, page, storage }) => {
+    assert.equal(page.amountsHidden(), true, '一开始：storage 存着「藏」→ 藏着');
+    assert.ok(sub(row('Public Bank')).includes(MASK), '前提：画面藏着');
+    click(one('.cards-eye'));
+    assert.ok(sub(row('Public Bank')).includes('1,250.00'), '前提：画面显示');
+    assert.equal(readHidden(storage), true, '前提：storage 删不掉，读到的还是「藏着」');
+    assert.equal(page.amountsHidden(), false, '跟着画面：显示');
   });
 });
 

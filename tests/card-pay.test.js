@@ -1141,7 +1141,7 @@ test('改回还没还：出提示条时丢错 → Promise 不 reject、console �
 
 // =====================================================================
 // Task 17c-1 第 5 题（用户 2026-12-10）：眼睛藏金额时，卡包提示条里的金额也遮成「RM ••••」；看的是出提示条当下的眼睛。
-// payFlow／unpayFlow 多一个选项 amountsHidden()（app.js 给 home.js 的 readHidden）；不给＝不遮（照旧）
+// payFlow／unpayFlow 多一个选项 amountsHidden()（app.js 给卡包页记着的眼睛 cards.amountsHidden，补做）；不给＝不遮（照旧）
 // =====================================================================
 const HIDDEN_RM = `RM ${MASK}`;
 const PB_BIG = { ...PB, amount_minor: 125000 };
@@ -1327,10 +1327,10 @@ function memStorage() {
 
 /**
  * 挂真的卡包页（真的 store、payFlow、记一笔面板），提示条用假的；有浮层时卡包页 inert（同 app.js 的 onDepthChange）。
- * 提示条的眼睛照 app.js：amountsHidden＝readHidden(卡包页同一个 storage)（Task 17c-1 第 5 题）；
- * 卡包页给的 onUndone 照 app.js 转给 payFlow（第 6 题）。
+ * 提示条的眼睛照 app.js：amountsHidden＝卡包页记着的眼睛 page.amountsHidden()（Task 17c-1 第 5 题、补做）；
+ * 卡包页给的 onUndone 照 app.js 转给 payFlow（第 6 题）。storage：卡包页用的（预设记忆体的；补做测试给写不进去的）。
  */
-async function withPage(t, cards, fn) {
+async function withPage(t, cards, fn, { storage = memStorage() } = {}) {
   const { store, calls } = await makeStore(cards);
   await withDom(t, async (env) => {
     const { dom } = env;
@@ -1344,8 +1344,7 @@ async function withPage(t, cards, fn) {
     dom.doc.body.append(screen);
     const off = onDepthChange((d) => { screen.inert = d > 0; });
     const { toast, shown } = toastSpy();
-    const storage = memStorage();
-    const amountsHidden = () => readHidden(storage);
+    const amountsHidden = () => page.amountsHidden();
     let page = null;
     try {
       page = mountCards(screen, store, {
@@ -1534,6 +1533,45 @@ test('第 5 题（真的卡包页）：按眼睛藏起来再按「我还了」�
   });
 });
 
+// Task 17c-1 补做（主控 20:0x 裁定，顾虑 3）：提示条遮不遮要跟卡包画面当下一样，不能只读 storage。
+// storage 写不进去时（setItem／removeItem 丢错），画面靠 onHiddenChange 的通知照样变，readHidden(storage) 却读到旧值
+const brokenStorage = (stuck) => ({
+  getItem: () => stuck,
+  setItem: () => { throw new Error('QuotaExceededError'); },
+  removeItem: () => { throw new Error('QuotaExceededError'); },
+});
+const subText = (dom, li) => dom.textOf(li.querySelector('.card-row-sub'));
+
+test('补做（真的卡包页）：storage 写不进去时按眼睛藏起来 → 画面藏着、提示条也遮', async (t) => {
+  const storage = brokenStorage(null);
+  await withPage(t, [MAY_OVER, PB], async ({ row, screen, shown, dom, errors }) => {
+    assert.ok(subText(dom, row('Public Bank 车贷')).includes('RM 980.00'), '前提：一开始显示');
+    fire(screen.querySelector('.cards-eye'), 'click');
+    await settle();
+    assert.ok(subText(dom, row('Public Bank 车贷')).includes(MASK), '前提：画面藏着');
+    assert.equal(readHidden(storage), false, '前提：storage 写不进去，读到的还是「显示」');
+    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    await settle();
+    assert.deepEqual(texts(shown), [[`记好了：账单 ${HIDDEN_RM}（Public Bank 车贷）`, '撤销']]);
+    assert.deepEqual(errors().filter((e) => e.includes('[cards]')), []);
+  }, { storage });
+});
+
+test('补做（真的卡包页）：storage 删不掉（一直读到「藏着」）时按眼睛打开 → 画面显示、提示条不遮', async (t) => {
+  const storage = brokenStorage('1');
+  await withPage(t, [MAY_OVER, PB], async ({ row, screen, shown, dom, errors }) => {
+    assert.ok(subText(dom, row('Public Bank 车贷')).includes(MASK), '前提：一开始藏着');
+    fire(screen.querySelector('.cards-eye'), 'click');
+    await settle();
+    assert.ok(subText(dom, row('Public Bank 车贷')).includes('RM 980.00'), '前提：画面显示');
+    assert.equal(readHidden(storage), true, '前提：storage 删不掉，读到的还是「藏着」');
+    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    await settle();
+    assert.deepEqual(texts(shown), [['记好了：账单 RM 980.00（Public Bank 车贷）', '撤销']]);
+    assert.deepEqual(errors().filter((e) => e.includes('[cards]')), []);
+  }, { storage });
+});
+
 // Task 17c-1 第 6 题（用户 2026-12-10「撤销后按钮马上回来：撤销完又回到过期那期，这时按就是补那期，不会多记」）：
 // 真的卡包页＋真的 payFlow＋真的 store。过期才按 → 那张这次先不显示；按提示条「撤销」而且成功 → 同一次进卡包马上回来
 const ETIQA = rawCard(U(10), {   // 每年 12 月 20 号、一期都没还：已过 363 天；按完（标 2025）→ 2026 那期还有 2 天，还是最急、留在大卡
@@ -1673,16 +1711,17 @@ test('app.js：import { payFlow, unpayFlow }；编辑面板的 onUnpay 接 unpay
   assert.doesNotMatch(block, /onUnpay: \(\) => \{\}/);
 });
 
-test('app.js（第 5 题）：卡包提示条的眼睛＝home.js 的 readHidden（唯一来源）；在 mountCards 之前定义，onPay、onUnpay 各传一次', () => {
+// 补做（主控 20:0x 裁定，顾虑 3）：提示条遮不遮跟卡包画面当下一样——用 mountCards 记着的眼睛（cards.amountsHidden()），不只读 storage
+test('app.js（第 5 题＋补做）：卡包提示条的眼睛＝卡包页记着的（cards.amountsHidden()）；在 mountCards 之前定义，onPay、onUnpay 各传一次；不再自己读 readHidden', () => {
   const src = noComments(read('js/app.js'));
-  assert.match(src, /\nimport \{ HIDE_KEY, readHidden \} from '\.\/ui\/home\.js';/);
+  assert.match(src, /\nimport \{ HIDE_KEY \} from '\.\/ui\/home\.js';/);
+  assert.doesNotMatch(src, /readHidden/, 'app.js 不自己读 storage 的眼睛');
   const a = src.indexOf('const cards = mountCards(');
   const def = src.indexOf('const amountsHidden = ');
   assert.ok(a >= 0 && def >= 0, '找得到 mountCards 与 amountsHidden');
   assert.ok(def < a, 'amountsHidden 在 mountCards 之前定义');
-  // 取 localStorage 本身就可能丢错（Safari 停用网站资料）→ 当成显示，同 readHidden
-  assert.match(src, /\n {2}const amountsHidden = \(\) => \{ try \{ return readHidden\(globalThis\.localStorage\); \} catch \{ return false; \} \};\n/);
-  assert.equal(src.split('amountsHidden').length - 1, 3, '定义一次、onPay 与 onUnpay 各传一次');
+  assert.match(src, /\n {2}const amountsHidden = \(\) => cards\.amountsHidden\(\);\n/);
+  assert.equal(src.split('amountsHidden').length - 1, 4, '定义一次（里面呼叫 cards.amountsHidden）、onPay 与 onUnpay 各传一次');
 });
 
 test('card-pay.js（第 5 题）：眼睛不自己另找来源——不碰 readHidden、HIDE_KEY、localStorage、hidden-sync、home.js', () => {

@@ -300,6 +300,7 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
  * onOpenCard(card)：「＋」→ onOpenCard(null)＝新增一张（Task 15 接编辑面板）；点大卡、清单那一列 → onOpenCard(那张)。
  * onPay(card, { onUndone })：大卡、清单的「我还了」（Task 16 接 payFlow）；要回一个 Promise，写入完成或面板关闭才结束（连按闸从那时算 800ms）。
  * onUndone()：交给 payFlow，提示条「撤销」成功时呼叫（过期才按的那张按钮马上回来；Task 17c-1 第 6 题）。
+ * 回传 { enter, rerender, amountsHidden }：amountsHidden() 是卡包画面当下的眼睛（提示条遮不遮照它；Task 17c-1 补做）。
  */
 export function mountCards(screenEl, store, {
   storage = defaultStorage(), onBadge = () => {}, onOpenCard = () => {}, onPay = () => {},
@@ -486,5 +487,7 @@ export function mountCards(screenEl, store, {
 
   paintEye();
   render();
-  return { enter, rerender: render };
+  // amountsHidden()：卡包画面「当下」的眼睛（一开始读 storage，之后跟通知走；storage 写不进去也跟画面一样）——
+  // 提示条遮不遮金额照这个（app.js 交给 payFlow／unpayFlow；Task 17c-1 补做，主控 20:0x 裁定）
+  return { enter, rerender: render, amountsHidden: () => hidden };
 }
