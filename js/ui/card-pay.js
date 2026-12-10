@@ -177,6 +177,8 @@ function payInSheet(store, card, period, { today, openEntry, toast, onStale, onA
  * 有删账目 →「改回还没还，也删掉了 账单 RM 1,250.00」（amountsHidden() 当下藏着 → 金额换成「RM ••••」，没给＝不遮）；
  * 没有 →「Maybank 改回还没还」；都可以撤销。回 Promise，每条路都会结束、不会 reject
  * （card-sheet.js 呼叫 onUnpay 不 await、不 catch：任何地方丢错只记种类）。
+ * onUnpaid()：改回存好了才呼叫（失败、画面过时不叫）；onUndone()：这次改回的「撤销」成功才呼叫——都是卡包页给的
+ * （过期才按的那张：改回后按钮马上回来、撤销改回就回到改回之前；Task 17c-2 M5）。
  */
 export async function unpayFlow(store, card, opts = {}) {
   try {
@@ -186,7 +188,7 @@ export async function unpayFlow(store, card, opts = {}) {
   }
 }
 
-async function unpay(store, card, { toast = showToast, onStale, amountsHidden = NOT_HIDDEN } = {}) {
+async function unpay(store, card, { toast = showToast, onStale, amountsHidden = NOT_HIDDEN, onUnpaid, onUndone } = {}) {
   const fresh = store.cardById(card.id);
   if (!fresh || typeof fresh.paid_through !== 'string' || fresh.paid_through === '' || fresh.due_kind === 'none') {
     stale(onStale);
@@ -204,10 +206,18 @@ async function unpay(store, card, { toast = showToast, onStale, amountsHidden = 
     messageDialog({ title: '储存失败', message: '请稍后再试一次。' });
     return;
   }
+  // 改回存好了：通知卡包页（过期才按的那张按钮马上回来）；丢错只记种类，提示条照出
+  if (onUnpaid) {
+    try {
+      onUnpaid();
+    } catch (err) {
+      console.error(`[cards] 改回之后重画卡包失败：${errName(err)}`);
+    }
+  }
   const del = res.deletedTx;
   // 有删账目才有金额、才读眼睛
   const text = del
     ? unpaidToast(fresh, del, categoryName(store, del.category_id), hiddenNow(amountsHidden))
     : unpaidToast(fresh, null, null);
-  undoToast(store, toast, text, res.token);
+  undoToast(store, toast, text, res.token, onUndone);
 }

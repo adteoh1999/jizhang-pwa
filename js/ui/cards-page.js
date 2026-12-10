@@ -88,7 +88,7 @@ function defaultStorage() {
 /**
  * 大卡（Task 13；Task 14 从 mountCards 拆出来）：最急的一张做成首页结余卡那种柠檬卡，后叠两张、按住有亮光，
  * 全部吃首页结余卡的类名与样式。放进 heroSlot；回传 { paint(pick, today, hidden), clear(), setGate(busy) }。
- * onOpenCard(card)：点大卡；onPay(card)：大卡的「我还了」；canPay(card, st)：「我还了」有没有（mountCards 给，大卡与清单共用）。
+ * onOpenCard(card)：点大卡（mountCards 给的那层再加改回用的两个回呼，Task 17c-2 M5）；onPay(card)：大卡的「我还了」；canPay(card, st)：「我还了」有没有（mountCards 给，大卡与清单共用）。
  */
 function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
   let hidden = false;          // 这次画的眼睛状态（paint 带进来）
@@ -297,13 +297,16 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
 /**
  * 挂卡包页。screenEl＝app.js 建的 section[data-screen="cards"]（里面有 h1.large-title 与 div.screen-content）。
  * onBadge(n)：快到期张数（挂上就回报一次；之后 store 通知、回前景、enter()、rerender() 都重算回报）。
- * onOpenCard(card)：「＋」→ onOpenCard(null)＝新增一张（Task 15 接编辑面板）；点大卡、清单那一列 → onOpenCard(那张)。
+ * onOpenCard(card, { onUnpaid, onUndone })：「＋」→ onOpenCard(null)＝新增一张（Task 15 接编辑面板，只传 null）；
+ *   点大卡、清单那一列 → onOpenCard(那张, { onUnpaid, onUndone })：第二个参数交给编辑面板的「改回还没还」（app.js 转给 unpayFlow；
+ *   Task 17c-2 M5）——onUnpaid()＝改回存好了、onUndone()＝那次改回的「撤销」成功；过期才按的那张，改回后按钮马上回来、
+ *   撤销改回就回到改回之前（见下面的 unpayHooks）。
  * onPay(card, { onUndone })：大卡、清单的「我还了」（Task 16 接 payFlow）；要回一个 Promise，写入完成或面板关闭才结束（连按闸从那时算 800ms）。
  * onUndone()：交给 payFlow，提示条「撤销」成功时呼叫（过期才按的那张按钮马上回来；Task 17c-1 第 6 题）。
  * 回传 { enter, rerender, amountsHidden }：amountsHidden() 是卡包画面当下的眼睛（提示条遮不遮照它；Task 17c-1 补做）。
  */
 export function mountCards(screenEl, store, {
-  storage = defaultStorage(), onBadge = () => {}, onOpenCard = () => {}, onPay = () => {},
+  storage = defaultStorage(), onBadge = () => {}, onOpenCard: openCardOuter = () => {}, onPay = () => {},
 } = {}) {
   let hidden = readHidden(storage);
 
@@ -338,8 +341,10 @@ export function mountCards(screenEl, store, {
   // ---------- 「我还了」：过期才按的先不显示、连按闸（大卡与清单共用） ----------
   // 过期才按「我还了」、而且真的标了的卡（用户 2026-12-06 选 a）：这次进卡包期间先不显示按钮，免得以为没按到又按一次、
   // 把下一期也标掉。只改画面、资料层规则不变；enter()（切进卡包）清空——离开再进来才回来；
-  // 按了提示条的「撤销」而且成功 → 那张马上拿掉、按钮马上回来（用户 2026-12-10，见 startPay 的 onUndone）。
-  const overPaid = new Set();
+  // 按了提示条的「撤销」而且成功 → 那张马上拿掉、按钮马上回来（用户 2026-12-10，见 startPay 的 onUndone）；
+  // 编辑面板「改回还没还」存好 → 也马上拿掉，撤销那次改回 → 放回（Task 17c-2 M5，见 unpayHooks）。
+  // 卡 id → 按的那一期（拿掉、放回都看资料还到不到这一期）
+  const overPaid = new Map();
   let visit = 0;               // 第几次进卡包（enter 加一）：动作跨过 enter 才结束的，不算进新的这次
   let payBusy = false;         // 连按闸：true＝所有「我还了」停用
 
@@ -398,7 +403,7 @@ export function mountCards(screenEl, store, {
         console.error(`[cards] 「我还了」没做完：${errName(err)}`);
       }
       if (over && over.visit === visit && reachedPeriod(store.cardById(over.id), over.period)) {
-        overPaid.add(over.id);
+        overPaid.set(over.id, over.period);
         render();
       }
       refocus(spot);
@@ -410,6 +415,35 @@ export function mountCards(screenEl, store, {
         setGate();
       }, PAY_GATE);
     }
+  }
+
+  // 编辑面板「改回还没还」的两个回呼（Task 17c-2 M5，用户 20:1x）：
+  // onUnpaid()：改回存好了（unpayFlow 呼叫；失败、取消、画面过时都不叫）——这张在「过期才按」的集合里、资料已经不到记下的那期
+  //   → 拿掉、重画，按钮马上回来（判断同 startPay 的 onUndone，M1）；不在集合的什么都不变。
+  // onUndone()：那次改回的「撤销」成功（撤销失败不叫）——改回时有拿掉、还在同一次进卡包、资料又到那期 → 放回、重画（回到改回之前）。
+  // 按钮出现、消失只靠 canPay（这里只改集合再重画），不移焦点。跟 startPay 给付钱流程的 onUndone 是两个不同的函数（主控 20:20 条件 3）
+  function unpayHooks(card) {
+    let taken = null;          // 改回时拿掉的那期与第几次进卡包
+    const onUnpaid = () => {
+      const period = overPaid.get(card.id);
+      if (period === undefined || reachedPeriod(store.cardById(card.id), period)) return;
+      overPaid.delete(card.id);
+      taken = { period, visit };
+      render();
+    };
+    const onUndone = () => {
+      if (!taken || taken.visit !== visit || overPaid.has(card.id) || !reachedPeriod(store.cardById(card.id), taken.period)) return;
+      overPaid.set(card.id, taken.period);
+      taken = null;
+      render();
+    };
+    return { onUnpaid, onUndone };
+  }
+  // 大卡、清单那一列、「＋」都经过这层（三处呼叫点照旧写 onOpenCard(…)）：点某一张才多给改回用的两个回呼；
+  // 「＋」新增（null）照旧只传 null——新增的卡在面板里没有「改回还没还」（card-sheet.js：paid_through 不是空才有；主控 20:51 裁定）
+  function onOpenCard(card) {
+    if (card === null) openCardOuter(null);
+    else openCardOuter(card, unpayHooks(card));
   }
 
   const heroView = mountHero(heroSlot, { onOpenCard, onPay: startPay, canPay });

@@ -219,7 +219,10 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   const amountsHidden = () => cards.amountsHidden();
   const cards = mountCards(screens.get('cards'), store, {
     onBadge: (n) => tabbar.setBadge('cards', n, badgeLabel(n)),
-    onOpenCard: (card) => openCardSheet(store, { card, onUnpay: (c) => unpayFlow(store, c, { onStale: cards.rerender, amountsHidden }) }),
+    // 卡包页给的 { onUnpaid, onUndone }（点大卡、清单列才有；「＋」只传 null）照转给改回流程（Task 17c-2 M5）
+    onOpenCard: (card, { onUnpaid, onUndone } = {}) => openCardSheet(store, {
+      card, onUnpay: (c) => unpayFlow(store, c, { onStale: cards.rerender, amountsHidden, onUnpaid, onUndone }),
+    }),
     onPay: (card, { onUndone } = {}) => payFlow(store, card, {
       today: todayMY(new Date()), onStale: cards.rerender, onAddCategory, amountsHidden, onUndone,
     }),

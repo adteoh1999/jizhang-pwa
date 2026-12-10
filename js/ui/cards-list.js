@@ -18,7 +18,7 @@ const PRESS_SLOP = 8;        // 按住时手指移动超过这个距离 → 收�
 
 /**
  * 挂清单到 slot（mountCards 建的 .cards-list-slot）。
- * canPay(card, st)：「我还了」有没有（mountCards 的，大卡与清单共用）；onOpenCard(card)：点整列；onPay(card)：点「我还了」。
+ * canPay(card, st)：「我还了」有没有（mountCards 的，大卡与清单共用）；onOpenCard(card)：点整列（mountCards 给的那层再加改回用的两个回呼，Task 17c-2 M5）；onPay(card)：点「我还了」。
  * 回传 { paint(pick, states, hidden), clear(), setGate(busy), stagger() }：
  * pick＝heroPick 的结果（清单列 pick.rest），states＝卡 id → 那张的 cardState（mountCards 试算坏卡时已经算好；照 id 取，pick.rest 是复制品也对得上）。
  */
