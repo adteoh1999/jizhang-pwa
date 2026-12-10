@@ -685,6 +685,76 @@ test('撤销：之后出「撤销了」丢错、或失败时开对话框丢错 �
   }
 });
 
+// Task 17c-1 第 6 题（用户 2026-12-10「撤销后按钮马上回来」）：payFlow 多选项 onUndone()——按「撤销」而且撤销成功才呼叫（卡包页给）
+test('第 6 题：撤销成功 → onUndone() 呼叫一次（只标已还、一键记两条路），呼叫时资料已经退回；没按撤销不呼叫', async (t) => {
+  for (const card of [MAY_OVER, PB]) {
+    const { store } = await makeStore([card]);
+    await withDom(t, async () => {
+      const { toast, shown } = toastSpy();
+      const seen = [];
+      await payFlow(store, store.cardById(card.id), { today: TODAY, toast, onUndone: () => seen.push(store.cardById(card.id).paid_through) });
+      await settle();
+      assert.deepEqual(seen, [], `${card.name}：还没按撤销`);
+      await shown[0].onAction();
+      await settle();
+      assert.deepEqual(seen, ['2026-11'], `${card.name}：撤销成功、呼叫一次，那时已经退回`);
+      assert.equal(shown[1].text, '撤销了');
+    });
+  }
+});
+
+test('第 6 题：面板路径存好 → 撤销成功 → onUndone() 呼叫一次', async (t) => {
+  const { store } = await makeStore([FEE]);
+  await withDom(t, async () => {
+    const { toast, shown } = toastSpy();
+    const { opened, openEntry } = entrySpy();
+    let undone = 0;
+    payFlow(store, store.cardById(FEE.id), { today: TODAY, toast, openEntry, onUndone: () => { undone += 1; } });
+    const { o } = opened[0];
+    const input = INPUT({ id: o.id });
+    await o.saveTx(input);
+    o.onClosed();
+    o.onSaved(input);
+    await settle();
+    assert.equal(undone, 0);
+    await shown[0].onAction();
+    await settle();
+    assert.equal(undone, 1);
+    assert.equal(store.cardById(FEE.id).paid_through, '2026-11');
+  });
+});
+
+test('第 6 题：撤销失败（出「撤销失败」对话框）→ 不呼叫 onUndone', async (t) => {
+  for (const card of [MAY_OVER, PB]) {
+    const { store } = await makeStore([card]);
+    await withDom(t, async ({ alerts }) => {
+      const { toast, shown } = toastSpy();
+      let undone = 0;
+      await payFlow(store, store.cardById(card.id), { today: TODAY, toast, onUndone: () => { undone += 1; } });
+      store.revertCardChange = () => Promise.reject(new Error('Maybank 坏了'));
+      await shown[0].onAction();
+      await settle();
+      assert.deepEqual(alerts(), [['撤销失败', '请稍后再试一次。']]);
+      assert.equal(undone, 0, card.name);
+    });
+  }
+});
+
+test('第 6 题：onUndone 丢错 →「撤销了」照出、onAction 不 reject；console 只记一次错误种类（不记内容）', async (t) => {
+  const { store } = await makeStore([MAY_OVER]);
+  await withDom(t, async ({ errors }) => {
+    const { toast, shown } = toastSpy();
+    await payFlow(store, store.cardById(MAY_OVER.id), { today: TODAY, toast, onUndone: () => { throw new TypeError('Maybank 5412 3456'); } });
+    const s = track(shown[0].onAction());
+    await settle();
+    assert.deepEqual([s.done, s.error], [true, null]);
+    assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-11', '前提：撤销做完了');
+    assert.deepEqual(shown.map((x) => x.text), ['Maybank 12 月 15 号那期还了 ✓', '撤销了']);
+    assert.equal(errors().length, 1);
+    assert.match(errors()[0], /^\[cards\] [^：]*：TypeError$/);
+  });
+});
+
 // =====================================================================
 // payFlow：记成支出、没金额 → 记一笔面板
 // =====================================================================
@@ -1257,7 +1327,8 @@ function memStorage() {
 
 /**
  * 挂真的卡包页（真的 store、payFlow、记一笔面板），提示条用假的；有浮层时卡包页 inert（同 app.js 的 onDepthChange）。
- * 提示条的眼睛照 app.js：amountsHidden＝readHidden(卡包页同一个 storage)（Task 17c-1 第 5 题）。
+ * 提示条的眼睛照 app.js：amountsHidden＝readHidden(卡包页同一个 storage)（Task 17c-1 第 5 题）；
+ * 卡包页给的 onUndone 照 app.js 转给 payFlow（第 6 题）。
  */
 async function withPage(t, cards, fn) {
   const { store, calls } = await makeStore(cards);
@@ -1279,7 +1350,9 @@ async function withPage(t, cards, fn) {
     try {
       page = mountCards(screen, store, {
         storage,
-        onPay: (card) => payFlow(store, card, { today: todayMY(new Date()), toast, onStale: () => page.rerender(), amountsHidden }),
+        onPay: (card, { onUndone } = {}) => payFlow(store, card, {
+          today: todayMY(new Date()), toast, onStale: () => page.rerender(), amountsHidden, onUndone,
+        }),
       });
       const row = (name) => {
         const found = screen.querySelectorAll('.card-row').filter((li) => dom.textOf(li.querySelector('.card-row-name')) === name);
@@ -1461,6 +1534,101 @@ test('第 5 题（真的卡包页）：按眼睛藏起来再按「我还了」�
   });
 });
 
+// Task 17c-1 第 6 题（用户 2026-12-10「撤销后按钮马上回来：撤销完又回到过期那期，这时按就是补那期，不会多记」）：
+// 真的卡包页＋真的 payFlow＋真的 store。过期才按 → 那张这次先不显示；按提示条「撤销」而且成功 → 同一次进卡包马上回来
+const ETIQA = rawCard(U(10), {   // 每年 12 月 20 号、一期都没还：已过 363 天；按完（标 2025）→ 2026 那期还有 2 天，还是最急、留在大卡
+  kind: 'other', type: '保险', name: 'Etiqa', first4: '', last4: '', due_kind: 'yearly', due_month: 12, due_day: 20,
+  paid_through: '', start_on: '2025-06-01', amount_minor: 240000,
+});
+const CIMB_SOON = rawCard(U(11), { name: 'CIMB', first4: '4364', last4: '0921' });   // 每月 20 号：还有 2 天（soon）；只标已还
+
+test('第 6 题（真的卡包页）：清单里过期才按 → 那列没有「我还了」→ 按撤销（成功）→ 同一次进卡包马上回来、不抢焦点；再按标的是原本过期那期', async (t) => {
+  await withPage(t, [PB_OVER, MAY_OVER], async ({ row, hero, screen, store, shown, calls, active, dom }) => {
+    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Public Bank 车贷', '前提：大卡是更急的 PB，Maybank 在清单');
+    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+    await settle();
+    assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：标了');
+    assert.equal(shown[0].text, 'Maybank 12 月 15 号那期还了 ✓');
+    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '过期才按：这次先不显示');
+    t.mock.timers.tick(1000); // 连按闸 800ms
+    await settle();
+    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '闸过了也一样');
+    const eye = screen.querySelector('.cards-eye');
+    eye.focus();
+    await shown[0].onAction();
+    await settle();
+    assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-11', '前提：撤销做完了');
+    assert.equal(shown[1].text, '撤销了');
+    const pay = row('Maybank').querySelector('.card-row-pay');
+    assert.ok(pay, '撤销成功：同一次进卡包马上回来');
+    assert.equal(pay.getAttribute('aria-disabled'), null);
+    assert.equal(active(), eye, '回来的按钮不抢焦点');
+    calls.length = 0;
+    fire(pay, 'click');
+    await settle();
+    assert.deepEqual(callList(calls), [['payCard', MAY_OVER.id, { period: '2026-12' }]], '标的是原本过期那期');
+    assert.equal(shown[2].text, 'Maybank 12 月 15 号那期还了 ✓');
+  });
+});
+
+test('第 6 题（真的卡包页）：大卡上过期才按、按完还是最急（还有 2 天）→ 大卡没有「我还了」→ 按撤销（成功）→ 马上回来；再按标的是原本过期那期', async (t) => {
+  await withPage(t, [ETIQA], async ({ hero, screen, store, shown, calls, dom }) => {
+    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '已过 363 天', '前提');
+    fire(hero().querySelector('.cards-pay'), 'click');
+    await settle();
+    assert.equal(store.cardById(ETIQA.id).paid_through, '2025', '前提：标了');
+    assert.equal(shown[0].text, 'Etiqa 12 月 20 号那期还了 ✓');
+    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '还有 2 天', '前提：按完还是最急、留在大卡');
+    assert.equal(hero().querySelector('.cards-pay'), null, '这次先不显示');
+    assert.equal(screen.querySelectorAll('.card-row').length, 0, '前提：清单没有别的卡');
+    t.mock.timers.tick(1000);
+    await shown[0].onAction();
+    await settle();
+    assert.equal(store.cardById(ETIQA.id).paid_through, '', '前提：撤销做完了');
+    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '已过 363 天');
+    const pay = hero().querySelector('.cards-pay');
+    assert.ok(pay, '撤销成功：马上回来');
+    calls.length = 0;
+    fire(pay, 'click');
+    await settle();
+    assert.deepEqual(callList(calls), [['payCard', ETIQA.id, { period: '2025' }]], '标的是原本过期那期');
+  });
+});
+
+test('第 6 题（真的卡包页）：撤销失败（出「撤销失败」对话框）→ 过期才按的那张维持不显示', async (t) => {
+  await withPage(t, [PB_OVER, MAY_OVER], async ({ row, store, shown, alerts }) => {
+    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+    await settle();
+    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提：先不显示');
+    t.mock.timers.tick(1000);
+    store.revertCardChange = () => Promise.reject(new Error('Maybank 坏了'));
+    await shown[0].onAction();
+    await settle();
+    assert.deepEqual(alerts(), [['撤销失败', '请稍后再试一次。']]);
+    assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：资料没退回');
+    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '维持不显示');
+  });
+});
+
+test('第 6 题（真的卡包页）：不是过期按的（还有 2 天）按完再撤销 → 照旧按钮回来；不会让别张过期才按的提早回来', async (t) => {
+  await withPage(t, [PB_OVER, MAY_OVER, CIMB_SOON], async ({ row, store, shown }) => {
+    fire(row('Maybank').querySelector('.card-row-pay'), 'click');   // 过期才按
+    await settle();
+    t.mock.timers.tick(1000);
+    await settle();
+    fire(row('CIMB').querySelector('.card-row-pay'), 'click');      // 还有 2 天
+    await settle();
+    assert.equal(store.cardById(CIMB_SOON.id).paid_through, '2026-12', '前提：CIMB 标了');
+    assert.equal(row('CIMB').querySelector('.card-row-pay'), null, '前提：这期还了，没有按钮');
+    t.mock.timers.tick(1000);
+    await shown[1].onAction();   // 撤销 CIMB 那次
+    await settle();
+    assert.equal(store.cardById(CIMB_SOON.id).paid_through, '2026-11', '前提：撤销做完了');
+    assert.ok(row('CIMB').querySelector('.card-row-pay'), 'CIMB：照旧回来');
+    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, 'Maybank（过期才按、没撤销）：照样不显示');
+  });
+});
+
 // =====================================================================
 // 读原始码
 // =====================================================================
@@ -1473,7 +1641,7 @@ test('card-pay.js：「今天」由呼叫者给（不自己读时钟、不用本
   for (const l of lines) assert.match(l, /console\.error\(`\[cards\] [^`$]*\$\{errName\(\w+\)\}`\);/, l.trim());
 });
 
-test('app.js：import payFlow、todayMY、openCategoriesPage；卡包的 onPay 接 payFlow(store, card, { today: todayMY(new Date()), onStale: cards.rerender, onAddCategory, amountsHidden })', () => {
+test('app.js：import payFlow、todayMY、openCategoriesPage；卡包的 onPay(card, { onUndone }) 接 payFlow(store, card, { today: todayMY(new Date()), onStale: cards.rerender, onAddCategory, amountsHidden, onUndone })', () => {
   const src = noComments(read('js/app.js'));
   assert.match(src, /\nimport \{ payFlow(, unpayFlow)? \} from '\.\/ui\/card-pay\.js';/);
   assert.match(src, /\nimport \{ todayMY \} from '\.\/card-periods\.js';/);
@@ -1486,8 +1654,8 @@ test('app.js：import payFlow、todayMY、openCategoriesPage；卡包的 onPay �
   assert.ok(b > a);
   const block = src.slice(a, b);
   // block 切到「\n  });」之前，最后一行后面没有换行
-  // Task 17c-1 第 5 题：多传 amountsHidden（换行写）
-  assert.match(block, /\n {4}onPay: \(card\) => payFlow\(store, card, \{\n {6}today: todayMY\(new Date\(\)\), onStale: cards\.rerender, onAddCategory, amountsHidden,\n {4}\}\),(\n|$)/);
+  // Task 17c-1 第 5 题：多传 amountsHidden（换行写）；第 6 题：卡包页给的 { onUndone } 照转给 payFlow
+  assert.match(block, /\n {4}onPay: \(card, \{ onUndone \} = \{\}\) => payFlow\(store, card, \{\n {6}today: todayMY\(new Date\(\)\), onStale: cards\.rerender, onAddCategory, amountsHidden, onUndone,\n {4}\}\),(\n|$)/);
   assert.doesNotMatch(block, /onPay: \(\) => \{\}/);
   assert.ok(src.indexOf('const onAddCategory = ') < a, 'onAddCategory 在 mountCards 之前定义');
 });

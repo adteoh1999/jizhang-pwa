@@ -55,8 +55,9 @@ function hiddenNow(amountsHidden) {
 }
 
 // 提示条的「撤销」：同一次写入还原卡片与账目，好了出「撤销了」；失败跳对话框（卡片撤销不一定有账目，不用首页那句）。
-// toast.js 呼叫 onAction 不 await：出「撤销了」、开对话框丢错也只记种类，不往外丢
-function undoToast(store, toast, text, token) {
+// 撤销成功才呼叫 onUndone()（卡包页：过期才按的那张，按钮马上回来；用户 2026-12-10），失败不叫。
+// toast.js 呼叫 onAction 不 await：出「撤销了」、开对话框、onUndone 丢错也只记种类，不往外丢
+function undoToast(store, toast, text, token, onUndone) {
   toast(text, {
     actionLabel: UNDO_LABEL,
     onAction: async () => {
@@ -71,6 +72,13 @@ function undoToast(store, toast, text, token) {
           });
           return;
         }
+        if (onUndone) {
+          try {
+            onUndone();
+          } catch (err) {
+            console.error(`[cards] 撤销之后重画卡包失败：${errName(err)}`);
+          }
+        }
         toast(UNDONE_TOAST);
       } catch (err) {
         console.error(`[cards] 撤销之后的提示没出来：${errName(err)}`);
@@ -84,16 +92,17 @@ function undoToast(store, toast, text, token) {
  * 标哪一期＝cardState(card, today).payTarget；null（这期还了、没设到期日）→ 什么都不做。
  * 开关关 → 只标已还；开关开＋有金额 → 一键标已还＋记一笔（日期由 store 用马来西亚今天）；开关开＋没金额 → 开记一笔面板（预填），
  * 存好才标。画面过时（期对不上、卡被删）→ onStale()、不弹窗。回 Promise：动作结束（写入完成，或面板关掉）才结束，每条路都会结束。
- * amountsHidden()：出提示条当下眼睛有没有藏金额（藏 →「记好了：账单 RM ••••（…）」；没给＝不遮）。
+ * amountsHidden()：出提示条当下眼睛有没有藏金额（藏 →「记好了：账单 RM ••••（…）」；没给＝不遮）；
+ * onUndone()：按提示条的「撤销」而且撤销成功才呼叫（卡包页给，用户 2026-12-10）。
  */
 export async function payFlow(store, card, {
-  today, openEntry = openEntrySheet, toast = showToast, onStale, onAddCategory, amountsHidden = NOT_HIDDEN,
+  today, openEntry = openEntrySheet, toast = showToast, onStale, onAddCategory, amountsHidden = NOT_HIDDEN, onUndone,
 } = {}) {
   const st = cardState(card, today);
   const period = st.payTarget;
   if (period === null) return;
   if (card.record_expense === true && (card.amount_minor === null || card.amount_minor === undefined)) {
-    await payInSheet(store, card, period, { today, openEntry, toast, onStale, onAddCategory, amountsHidden });
+    await payInSheet(store, card, period, { today, openEntry, toast, onStale, onAddCategory, amountsHidden, onUndone });
     return;
   }
   const withTx = card.record_expense === true;
@@ -115,11 +124,11 @@ export async function payFlow(store, card, {
   const text = res.tx
     ? recordedToast(categoryName(store, res.tx.category_id), res.tx.amount_minor, card, hiddenNow(amountsHidden))
     : paidToast(card, st.status === 'over' ? dueDateOf(card, period) : null);
-  undoToast(store, toast, text, res.token);
+  undoToast(store, toast, text, res.token, onUndone);
 }
 
 // 开关开、没金额：开记一笔面板（同步打开），存好才标已还＋记那一笔（同一次写入）；面板关掉（存好、取消、被系统关掉）才结束
-function payInSheet(store, card, period, { today, openEntry, toast, onStale, onAddCategory, amountsHidden }) {
+function payInSheet(store, card, period, { today, openEntry, toast, onStale, onAddCategory, amountsHidden, onUndone }) {
   // 预填的分类：卡的分类不存在、已删除、不是支出分类 → 其他
   const cat = store.categoryById(card.category_id);
   const categoryId = cat && !cat.deleted && cat.kind === 'expense' ? card.category_id : 'other';
@@ -146,7 +155,7 @@ function payInSheet(store, card, period, { today, openEntry, toast, onStale, onA
     try {
       if (!result || !result.tx) return;
       const text = recordedToast(categoryName(store, result.tx.category_id), result.tx.amount_minor, card, hiddenNow(amountsHidden));
-      undoToast(store, toast, text, result.token);
+      undoToast(store, toast, text, result.token, onUndone);
     } catch (err) {
       console.error(`[cards] 提示条没出来：${errName(err)}`);
     }

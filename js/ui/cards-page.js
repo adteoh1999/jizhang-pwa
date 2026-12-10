@@ -298,7 +298,8 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
  * 挂卡包页。screenEl＝app.js 建的 section[data-screen="cards"]（里面有 h1.large-title 与 div.screen-content）。
  * onBadge(n)：快到期张数（挂上就回报一次；之后 store 通知、回前景、enter()、rerender() 都重算回报）。
  * onOpenCard(card)：「＋」→ onOpenCard(null)＝新增一张（Task 15 接编辑面板）；点大卡、清单那一列 → onOpenCard(那张)。
- * onPay(card)：大卡、清单的「我还了」（Task 16 接 payFlow）；要回一个 Promise，写入完成或面板关闭才结束（连按闸从那时算 800ms）。
+ * onPay(card, { onUndone })：大卡、清单的「我还了」（Task 16 接 payFlow）；要回一个 Promise，写入完成或面板关闭才结束（连按闸从那时算 800ms）。
+ * onUndone()：交给 payFlow，提示条「撤销」成功时呼叫（过期才按的那张按钮马上回来；Task 17c-1 第 6 题）。
  */
 export function mountCards(screenEl, store, {
   storage = defaultStorage(), onBadge = () => {}, onOpenCard = () => {}, onPay = () => {},
@@ -335,7 +336,8 @@ export function mountCards(screenEl, store, {
 
   // ---------- 「我还了」：过期才按的先不显示、连按闸（大卡与清单共用） ----------
   // 过期才按「我还了」、而且真的标了的卡（用户 2026-12-06 选 a）：这次进卡包期间先不显示按钮，免得以为没按到又按一次、
-  // 把下一期也标掉。只改画面、资料层规则不变；enter()（切进卡包）清空——离开再进来才回来。
+  // 把下一期也标掉。只改画面、资料层规则不变；enter()（切进卡包）清空——离开再进来才回来；
+  // 按了提示条的「撤销」而且成功 → 那张马上拿掉、按钮马上回来（用户 2026-12-10，见 startPay 的 onUndone）。
   const overPaid = new Set();
   let visit = 0;               // 第几次进卡包（enter 加一）：动作跨过 enter 才结束的，不算进新的这次
   let payBusy = false;         // 连按闸：true＝所有「我还了」停用
@@ -381,8 +383,13 @@ export function mountCards(screenEl, store, {
       const st = cardState(card, todayMY(new Date()));
       // 已过期时 cardState 的 payTarget 就是 cur（最近没还的那一期，见 card-periods.js；tests/cards-list.test.js「护栏：已过期的卡…」锁着）
       const over = st.status === 'over' ? { id: card.id, period: st.cur, visit } : null;
+      // 按了提示条的「撤销」、而且撤销成功（card-pay.js 呼叫）：过期才按的那张马上拿掉、重画，按钮马上回来——
+      // 撤销完又回到过期那期，这时按就是补那期，不会多记（用户 2026-12-10）。只认这一次按的、而且还在同一次进卡包
+      const onUndone = () => {
+        if (over && over.visit === visit && overPaid.delete(over.id)) render();
+      };
       try {
-        await onPay(card);
+        await onPay(card, { onUndone });
       } catch (err) {
         console.error(`[cards] 「我还了」没做完：${errName(err)}`);
       }

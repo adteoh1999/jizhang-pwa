@@ -278,7 +278,7 @@ async function withPage(t, { cards = [], reduced = false, storage = memStorage()
     const paid = [];
     let payImpl = () => undefined;
     const page = mountCards(screen, st, {
-      storage, onBadge: (n) => badges.push(n), onOpenCard: (c) => opened.push(c), onPay: (c) => { paid.push(c); return payImpl(c); },
+      storage, onBadge: (n) => badges.push(n), onOpenCard: (c) => opened.push(c), onPay: (c, more) => { paid.push(c); return payImpl(c, more); },
     });
     const all = (sel) => screen.querySelectorAll(sel);
     const one = (sel) => {
@@ -1203,6 +1203,59 @@ test('动作跨过 enter()（离开再进来之后才结束）：不算进新的
   });
 });
 
+// Task 17c-1 第 6 题（用户 2026-12-10「撤销后按钮马上回来」）：卡包页呼叫 onPay(card, { onUndone })；
+// 提示条「撤销」成功时 card-pay.js 呼叫 onUndone → 过期才按的那张马上回来（真的 payFlow 整段在 tests/card-pay.test.js）。
+// 这里只测 onUndone 本身：资料不动（CIMB 按完是「还有 25 天」、留在清单好找）
+test('第 6 题：onPay 第二个参数是 { onUndone }；过期才按那次的 onUndone() → 同一次进卡包马上回来（不等 enter）', async (t) => {
+  await withPage(t, { cards: [CIMB, MAY] }, async ({ one, row, store, setPay }) => {
+    const more = [];
+    setPay((c, m) => { payMark(store)(c); more.push(m); });
+    click(one('.cards-pay'));
+    await flush();
+    assert.equal(more.length, 1);
+    assert.deepEqual(Object.keys(more[0]), ['onUndone']);
+    assert.equal(typeof more[0].onUndone, 'function');
+    assert.equal(payOf(row('CIMB')), null, '前提：过期才按，先不显示');
+    more[0].onUndone();
+    assert.ok(payOf(row('CIMB')), '马上回来');
+  });
+});
+
+test('第 6 题：跨过 enter() 的 onUndone 不算——上一次进卡包那次的撤销，不会让这次进卡包又过期才按的那张提早回来', async (t) => {
+  await withPage(t, { cards: [CIMB, MAY] }, async ({ one, row, store, setPay, page, advance }) => {
+    const undos = [];
+    setPay((c, m) => { payMark(store)(c); undos.push(m.onUndone); });
+    click(one('.cards-pay'));                               // 第 1 次进卡包：CIMB 过期才按
+    await flush();
+    page.enter();                                           // 离开再进来
+    advance(800);
+    store.update('c-cimb', { paid_through: '2026-11' });   // 别台改回（不经过这边的撤销）→ CIMB 又过期、回到大卡
+    assert.equal(one('.cards-hero-name').textContent, 'CIMB', '前提');
+    click(one('.cards-pay'));                               // 这次进卡包：又过期才按
+    await flush();
+    assert.equal(payOf(row('CIMB')), null, '前提：这次也先不显示');
+    undos[0]();
+    assert.equal(payOf(row('CIMB')), null, '上一次进卡包那次的撤销：不算');
+    undos[1]();
+    assert.ok(payOf(row('CIMB')), '这次的撤销：马上回来');
+  });
+});
+
+test('第 6 题：不是过期按的那次（today）呼叫 onUndone → 不动「过期才按」的记录（别张照样不显示）', async (t) => {
+  await withPage(t, { cards: [CIMB, PB, MAY] }, async ({ one, row, store, setPay, advance }) => {
+    const undos = [];
+    setPay((c, m) => { payMark(store)(c); undos.push(m.onUndone); });
+    click(one('.cards-pay'));                               // CIMB 过期才按 → 搬到清单
+    await flush();
+    advance(800);
+    assert.equal(one('.cards-hero-name').textContent, 'Public Bank', '前提：大卡换成今天到期的 PB');
+    click(one('.cards-pay'));                               // PB 今天到期：不是过期按的
+    await flush();
+    undos[1]();
+    assert.equal(payOf(row('CIMB')), null, 'CIMB 照样不显示');
+  });
+});
+
 test('内容签名里的 pay 变了（只有 canPay 的结果变、字都一样）：大卡与那一列都要换', async (t) => {
   // 清单：CIMB 按完变 far、搬到清单；资料写好就通知（这时还有按钮），Promise 结束才记「过期才按」→ 只有 pay 变
   await withPage(t, { cards: [CIMB, MAY] }, async ({ one, row, store, setPay }) => {
@@ -1308,9 +1361,10 @@ test('cards-page.js：连按闸 800ms（PAY_GATE）；onPay 一定 await 之后�
   const code = page();
   assert.match(code, /^const PAY_GATE = 800;/m);
   const pay = fnBody(code, 'async function startPay(card) {');
-  const a = pay.indexOf('await onPay(card)');
+  // Task 17c-1 第 6 题：多传第二个参数 { onUndone }
+  const a = pay.indexOf('await onPay(card, { onUndone })');
   const b = pay.indexOf('setTimeout(');
-  assert.ok(a >= 0, '要 await onPay(card)');
+  assert.ok(a >= 0, '要 await onPay(card, { onUndone })');
   assert.ok(b > a, 'setTimeout 要在 await 之后');
   assert.equal(count(pay, 'setTimeout('), 1);
 });
