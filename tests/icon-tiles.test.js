@@ -26,7 +26,7 @@ test('图示 token：--icon-ink、--icon-line、--seg-thumb、--accent-text 在�
   assert.ok(!css.includes('--btn2-'), '没有地方再用 --btn2-*');
   assert.equal(light['--accent-text'], '#282828');   // 改版 C 新五色（设计 §4.2）
   assert.equal(attrDark['--accent-text'], '#E7FE54');
-  assert.equal(light['--icon-ink'], '#2F3431');
+  assert.equal(light['--icon-ink'], '#282828');
 });
 
 test('基础分类图示（.home-row-icon）：12px 圆角、透明底、淡框、单色字形；账单列表 40px、记一笔 48px、欢迎页账单小卡改圆形（--icon-bg 底、--ink 字形、没有框）', () => {

@@ -38,8 +38,8 @@
   --ink-2: rgba(40, 40, 40, 0.72);
   --ink-3: rgba(40, 40, 40, 0.4);
   --glass: rgba(255, 255, 255, 0.52);
-  --glass-edge: rgba(20, 60, 45, 0.12);   /* 近白底上要用淡灰绿边，白边会消失 */
-  --glass-shade: rgba(20, 60, 45, 0.10);
+  --glass-edge: rgba(40, 40, 40, 0.10);   /* 近白底上要用淡灰边，白边会消失；暖色照 C 预览 cfull.css:6（用户 2026-12-10 放进 v4.1） */
+  --glass-shade: rgba(60, 66, 20, 0.16);
   --drawer: #FAFBF5;
   --hairline: rgba(40, 40, 40, 0.08);
   --btn-bg: #282828;               /* 主按钮：浅色深底米白字、深色柠檬底深字 */
@@ -84,7 +84,7 @@
      面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
   --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
   /* 中性元件：单色线条图示＋淡框（分类管理页、关键词页还没改圆形）、分类圆底、分段控件滑块、「储存」等强调字 */
-  --icon-ink: #2F3431;
+  --icon-ink: #282828;   /* 照 C 预览 cfull.css:17（用户 2026-12-10） */
   --icon-line: rgba(10, 12, 18, 0.1);
   --icon-bg: #EEF1E2;               /* 改版 C 分类圆底（设计 §4.2）：首页账单列、空月份提示、记一笔分类格 */
   /* 分段控件滑块：米白＋柔和投影（样品 v3）。深色 #4D4F46 比样品 #2B2C27 亮：样品值过不了滑块对比门槛 1.5（tests/icon-tiles，主控裁定 2026-12-03） */
@@ -156,7 +156,7 @@
     --aqua-row: rgba(255, 255, 255, 0.05);
     --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
     --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
-    --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
+    --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
     --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6); --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
@@ -195,7 +195,7 @@
   --aqua-row: rgba(255, 255, 255, 0.05);
   --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
   --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
-  --icon-ink: rgba(242, 245, 243, 0.86); --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
+  --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
   --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6); --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
