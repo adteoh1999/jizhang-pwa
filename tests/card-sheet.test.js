@@ -1355,6 +1355,66 @@ test('删卡失败 →「删除失败／请稍后再试一次。」，面板留�
   assert.doesNotMatch(line, /Maybank|disk/);
 });
 
+// Task 18b（整条分支审核 Minor 4）：「储存失败」「删除失败」对话框开不出来（messageDialog 回的 Promise 是 reject）→ 接住：
+// 不变成没人接的 rejection（node:test 会把它报成失败）、console 只多一行 [cards] 错误种类、原本的流程（面板留着、可以再按一次）不变。
+// 让对话框开不出来：store 丢错之前把 document.createElement 换成会丢错的（面板与删除确认先开好）；再按一次之前换回来
+test('18b：储存失败、「储存失败」对话框开不出来 → 接住（没有没人接的 rejection）；console 只多一行错误种类；面板留着、储存钮可以再按（这次存好、面板关）', async (t) => {
+  const err = t.mock.method(console, 'error', () => {});
+  await withSheet(t, {}, async ({ dom, one, save, type, store, saves, topDialog, isOpen, header }) => {
+    type(one('.card-name-input'), 'Maybank');
+    type(one('.card-first4'), '5412');
+    const realSave = store.saveCard;
+    store.saveCard = async () => { throw new TypeError('boom Maybank 5412'); };
+    const realCreate = dom.doc.createElement;
+    dom.doc.createElement = () => { throw new TypeError('Maybank 5412 对话框'); };
+    save();
+    await settle();
+    dom.doc.createElement = realCreate;
+    assert.equal(topDialog(), null, '对话框没开出来');
+    assert.ok(isOpen(), '面板留着');
+    assert.equal(header('right').disabled, false, '储存钮可以再按');
+    const logged = err.mock.calls.map((c) => c.arguments.map(String).join(' '));
+    assert.equal(logged.length, 2, `原本那行＋对话框那行（现在：${logged.join(' | ')}）`);
+    assert.equal(logged[0], '[cards] 储存卡片失败：TypeError', '原本那行不变');
+    assert.match(logged[1], /^\[cards\] [^：]*：TypeError$/, '只记错误种类');
+    assert.doesNotMatch(logged.join('\n'), /Maybank|5412|boom/, '不记名称、卡号、讯息');
+    store.saveCard = realSave;
+    save();
+    await settle();
+    assert.equal(store.cards().length, 1, '再按一次：存好了');
+    assert.equal(saves.length, 1, '前提：失败那次没走到真的 saveCard');
+    assert.equal(isOpen(), false, '存好、面板关');
+  });
+});
+
+test('18b：删卡失败、「删除失败」对话框开不出来 → 接住（没有没人接的 rejection）；console 只多一行错误种类；面板留着、可以再删一次（这次删掉、面板关）', async (t) => {
+  const err = t.mock.method(console, 'error', () => {});
+  await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ dom, one, click, press, topDialog, store, db, isOpen, tick }) => {
+    click(one('.card-delete'));
+    db.failNextWrite(new TypeError('disk Maybank'));
+    const realCreate = dom.doc.createElement;
+    dom.doc.createElement = () => { throw new TypeError('Maybank 5412 对话框'); };
+    press('删除');   // 删除确认已经开好；按了之后删卡失败 → 开「删除失败」对话框
+    await settle();
+    dom.doc.createElement = realCreate;
+    tick(1000);      // 删除确认关掉的退场（dialogs.js 400ms 后拿掉）
+    assert.equal(depth(), 1, '只剩面板那一层');
+    assert.equal(topDialog(), null, '对话框没开出来（删除确认已经关了）');
+    assert.ok(store.cardById(MAY.id), '卡还在');
+    assert.ok(isOpen(), '面板留着');
+    const logged = err.mock.calls.map((c) => c.arguments.map(String).join(' '));
+    assert.equal(logged.length, 2, `原本那行＋对话框那行（现在：${logged.join(' | ')}）`);
+    assert.equal(logged[0], '[cards] 删卡失败：TypeError', '原本那行不变');
+    assert.match(logged[1], /^\[cards\] [^：]*：TypeError$/, '只记错误种类');
+    assert.doesNotMatch(logged.join('\n'), /Maybank|5412|disk/, '不记名称、卡号、讯息');
+    click(one('.card-delete'));
+    press('删除');
+    await settle();
+    assert.equal(store.cardById(MAY.id), undefined, '再删一次：删掉了');
+    assert.equal(isOpen(), false, '面板关');
+  });
+});
+
 // =====================================================================
 // 改回还没还
 // =====================================================================

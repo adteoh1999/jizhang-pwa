@@ -168,6 +168,16 @@ export function buildCard(input, existing, { now, uuid, today }) {
   };
 }
 
+// 卡片的到期规则（四个栏位）：改了就从今天重新算期（上面 buildCard 的 ruleChanged），旧的「已还到」、按下当时算的期都对不上。
+// store.js（撤销「我还了」「改回还没还」前核对规则没变）与卡包页（「过期才按」的集合：规则变了就拿掉）共用这一份（Task 18b）
+export const RULE_FIELDS = Object.freeze(['due_kind', 'due_month', 'due_day', 'start_on']);
+export function ruleOf(card) {
+  return Object.freeze(Object.fromEntries(RULE_FIELDS.map((k) => [k, card[k] ?? null])));
+}
+export function sameRule(card, rule) {
+  return RULE_FIELDS.every((k) => (card[k] ?? null) === rule[k]);
+}
+
 // 「我还了」记的那笔账目 id：卡 id 的随机部分（跳过它自己的版本位、变体位，共 18 个十六进制）＋期代号。
 // 版本位写 8（App 自己产生的 id 都是 v4，永远撞不到）；同一张卡不同期一定不同；同一期不管按几次都是同一个 id。
 export function paymentTxId(cardId, period) {

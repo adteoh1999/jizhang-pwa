@@ -9,7 +9,7 @@ import { toCSV, parseCSV, planImport } from './csv.js';
 import { normalizeTs, isUuid } from './timefmt.js';
 import { shouldTakeRemote } from './merge.js';
 import { UPLOAD_COLUMNS } from './rest.js';
-import { buildCard, paymentTxId } from './cards.js';
+import { buildCard, paymentTxId, ruleOf, sameRule } from './cards.js';
 import { todayMY, cardState, prevPeriod, firstPeriod, PERIOD_MONTH, PERIOD_YEAR } from './card-periods.js';
 
 // 3e 加关键词（本地 id＝keyword）；第 4 件加卡片（不是资料库的表：存在 meta 的 card:<id>，commit 负责转换）
@@ -20,11 +20,9 @@ const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k); // 不�
 export const INSTALL_HINT_KEY = 'installHintDismissed';
 const DEVICE_META = [INSTALL_HINT_KEY];
 const withoutSyncError = (r) => { const { sync_error: _drop, ...rest } = r; return rest; };
-// 卡片的到期规则（四个栏位）。撤销「我还了」「改回还没还」时，规则要跟动作当时一样才改卡片：改规则会把 paid_through
-// 重设成 ''，跟「退到 ''」写的值一样，不比规则就会把旧规则的期代号写到新规则的卡上（主控裁定 Task 7 顾虑 1）
-const RULE_FIELDS = ['due_kind', 'due_month', 'due_day', 'start_on'];
-const ruleOf = (card) => Object.freeze(Object.fromEntries(RULE_FIELDS.map((k) => [k, card[k] ?? null])));
-const sameRule = (card, rule) => RULE_FIELDS.every((k) => (card[k] ?? null) === rule[k]);
+// 卡片的到期规则（四个栏位；ruleOf／sameRule 在 js/cards.js，卡包页也用同一份）。撤销「我还了」「改回还没还」时，规则要跟
+// 动作当时一样才改卡片：改规则会把 paid_through 重设成 ''，跟「退到 ''」写的值一样，不比规则就会把旧规则的期代号写到
+// 新规则的卡上（主控裁定 Task 7 顾虑 1）
 // via（auto）：只有账目有。服务器标的「怎么记的」（'tng'＝TNG 通知自动记），服务器说了算、不参加 LWW、App 不上传。
 // 格式同服务器的检查；不合格当 null。本机的 null 一律「不放键」（旧资料、旧测试的形状不变）。
 const VIA_RE = /^[a-z][a-z0-9_]{1,19}$/;

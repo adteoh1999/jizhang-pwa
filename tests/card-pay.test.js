@@ -15,7 +15,7 @@ import { depth, popLayer, onDepthChange } from '../js/ui/nav.js';
 import { initAnnouncer } from '../js/ui/announce.js';
 import { ValidationError } from '../js/model.js';
 import { paymentTxId } from '../js/cards.js';
-import { todayMY } from '../js/card-periods.js';
+import { todayMY, cardState } from '../js/card-periods.js';
 import { MASK, readHidden } from '../js/ui/home.js';
 import { openCardSheet } from '../js/ui/card-sheet.js';
 
@@ -1984,6 +1984,184 @@ test('M5：点大卡、点清单列 → onOpenCard(那张, { onUnpaid, onUndone 
     assert.equal(may.length, 1);
     assert.ok(may[0].querySelector('.card-row-pay'), '不在集合：清单按钮照旧');
   }, { mockDate: true });
+});
+
+// =====================================================================
+// Task 18b（整条分支审核 Minor 3；主控 23:0x 裁定）：过期才按「我还了」的那张，同一次进卡包里到期规则
+// （due_kind、due_month、due_day、start_on 四栏）跟按的时候不一样了 → 不再算在「过期才按」的集合里，大卡与清单的「我还了」
+// 照 cardState 马上出现（下一次重画）；这台改（store.saveCard，同编辑面板）、别台改了同步进来（store.applyRemote）都一样。
+// 规则没变（只改名称、金额）照旧不显示；规则改了又改回原样，按钮照样在（已经拿掉了）。真的卡包页＋真的 payFlow＋真的 store。
+// 已有测试锁着、这里不重复写：
+// - 护栏「别台改回还没还（规则不变、paid_through 退回）→ 照旧不显示」：tests/cards-list.test.js
+//   「第 6 题：onPay 第二个参数是 { onUndone }…」「第 6 题：跨过 enter() 的 onUndone 不算…」「M1：撤销成功但卡没退回…」；
+// - 「离开再进卡包照旧清空」：tests/cards-list.test.js「过期按完（paid_through 到那一期）：同一次进卡包…enter() 之后才回来」。
+// =====================================================================
+// 编辑面板会送进 saveCard 的栏位（照 card-sheet.js 的 save()）：从 store 里那张带入，o 覆盖要改的
+const editInput = (c, o = {}) => ({
+  id: c.id, name: c.name, type: c.type, first4: c.first4, last4: c.last4,
+  dueKind: c.due_kind, dueMonth: c.due_month, dueDay: c.due_day,
+  amountMinor: c.amount_minor, recordExpense: c.record_expense, categoryId: c.category_id, note: c.note, ...o,
+});
+// 别台写好、同步拉回来的那张：在 store 现在那张上改 o，updated_at＝at（要比本机新，applyRemote 才采用）；回采用笔数
+const fromRemote = (store, id, o, at) => store.applyRemote('cards', [{ ...store.cardById(id), ...o, updated_at: at }], { owner: 'u-A' });
+// 先在清单（大卡是更急的 PB）或大卡上按过期的那张「我还了」，等闸过；回来时那张已经标了、按钮先不显示
+async function overPay(t, store, payEl, id, period) {
+  fire(payEl, 'click');
+  await settle();
+  t.mock.timers.tick(1000);   // 连按闸 800ms
+  await settle();
+  assert.equal(store.cardById(id).paid_through, period, '前提：过期才按，标了');
+}
+
+test('18b（清单）：过期才按 → 那列没有「我还了」→ 同一次进卡包里改到期规则（每月 15 号 → 每月 20 号）→ 马上回来、不抢焦点；标的是新规则算出来的那期', async (t) => {
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, hero, screen, store, calls, active, dom }) => {
+    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Public Bank 车贷', '前提：Maybank 在清单');
+    await overPay(t, store, row('Maybank').querySelector('.card-row-pay'), MAY_OVER.id, '2026-12');
+    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提：这次先不显示');
+    const eye = screen.querySelector('.cards-eye');
+    eye.focus();
+    await store.saveCard(editInput(store.cardById(MAY_OVER.id), { dueDay: 20 }));
+    await settle();
+    const fresh = store.cardById(MAY_OVER.id);
+    assert.deepEqual([fresh.due_day, fresh.paid_through, fresh.start_on], [20, '', TODAY], '前提：规则改了，从今天重新算期');
+    const st = cardState(fresh, TODAY);
+    assert.deepEqual([st.status, st.payTarget], ['soon', '2026-12'], '前提：新规则这期还有 2 天');
+    const pay = row('Maybank').querySelector('.card-row-pay');
+    assert.ok(pay, '规则改了：同一次进卡包马上回来');
+    assert.equal(pay.getAttribute('aria-disabled'), null);
+    assert.equal(active(), eye, '回来的按钮不抢焦点');
+    calls.length = 0;
+    fire(pay, 'click');
+    await settle();
+    assert.deepEqual(callList(calls), [['payCard', MAY_OVER.id, { period: st.payTarget }]], '标的是新规则算出来的那期（cardState 的 payTarget）');
+  });
+});
+
+test('18b（大卡）：过期才按、按完还是最急 → 大卡没有「我还了」→ 改到期规则（每年 12 月 20 号 → 每年 12 月 19 号）→ 马上回来、不抢焦点；标的是新规则算出来的那期', async (t) => {
+  await withSheetPage(t, [ETIQA], async ({ hero, screen, store, calls, active, dom }) => {
+    await overPay(t, store, hero().querySelector('.cards-pay'), ETIQA.id, '2025');
+    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '还有 2 天', '前提：按完还是最急、留在大卡');
+    assert.equal(hero().querySelector('.cards-pay'), null, '前提：这次先不显示');
+    const eye = screen.querySelector('.cards-eye');
+    eye.focus();
+    await store.saveCard(editInput(store.cardById(ETIQA.id), { dueDay: 19 }));
+    await settle();
+    const st = cardState(store.cardById(ETIQA.id), TODAY);
+    assert.deepEqual([st.status, st.payTarget], ['soon', '2026'], '前提：新规则这期还有 1 天');
+    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '明天到期', '前提：大卡已经照新规则画（还有 1 天）');
+    const pay = hero().querySelector('.cards-pay');
+    assert.ok(pay, '规则改了：马上回来');
+    assert.equal(active(), eye, '回来的按钮不抢焦点');
+    calls.length = 0;
+    fire(pay, 'click');
+    await settle();
+    assert.deepEqual(callList(calls), [['payCard', ETIQA.id, { period: st.payTarget }]], '标的是新规则算出来的那期（cardState 的 payTarget）');
+  });
+});
+
+// 护栏（本来就绿：改之前规则没变也是照旧不显示；防以后改成「卡有任何变动就拿掉」，用变异确认）
+test('18b 护栏：只改名称、金额（到期规则四栏都没变）→ 照旧不显示（清单、大卡）', async (t) => {
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store }) => {
+    await overPay(t, store, row('Maybank').querySelector('.card-row-pay'), MAY_OVER.id, '2026-12');
+    await store.saveCard(editInput(store.cardById(MAY_OVER.id), { amountMinor: 99900 }));
+    await settle();
+    assert.equal(store.cardById(MAY_OVER.id).amount_minor, 99900, '前提：金额改了');
+    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '只改金额：照旧不显示');
+    await store.saveCard(editInput(store.cardById(MAY_OVER.id), { name: 'Maybank Visa' }));
+    await settle();
+    const fresh = store.cardById(MAY_OVER.id);
+    assert.deepEqual([fresh.name, fresh.paid_through, fresh.start_on], ['Maybank Visa', '2026-12', MAY_OVER.start_on], '前提：名称改了、规则没变（照旧已还到那期）');
+    assert.equal(row('Maybank Visa').querySelector('.card-row-pay'), null, '只改名称：照旧不显示');
+  });
+  await withSheetPage(t, [ETIQA], async ({ hero, store, dom }) => {
+    await overPay(t, store, hero().querySelector('.cards-pay'), ETIQA.id, '2025');
+    await store.saveCard(editInput(store.cardById(ETIQA.id), { name: 'Etiqa 保单', amountMinor: 250000 }));
+    await settle();
+    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Etiqa 保单', '前提：大卡照新名称画');
+    assert.equal(store.cardById(ETIQA.id).paid_through, '2025', '前提：规则没变（照旧已还到那期）');
+    assert.equal(hero().querySelector('.cards-pay'), null, '大卡：照旧不显示');
+  });
+});
+
+test('18b：别台改了到期规则（同步拉回来，store.applyRemote）→ 同一次进卡包也马上回来；标的是新规则算出来的那期', async (t) => {
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store, calls }) => {
+    await overPay(t, store, row('Maybank').querySelector('.card-row-pay'), MAY_OVER.id, '2026-12');
+    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提：这次先不显示');
+    // 别台在编辑面板把每月 15 号改成每月 20 号（buildCard：paid_through 变 ''、start_on 变那天）
+    assert.equal(await fromRemote(store, MAY_OVER.id, { due_day: 20, paid_through: '', start_on: TODAY }, '2026-12-18T05:00:00.000Z'), 1, '前提：采用了别台那张');
+    await settle();
+    const st = cardState(store.cardById(MAY_OVER.id), TODAY);
+    assert.deepEqual([st.status, st.payTarget], ['soon', '2026-12'], '前提：新规则这期还有 2 天');
+    const pay = row('Maybank').querySelector('.card-row-pay');
+    assert.ok(pay, '别台改了规则：马上回来');
+    calls.length = 0;
+    fire(pay, 'click');
+    await settle();
+    assert.deepEqual(callList(calls), [['payCard', MAY_OVER.id, { period: st.payTarget }]], '标的是新规则算出来的那期');
+  });
+});
+
+test('18b：规则改了又改回原样（四栏都跟按的时候一样、也还在那期）→ 按钮照样在（已经拿掉，不会再藏起来）', async (t) => {
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store }) => {
+    await overPay(t, store, row('Maybank').querySelector('.card-row-pay'), MAY_OVER.id, '2026-12');
+    await store.saveCard(editInput(store.cardById(MAY_OVER.id), { dueDay: 20 }));
+    await settle();
+    assert.ok(row('Maybank').querySelector('.card-row-pay'), '前提：规则改了，回来了');
+    // 别台把整张改回按的时候那样（每月 15 号、从 2026-01-01 开始、已还到 2026-12；例如别台还原旧资料）
+    assert.equal(await fromRemote(store, MAY_OVER.id, { due_day: 15, start_on: MAY_OVER.start_on, paid_through: '2026-12' }, '2026-12-18T05:00:00.000Z'), 1, '前提：采用了别台那张');
+    await settle();
+    const back = store.cardById(MAY_OVER.id);
+    assert.deepEqual([back.due_kind, back.due_month, back.due_day, back.start_on, back.paid_through],
+      [MAY_OVER.due_kind, MAY_OVER.due_month, MAY_OVER.due_day, MAY_OVER.start_on, '2026-12'], '前提：四栏跟按的时候一样、还在那期');
+    const st = cardState(back, TODAY);
+    assert.deepEqual([st.status, st.payTarget], ['far', '2027-01'], '前提：照资料是下一期（还有 28 天）可以按');
+    assert.ok(row('Maybank').querySelector('.card-row-pay'), '改回原样：按钮照样在');
+  });
+});
+
+// =====================================================================
+// Task 18b（整条分支审核 Minor 4）：「储存失败」对话框开不出来（messageDialog 回的 Promise 是 reject）→ 接住：
+// 不变成没人接的 rejection（node:test 会把它报成失败）、console 只多一行 [cards] 错误种类、原本的流程不变。
+// 让对话框开不出来：一按下就把 document.createElement 换成会丢错的（同上面「撤销：…失败时开对话框丢错」那条）。
+// card-sheet.js 的两处在 tests/card-sheet.test.js「18b：…」。
+// =====================================================================
+test('18b：一键「我还了」没存成、「储存失败」对话框开不出来 → 接住（没有没人接的 rejection）；console 只多一行错误种类；Promise 照样结束、不叫 onStale、不出提示条', async (t) => {
+  const { store } = await makeStore([MAY]);
+  await withDom(t, async ({ dom, alerts, errors }) => {
+    store.payCard = () => Promise.reject(new TypeError('db 坏了 Maybank 5412 RM 1,250.00'));
+    dom.doc.createElement = () => { throw new TypeError('Maybank 5412 对话框'); };
+    const { toast, shown } = toastSpy();
+    let stale = 0;
+    const s = track(payFlow(store, store.cardById(MAY.id), { today: TODAY, toast, onStale: () => { stale += 1; } }));
+    await settle();
+    assert.deepEqual([s.done, s.error], [true, null], 'Promise 照样结束（连按闸会放开）');
+    assert.deepEqual([stale, shown.length, alerts().length], [0, 0, 0]);
+    assert.equal(store.cardById(MAY.id).paid_through, '2026-11', '没写');
+    assert.equal(errors().length, 2, `原本那行＋对话框那行（现在：${errors().join(' | ')}）`);
+    assert.equal(errors()[0], '[cards] 「我还了」没存成：TypeError', '原本那行不变');
+    assert.match(errors()[1], /^\[cards\] [^：]*：TypeError$/, '只记错误种类');
+    assert.doesNotMatch(errors().join('\n'), /Maybank|5412|1,250|坏了/, '不记名称、卡号、金额、讯息');
+  });
+});
+
+test('18b：改回还没还没存成、「储存失败」对话框开不出来 → 接住（没有没人接的 rejection）；console 只多一行错误种类；Promise 照样结束、不叫 onUnpaid、不出提示条', async (t) => {
+  const { store } = await makeStore([MAY]);
+  await withDom(t, async ({ dom, alerts, errors }) => {
+    store.unpayCard = () => Promise.reject(new TypeError('db 坏了 Maybank 5412'));
+    dom.doc.createElement = () => { throw new TypeError('Maybank 5412 对话框'); };
+    const { toast, shown } = toastSpy();
+    let unpaid = 0;
+    let stale = 0;
+    const s = track(unpayFlow(store, store.cardById(MAY.id), { toast, onUnpaid: () => { unpaid += 1; }, onStale: () => { stale += 1; } }));
+    await settle();
+    assert.deepEqual([s.done, s.error], [true, null]);
+    assert.deepEqual([unpaid, stale, shown.length, alerts().length], [0, 0, 0, 0]);
+    assert.equal(store.cardById(MAY.id).paid_through, '2026-11', '没写');
+    assert.equal(errors().length, 2, `原本那行＋对话框那行（现在：${errors().join(' | ')}）`);
+    assert.equal(errors()[0], '[cards] 改回还没还没存成：TypeError', '原本那行不变');
+    assert.match(errors()[1], /^\[cards\] [^：]*：TypeError$/, '只记错误种类');
+    assert.doesNotMatch(errors().join('\n'), /Maybank|5412|坏了/, '不记名称、卡号、金额、讯息');
+  });
 });
 
 // =====================================================================

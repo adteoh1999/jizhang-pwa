@@ -392,7 +392,10 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
       else {
         // 只记错误种类（ValidationError 加栏位代号），不记讯息、名称、卡号、金额
         console.error(`[cards] 储存卡片失败：${errName(e)}${e instanceof ValidationError ? ` ${String(e.field)}` : ''}`);
-        messageDialog({ title: '储存失败', message: '请稍后再试一次。' });
+        // messageDialog 开不出来是 reject：接住、不 await（同 card-pay.js 的「撤销失败」；Task 18b）
+        messageDialog({ title: '储存失败', message: '请稍后再试一次。' }).catch((err) => {
+          console.error(`[cards] 储存失败的对话框没开出来：${errName(err)}`);
+        });
       }
       return;
     }
@@ -422,7 +425,10 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
       saving = false;
       console.error(`[cards] 删卡失败：${errName(e)}`);
       haptic('error');
-      messageDialog({ title: '删除失败', message: '请稍后再试一次。' });
+      // messageDialog 开不出来是 reject：接住、不 await（同 card-pay.js 的「撤销失败」；Task 18b）
+      messageDialog({ title: '删除失败', message: '请稍后再试一次。' }).catch((err) => {
+        console.error(`[cards] 删除失败的对话框没开出来：${errName(err)}`);
+      });
       return;
     }
     sheet.close();

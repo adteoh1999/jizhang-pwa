@@ -16,6 +16,7 @@ import { depth } from './nav.js';
 import { heroText, statusText, dueRuleText, numberText, numberParts, amountText, payLabel, srHiddenText, rowSubText, rowIcon } from './cards-view.js';
 import { mountCardsList } from './cards-list.js';
 import { cardState, heroPick, todayMY } from '../card-periods.js';
+import { ruleOf, sameRule } from '../cards.js';
 
 // 按住看亮光之后放开不算点（设计 §6.4）：跟 spotlight.js 同一组数值（按住多久才跟随、跟随之前移动多少当成捲动；
 // tests/cards-hero.test.js 读原始码核对两边一样）；吞 click 的时间窗同 home.js
@@ -348,8 +349,9 @@ export function mountCards(screenEl, store, {
   // 过期才按「我还了」、而且真的标了的卡（用户 2026-12-06 选 a）：这次进卡包期间先不显示按钮，免得以为没按到又按一次、
   // 把下一期也标掉。只改画面、资料层规则不变；enter()（切进卡包）清空——离开再进来才回来；
   // 按了提示条的「撤销」而且成功 → 那张马上拿掉、按钮马上回来（用户 2026-12-10，见 startPay 的 onUndone）；
-  // 编辑面板「改回还没还」存好 → 也马上拿掉，撤销那次改回 → 放回（Task 17c-2 M5，见 unpayHooks）。
-  // 卡 id → 按的那一期（拿掉、放回都看资料还到不到这一期）
+  // 编辑面板「改回还没还」存好 → 也马上拿掉，撤销那次改回 → 放回（Task 17c-2 M5，见 unpayHooks）；
+  // 这张卡的到期规则改了（这台的编辑面板、或别台同步进来）→ 下一次重画前拿掉（Task 18b，见 dropRuleChanged）。
+  // 卡 id → { period：按的那一期（拿掉、放回都看资料还到不到这一期）, rule：那时的到期规则（ruleOf） }
   const overPaid = new Map();
   let visit = 0;               // 第几次进卡包（enter 加一）：动作跨过 enter 才结束的，不算进新的这次
   let payBusy = false;         // 连按闸：true＝所有「我还了」停用
@@ -393,8 +395,9 @@ export function mountCards(screenEl, store, {
     const spot = focusSpot();
     try {
       const st = cardState(card, todayMY(new Date()));
-      // 已过期时 cardState 的 payTarget 就是 cur（最近没还的那一期，见 card-periods.js；tests/cards-list.test.js「护栏：已过期的卡…」锁着）
-      const over = st.status === 'over' ? { id: card.id, period: st.cur, visit } : null;
+      // 已过期时 cardState 的 payTarget 就是 cur（最近没还的那一期，见 card-periods.js；tests/cards-list.test.js「护栏：已过期的卡…」锁着）。
+      // 规则跟那一期一起记（同一张画面上的卡算的）：之后规则变了，这一期就对不上新规则（Task 18b）
+      const over = st.status === 'over' ? { id: card.id, period: st.cur, rule: ruleOf(card), visit } : null;
       // 按了提示条的「撤销」、而且撤销成功（card-pay.js 呼叫）：过期才按的那张马上拿掉、重画，按钮马上回来——
       // 撤销完又回到过期那期，这时按就是补那期，不会多记（用户 2026-12-10）。只认这一次按的、而且还在同一次进卡包。
       // 撤销「成功」不代表卡退回了（规则被改过、别台改过 paid_through，store 不动卡片也算成功）：资料已经不到那期才拿掉
@@ -409,7 +412,7 @@ export function mountCards(screenEl, store, {
         console.error(`[cards] 「我还了」没做完：${errName(err)}`);
       }
       if (over && over.visit === visit && reachedPeriod(store.cardById(over.id), over.period)) {
-        overPaid.set(over.id, over.period);
+        overPaid.set(over.id, { period: over.period, rule: over.rule });
         render();
       }
       refocus(spot);
@@ -428,18 +431,19 @@ export function mountCards(screenEl, store, {
   //   → 拿掉、重画，按钮马上回来（判断同 startPay 的 onUndone，M1）；不在集合的什么都不变。
   // onUndone()：那次改回的「撤销」成功（撤销失败不叫）——改回时有拿掉、还在同一次进卡包、资料又到那期 → 放回、重画（回到改回之前）。
   // 按钮出现、消失只靠 canPay（这里只改集合再重画），不移焦点。跟 startPay 给付钱流程的 onUndone 是两个不同的函数（主控 20:20 条件 3）
+  // 放回的是改回时拿掉的那份记录（那一期与当时的规则）；规则已经变了的，放回后的重画马上又拿掉（dropRuleChanged）
   function unpayHooks(card) {
-    let taken = null;          // 改回时拿掉的那期与第几次进卡包
+    let taken = null;          // 改回时拿掉的那份记录（entry：那期与规则）与第几次进卡包
     const onUnpaid = () => {
-      const period = overPaid.get(card.id);
-      if (period === undefined || reachedPeriod(store.cardById(card.id), period)) return;
+      const entry = overPaid.get(card.id);
+      if (entry === undefined || reachedPeriod(store.cardById(card.id), entry.period)) return;
       overPaid.delete(card.id);
-      taken = { period, visit };
+      taken = { entry, visit };
       render();
     };
     const onUndone = () => {
-      if (!taken || taken.visit !== visit || overPaid.has(card.id) || !reachedPeriod(store.cardById(card.id), taken.period)) return;
-      overPaid.set(card.id, taken.period);
+      if (!taken || taken.visit !== visit || overPaid.has(card.id) || !reachedPeriod(store.cardById(card.id), taken.entry.period)) return;
+      overPaid.set(card.id, taken.entry);
       taken = null;
       render();
     };
@@ -463,12 +467,24 @@ export function mountCards(screenEl, store, {
     eyeBtn.replaceChildren(icon(eye.icon, 20));
   }
 
+  // 「过期才按」的集合里，到期规则（四栏）已经跟记下时不一样的拿掉（Task 18b，主控 23:0x 裁定）：改规则从今天重新算期，
+  // 记下的那期对不上新规则了，按钮照 cardState 马上回来——不管在这台的编辑面板改、还是别台改了同步进来。拿掉了就不会因为
+  // 规则又改回原样而再藏起来。规则没变的照旧（别台改回还没还、paid_through 退回，照样不显示：主控 20:20）；卡不在了不动。
+  // render 每次重画前呼叫；canPay 照旧只看集合
+  function dropRuleChanged() {
+    for (const [id, entry] of overPaid) {
+      const card = store.cardById(id);
+      if (card && !sameRule(card, entry.rule)) overPaid.delete(id);
+    }
+  }
+
   // 重算小红点、重画（页面藏着时也照画）
   function render() {
     // 读不到资料（审核）：这次不画、不报小红点，等下一次通知；不往外丢（App 照样打得开）
     let cards;
     try {
       cards = store.cards();
+      dropRuleChanged();
     } catch (err) {
       console.error(`[cards] 读不到卡片资料，这次不画：${errName(err)}`);
       return;

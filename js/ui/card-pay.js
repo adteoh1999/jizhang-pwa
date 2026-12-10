@@ -118,7 +118,10 @@ export async function payFlow(store, card, {
       return;
     }
     console.error(`[cards] 「我还了」没存成：${errName(err)}`);
-    messageDialog({ title: '储存失败', message: '请稍后再试一次。' });
+    // 开不出来是 reject：接住、不 await（同 undoToast 的「撤销失败」；Task 18b）
+    messageDialog({ title: '储存失败', message: '请稍后再试一次。' }).catch((e) => {
+      console.error(`[cards] 储存失败的对话框没开出来：${errName(e)}`);
+    });
     return;
   }
   // 只标已还：过期才按的那次写刚还那期的到期日（「Maybank 12 月 1 号那期还了 ✓」），不然「这期还了 ✓」
@@ -203,7 +206,10 @@ async function unpay(store, card, { toast = showToast, onStale, amountsHidden = 
       return;
     }
     console.error(`[cards] 改回还没还没存成：${errName(err)}`);
-    messageDialog({ title: '储存失败', message: '请稍后再试一次。' });
+    // 开不出来是 reject：接住、不 await（同 undoToast 的「撤销失败」；Task 18b）
+    messageDialog({ title: '储存失败', message: '请稍后再试一次。' }).catch((e) => {
+      console.error(`[cards] 储存失败的对话框没开出来：${errName(e)}`);
+    });
     return;
   }
   // 改回存好了：通知卡包页（过期才按的那张按钮马上回来）；丢错只记种类，提示条照出
