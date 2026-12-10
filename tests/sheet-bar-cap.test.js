@@ -1,10 +1,14 @@
 // Task 17c-2 第 2 题（用户 2026-12-10 选 A；主控 19:42 裁定）＋修正第 1 轮（主控 21:28：所有共用标题列的面板都要过）：
 // 共用面板标题列（.modal-sheet-title、两边按钮 .modal-sheet-action）的字放大到上限就不再放大。
 // 上限 25px＝无头 Chrome 量 320 宽、所有用 openSheet 的面板（6 处呼叫、10 种标题：记一笔／编辑、新增一张／编辑、新增分类／编辑分类、
-// 新增关键词／编辑关键词、新增邀请码、邀请码已生成）标题与按钮都一行、按钮框不叠到标题的字、字不超出按钮框、在画面内、点按 ≥ 44 的最大整数
+// 新增关键词／编辑关键词、新增邀请码、邀请码已生成）打开时的标题与按钮都一行、按钮框不叠到标题的字、字不超出按钮框、在画面内、点按 ≥ 44 的最大整数
 // （卡在「邀请码已生成」：26 时「完成」变两行；量测 t17c-smoke/out/t17cv2-sheetall-search.json）。所有宽度同一个值。
-// ★ 改任何面板标题、按钮文字都要重量（新增用 openSheet 的面板也是）：最后一条测试锁「呼叫处清单、标题最长 6 字、按钮最长 2 字」，
-//   超过量测时的字数会红；字数没变但换了字（例如换成更宽的字）测试不会红，一样要重量。
+// 例外（修正第 2 轮实量，t17c-smoke/out/t17cv3-sheetall-gen25.json）：新增邀请码按「生成」后、等服务器回应那一小段，右钮暂时换成
+//   「正在生成…」（invites-page.js:640 设、:645 换回）：320 宽字级 17 起两行（列高照旧 50）、28 起三行（列高 97），375 宽 28 起两行
+//   （列高 64.7），430 宽都一行。任何 ≥ 24 的封顶都救不了它，不为它调小；邀请码的行为与字照旧（origin/main 就有）。
+// ★ 改任何面板标题、按钮文字都要重量（新增用 openSheet 的面板也是，打开后才换的字也是）：倒数第 2 条测试锁「呼叫处清单、标题最长 6 字、
+//   打开时按钮最长 2 字」，超过量测时的字数会红；字数没变但换了字（例如换成更宽的字）测试不会红，一样要重量。
+//   最后一条测试锁「打开后改标题列字的地方」只有上面那两处例外，多出别的地方就红。
 // 依据写在 CSS 注释：本机 HIG 语料 typography.md「Prioritize important content when responding to text-size changes」。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,7 +65,7 @@ function texts(src, expr, where) {
   return [v[1]];
 }
 
-test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openSheet 的面板只有量过的 6 处；标题最长 6 字、按钮最长 2 字（量 ${CAP}px 时的最长：「邀请码已生成」，「取消」「储存」「生成」「完成」）`, () => {
+test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openSheet 的面板只有量过的 6 处；标题最长 6 字、打开时按钮最长 2 字（量 ${CAP}px 时的最长：「邀请码已生成」，「取消」「储存」「生成」「完成」）`, () => {
   const root = new URL('../js/', import.meta.url);
   const calls = [];
   for (const rel of readdirSync(root, { recursive: true }).filter((p) => p.endsWith('.js')).sort()) {
@@ -94,4 +98,44 @@ test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openS
   }
   assert.equal(Math.max(...calls.flatMap((c) => c.titles.map(len))), 6, '最长标题是量测时的 6 字（读到的字跟量测对得上）');
   assert.equal(calls.flatMap((c) => c.titles).length, 10, '10 种标题（新增、编辑各算一种）');
+});
+
+// 修正第 2 轮（复审 Important、Minor）：面板打开之后才改标题列的字（例如邀请码按「生成」后右钮变「正在生成…」），上面那条读不到。
+// 扫 js/ 下全部 .js（sheet.js 除外，先去掉注释）：
+//  ① 提到 'modal-sheet-' 的（自己去找标题列的元件来改）一律不准；
+//  ② 每个 leftButton／rightButton 都要写成 sheet.<左右>Button.<属性>：.disabled =、.setAttribute(、.removeAttribute( 不改字，准；
+//     .textContent／.innerText／.innerHTML = <T.键> 是改字，要在下面的例外清单里（字照 T 表取，换字也会红）；
+//     其他改字的写法（replaceChildren、append 等）与看不懂的用法（存进别的变数、别的属性）直接红。
+// 例外清单＝量过、报告写了的：邀请码「正在生成…」等待中的暂时状态（invites-page.js:640 设、:645 换回；量测 t17c-smoke/out/t17cv3-sheetall-gen25.json）
+const TEXT_WRITES_OK = [
+  { file: 'js/ui/invites-page.js', side: 'rightButton', expr: 'T.generating', text: '正在生成…' },   // :640 按「生成」后
+  { file: 'js/ui/invites-page.js', side: 'rightButton', expr: 'T.generate', text: '生成' },          // :645 结束后换回
+];
+
+test('面板打开之后改标题列的字（修正第 2 轮）：只准例外清单里的地方（邀请码「正在生成…」那两处），多出别的地方就红', () => {
+  const root = new URL('../js/', import.meta.url);
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"])\/\/.*$/gm, '$1');
+  const writes = [];
+  const bad = [];
+  for (const rel of readdirSync(root, { recursive: true }).filter((p) => p.endsWith('.js')).sort()) {
+    if (rel === 'ui/sheet.js') continue;     // 建标题列的本身
+    const raw = readFileSync(new URL(rel, root), 'utf8');
+    const src = strip(raw);
+    const file = `js/${rel}`;
+    const lineOf = (i) => src.slice(0, i).split('\n').length;
+    const at = src.indexOf('modal-sheet-');
+    if (at >= 0) bad.push(`${file}:${lineOf(at)} 直接找标题列的元件（modal-sheet-…）`);
+    for (const m of src.matchAll(/\b(leftButton|rightButton)\b/g)) {
+      const where = `${file}:${lineOf(m.index)}`;
+      const after = src.slice(m.index + m[1].length);
+      if (!src.slice(0, m.index).endsWith('sheet.')) { bad.push(`${where} ${m[1]} 不是 sheet.${m[1]}.… 的写法`); continue; }
+      if (/^\.disabled\s*=[^=]/.test(after) || /^\.(setAttribute|removeAttribute)\(/.test(after)) continue;
+      const w = /^\.(textContent|innerText|innerHTML)\s*=\s*(T\.\w+);/.exec(after);
+      if (w) { writes.push({ file, side: m[1], expr: w[2], text: texts(raw, w[2], where)[0], where }); continue; }
+      bad.push(`${where} sheet.${m[1]} 的用法要重量或看不懂：${after.slice(0, 40).split('\n')[0]}`);
+    }
+  }
+  assert.deepEqual(bad, [], '改了标题列的字要重量，量完把这里加进例外清单（看不懂的写法先改成上面准的写法）');
+  assert.deepEqual(writes.map(({ where, ...x }) => x), TEXT_WRITES_OK,
+    `改了标题列的字要重量，量完把这里加进例外清单：${writes.map((x) => `${x.where} ${x.side} = ${x.expr}「${x.text}」`).join('；')}`);
 });
