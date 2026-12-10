@@ -817,7 +817,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   min-height: 50px;   /* 只有面板标题列；子页面导航条仍用 --navbar-h（44） */
   padding: 0 6px;
 }
-.modal-sheet-title { font: var(--font-headline); text-align: center; padding: 0 4px; }
+/* 标题与「取消」「储存」的字放大到 31px 就不再放大（Task 17c-2 第 2 题，用户 2026-12-10 选 A）：31px 是 320 宽三个面板
+   （记一笔、新增一张、编辑）标题与两颗按钮都还一行、互不叠到的最大整数 px，所有宽度同一个值；预设字级 1rem＝17px 不受影响。
+   依据 HIG Typography「Prioritize important content when responding to text-size changes」：放大字是为了看清楚在意的内容，
+   不一定每个字都跟着放大（例如分页标题不跟着放大）；面板里的内容照旧跟着字级放大 */
+.modal-sheet-title { font: var(--font-headline); font-size: min(1rem, 31px); text-align: center; padding: 0 4px; }
 .modal-sheet-left { justify-self: start; }
 .modal-sheet-right { justify-self: end; }
 .modal-sheet-action {
@@ -826,6 +830,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   padding: 0 12px;
   border-radius: 12px;
   font: var(--font-body);
+  font-size: min(1rem, 31px);
   color: var(--ink);
   touch-action: manipulation;
 }
