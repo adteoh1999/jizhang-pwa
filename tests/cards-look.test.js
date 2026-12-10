@@ -1,6 +1,6 @@
 // 卡包大卡的外观（第 4 件 A1 Task 13；数值照预览 docs/cards-loans/preview-tools/tp_cp.css .cp-hero*，审核 M11）：
 // 柠檬底、按压、后叠两张、亮光全部吃首页柠檬卡的规则（js 给 .home-card、.home-card-wrap 两个类名），这里只锁卡包段自己加的：
-// 盖掉高度与内距、卡上字只用 --card-*（已过期只有小圆点用 --over-text＋外圈 --over-ring）、「我还了」用新 token --card-btn-fg、
+// 盖掉高度与内距、卡上字只用 --card-*（已过期只有小圆点用 --over-text；外圈用户 2026-12-10 拿掉）、「我还了」用新 token --card-btn-fg、
 // 点按范围、焦点框、卡包段不加模糊与 will-change。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,7 +49,7 @@ test('.cards-hero 盖掉首页卡的 min-height 与内距（min-height: auto、p
   assert.equal(rule('.cards-hero-wrap').d['margin-top'], '6px', '同预览 .cp-hero-wrap');
 });
 
-test('大卡上的字色只用 --card-*（浅深都是柠檬卡；已过期也一样）；底色、外框、焦点框也只用 --card-*，不写死颜色；--over-text／--over-ring 只准用在已过期的小圆点', () => {
+test('大卡上的字色只用 --card-*（浅深都是柠檬卡；已过期也一样）；底色、外框、焦点框也只用 --card-*，不写死颜色；--over-text 只准用在已过期的小圆点（外圈用户 2026-12-10 拿掉）', () => {
   const rules = heroRules();
   assert.ok(rules.length >= 8, `要抓得到大卡的规则（${rules.length}）`);
   const TOKEN = /var\(--([\w-]+)\)/g;
@@ -60,7 +60,7 @@ test('大卡上的字色只用 --card-*（浅深都是柠檬卡；已过期也�
       assert.ok(!/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i.test(value), `${r.sel} ${prop}: ${value} 不能写死颜色`);
       for (const [, n] of value.matchAll(TOKEN)) {
         if (prop === 'box-shadow' && n === 'add-shadow') continue;   // 「我还了」的浮起投影（同「记一笔」）
-        if (r.sel === DOT && ((prop === 'background' && n === 'over-text') || (prop === 'box-shadow' && n === 'over-ring'))) continue;
+        if (r.sel === DOT && prop === 'background' && n === 'over-text') continue;
         assert.ok(n.startsWith('card-'), `${r.sel} ${prop} 用了 --${n}`);
       }
       if (prop === 'color') assert.match(value, /^(var\(--card-[\w-]+\)|inherit|currentColor)$/, `${r.sel} color: ${value}`);
@@ -68,16 +68,14 @@ test('大卡上的字色只用 --card-*（浅深都是柠檬卡；已过期也�
   }
 });
 
-test('新 token --over-ring（已过期小圆点外圈）：浅 :root、@media 深色、[data-theme="dark"] 三块都是 rgba(161, 31, 51, 0.28)（＝--over-text 的 28%，照样品 color-mix 28%）', () => {
+test('已过期小圆点的外圈拿掉（用户 2026-12-10：淡红光叠在柠檬上变土黄）：浅 :root、@media 深色、[data-theme="dark"] 三块都没有 --over-ring；全档（不算注释）没有 --over-ring', () => {
   for (const [name, t] of [['light', light], ['mediaDark', mediaDark], ['attrDark', attrDark]]) {
-    assert.equal(t['--over-ring'], 'rgba(161, 31, 51, 0.28)', name);
-    const ring = parse(t['--over-ring']);
-    assert.deepEqual(ring.rgb, parse(t['--over-text']).rgb, `${name}：跟 --over-text 同一个红`);
-    assert.equal(ring.a, 0.28, name);
+    assert.ok(!('--over-ring' in t), `${name} 不能再有 --over-ring`);
   }
+  assert.doesNotMatch(css, /--over-ring/, '全档不准再定义或用 --over-ring（含 var(--over-ring)）');
 });
 
-test('大字状态一律 --card-ink（已过期也一样，照样品 .cp-st）；只有已过期的小圆点是 --over-text 加 3px 外圈 --over-ring；其他状态的小圆点跟字同色', () => {
+test('大字状态一律 --card-ink（已过期也一样，照样品 .cp-st）；只有已过期的小圆点是 --over-text（没有外圈，用户 2026-12-10）；其他状态的小圆点跟字同色', () => {
   assert.equal(rule('.cards-hero-status').d.color, 'var(--card-ink)');
   // 已过期的字不是 --over-text：选到状态字本身（不是 ::before）的规则都不准把 color 改成别的
   const textRules = allRules.filter((r) => r.parts.some((p) => p.startsWith('.cards-hero-status') && !p.includes('::')));
@@ -93,7 +91,10 @@ test('大字状态一律 --card-ink（已过期也一样，照样品 .cp-st）�
   assert.equal(dot.background, 'currentColor');
   const over = rule('.cards-hero-status.is-over::before').d;
   assert.equal(over.background, 'var(--over-text)');
-  assert.equal(over['box-shadow'], '0 0 0 3px var(--over-ring)');
+  assert.equal(over['box-shadow'], undefined, '已过期小圆点没有外圈（用户 2026-12-10）');
+  for (const r of allRules.filter((x) => x.parts.some((p) => p.startsWith('.cards-hero-status') && p.endsWith('::before')))) {
+    assert.ok(!('box-shadow' in decls(r.body)), `${r.sel} 不准给小圆点加外圈`);
+  }
   assert.ok(rule('.cards-hero-status.is-over::before').at > rule('.cards-hero-status::before').at, '写在一般圆点后面才盖得过');
 });
 

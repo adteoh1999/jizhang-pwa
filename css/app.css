@@ -71,7 +71,6 @@
   /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
-  --over-ring: rgba(161, 31, 51, 0.28);           /* 卡包大卡已过期小圆点的外圈（＝--over-text 的 28%，照预览 tp_cp.css .cp-st.is-over）；三块同值 */
   /* 增加对比度时圆环底圈加深到 .2（设计 §4.3；规则在档尾增加对比度区，Task 20-2）：首页圆环、欢迎页小圆环在柠檬卡上，三块同值；
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
@@ -150,7 +149,7 @@
     --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
     --wl-glow: rgba(231, 254, 84, 0.25);
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
-    --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33; --over-ring: rgba(161, 31, 51, 0.28);
+    --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
@@ -189,7 +188,7 @@
   --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
   --wl-glow: rgba(231, 254, 84, 0.25);
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
-  --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33; --over-ring: rgba(161, 31, 51, 0.28);
+  --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
@@ -1921,7 +1920,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
    排在它后面、画在亮光上面；预览的内容是 z-index 1，这里不跟（首页卡也是 auto）。
    点按：button.cards-hero-main 的 ::before 往外撑到卡片边（＝.cards-hero 的内距），卡号、到期规则、卡片内距都点得到；
    「我还了」z-index 1 叠在上面。卡上字只用 --card-*（浅深都是柠檬卡）；已过期的大字也是 --card-ink，只有小圆点改成
-   --over-text 加 3px 外圈 --over-ring（照预览 .cp-st.is-over，审核）。 */
+   --over-text（照预览 .cp-st.is-over）；圆点外面那圈淡红光拿掉（用户 2026-12-10：叠在柠檬上变土黄、看起来脏），清单已过期那列也一样。 */
 .cards-hero-wrap { margin-top: 6px; }
 .cards-hero { min-height: auto; padding: 20px 22px; }
 .cards-hero-main { display: flex; flex-direction: column; width: 100%; text-align: left; }
@@ -1936,7 +1935,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .cards-hero-type { min-width: 0; font: var(--font-caption); color: var(--card-ink-2); overflow-wrap: anywhere; }
 .cards-hero-status { display: flex; align-items: center; gap: 7px; margin-top: 14px; font: 700 2.1176rem/1.1 var(--font-family); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--card-ink); }
 .cards-hero-status::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
-.cards-hero-status.is-over::before { background: var(--over-text); box-shadow: 0 0 0 3px var(--over-ring); }
+.cards-hero-status.is-over::before { background: var(--over-text); }
 /* 没有急的：大字一句＋下一行「下一笔：…」（预览没有这几种，字级跟大字状态同一级）；长店名、大字级放不下就在字中间换行（同名称） */
 .cards-hero-title { font: 700 2.1176rem/1.1 var(--font-family); letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .cards-hero-sub { margin-top: 8px; font: var(--font-subhead); color: var(--card-ink-2); overflow-wrap: anywhere; }
@@ -2027,7 +2026,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .card-row-side.has-pay { justify-content: flex-end; }   /* 状态＋占位贴底：占位的右下角＝main 的右下内距，按钮才叠得准 */
 .card-row-status { display: inline-flex; align-items: center; gap: 7px; font: 600 0.8824rem/1.2 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .card-row-status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.card-row-status.is-over::before { background: var(--over-text); box-shadow: 0 0 0 3px var(--over-ring); }
+.card-row-status.is-over::before { background: var(--over-text); }
 .card-row-status.is-far { color: var(--ink-2); }
 .card-row-status.is-paid { color: var(--ink-2); }
 .card-row-status.is-none { font: var(--font-footnote); color: var(--ink-2); }
@@ -2058,6 +2057,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .card-row-pay:active { transform: scale(0.96); }
 /* 连按闸停用中（aria-disabled）：按下去不缩（点了不做事，不给按下的感觉）；不另外变淡 */
 .card-row-pay[aria-disabled="true"]:active { transform: none; }
+/* 不急的（cardState 的 status far，还有 4 天以上）：灰色胶囊，颜色同页首眼睛 .cards-ibtn（用户 2026-12-10）；
+   快到期、今天到期、已过期照旧实心。形状、大小、按下缩放、连按闸都一样，只换颜色 */
+.card-row-pay.is-quiet { background: var(--fill); color: var(--ink); }
 
 /* 减少动态效果：清单按下不缩、只留遮罩；「我还了」与页首眼睛按下不缩、不过渡（同首页账单列、首页眼睛） */
 @media (prefers-reduced-motion: reduce) {

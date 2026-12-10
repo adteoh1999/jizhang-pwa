@@ -70,7 +70,7 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
       view.pay ? h('span', { class: 'card-row-ghost', 'aria-hidden': 'true' }, '我还了') : null));
     if (!view.pay) return [main];   // 不能回 null：replaceChildren(null) 会画出「null」这几个字
     const pay = h('button', {
-      type: 'button', class: 'card-row-pay', 'aria-label': view.payLabel,
+      type: 'button', class: view.status === 'far' ? 'card-row-pay is-quiet' : 'card-row-pay', 'aria-label': view.payLabel,
       on: { click: () => { if (rec.payCard) onPay(rec.payCard); } },
     }, '我还了');
     return [main, pay];

@@ -295,7 +295,7 @@ test('urgent：上方「最先要还」、名称＋类型、大字状态（已�
     assert.equal(one('.cards-hero-type').textContent, '信用卡');
     const status = one('.cards-hero-status');
     assert.equal(status.textContent, '已过 5 天');
-    assert.ok(status.classList.contains('is-over'), '已过期有 is-over（CSS 只把小圆点改成 --over-text＋外圈）');
+    assert.ok(status.classList.contains('is-over'), '已过期有 is-over（CSS 只把小圆点改成 --over-text）');
     assert.equal(visibleText(one('.cards-hero-num')), '4364 **** 0921');
     assert.equal(visibleText(one('.cards-hero-amt')), 'RM 1,250.00 / 月');
     assert.equal(one('.cards-hero-rule').textContent, '每月 1 号');

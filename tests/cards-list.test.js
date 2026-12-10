@@ -17,6 +17,7 @@ import { ICON_DATA } from '../js/ui/icons.js';
 import { staggerDelay } from '../js/ui/stagger.js';
 import { mountCardsList } from '../js/ui/cards-list.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
+import { color, contrast, stackBg } from './helpers/contrast.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 // 去掉 /* */ 与整行、行尾的 // 注释（网址里的 // 前面是冒号，不算）
@@ -331,6 +332,10 @@ test('清单结构：.cards-list-slot 里 h2.cards-list-title「其他 5 张」�
 
 test('每列：button.card-row-main（type=button，整列）在前；有期可还才有 button.card-row-pay（兄弟层，按钮不套按钮）', async (t) => {
   await withPage(t, { cards: SIX }, ({ rows }) => {
+    // Task 17c-2 第 5 项：不急的（far）那颗多 is-quiet（灰色胶囊）。SIX 里清单有「我还了」的：Public Bank（today）、Maybank（soon）、
+    // Hong Leong（far，还有 14 天）——照上面「假资料前提」那条的状态写死，不现算
+    const QUIET = new Set(['Hong Leong']);
+    const withPay = [];
     for (const li of rows()) {
       const [main, pay, ...rest] = li.children.filter(isEl);
       assert.deepEqual(rest, []);
@@ -338,14 +343,17 @@ test('每列：button.card-row-main（type=button，整列）在前；有期可�
       assert.equal(main.getAttribute('type'), 'button');
       assert.equal(main.className, 'card-row-main');
       if (pay) {
+        const name = li.querySelector('.card-row-name').textContent;
+        withPay.push(name);
         assert.equal(pay.tagName, 'BUTTON');
         assert.equal(pay.getAttribute('type'), 'button');
-        assert.equal(pay.className, 'card-row-pay');
+        assert.equal(pay.className, QUIET.has(name) ? 'card-row-pay is-quiet' : 'card-row-pay', name);
       }
       for (const b of allEls(li).filter((e) => e.tagName === 'BUTTON')) {
         assert.equal(allEls(b).filter((e) => e !== b && e.tagName === 'BUTTON').length, 0, `${b.className} 里不能有按钮`);
       }
     }
+    assert.ok(withPay.some((n) => QUIET.has(n)) && withPay.some((n) => !QUIET.has(n)), `前提：至少一张 far、一张不是 far 有「我还了」（${withPay.join('、')}）`);
   });
 });
 
@@ -411,6 +419,30 @@ test('「我还了」（r3）：已过、今天到期、快到期、还很久（
     // 读屏＝payLabel：名称最后是英文接空格，中文不空
     assert.equal(payOf(row('Public Bank')).getAttribute('aria-label'), 'Public Bank 我还了');
     assert.equal(payOf(row('学贷')).getAttribute('aria-label'), '学贷我还了');
+  });
+});
+
+// Task 17c-2 第 5 项（用户 2026-12-10）：清单里不急的（far，3 天以外）「我还了」改成灰色胶囊（class is-quiet）；
+// 已过期、今天到期、快到期照旧实心。只换颜色：同一颗按钮、同字、同读屏名称；判断来源是 cardState 的 status（不比对字）
+test('灰色胶囊：far 的「我还了」有 is-quiet，over、today、soon 没有；字与读屏名称照旧；状态变了（soon ⇄ far）跟着换', async (t) => {
+  // 清单里四种状态各一张（大卡是 CIMB 已过 6 天）：学贷 over、Public Bank today、Maybank soon、Hong Leong far（「假资料前提」那条）
+  await withPage(t, { cards: [CIMB, LOAN, PB, MAY, HL] }, ({ one, row, store }) => {
+    assert.equal(one('.cards-hero-name').textContent, 'CIMB', '前提');
+    const expect = { 学贷: false, 'Public Bank': false, Maybank: false, 'Hong Leong': true };
+    for (const [name, quiet] of Object.entries(expect)) {
+      const pay = payOf(row(name));
+      assert.ok(pay, `${name} 要有「我还了」`);
+      assert.equal(pay.classList.contains('is-quiet'), quiet, `${name} is-quiet`);
+      assert.equal(pay.textContent, '我还了');
+    }
+    assert.equal(payOf(row('Hong Leong')).getAttribute('aria-label'), 'Hong Leong 我还了', '读屏名称照 payLabel、不加字');
+    // Maybank 改成每月 28 号到期 → 还有 10 天（far）：变灰；改回 20 号（还有 2 天，soon）：变回实心
+    store.update('c-may', { due_day: 28 });
+    assert.equal(cardState(store.cardById('c-may'), TODAY).status, 'far', '前提');
+    assert.ok(payOf(row('Maybank')).classList.contains('is-quiet'), 'soon → far：变灰');
+    store.update('c-may', { due_day: 20 });
+    assert.equal(cardState(store.cardById('c-may'), TODAY).status, 'soon', '前提');
+    assert.ok(!payOf(row('Maybank')).classList.contains('is-quiet'), 'far → soon：变回实心');
   });
 });
 
@@ -1061,6 +1093,24 @@ test('停用期间所有「我还了」（大卡与清单，含期间重画新�
   });
 });
 
+test('灰色胶囊（is-quiet）照样吃连按闸：按了别张的「我还了」→ 灰的也 aria-disabled、点了不呼叫 onPay；800ms 后恢复、照常能按', async (t) => {
+  await withPage(t, { cards: [CIMB, MAY, HL] }, async ({ row, store, paid, setPay, advance }) => {
+    setPay(payMark(store));
+    click(payOf(row('Maybank')));
+    await flush();
+    const quiet = payOf(row('Hong Leong'));
+    assert.ok(quiet.classList.contains('is-quiet'), '前提：Hong Leong 是灰的');
+    assert.equal(quiet.getAttribute('aria-disabled'), 'true');
+    click(quiet);
+    assert.deepEqual(paid.map((c) => c.id), ['c-may'], '停用期间点灰的不算');
+    advance(800);
+    assert.equal(payOf(row('Hong Leong')).getAttribute('aria-disabled'), null);
+    click(payOf(row('Hong Leong')));
+    await flush();
+    assert.deepEqual(paid.map((c) => c.id), ['c-may', 'c-hl'], '恢复后灰的照常能按');
+  });
+});
+
 test('onPay 丢错（同步丢、或 Promise 失败）：console 只记错误种类；闸照样在 800ms 后恢复', async (t) => {
   const err = t.mock.method(console, 'error', () => {});
   for (const mode of ['sync', 'reject']) {
@@ -1530,10 +1580,13 @@ test('CSS 图示：40px 圆形；底色 credit＝--btn-bg（图 --btn-fg）、lo
   assert.equal(rule('.card-row-ic.is-debit').d.background, 'var(--icon-bg)');
 });
 
-test('CSS 状态：已过期小圆点 --over-text＋3px --over-ring（同大卡）；还很久、这期还了是次要色、没有圆点；没设到期日用 footnote 次要色', () => {
+test('CSS 状态：已过期小圆点 --over-text、没有外圈（同大卡，用户 2026-12-10）；还很久、这期还了是次要色、没有圆点；没设到期日用 footnote 次要色', () => {
   const over = rule('.card-row-status.is-over::before').d;
   assert.equal(over.background, 'var(--over-text)');
-  assert.equal(over['box-shadow'], '0 0 0 3px var(--over-ring)');
+  assert.equal(over['box-shadow'], undefined, '已过期小圆点没有外圈（用户 2026-12-10）');
+  for (const r of allRules.filter((x) => x.sel.split(',').some((s) => s.trim().startsWith('.card-row-status') && s.trim().endsWith('::before')))) {
+    assert.ok(!('box-shadow' in decls(r.body)), `${r.sel} 不准给小圆点加外圈`);
+  }
   assert.ok(rule('.card-row-status.is-over::before').at > rule('.card-row-status::before').at);
   for (const s of ['far', 'paid']) assert.equal(rule(`.card-row-status.is-${s}`).d.color, 'var(--ink-2)', s);
   const none = rule('.card-row-status.is-none').d;
@@ -1558,6 +1611,26 @@ test('CSS「我还了」小按钮：看起来 28 高（最少）、点按范围�
   const [top, side, bottom = top] = hit.inset.split(/\s+/).map(parseFloat);
   assert.ok(28 - top - bottom >= 44, `点按高 ${28 - top - bottom}`);
   assert.ok(side <= 0, '左右不缩');
+});
+
+test('CSS 灰色胶囊（Task 17c-2 第 5 项，用户 2026-12-10）：.card-row-pay.is-quiet 只换底色与字色，跟页首眼睛 .cards-ibtn 一样（--fill／--ink）；平常的照旧 --btn-bg／--btn-fg', () => {
+  const base = rule('.card-row-pay').d;
+  assert.deepEqual([base.background, base.color], ['var(--btn-bg)', 'var(--btn-fg)'], '快到期、今天到期、已过期照旧实心');
+  const quiet = rule('.card-row-pay.is-quiet');
+  const ibtn = rule('.cards-ibtn').d;
+  assert.deepEqual(quiet.d, { background: ibtn.background, color: ibtn.color }, '只准有底色、字色两项，值同 .cards-ibtn');
+  assert.deepEqual([ibtn.background, ibtn.color], ['var(--fill)', 'var(--ink)'], '前提：眼睛是 --fill 底、--ink 字');
+  assert.ok(quiet.at > rule('.card-row-pay').at, '写在平常那条后面');
+  // 形状、大小、按下缩放、连按闸都不另外改：全档（不算注释）提到 is-quiet 的规则只有这一条
+  const touching = allRules.filter((r) => /is-quiet/.test(r.sel));
+  assert.deepEqual(touching.map((r) => r.sel), ['.card-row-pay.is-quiet']);
+});
+
+test('灰色胶囊的字对比 ≥ 4.5（浅色、深色）：--ink 字对「列底 --drawer 上叠 --fill」', () => {
+  for (const theme of ['light', 'dark']) {
+    const r = contrast(color(theme, '--ink'), stackBg(theme, ['--drawer', '--fill']));
+    assert.ok(r >= 4.5, `${theme}：${r.toFixed(2)}`);
+  }
 });
 
 test('CSS 按压：整列 is-pressed 用单独的 scale 属性缩 0.98（不碰 transform）＋淡遮罩（同首页账单列）；「我还了」只自己 :active 缩 0.96；减少动态效果只留遮罩、按钮不缩', () => {
