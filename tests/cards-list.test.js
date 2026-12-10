@@ -1580,9 +1580,9 @@ test('CSS 图示：40px 圆形；底色 credit＝--btn-bg（图 --btn-fg）、lo
   assert.equal(rule('.card-row-ic.is-debit').d.background, 'var(--icon-bg)');
 });
 
-test('CSS 状态：已过期小圆点 --over-text、没有外圈（同大卡，用户 2026-12-10）；还很久、这期还了是次要色、没有圆点；没设到期日用 footnote 次要色', () => {
+test('CSS 状态：已过期小圆点 --row-over-dot（浅 --over-text、深 --red，用户 2026-12-10）、没有外圈（同大卡，用户 2026-12-10）；还很久、这期还了是次要色、没有圆点；没设到期日用 footnote 次要色', () => {
   const over = rule('.card-row-status.is-over::before').d;
-  assert.equal(over.background, 'var(--over-text)');
+  assert.equal(over.background, 'var(--row-over-dot)', '浅 --over-text、深 --red（token 的值由 cards-over-dot.test.js 锁）');
   assert.equal(over['box-shadow'], undefined, '已过期小圆点没有外圈（用户 2026-12-10）');
   for (const r of allRules.filter((x) => x.sel.split(',').some((s) => s.trim().startsWith('.card-row-status') && s.trim().endsWith('::before')))) {
     assert.ok(!('box-shadow' in decls(r.body)), `${r.sel} 不准给小圆点加外圈`);

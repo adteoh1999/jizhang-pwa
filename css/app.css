@@ -71,6 +71,10 @@
   /* 改版 C 圆环（设计 §5.4）：首页青 → 深、底圈 ink 12%；超支整圈红渐变、红字。都压在柠檬卡上（卡片浅深都是柠檬），三块同值 */
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+  /* 卡包清单那列「已过期」小圆点（Task 17c-3，用户 2026-12-10「只换深色清单那颗点」）：浅色照旧 --over-text（压米白列底 --drawer）；
+     深色两块改 --red（--over-text 压深色列底 --drawer 只有 2.25:1，不到非文字 3:1；--red 4.99）。
+     大卡的小圆点、首页超支字照旧 --over-text（都压柠檬卡）。只写 token、不写色号；规则在卡包清单段 .card-row-status.is-over::before */
+  --row-over-dot: var(--over-text);
   /* 增加对比度时圆环底圈加深到 .2（设计 §4.3；规则在档尾增加对比度区，Task 20-2）：首页圆环、欢迎页小圆环在柠檬卡上，三块同值；
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
@@ -150,6 +154,7 @@
     --wl-glow: rgba(231, 254, 84, 0.25);
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+    --row-over-dot: var(--red);
     --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
@@ -189,6 +194,7 @@
   --wl-glow: rgba(231, 254, 84, 0.25);
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
+  --row-over-dot: var(--red);
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
@@ -2043,7 +2049,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .card-row-side.has-pay { justify-content: flex-end; }   /* 状态＋占位贴底：占位的右下角＝main 的右下内距，按钮才叠得准 */
 .card-row-status { display: inline-flex; align-items: center; gap: 7px; font: 600 0.8824rem/1.2 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .card-row-status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.card-row-status.is-over::before { background: var(--over-text); }
+.card-row-status.is-over::before { background: var(--row-over-dot); }   /* 浅 --over-text、深 --red（token 在第 1 节，Task 17c-3） */
 .card-row-status.is-far { color: var(--ink-2); }
 .card-row-status.is-paid { color: var(--ink-2); }
 .card-row-status.is-none { font: var(--font-footnote); color: var(--ink-2); }
