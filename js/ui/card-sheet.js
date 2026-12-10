@@ -1,8 +1,8 @@
 // 卡包的编辑面板（新增一张／编辑；设计 §6.1、§6.4「编辑面板」、§8、附录 A「编辑面板」与「A1 开工前补的字」）：
 // 名称、类型、卡号前后 4（只有信用卡、借记卡）、到期、每期金额、还款时记成支出（到期「不用」时整行不显示）、分类、备注；
 // 编辑模式底部多「改回还没还」（paid_through 不是空才有）与「删除这张」。写法照记一笔面板 entry-sheet.js。
-// 注意：openCardSheet 必须在使用者的点击事件里「同步」呼叫——名称框的 focus() 在任何 await 之前，
-// iOS 才会弹出键盘。
+// 注意：openCardSheet 必须在使用者的点击事件里「同步」呼叫——新增时名称框的 focus() 在任何 await 之前，
+// iOS 才会弹出键盘（编辑时不 focus、不弹键盘：用户 2026-12-10）。
 // 卡号只收前 4／后 4（输入框 maxlength 4）；console 只记错误种类，不记名称、卡号、金额、备注。
 import { h } from './dom.js';
 import { openSheet } from './sheet.js';
@@ -454,7 +454,8 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     rightAction: { label: '储存', bold: true, onClick: () => { save(); } },
     onDismissRequest,
   });
-  // 必须同步（不能在 await 之后），iOS 才会弹出键盘
-  nameInput.focus({ preventScroll: true });
+  // 必须同步（不能在 await 之后），iOS 才会弹出键盘；只有新增时才放光标、弹键盘，编辑时不弹
+  // （用户 2026-12-10；什么都不 focus，同 keywords-page.js 编辑关键词的做法）
+  if (!card) nameInput.focus({ preventScroll: true });
   return { close: sheet.close };
 }

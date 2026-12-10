@@ -1125,8 +1125,8 @@ test('储存中再按储存：只存一次（储存钮先停用）', async (t) =
 // =====================================================================
 // 编辑
 // =====================================================================
-test('编辑：标题「编辑」，栏位带入卡上的资料（信用卡、每月 15 号、金额、开关、分类、备注），名称框聚焦', async (t) => {
-  await withSheet(t, { cards: [MAY], open: MAY.id }, ({ one, dom, focusedOnOpen }) => {
+test('编辑：标题「编辑」，栏位带入卡上的资料（信用卡、每月 15 号、金额、开关、分类、备注），名称框没聚焦（编辑不弹键盘，用户 2026-12-10）', async (t) => {
+  await withSheet(t, { cards: [MAY], open: MAY.id }, ({ one, dom, focusedOnOpen, panel, opener }) => {
     assert.equal(one('.modal-sheet-title').textContent, '编辑');
     assert.equal(one('.card-name-input').value, 'Maybank');
     assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, '信用卡');
@@ -1138,7 +1138,10 @@ test('编辑：标题「编辑」，栏位带入卡上的资料（信用卡、�
     assert.equal(one('.card-record-switch').getAttribute('aria-checked'), 'false');
     assert.equal(one('.card-category-select').value, 'bills');
     assert.equal(one('.card-note-input').value, '');
-    assert.equal(focusedOnOpen, one('.card-name-input'));
+    // Task 17c-1 第 8 题（主控 20:0x 裁定 A，照 keywords-page.js 编辑时不 focus 的前例）：编辑时什么都不 focus
+    assert.notEqual(focusedOnOpen, one('.card-name-input'), '编辑：名称框没聚焦');
+    assert.equal(panel.contains(focusedOnOpen), false, '编辑：面板里什么都不 focus（不弹键盘）');
+    assert.equal(focusedOnOpen, opener, '焦点留在原本开面板的那颗按钮');
     assert.equal(dom.visible(one('.card-type-custom')), false);
   });
 });
@@ -1411,7 +1414,7 @@ test('改回还没还（有改动）→ 先问放弃修改：取消就留在面�
 // =====================================================================
 // 读原始码
 // =====================================================================
-test('读原始码：openCardSheet 不是 async；名称框 focus 写在函数最外层（openSheet 之后、return 之前），不在任何 await、callback 后面', () => {
+test('读原始码：openCardSheet 不是 async；名称框 focus 只在新增时（if (!card)）、写在函数最外层（openSheet 之后、return 之前），不在任何 await、callback 后面', () => {
   const src = noComments(read('js/ui/card-sheet.js'));
   const a = src.indexOf('export function openCardSheet(');
   assert.ok(a >= 0, '找不到 export function openCardSheet(');
@@ -1420,7 +1423,8 @@ test('读原始码：openCardSheet 不是 async；名称框 focus 写在函数�
   assert.ok(end > a, '找不到函数结尾');
   const top = src.slice(a, end).split('\n').filter((l) => /^ {2}\S/.test(l)); // 函数最外层（缩排 2）的行
   const openAt = top.findIndex((l) => /^ {2}const sheet = openSheet\(/.test(l));
-  const focusAt = top.findIndex((l) => /^ {2}nameInput\.focus\(\{ preventScroll: true \}\);$/.test(l));
+  // Task 17c-1 第 8 题（主控 20:0x 裁定 A）：只在新增时 focus，照样同一行、在最外层同步执行
+  const focusAt = top.findIndex((l) => /^ {2}if \(!card\) nameInput\.focus\(\{ preventScroll: true \}\);$/.test(l));
   const retAt = top.findIndex((l) => /^ {2}return \{ close: sheet\.close \};$/.test(l));
   assert.ok(openAt >= 0, 'openSheet 在最外层');
   assert.ok(focusAt > openAt, 'focus 在 openSheet 之后、最外层');
