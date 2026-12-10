@@ -140,14 +140,16 @@ export function paidToast(card, overdueDue = null) {
   return nameWith(card.name, overdueDue ? `${dayText(overdueDue)}那期还了 ✓` : '这期还了 ✓');
 }
 
-// 有记账的提示条：「记好了：账单 RM 1,250.00（Public Bank 车贷）」，括号里用显示名
-export function recordedToast(catName, minor, card) {
-  return `记好了：${catName} ${formatRM(minor)}（${cardLabel(card)}）`;
+// 有记账的提示条：「记好了：账单 RM 1,250.00（Public Bank 车贷）」，括号里用显示名；
+// hidden（眼睛藏金额，用户 2026-12-10）→ 金额换成「RM ••••」（同卡包隐藏金额的写法）
+export function recordedToast(catName, minor, card, hidden = false) {
+  return `记好了：${catName} ${hidden ? HIDDEN_AMOUNT : formatRM(minor)}（${cardLabel(card)}）`;
 }
 
-// 改回还没还的提示条：有删账目 →「改回还没还，也删掉了 账单 RM 1,250.00」；没有 →「Maybank 改回还没还」
-export function unpaidToast(card, deletedTx, catName) {
-  if (deletedTx) return `改回还没还，也删掉了 ${catName} ${formatRM(deletedTx.amount_minor)}`;
+// 改回还没还的提示条：有删账目 →「改回还没还，也删掉了 账单 RM 1,250.00」（hidden → 金额换成「RM ••••」）；
+// 没有 →「Maybank 改回还没还」
+export function unpaidToast(card, deletedTx, catName, hidden = false) {
+  if (deletedTx) return `改回还没还，也删掉了 ${catName} ${hidden ? HIDDEN_AMOUNT : formatRM(deletedTx.amount_minor)}`;
   return nameWith(card.name, '改回还没还');
 }
 

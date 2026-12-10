@@ -263,6 +263,26 @@ test('unpaidToast：有删账目 → 「改回还没还，也删掉了 账单 RM
   assert.equal(V.unpaidToast(mk({ name: '房贷', type: '房贷' }), null, '账单'), '房贷改回还没还');
 });
 
+// Task 17c-1 第 5 题（用户 2026-12-10）：眼睛藏金额时，卡包提示条里的金额也遮成「RM ••••」（同卡包隐藏金额的写法）
+test('recordedToast／unpaidToast 第 4 个参数 hidden：true → 金额换成「RM ••••」、整句没有数字；false 或不给 → 照旧显示金额', () => {
+  const pb = mk({ name: 'Public Bank 车贷', type: '车贷' });
+  const may = mk({ name: 'Maybank' });
+  const tx = { id: 'x', kind: 'expense', amount_minor: 125000, category_id: 'bills', note: 'Maybank 还款' };
+  const rec = V.recordedToast('账单', 125000, pb, true);
+  const unp = V.unpaidToast(may, tx, '账单', true);
+  assert.equal(rec, `记好了：账单 RM ${MASK}（Public Bank 车贷）`);
+  assert.equal(unp, `改回还没还，也删掉了 账单 RM ${MASK}`);
+  for (const s of [rec, unp]) assert.doesNotMatch(s, /[0-9]/);
+  // 括号里的显示名照旧（显示名本身没有数字）
+  assert.equal(V.recordedToast('账单', 125000, may, true), `记好了：账单 RM ${MASK}（Maybank 信用卡）`);
+  // false 或不给：照旧
+  assert.equal(V.recordedToast('账单', 125000, pb, false), '记好了：账单 RM 1,250.00（Public Bank 车贷）');
+  assert.equal(V.unpaidToast(may, tx, '账单', false), '改回还没还，也删掉了 账单 RM 1,250.00');
+  // 没有账目的那句本来就没有金额：藏不藏都一样
+  assert.equal(V.unpaidToast(may, null, '账单', true), 'Maybank 改回还没还');
+  assert.equal(V.unpaidToast(mk({ name: '房贷', type: '房贷' }), null, null, true), '房贷改回还没还');
+});
+
 test('rowIcon：信用卡、借记卡＝card；车贷＝transport、房贷＝house（loan）；保险＝shield、其他＝other（plain）', () => {
   assert.deepEqual(V.rowIcon(mk({ type: '信用卡' })), { glyph: 'card', tone: 'credit' });
   assert.deepEqual(V.rowIcon(mk({ type: '借记卡' })), { glyph: 'card', tone: 'debit' });

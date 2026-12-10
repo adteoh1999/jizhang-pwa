@@ -42,6 +42,18 @@ function categoryName(store, categoryId) {
   return c ? c.name : UNKNOWN_CATEGORY;
 }
 
+// 出提示条「当下」的眼睛（用户 2026-12-10：眼睛藏金额时，卡包提示条的金额也遮）：amountsHidden 由呼叫者给
+// （app.js 用 home.js 的 readHidden），这里不另找来源；没给＝不遮。读的时候丢错 → 当成藏着（宁可遮），只记错误种类
+const NOT_HIDDEN = () => false;
+function hiddenNow(amountsHidden) {
+  try {
+    return amountsHidden() === true;
+  } catch (err) {
+    console.error(`[cards] 读不到眼睛，提示条金额先遮起来：${errName(err)}`);
+    return true;
+  }
+}
+
 // 提示条的「撤销」：同一次写入还原卡片与账目，好了出「撤销了」；失败跳对话框（卡片撤销不一定有账目，不用首页那句）。
 // toast.js 呼叫 onAction 不 await：出「撤销了」、开对话框丢错也只记种类，不往外丢
 function undoToast(store, toast, text, token) {
@@ -72,15 +84,16 @@ function undoToast(store, toast, text, token) {
  * 标哪一期＝cardState(card, today).payTarget；null（这期还了、没设到期日）→ 什么都不做。
  * 开关关 → 只标已还；开关开＋有金额 → 一键标已还＋记一笔（日期由 store 用马来西亚今天）；开关开＋没金额 → 开记一笔面板（预填），
  * 存好才标。画面过时（期对不上、卡被删）→ onStale()、不弹窗。回 Promise：动作结束（写入完成，或面板关掉）才结束，每条路都会结束。
+ * amountsHidden()：出提示条当下眼睛有没有藏金额（藏 →「记好了：账单 RM ••••（…）」；没给＝不遮）。
  */
 export async function payFlow(store, card, {
-  today, openEntry = openEntrySheet, toast = showToast, onStale, onAddCategory,
+  today, openEntry = openEntrySheet, toast = showToast, onStale, onAddCategory, amountsHidden = NOT_HIDDEN,
 } = {}) {
   const st = cardState(card, today);
   const period = st.payTarget;
   if (period === null) return;
   if (card.record_expense === true && (card.amount_minor === null || card.amount_minor === undefined)) {
-    await payInSheet(store, card, period, { today, openEntry, toast, onStale, onAddCategory });
+    await payInSheet(store, card, period, { today, openEntry, toast, onStale, onAddCategory, amountsHidden });
     return;
   }
   const withTx = card.record_expense === true;
@@ -100,13 +113,13 @@ export async function payFlow(store, card, {
   }
   // 只标已还：过期才按的那次写刚还那期的到期日（「Maybank 12 月 1 号那期还了 ✓」），不然「这期还了 ✓」
   const text = res.tx
-    ? recordedToast(categoryName(store, res.tx.category_id), res.tx.amount_minor, card)
+    ? recordedToast(categoryName(store, res.tx.category_id), res.tx.amount_minor, card, hiddenNow(amountsHidden))
     : paidToast(card, st.status === 'over' ? dueDateOf(card, period) : null);
   undoToast(store, toast, text, res.token);
 }
 
 // 开关开、没金额：开记一笔面板（同步打开），存好才标已还＋记那一笔（同一次写入）；面板关掉（存好、取消、被系统关掉）才结束
-function payInSheet(store, card, period, { today, openEntry, toast, onStale, onAddCategory }) {
+function payInSheet(store, card, period, { today, openEntry, toast, onStale, onAddCategory, amountsHidden }) {
   // 预填的分类：卡的分类不存在、已删除、不是支出分类 → 其他
   const cat = store.categoryById(card.category_id);
   const categoryId = cat && !cat.deleted && cat.kind === 'expense' ? card.category_id : 'other';
@@ -132,7 +145,8 @@ function payInSheet(store, card, period, { today, openEntry, toast, onStale, onA
   const onSaved = () => {
     try {
       if (!result || !result.tx) return;
-      undoToast(store, toast, recordedToast(categoryName(store, result.tx.category_id), result.tx.amount_minor, card), result.token);
+      const text = recordedToast(categoryName(store, result.tx.category_id), result.tx.amount_minor, card, hiddenNow(amountsHidden));
+      undoToast(store, toast, text, result.token);
     } catch (err) {
       console.error(`[cards] 提示条没出来：${errName(err)}`);
     }
@@ -150,7 +164,8 @@ function payInSheet(store, card, period, { today, openEntry, toast, onStale, onA
 /**
  * 编辑面板的「改回还没还」（设计 §8 的 A）。card：面板打开当下的复制品——只用它的 id，其他一律向 store 重新取。
  * 前提同面板显示这颗按钮的条件：paid_through 不是空、有设到期日；不符合或卡已删除 → 当画面过时 onStale()。
- * 有删账目 →「改回还没还，也删掉了 账单 RM 1,250.00」；没有 →「Maybank 改回还没还」；都可以撤销。回 Promise，每条路都会结束、不会 reject
+ * 有删账目 →「改回还没还，也删掉了 账单 RM 1,250.00」（amountsHidden() 当下藏着 → 金额换成「RM ••••」，没给＝不遮）；
+ * 没有 →「Maybank 改回还没还」；都可以撤销。回 Promise，每条路都会结束、不会 reject
  * （card-sheet.js 呼叫 onUnpay 不 await、不 catch：任何地方丢错只记种类）。
  */
 export async function unpayFlow(store, card, opts = {}) {
@@ -161,7 +176,7 @@ export async function unpayFlow(store, card, opts = {}) {
   }
 }
 
-async function unpay(store, card, { toast = showToast, onStale } = {}) {
+async function unpay(store, card, { toast = showToast, onStale, amountsHidden = NOT_HIDDEN } = {}) {
   const fresh = store.cardById(card.id);
   if (!fresh || typeof fresh.paid_through !== 'string' || fresh.paid_through === '' || fresh.due_kind === 'none') {
     stale(onStale);
@@ -180,5 +195,9 @@ async function unpay(store, card, { toast = showToast, onStale } = {}) {
     return;
   }
   const del = res.deletedTx;
-  undoToast(store, toast, unpaidToast(fresh, del, del ? categoryName(store, del.category_id) : null), res.token);
+  // 有删账目才有金额、才读眼睛
+  const text = del
+    ? unpaidToast(fresh, del, categoryName(store, del.category_id), hiddenNow(amountsHidden))
+    : unpaidToast(fresh, null, null);
+  undoToast(store, toast, text, res.token);
 }

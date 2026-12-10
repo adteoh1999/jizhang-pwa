@@ -27,7 +27,7 @@ import { tgLogin, tgLink } from './tg-api.js';
 import { runTgBoot, runTgCheck, checkDue, TG_TEXT } from './tg-boot.js';
 import { runTgGone, TG_GONE_EXPORT_FAIL } from './ui/tg-gone.js';
 import { renderFatal, renderDbError, renderLoading } from './ui/fatal.js';
-import { HIDE_KEY } from './ui/home.js';
+import { HIDE_KEY, readHidden } from './ui/home.js';
 import { announceLedgerReset } from './ledger-channel.js';
 import { createRealtime } from './realtime.js';
 import { showToast, whenToastIdle } from './ui/toast.js';
@@ -213,10 +213,15 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   const onAddCategory = ({ kind, select, refocus }) => openCategoriesPage(store, {
     kind, from: 'entry', onPicked: select, restoreFocus: refocus,
   });
+  // 卡包提示条要不要遮金额（用户 2026-12-10）：出提示条当下读眼睛（同首页、卡包页的 readHidden）；
+  // 取 localStorage 本身就可能丢错（Safari 停用网站资料）→ 当成显示，同 readHidden
+  const amountsHidden = () => { try { return readHidden(globalThis.localStorage); } catch { return false; } };
   const cards = mountCards(screens.get('cards'), store, {
     onBadge: (n) => tabbar.setBadge('cards', n, badgeLabel(n)),
-    onOpenCard: (card) => openCardSheet(store, { card, onUnpay: (c) => unpayFlow(store, c, { onStale: cards.rerender }) }),
-    onPay: (card) => payFlow(store, card, { today: todayMY(new Date()), onStale: cards.rerender, onAddCategory }),
+    onOpenCard: (card) => openCardSheet(store, { card, onUnpay: (c) => unpayFlow(store, c, { onStale: cards.rerender, amountsHidden }) }),
+    onPay: (card) => payFlow(store, card, {
+      today: todayMY(new Date()), onStale: cards.rerender, onAddCategory, amountsHidden,
+    }),
   });
   if (active === 'cards') cards.enter(); // 深链：一开始就在卡包
 

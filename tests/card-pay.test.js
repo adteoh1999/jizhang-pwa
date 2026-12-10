@@ -16,6 +16,7 @@ import { initAnnouncer } from '../js/ui/announce.js';
 import { ValidationError } from '../js/model.js';
 import { paymentTxId } from '../js/cards.js';
 import { todayMY } from '../js/card-periods.js';
+import { MASK, readHidden } from '../js/ui/home.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 // 去掉 /* */ 与整行、行尾的 // 注释（网址里的 // 前面是冒号，不算）
@@ -1069,6 +1070,184 @@ test('改回还没还：出提示条时丢错 → Promise 不 reject、console �
 });
 
 // =====================================================================
+// Task 17c-1 第 5 题（用户 2026-12-10）：眼睛藏金额时，卡包提示条里的金额也遮成「RM ••••」；看的是出提示条当下的眼睛。
+// payFlow／unpayFlow 多一个选项 amountsHidden()（app.js 给 home.js 的 readHidden）；不给＝不遮（照旧）
+// =====================================================================
+const HIDDEN_RM = `RM ${MASK}`;
+const PB_BIG = { ...PB, amount_minor: 125000 };
+// 改回还没还要有账目可删：先用「我还了」记好 12 月那期（同上面「改回还没还、有删账目」）
+async function paidPbStore() {
+  const made = await makeStore([PB_BIG]);
+  await made.store.payCard(PB.id, { period: '2026-12', tx: { amountMinor: 125000, categoryId: 'bills', note: 'x' } });
+  made.calls.length = 0;
+  return made;
+}
+// 三条路各跑一次，回提示条（第一条）的字。hide：amountsHidden 选项（undefined＝不给）
+async function threePaths(t, hide) {
+  const opt = hide === undefined ? {} : { amountsHidden: hide };
+  const out = {};
+  {
+    const { store } = await makeStore([PB]);
+    await withDom(t, async () => {
+      const { toast, shown } = toastSpy();
+      await payFlow(store, store.cardById(PB.id), { today: TODAY, toast, ...opt });
+      out.oneTap = shown[0].text;
+    });
+  }
+  {
+    const { store } = await makeStore([FEE]);
+    await withDom(t, async () => {
+      const { toast, shown } = toastSpy();
+      const { opened, openEntry } = entrySpy();
+      payFlow(store, store.cardById(FEE.id), { today: TODAY, toast, openEntry, ...opt });
+      const { o } = opened[0];
+      const input = INPUT({ id: o.id });
+      await o.saveTx(input);
+      o.onClosed();
+      o.onSaved(input);
+      await settle();
+      out.sheet = shown[0].text;
+    });
+  }
+  {
+    const { store } = await paidPbStore();
+    await withDom(t, async () => {
+      const { toast, shown } = toastSpy();
+      await unpayFlow(store, store.cardById(PB.id), { toast, ...opt });
+      out.unpay = shown[0].text;
+    });
+  }
+  return out;
+}
+
+test('第 5 题：眼睛藏着（amountsHidden 回 true）→ 一键记、面板记、改回还没还的提示条金额都是「RM ••••」、整句没有数字', async (t) => {
+  const got = await threePaths(t, () => true);
+  assert.deepEqual(got, {
+    oneTap: `记好了：账单 ${HIDDEN_RM}（Public Bank 车贷）`,
+    sheet: `记好了：餐饮 ${HIDDEN_RM}（ABC 学校 学费）`,
+    unpay: `改回还没还，也删掉了 账单 ${HIDDEN_RM}`,
+  });
+  for (const s of Object.values(got)) assert.doesNotMatch(s, /[0-9]/, s);
+});
+
+test('第 5 题：眼睛显示（amountsHidden 回 false）、或不给这个选项 → 三条路照旧显示金额', async (t) => {
+  const shownText = {
+    oneTap: '记好了：账单 RM 980.00（Public Bank 车贷）',
+    sheet: '记好了：餐饮 RM 45.00（ABC 学校 学费）',
+    unpay: '改回还没还，也删掉了 账单 RM 1,250.00',
+  };
+  assert.deepEqual(await threePaths(t, () => false), shownText);
+  assert.deepEqual(await threePaths(t, undefined), shownText);
+});
+
+test('第 5 题：看的是出提示条「当下」的眼睛——按下时显示、写好之前藏起来 → 遮；按下时藏着、写好之前打开 → 不遮（三条路）', async (t) => {
+  for (const [from, to] of [[false, true], [true, false]]) {
+    const label = `${from} → ${to}`;
+    let hide = from;
+    const amountsHidden = () => hide;
+    {
+      const { store } = await makeStore([PB]);
+      await withDom(t, async () => {
+        const { toast, shown } = toastSpy();
+        const gate = deferred();
+        const orig = store.payCard;
+        store.payCard = (...a) => gate.promise.then(() => orig(...a));
+        hide = from;
+        const s = track(payFlow(store, store.cardById(PB.id), { today: TODAY, toast, amountsHidden }));
+        await settle();
+        hide = to;
+        gate.resolve();
+        await settle();
+        assert.equal(s.done, true);
+        assert.equal(shown[0].text, to ? `记好了：账单 ${HIDDEN_RM}（Public Bank 车贷）` : '记好了：账单 RM 980.00（Public Bank 车贷）', `一键 ${label}`);
+      });
+    }
+    {
+      const { store } = await makeStore([FEE]);
+      await withDom(t, async () => {
+        const { toast, shown } = toastSpy();
+        const { opened, openEntry } = entrySpy();
+        hide = from;
+        payFlow(store, store.cardById(FEE.id), { today: TODAY, toast, openEntry, amountsHidden });
+        const { o } = opened[0];
+        const input = INPUT({ id: o.id });
+        await o.saveTx(input);
+        hide = to;
+        o.onClosed();
+        o.onSaved(input);
+        await settle();
+        assert.equal(shown[0].text, to ? `记好了：餐饮 ${HIDDEN_RM}（ABC 学校 学费）` : '记好了：餐饮 RM 45.00（ABC 学校 学费）', `面板 ${label}`);
+      });
+    }
+    {
+      const { store } = await paidPbStore();
+      await withDom(t, async () => {
+        const { toast, shown } = toastSpy();
+        const gate = deferred();
+        const orig = store.unpayCard;
+        store.unpayCard = (...a) => gate.promise.then(() => orig(...a));
+        hide = from;
+        const s = track(unpayFlow(store, store.cardById(PB.id), { toast, amountsHidden }));
+        await settle();
+        hide = to;
+        gate.resolve();
+        await settle();
+        assert.equal(s.done, true);
+        assert.equal(shown[0].text, to ? `改回还没还，也删掉了 账单 ${HIDDEN_RM}` : '改回还没还，也删掉了 账单 RM 1,250.00', `改回 ${label}`);
+      });
+    }
+  }
+});
+
+test('第 5 题：藏着时，本来就没有金额的句子不动——「这期还了 ✓」「12 月 15 号那期还了 ✓」「Maybank 改回还没还」「撤销了」', async (t) => {
+  const amountsHidden = () => true;
+  for (const [card, text] of [[MAY, 'Maybank 这期还了 ✓'], [MAY_OVER, 'Maybank 12 月 15 号那期还了 ✓']]) {
+    const { store } = await makeStore([card]);
+    await withDom(t, async () => {
+      const { toast, shown } = toastSpy();
+      await payFlow(store, store.cardById(card.id), { today: TODAY, toast, amountsHidden });
+      await shown[0].onAction();
+      await settle();
+      assert.deepEqual(texts(shown), [[text, '撤销'], ['撤销了', null]]);
+    });
+  }
+  const { store } = await makeStore([MAY]);
+  await withDom(t, async () => {
+    const { toast, shown } = toastSpy();
+    await unpayFlow(store, store.cardById(MAY.id), { toast, amountsHidden });
+    assert.deepEqual(texts(shown), [['Maybank 改回还没还', '撤销']]);
+  });
+});
+
+test('第 5 题：amountsHidden 丢错 → 当成藏着（金额遮起来）、提示条与「撤销」照出；console 只记一次错误种类（不记内容）', async (t) => {
+  const amountsHidden = () => { throw new TypeError('Maybank 5412 RM 980.00'); };
+  {
+    const { store } = await makeStore([PB]);
+    await withDom(t, async ({ errors }) => {
+      const { toast, shown } = toastSpy();
+      const s = track(payFlow(store, store.cardById(PB.id), { today: TODAY, toast, amountsHidden }));
+      await settle();
+      assert.deepEqual([s.done, s.error], [true, null]);
+      assert.deepEqual(texts(shown), [[`记好了：账单 ${HIDDEN_RM}（Public Bank 车贷）`, '撤销']]);
+      assert.equal(errors().length, 1);
+      assert.match(errors()[0], /^\[cards\] [^：]*：TypeError$/);
+    });
+  }
+  {
+    const { store } = await paidPbStore();
+    await withDom(t, async ({ errors }) => {
+      const { toast, shown } = toastSpy();
+      const s = track(unpayFlow(store, store.cardById(PB.id), { toast, amountsHidden }));
+      await settle();
+      assert.deepEqual([s.done, s.error], [true, null]);
+      assert.deepEqual(texts(shown), [[`改回还没还，也删掉了 账单 ${HIDDEN_RM}`, '撤销']]);
+      assert.equal(errors().length, 1);
+      assert.match(errors()[0], /^\[cards\] [^：]*：TypeError$/);
+    });
+  }
+});
+
+// =====================================================================
 // 卡包页的焦点：按完「我还了」那列（或大卡）内容整组换掉 → 焦点移到新的 main
 // =====================================================================
 function memStorage() {
@@ -1076,7 +1255,10 @@ function memStorage() {
   return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(k, String(v)); }, removeItem: (k) => { map.delete(k); } };
 }
 
-/** 挂真的卡包页（真的 store、payFlow、记一笔面板），提示条用假的；有浮层时卡包页 inert（同 app.js 的 onDepthChange）。 */
+/**
+ * 挂真的卡包页（真的 store、payFlow、记一笔面板），提示条用假的；有浮层时卡包页 inert（同 app.js 的 onDepthChange）。
+ * 提示条的眼睛照 app.js：amountsHidden＝readHidden(卡包页同一个 storage)（Task 17c-1 第 5 题）。
+ */
 async function withPage(t, cards, fn) {
   const { store, calls } = await makeStore(cards);
   await withDom(t, async (env) => {
@@ -1091,11 +1273,13 @@ async function withPage(t, cards, fn) {
     dom.doc.body.append(screen);
     const off = onDepthChange((d) => { screen.inert = d > 0; });
     const { toast, shown } = toastSpy();
+    const storage = memStorage();
+    const amountsHidden = () => readHidden(storage);
     let page = null;
     try {
       page = mountCards(screen, store, {
-        storage: memStorage(),
-        onPay: (card) => payFlow(store, card, { today: todayMY(new Date()), toast, onStale: () => page.rerender() }),
+        storage,
+        onPay: (card) => payFlow(store, card, { today: todayMY(new Date()), toast, onStale: () => page.rerender(), amountsHidden }),
       });
       const row = (name) => {
         const found = screen.querySelectorAll('.card-row').filter((li) => dom.textOf(li.querySelector('.card-row-name')) === name);
@@ -1255,6 +1439,28 @@ test('护栏：我还了（记成支出）→ 撤销 → 闸过了再按同一�
   });
 });
 
+// Task 17c-1 第 5 题：真的卡包页按眼睛（setHiddenAll 写进同一个 storage）→ 之后的提示条金额遮起来；再按一次 → 照旧显示
+test('第 5 题（真的卡包页）：按眼睛藏起来再按「我还了」→「记好了：账单 RM ••••（…）」；眼睛打开再按 → 显示金额', async (t) => {
+  await withPage(t, [MAY_OVER, PB], async ({ row, screen, store, shown }) => {
+    fire(screen.querySelector('.cards-eye'), 'click');
+    await settle();
+    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    await settle();
+    assert.equal(store.cardById(PB.id).paid_through, '2026-12', '前提：标了');
+    assert.deepEqual(texts(shown), [[`记好了：账单 ${HIDDEN_RM}（Public Bank 车贷）`, '撤销']]);
+    assert.doesNotMatch(shown[0].text, /[0-9]/);
+    await shown[0].onAction();
+    await settle();
+    assert.equal(shown[1].text, '撤销了');
+    t.mock.timers.tick(1000); // 连按闸 800ms
+    fire(screen.querySelector('.cards-eye'), 'click');
+    await settle();
+    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    await settle();
+    assert.equal(shown[2].text, '记好了：账单 RM 980.00（Public Bank 车贷）');
+  });
+});
+
 // =====================================================================
 // 读原始码
 // =====================================================================
@@ -1267,7 +1473,7 @@ test('card-pay.js：「今天」由呼叫者给（不自己读时钟、不用本
   for (const l of lines) assert.match(l, /console\.error\(`\[cards\] [^`$]*\$\{errName\(\w+\)\}`\);/, l.trim());
 });
 
-test('app.js：import payFlow、todayMY、openCategoriesPage；卡包的 onPay 接 payFlow(store, card, { today: todayMY(new Date()), onStale: cards.rerender, onAddCategory })', () => {
+test('app.js：import payFlow、todayMY、openCategoriesPage；卡包的 onPay 接 payFlow(store, card, { today: todayMY(new Date()), onStale: cards.rerender, onAddCategory, amountsHidden })', () => {
   const src = noComments(read('js/app.js'));
   assert.match(src, /\nimport \{ payFlow(, unpayFlow)? \} from '\.\/ui\/card-pay\.js';/);
   assert.match(src, /\nimport \{ todayMY \} from '\.\/card-periods\.js';/);
@@ -1280,12 +1486,13 @@ test('app.js：import payFlow、todayMY、openCategoriesPage；卡包的 onPay �
   assert.ok(b > a);
   const block = src.slice(a, b);
   // block 切到「\n  });」之前，最后一行后面没有换行
-  assert.match(block, /\n {4}onPay: \(card\) => payFlow\(store, card, \{ today: todayMY\(new Date\(\)\), onStale: cards\.rerender, onAddCategory \}\),(\n|$)/);
+  // Task 17c-1 第 5 题：多传 amountsHidden（换行写）
+  assert.match(block, /\n {4}onPay: \(card\) => payFlow\(store, card, \{\n {6}today: todayMY\(new Date\(\)\), onStale: cards\.rerender, onAddCategory, amountsHidden,\n {4}\}\),(\n|$)/);
   assert.doesNotMatch(block, /onPay: \(\) => \{\}/);
   assert.ok(src.indexOf('const onAddCategory = ') < a, 'onAddCategory 在 mountCards 之前定义');
 });
 
-test('app.js：import { payFlow, unpayFlow }；编辑面板的 onUnpay 接 unpayFlow(store, c, { onStale: cards.rerender })', () => {
+test('app.js：import { payFlow, unpayFlow }；编辑面板的 onUnpay 接 unpayFlow(store, c, { onStale: cards.rerender, amountsHidden })', () => {
   const src = noComments(read('js/app.js'));
   assert.match(src, /\nimport \{ payFlow, unpayFlow \} from '\.\/ui\/card-pay\.js';/);
   const a = src.indexOf('const cards = mountCards(');
@@ -1293,8 +1500,26 @@ test('app.js：import { payFlow, unpayFlow }；编辑面板的 onUnpay 接 unpay
   const b = src.indexOf('\n  });\n', a);
   assert.ok(b > a);
   const block = src.slice(a, b);
-  assert.match(block, /\n {4}onOpenCard: \(card\) => openCardSheet\(store, \{ card, onUnpay: \(c\) => unpayFlow\(store, c, \{ onStale: cards\.rerender \}\) \}\),\n/);
+  // Task 17c-1 第 5 题：多传 amountsHidden
+  assert.match(block, /\n {4}onOpenCard: \(card\) => openCardSheet\(store, \{ card, onUnpay: \(c\) => unpayFlow\(store, c, \{ onStale: cards\.rerender, amountsHidden \}\) \}\),\n/);
   assert.doesNotMatch(block, /onUnpay: \(\) => \{\}/);
+});
+
+test('app.js（第 5 题）：卡包提示条的眼睛＝home.js 的 readHidden（唯一来源）；在 mountCards 之前定义，onPay、onUnpay 各传一次', () => {
+  const src = noComments(read('js/app.js'));
+  assert.match(src, /\nimport \{ HIDE_KEY, readHidden \} from '\.\/ui\/home\.js';/);
+  const a = src.indexOf('const cards = mountCards(');
+  const def = src.indexOf('const amountsHidden = ');
+  assert.ok(a >= 0 && def >= 0, '找得到 mountCards 与 amountsHidden');
+  assert.ok(def < a, 'amountsHidden 在 mountCards 之前定义');
+  // 取 localStorage 本身就可能丢错（Safari 停用网站资料）→ 当成显示，同 readHidden
+  assert.match(src, /\n {2}const amountsHidden = \(\) => \{ try \{ return readHidden\(globalThis\.localStorage\); \} catch \{ return false; \} \};\n/);
+  assert.equal(src.split('amountsHidden').length - 1, 3, '定义一次、onPay 与 onUnpay 各传一次');
+});
+
+test('card-pay.js（第 5 题）：眼睛不自己另找来源——不碰 readHidden、HIDE_KEY、localStorage、hidden-sync、home.js', () => {
+  const src = noComments(read('js/ui/card-pay.js'));
+  assert.doesNotMatch(src, /readHidden|HIDE_KEY|localStorage|hidden-sync|onHiddenChange|home\.js/);
 });
 
 test('sw.js：离线清单有 card-pay.js', () => {
