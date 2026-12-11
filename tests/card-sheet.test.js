@@ -1187,6 +1187,24 @@ test('编辑：自订类型的卡 →「其他…」选中、框里是原类型�
   });
 });
 
+test('编辑：自己打的类型刚好是「Credit」（kind other）→「其他…」选中、框里是「Credit」、「Credit」预设按钮没选中；改名称储存 type、kind 不变（用户 2026-12-11：不特别处理；整段审核建议 2）', async (t) => {
+  const OWN = rawCard(U(7), { kind: 'other', type: 'Credit', name: 'Grab PayLater', first4: '', last4: '' });
+  await withSheet(t, { cards: [OWN], open: OWN.id }, async ({ one, panel, dom, type, save, store, saves }) => {
+    assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, '其他…');
+    assert.equal(one('.card-type-option[aria-pressed="true"]').getAttribute('data-type'), 'custom');
+    assert.equal(panel.querySelector('.card-type-option[data-type="信用卡"]').getAttribute('aria-pressed'), 'false');
+    assert.ok(dom.visible(one('.card-type-custom')));
+    assert.equal(one('.card-type-input').value, 'Credit');
+    assert.equal(dom.visible(one('.card-numbers')), false, '自订类型没有卡号栏');
+    type(one('.card-name-input'), 'Grab');
+    save();
+    await settle();
+    assert.equal(saves[0].type, 'Credit');
+    const c = store.cardById(OWN.id);
+    assert.deepEqual([c.name, c.type, c.kind], ['Grab', 'Credit', 'other']);
+  });
+});
+
 test('编辑后储存：同一张卡（id 不变）、改到的栏位更新、到期规则没改 paid_through 照留', async (t) => {
   await withSheet(t, { cards: [PB], open: PB.id }, async ({ one, type, save, store, saves, isOpen }) => {
     type(one('.card-amount'), '1000.50');
