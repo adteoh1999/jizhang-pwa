@@ -2,7 +2,7 @@
 // 字一律照设计附录 A（含「A1 开工前补的字」）与 Task 10 简报的例子；新字不在这里自己写。
 // 金额格式用 money.js 的 formatRM；隐藏用的点点用首页同一个 MASK。
 import { formatRM } from '../money.js';
-import { kindOfType, cardLabel } from '../cards.js';
+import { kindOfType, cardLabel, typeText } from '../cards.js';
 import { MASK } from './home.js';
 
 export const srHiddenText = '已隐藏';          // 隐藏时卡号、金额的读屏
@@ -77,11 +77,13 @@ export function amountText(card, hidden) {
 
 // 清单第二行拆段（画面用：卡号那段等宽字、中间变淡，照样品 tp_cp.css:133、:47；修正轮 1）：{ text, num }
 // 有金额 → 整句在 text、num null；没有金额、有卡号 → text「类型 · 」、num＝numberParts；两个都没有 → 只有类型
+// 类型一律用显示字（信用卡→Credit、借记卡→Debit，用户 2026-12-11）
 export function rowSubParts(card, hidden) {
+  const type = typeText(card.type);
   const amount = amountText(card, hidden);
-  if (amount !== '') return { text: `${card.type} · ${amount}`, num: null };
+  if (amount !== '') return { text: `${type} · ${amount}`, num: null };
   const num = numberParts(card, hidden);
-  return num === null ? { text: card.type, num: null } : { text: `${card.type} · `, num };
+  return num === null ? { text: type, num: null } : { text: `${type} · `, num };
 }
 
 // 清单第二行：类型 ·（有金额显示金额，没有才显示卡号）；两个都没有只写类型（＝rowSubParts 接起来）
@@ -90,11 +92,12 @@ export function rowSubText(card, hidden) {
   return p.num === null ? p.text : p.text + p.num.join(' ');
 }
 
-// 清单第二行的读屏（Task 10 审核）：隐藏时金额／卡号那段念「已隐藏」、不念圆点（「信用卡 · 已隐藏」）；
-// 不隐藏、或只有类型 → 跟画面同一句
+// 清单第二行的读屏（Task 10 审核）：隐藏时金额／卡号那段念「已隐藏」、不念圆点（「Credit · 已隐藏」）；
+// 不隐藏、或只有类型 → 跟画面同一句（类型跟画面一样用显示字）
 export function rowSubSrText(card, hidden) {
+  const type = typeText(card.type);
   const shown = rowSubText(card, false);
-  return hidden && shown !== card.type ? `${card.type} · ${srHiddenText}` : shown;
+  return hidden && shown !== type ? `${type} · ${srHiddenText}` : shown;
 }
 
 // 「下一笔：Maybank · 12 月 15 号」；next＝heroPick 的 { card, due }

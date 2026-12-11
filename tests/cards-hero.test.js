@@ -292,7 +292,7 @@ test('urgent：上方「最先要还」、名称＋类型、大字状态（已�
   withPage(t, { cards: MODES.urgent }, ({ one, all, opened, paid }) => {
     assert.equal(one('.cards-hero-kicker').textContent, '最先要还');
     assert.equal(one('.cards-hero-name').textContent, 'CIMB');
-    assert.equal(one('.cards-hero-type').textContent, '信用卡');
+    assert.equal(one('.cards-hero-type').textContent, 'Credit');
     const status = one('.cards-hero-status');
     assert.equal(status.textContent, '已过 5 天');
     assert.ok(status.classList.contains('is-over'), '已过期有 is-over（CSS 只把小圆点改成 --over-text）');
@@ -315,6 +315,19 @@ test('urgent：上方「最先要还」、名称＋类型、大字状态（已�
     assert.deepEqual(paid.map((c) => c.id), ['c-over']);
     assert.deepEqual(opened.map((c) => c.id), ['c-over'], '按「我还了」不会顺便开编辑');
   });
+});
+
+test('urgent（用户 2026-12-11）：大卡类型显示字——借记卡「Debit」、车贷照旧「车贷」；名称、类型分开放，名称里有 Credit 也照样显示类型（不经过 cardLabel，同改前「Public Bank 车贷」＋「车贷」）', (t) => {
+  for (const [card, name, type] of [
+    [{ ...OVER, id: 'c-over-debit', type: '借记卡' }, 'CIMB', 'Debit'],
+    [{ ...OVER, id: 'c-over-loan', name: 'Public Bank', type: '车贷' }, 'Public Bank', '车贷'],
+    [{ ...OVER, id: 'c-over-word', name: 'Public Bank Credit Card' }, 'Public Bank Credit Card', 'Credit'],
+  ]) {
+    withPage(t, { cards: [Object.freeze(card)] }, ({ one }) => {
+      assert.equal(one('.cards-hero-name').textContent, name);
+      assert.equal(one('.cards-hero-type').textContent, type, name);
+    });
+  }
 });
 
 test('urgent：卡号、金额没填就没有那一行；到期规则照有（今天到期的状态是「今天到期」）', (t) => {

@@ -16,7 +16,7 @@ import { depth } from './nav.js';
 import { heroText, statusText, dueRuleText, numberText, numberParts, amountText, payLabel, srHiddenText, rowSubText, rowIcon } from './cards-view.js';
 import { mountCardsList } from './cards-list.js';
 import { cardState, heroPick, todayMY } from '../card-periods.js';
-import { ruleOf, sameRule } from '../cards.js';
+import { ruleOf, sameRule, typeText } from '../cards.js';
 
 // 按住看亮光之后放开不算点（设计 §6.4）：跟 spotlight.js 同一组数值（按住多久才跟随、跟随之前移动多少当成捲动；
 // tests/cards-hero.test.js 读原始码核对两边一样）；吞 click 的时间窗同 home.js
@@ -190,7 +190,7 @@ function mountHero(heroSlot, { onOpenCard, onPay, canPay }) {
       return {
         open: card, payCard: pay ? card : null,
         view: {
-          mode: pick.mode, id: card.id, kicker: t.kicker, name: card.name, type: card.type,
+          mode: pick.mode, id: card.id, kicker: t.kicker, name: card.name, type: typeText(card.type),
           status: st.status, statusText: statusText(st), num: numberText(card, hidden), numParts: numberParts(card, hidden), amt: amountText(card, hidden),
           rule: dueRuleText(card), hidden, pay, payLabel: pay ? payLabel(card) : '',
         },

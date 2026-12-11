@@ -15,7 +15,7 @@ import { haptic } from '../tg-chrome.js';
 import { parseAmount, minorToDecimalString } from '../money.js';
 import { ValidationError } from '../model.js';
 import { uuid } from '../uuid.js';
-import { TYPE_PRESETS, CARD_NAME_MAX, CARD_TYPE_MAX, CARD_NOTE_MAX, kindOfType, cardLabel } from '../cards.js';
+import { TYPE_PRESETS, CARD_NAME_MAX, CARD_TYPE_MAX, CARD_NOTE_MAX, kindOfType, cardLabel, typeText } from '../cards.js';
 
 const CUSTOM = 'custom';            // 类型按钮「其他…」（自己打类型）的代号
 const CUSTOM_LABEL = '其他…';
@@ -57,7 +57,7 @@ export function dueHintShown(kind, month, day) {
   return false;
 }
 
-/** 删卡确认的标题：「要删掉 Maybank 信用卡吗？」；名字用 cardLabel，前后接中文不空、接英文数字空一格（同 nameWith）。 */
+/** 删卡确认的标题：「要删掉 Maybank Credit 吗？」；名字用 cardLabel，前后接中文不空、接英文数字空一格（同 nameWith）。 */
 export function deleteTitle(card) {
   const label = cardLabel(card);
   const first = [...label.normalize('NFKC')][0] ?? '';
@@ -108,7 +108,7 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
   const typeButtons = [...TYPE_PRESETS, CUSTOM].map((t) => h('button', {
     type: 'button', class: 'card-type-option', 'data-type': t, 'aria-pressed': 'false',
     on: { click: () => chooseType(t) },
-  }, t === CUSTOM ? CUSTOM_LABEL : t));
+  }, t === CUSTOM ? CUSTOM_LABEL : typeText(t))); // 看得到的字用显示字（信用卡→Credit，用户 2026-12-11），data-type 照存的字
   const customInput = textInput('entry-note card-type-input', {
     maxlength: String(CARD_TYPE_MAX), placeholder: '例如 学费、手机分期', 'aria-label': '类型名称',
   });

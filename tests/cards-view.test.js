@@ -93,23 +93,23 @@ test('amountText：每月「/ 月」、每年一律「/ 年」、没设到期日
 });
 
 test('rowSubText：类型 · 有金额显示金额、没有才显示卡号；两个都没有只写类型；隐藏照样遮', () => {
-  assert.equal(V.rowSubText(mk({ first4: '5412', last4: '3456' }), false), '信用卡 · 5412 **** 3456');
+  assert.equal(V.rowSubText(mk({ first4: '5412', last4: '3456' }), false), 'Credit · 5412 **** 3456');
   assert.equal(V.rowSubText(mk({ type: '车贷', amountMinor: 125000 }), false), '车贷 · RM 1,250.00 / 月');
   assert.equal(V.rowSubText(mk({ type: '保险', dueKind: 'yearly', dueMonth: 3, dueDay: 8, amountMinor: 240000 }), false),
     '保险 · RM 2,400.00 / 年');
-  assert.equal(V.rowSubText(mk({ type: '借记卡' }), false), '借记卡');
+  assert.equal(V.rowSubText(mk({ type: '借记卡' }), false), 'Debit');
   // 金额与卡号都有 → 金额（清单一行放不下两个）
   const both = mk({ first4: '5412', last4: '3456', amountMinor: 125000 });
-  assert.equal(V.rowSubText(both, false), '信用卡 · RM 1,250.00 / 月');
+  assert.equal(V.rowSubText(both, false), 'Credit · RM 1,250.00 / 月');
   assert.equal(V.rowSubText(none({ type: '学费', amountMinor: 50000 }), false), '学费 · RM 500.00');
   // 隐藏
   const hidAmt = V.rowSubText(mk({ type: '车贷', amountMinor: 125000 }), true);
   const hidNum = V.rowSubText(mk({ first4: '5412', last4: '3456' }), true);
   assert.equal(hidAmt, `车贷 · RM ${MASK} / 月`);
-  assert.equal(hidNum, `信用卡 · ${HID}`);
-  assert.equal(V.rowSubText(both, true), `信用卡 · RM ${MASK} / 月`);
+  assert.equal(hidNum, `Credit · ${HID}`);
+  assert.equal(V.rowSubText(both, true), `Credit · RM ${MASK} / 月`);
   for (const s of [hidAmt, hidNum, V.rowSubText(both, true)]) assert.doesNotMatch(s, /[0-9]/);
-  assert.equal(V.rowSubText(mk({ type: '借记卡' }), true), '借记卡');
+  assert.equal(V.rowSubText(mk({ type: '借记卡' }), true), 'Debit');
 });
 
 // 修正轮 1（差异 3、5）：卡号中间那段画面要变淡、清单卡号要等宽字 → 画面拆段，字一个都不变
@@ -137,11 +137,22 @@ test('numberParts（修正轮 1）：卡号拆三段 [前 4 位, 中间 ****, �
   }
 });
 
+test('rowSubSrText（用户 2026-12-11）：读屏念显示字 Credit／Debit；只有类型的信用卡、借记卡隐藏时照念类型、不念「已隐藏」；有卡号或金额隐藏念「类型 · 已隐藏」', () => {
+  assert.equal(V.rowSubSrText(mk({}), true), 'Credit');
+  assert.equal(V.rowSubSrText(mk({ type: '借记卡' }), true), 'Debit');
+  assert.equal(V.rowSubSrText(mk({}), false), 'Credit');
+  assert.equal(V.rowSubSrText(mk({ first4: '5412', last4: '3456' }), true), 'Credit · 已隐藏');
+  assert.equal(V.rowSubSrText(mk({ first4: '5412', last4: '3456' }), false), 'Credit · 5412 **** 3456');
+  assert.equal(V.rowSubSrText(mk({ type: '借记卡', amountMinor: 125000 }), true), 'Debit · 已隐藏');
+  assert.equal(V.rowSubSrText(mk({ type: '车贷', amountMinor: 125000 }), true), '车贷 · 已隐藏');
+  assert.equal(V.rowSubSrText(mk({ type: '车贷' }), true), '车贷');
+});
+
 test('rowSubParts（修正轮 1）：清单第二行拆成 { text, num }——有金额（或什么都没有）num＝null、text 就是整句；只有卡号 text＝「类型 · 」、num＝numberParts；接起来（text＋num 空一格）＝rowSubText，一个字都不差', () => {
-  assert.deepEqual(V.rowSubParts(mk({ first4: '5412', last4: '3456' }), false), { text: '信用卡 · ', num: ['5412', '****', '3456'] });
-  assert.deepEqual(V.rowSubParts(mk({ first4: '5412', last4: '3456' }), true), { text: '信用卡 · ', num: [MASK, '****', MASK] });
+  assert.deepEqual(V.rowSubParts(mk({ first4: '5412', last4: '3456' }), false), { text: 'Credit · ', num: ['5412', '****', '3456'] });
+  assert.deepEqual(V.rowSubParts(mk({ first4: '5412', last4: '3456' }), true), { text: 'Credit · ', num: [MASK, '****', MASK] });
   assert.deepEqual(V.rowSubParts(mk({ type: '车贷', amountMinor: 125000 }), false), { text: '车贷 · RM 1,250.00 / 月', num: null });
-  assert.deepEqual(V.rowSubParts(mk({ type: '借记卡' }), true), { text: '借记卡', num: null });
+  assert.deepEqual(V.rowSubParts(mk({ type: '借记卡' }), true), { text: 'Debit', num: null });
   for (const c of NUM_CASES) {
     for (const hidden of [false, true]) {
       const p = V.rowSubParts(c, hidden);

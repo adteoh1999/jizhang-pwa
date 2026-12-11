@@ -378,10 +378,10 @@ test('列内容：圆形图示（rowIcon 的图与底色 class）、名称、副
   await withPage(t, { cards: SIX }, ({ row }) => {
     const want = {
       'Public Bank': ['loan', 'transport', '车贷 · RM 1,250.00 / 月', 'today', '今天到期'],
-      Maybank: ['credit', 'card', '信用卡 · 5412 **** 3456', 'soon', '还有 2 天'],
+      Maybank: ['credit', 'card', 'Credit · 5412 **** 3456', 'soon', '还有 2 天'],
       'Great Eastern': ['plain', 'shield', '保险 · RM 2,400.00 / 年', 'paid', '这期还了'],
       'Hong Leong': ['loan', 'house', '房贷 · RM 2,380.00 / 月', 'far', '还有 14 天'],
-      RHB: ['debit', 'card', '借记卡 · 4026 **** 7788', 'none', '没设到期日'],
+      RHB: ['debit', 'card', 'Debit · 4026 **** 7788', 'none', '没设到期日'],
     };
     for (const [name, [tone, glyph, sub, status, text]] of Object.entries(want)) {
       const li = row(name);
@@ -509,13 +509,13 @@ test('眼睛隐藏（Task 10 审核）：副行画面带圆点、读屏念「类
     const vis = (li) => li.querySelector('.card-row-sub').children.filter(isEl).find((c) => !c.classList.contains('sr-only'));
     // 平常：看得到的字 aria-hidden，读屏念旁边的 .sr-only（同一句）
     assert.equal(vis(row('Maybank')).getAttribute('aria-hidden'), 'true');
-    assert.equal(sr(row('Maybank')).textContent, '信用卡 · 5412 **** 3456');
+    assert.equal(sr(row('Maybank')).textContent, 'Credit · 5412 **** 3456');
     try {
       setHiddenAll(storage, true);
       const want = {
-        Maybank: [`信用卡 · ${MASK} **** ${MASK}`, '信用卡 · 已隐藏'],
+        Maybank: [`Credit · ${MASK} **** ${MASK}`, 'Credit · 已隐藏'],
         'Public Bank': [`车贷 · RM ${MASK} / 月`, '车贷 · 已隐藏'],
-        RHB: [`借记卡 · ${MASK} **** ${MASK}`, '借记卡 · 已隐藏'],
+        RHB: [`Debit · ${MASK} **** ${MASK}`, 'Debit · 已隐藏'],
         学贷: ['学贷', '学贷'],
       };
       for (const [name, [shown, said]] of Object.entries(want)) {
@@ -533,7 +533,7 @@ test('眼睛隐藏（Task 10 审核）：副行画面带圆点、读屏念「类
     } finally {
       setHiddenAll(storage, false);
     }
-    assert.equal(visibleText(row('Maybank').querySelector('.card-row-sub')), '信用卡 · 5412 **** 3456');
+    assert.equal(visibleText(row('Maybank').querySelector('.card-row-sub')), 'Credit · 5412 **** 3456');
     assert.equal(sr(row('Public Bank')).textContent, '车贷 · RM 1,250.00 / 月');
   });
 });
@@ -545,10 +545,10 @@ test('副行的卡号（修正轮 1 差异 5：照样品等宽字、中间变淡
     const shape = (n) => (isEl(n) ? { [n.className]: n.children.map(shape) } : n);
     const check = (hiddenNow) => {
       const [a, b] = hiddenNow ? [MASK, MASK] : [null, null];
-      for (const [name, type, first, last] of [['Maybank', '信用卡', '5412', '3456'], ['RHB', '借记卡', '4026', '7788']]) {
+      for (const [name, shown, first, last] of [['Maybank', 'Credit', '5412', '3456'], ['RHB', 'Debit', '4026', '7788']]) {
         const v = vis(row(name));
-        assert.deepEqual(v.children.map(shape), [`${type} · `, { 'card-row-num': [`${a ?? first} `, { 'card-num-mid': ['****'] }, ` ${b ?? last}`] }], `${name} hidden=${hiddenNow}`);
-        assert.equal(visibleText(row(name).querySelector('.card-row-sub')), `${type} · ${a ?? first} **** ${b ?? last}`);
+        assert.deepEqual(v.children.map(shape), [`${shown} · `, { 'card-row-num': [`${a ?? first} `, { 'card-num-mid': ['****'] }, ` ${b ?? last}`] }], `${name} hidden=${hiddenNow}`);
+        assert.equal(visibleText(row(name).querySelector('.card-row-sub')), `${shown} · ${a ?? first} **** ${b ?? last}`);
       }
       for (const name of ['Public Bank', 'Great Eastern', 'Hong Leong', '学贷']) {
         const v = vis(row(name));

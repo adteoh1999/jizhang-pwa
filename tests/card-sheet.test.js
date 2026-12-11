@@ -465,7 +465,9 @@ test('新增：名称（placeholder、maxlength 30、读屏名称「名称」）
 test('新增：类型六个按钮（aria-pressed），预设信用卡；「其他…」的打字框先藏着', async (t) => {
   await withSheet(t, {}, ({ panel, one, dom }) => {
     const btns = panel.querySelectorAll('.card-type-option');
-    assert.deepEqual(btns.map((b) => b.textContent), ['信用卡', '借记卡', '车贷', '房贷', '保险', '其他…']);
+    assert.deepEqual(btns.map((b) => b.textContent), ['Credit', 'Debit', '车贷', '房贷', '保险', '其他…']);
+    // 看得到的字是显示字（用户 2026-12-11），data-type 照存的字
+    assert.deepEqual(btns.map((b) => b.getAttribute('data-type')), ['信用卡', '借记卡', '车贷', '房贷', '保险', 'custom']);
     assert.deepEqual(btns.map((b) => b.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false', 'false', 'false']);
     for (const b of btns) assert.equal(b.getAttribute('type'), 'button');
     const group = one('.card-types');
@@ -560,20 +562,20 @@ test('新增：改类型——卡号只有信用卡、借记卡有；开关跟�
       on: one('.card-record-switch').getAttribute('aria-checked'),
       hint: dom.visible(one('.card-record-hint')),
     });
-    assert.deepEqual(state(), { pressed: '信用卡', numbers: true, on: 'false', hint: true });
+    assert.deepEqual(state(), { pressed: 'Credit', numbers: true, on: 'false', hint: true });
     click(typeBtn('车贷'));
     assert.deepEqual(state(), { pressed: '车贷', numbers: false, on: 'true', hint: false });
     assert.equal(one('.card-record-switch').hasAttribute('aria-describedby'), false, '小字藏起来就不当说明');
-    click(typeBtn('借记卡'));
-    assert.deepEqual(state(), { pressed: '借记卡', numbers: true, on: 'true', hint: false });
+    click(typeBtn('Debit'));
+    assert.deepEqual(state(), { pressed: 'Debit', numbers: true, on: 'true', hint: false });
     click(typeBtn('房贷'));
     assert.deepEqual(state(), { pressed: '房贷', numbers: false, on: 'true', hint: false });
     click(typeBtn('保险'));
     assert.deepEqual(state(), { pressed: '保险', numbers: false, on: 'true', hint: false });
     click(typeBtn('其他…'));
     assert.deepEqual(state(), { pressed: '其他…', numbers: false, on: 'true', hint: false });
-    click(typeBtn('信用卡'));
-    assert.deepEqual(state(), { pressed: '信用卡', numbers: true, on: 'false', hint: true });
+    click(typeBtn('Credit'));
+    assert.deepEqual(state(), { pressed: 'Credit', numbers: true, on: 'false', hint: true });
   });
 });
 
@@ -586,9 +588,9 @@ test('新增：用户自己碰过开关，之后改类型开关就不再跟着�
     assert.equal(sw.getAttribute('aria-checked'), 'true');
     click(sw);
     assert.equal(sw.getAttribute('aria-checked'), 'false', '再按一下关掉');
-    click(typeBtn('借记卡'));
+    click(typeBtn('Debit'));
     assert.equal(sw.getAttribute('aria-checked'), 'false', '碰过就不跟着类型变（借记卡本来预设开）');
-    click(typeBtn('信用卡'));
+    click(typeBtn('Credit'));
     click(typeBtn('保险'));
     assert.equal(sw.getAttribute('aria-checked'), 'false');
   });
@@ -604,7 +606,7 @@ test('编辑：改类型开关照卡上的设定，不跟着类型变', async (t
   await withSheet(t, { cards: [PB], open: PB.id }, ({ one, typeBtn, click }) => {
     const sw = one('.card-record-switch');
     assert.equal(sw.getAttribute('aria-checked'), 'true');
-    click(typeBtn('信用卡'));
+    click(typeBtn('Credit'));
     assert.equal(sw.getAttribute('aria-checked'), 'true');
   });
 });
@@ -648,7 +650,7 @@ test('卡号填好又换走再换回信用卡：填过的数字还在（只是�
   await withSheet(t, {}, ({ one, typeBtn, click, type }) => {
     type(one('.card-first4'), '5412');
     click(typeBtn('车贷'));
-    click(typeBtn('信用卡'));
+    click(typeBtn('Credit'));
     assert.equal(one('.card-first4').value, '5412');
   });
 });
@@ -809,7 +811,7 @@ test('储存新增的信用卡：送进 saveCard 的栏位、存好的卡、面�
 test('储存：每年 2 月 29 号、没填金额（null）、换分类、借记卡打开开关', async (t) => {
   await withSheet(t, {}, async ({ one, type, typeBtn, click, dueBtn, choose, save, store, saves }) => {
     type(one('.card-name-input'), 'RHB');
-    click(typeBtn('借记卡'));
+    click(typeBtn('Debit'));
     click(dueBtn('每年'));
     choose(one('.card-month'), 2);
     choose(one('.card-day'), 29);
@@ -1023,7 +1025,7 @@ test('卡号报错后换成非卡类型再换回信用卡 → 卡号那块的红
     assert.equal(e.textContent, '卡号要填 4 个数字', '前提：先报错');
     assert.ok(one('.card-numbers').classList.contains('has-error'), '前提：红框');
     click(typeBtn('车贷'));
-    click(typeBtn('信用卡'));
+    click(typeBtn('Credit'));
     assert.equal(dom.visible(e), false, '错误字不见');
     assert.equal(e.textContent, '');
     assert.equal(one('.card-numbers').classList.contains('has-error'), false, '没有红框');
@@ -1129,7 +1131,7 @@ test('编辑：标题「编辑」，栏位带入卡上的资料（信用卡、�
   await withSheet(t, { cards: [MAY], open: MAY.id }, ({ one, dom, focusedOnOpen, panel, opener }) => {
     assert.equal(one('.modal-sheet-title').textContent, '编辑');
     assert.equal(one('.card-name-input').value, 'Maybank');
-    assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, '信用卡');
+    assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, 'Credit');
     assert.equal(one('.card-first4').value, '5412');
     assert.equal(one('.card-last4').value, '3456');
     assert.equal(one('.card-due .segment[aria-checked="true"]').textContent, '每月');
@@ -1200,6 +1202,27 @@ test('编辑后储存：同一张卡（id 不变）、改到的栏位更新、�
   });
 });
 
+test('编辑信用卡不改类型、只改名称储存（用户 2026-12-11 显示改 Credit）→ 送进 saveCard 的 type 还是「信用卡」、存好的 kind 还是 credit', async (t) => {
+  await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, type, save, store, saves }) => {
+    assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, 'Credit');
+    type(one('.card-name-input'), 'Maybank Visa');
+    save();
+    await settle();
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0].type, '信用卡');
+    const c = store.cardById(MAY.id);
+    assert.deepEqual([c.name, c.type, c.kind], ['Maybank Visa', '信用卡', 'credit']);
+  });
+  await withSheet(t, { cards: [{ ...MAY, type: '借记卡', kind: 'debit' }], open: MAY.id }, async ({ one, type, save, store, saves }) => {
+    assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, 'Debit');
+    type(one('.card-name-input'), 'Maybank Savings');
+    save();
+    await settle();
+    assert.equal(saves[0].type, '借记卡');
+    assert.deepEqual([store.cardById(MAY.id).type, store.cardById(MAY.id).kind], ['借记卡', 'debit']);
+  });
+});
+
 test('（M-4，用户 10:2x 同意）编辑面板开着时卡被别台删掉，按储存 → 卡带着这次的改动回来，不另外提示', async (t) => {
   await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, type, save, store, topDialog, isOpen }) => {
     type(one('.card-name-input'), 'Maybank Visa');
@@ -1238,7 +1261,7 @@ test('没改东西按取消 → 直接关、不问（新增、编辑、分类已
 test('改了又改回原样 → 不算有改动（类型换走再换回、打字再删掉）', async (t) => {
   await withSheet(t, { cards: [MAY], open: MAY.id }, ({ one, typeBtn, click, type, cancel, topDialog, isOpen }) => {
     click(typeBtn('车贷'));
-    click(typeBtn('信用卡'));
+    click(typeBtn('Credit'));
     type(one('.card-note-input'), 'x');
     type(one('.card-note-input'), '');
     cancel();
@@ -1250,7 +1273,7 @@ test('改了又改回原样 → 不算有改动（类型换走再换回、打字
 test('有改动按取消 → 先问「放弃这次修改？」：取消就留在面板、资料不变；放弃修改才关、不存', async (t) => {
   const edits = [
     ['名称', ({ one, type }) => type(one('.card-name-input'), 'CIMB')],
-    ['类型', ({ typeBtn, click }) => click(typeBtn('借记卡'))],
+    ['类型', ({ typeBtn, click }) => click(typeBtn('Debit'))],
     ['卡号', ({ one, type }) => type(one('.card-last4'), '0000')],
     ['到期', ({ dueBtn, click }) => click(dueBtn('每年'))],
     ['几号', ({ one, choose }) => choose(one('.card-day'), 20)],
