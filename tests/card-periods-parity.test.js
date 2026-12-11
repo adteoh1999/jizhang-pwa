@@ -1,6 +1,6 @@
 // Task 21：服务器复本 supabase/functions/_shared/card-periods.ts（card-remind 用）跟 App 逐一比对，结果要完全相同。
 // App 那边：js/card-periods.js（todayMY、dueDateOf、firstPeriod、nextPeriod、prevPeriod、cardState）、
-// js/cards.js 的 cardLabel、js/ui/cards-view.js 的 nameWith、dayText。复本「逻辑逐行相同，只加型别标注与 cp 前缀」。
+// js/cards.js 的 typeText、cardLabel、js/ui/cards-view.js 的 nameWith、dayText。复本「逻辑逐行相同，只加型别标注与 cp 前缀」。
 // 矩阵：规则 × 开始日 × 已还到 × 今天（含月底、闰年、跨年、到期日当天已还、两条 paid 同时成立、提早还多期、
 // cur 是 null 且已提早还第一期），涵盖情况另外数给你看（不是只看总数）。
 import { test } from 'node:test';
@@ -207,7 +207,8 @@ test('cpPaidOf：格式对不上当 \'\'；cpDayNumber：日数差（跨年、�
 
 test('cpCardLabel、cpNameWith、cpDayText：名称 × 类型 × 后面的字，跟 App 一样', () => {
   const names = ['Maybank', 'Public Bank 车贷', 'Apple', 'iPhone', '信用卡', 'X 信用卡', 'Card', 'ＡＢＣ', '卡１', '😀卡', '(卡)', 'A',
-    'Maybank Credit', 'maybank credit', 'Public Bank Credit Card', 'Accredit', 'Credits', 'Credit2', '大众Credit卡', 'Ｄｅｂｉｔ', 'Credit Union'];
+    'Maybank Credit', 'maybank credit', 'Public Bank Credit Card', 'Accredit', 'Credits', 'Credit2', '大众Credit卡', 'Ｄｅｂｉｔ', 'Credit Union',
+    '2Debit', 'A-Credit', 'Public Bank DEBIT Card', 'Credit 大众', 'Ｃｒｅｄｉｔ 卡'];   // 第 1 步审核建议 1：前面紧接数字、符号、大写、全形
   const types = ['信用卡', '车贷', 'iPhone', '卡', 'Card', '贷款', '借记卡', '其他', 'Credit', 'constructor'];
   let n = 0;
   for (const name of names) {
