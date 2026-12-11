@@ -37,6 +37,14 @@ export function kindOfType(type) {
   return 'other';
 }
 
+// 显示用的类型字（用户 2026-12-11）：信用卡→Credit、借记卡→Debit，其他照原字；存的 type 不变。
+// 用 if 比对、不用物件查表（自己打的类型是「constructor」之类的字也照原字）
+export function typeText(type) {
+  if (type === '信用卡') return 'Credit';
+  if (type === '借记卡') return 'Debit';
+  return type;
+}
+
 function luhnOk(digits) {
   let sum = 0;
   let double = false;
@@ -194,7 +202,16 @@ export function paymentTxId(cardId, period) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-// 显示名：名称已经以类型结尾（「Public Bank 车贷」）就只用名称，不然接上类型（「Maybank 信用卡」）
+// 名称里有整个英文字 Credit 或 Debit：不分大小写；前后不紧接英文字母或数字（「Accredit」「Credit2」不算）。
+// 不用 lookbehind（较旧的 iOS Safari 不支援）：前面那个字元（或开头）放进第 1 组一起对
+const CARD_WORD = /(^|[^A-Za-z0-9])(credit|debit)(?![A-Za-z0-9])/i;
+
+// 显示名：名称已经以存的类型结尾（「Public Bank 车贷」「Maybank 信用卡」）就只用名称；
+// 信用卡、借记卡（显示字跟存的字不同）的名称里已经有整个字 Credit 或 Debit（「Public Bank Credit Card」；NFKC 后判断，
+// 输出照用原名称）也只用名称（用户 2026-12-11，只用在这两种）；不然接上显示用的类型字（「Maybank Credit」「Maybank 房贷」）
 export function cardLabel(card) {
-  return card.name.endsWith(card.type) ? card.name : `${card.name} ${card.type}`;
+  if (card.name.endsWith(card.type)) return card.name;
+  const shown = typeText(card.type);
+  if (shown !== card.type && CARD_WORD.test(card.name.normalize('NFKC'))) return card.name;
+  return `${card.name} ${shown}`;
 }

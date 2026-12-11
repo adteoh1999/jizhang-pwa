@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as A from '../js/card-periods.js';
-import { cardLabel } from '../js/cards.js';
+import { cardLabel, typeText } from '../js/cards.js';
 import { nameWith, dayText } from '../js/ui/cards-view.js';
 import * as S from '../supabase/functions/_shared/card-periods.ts';
 import { SHARED_IMPORT_FORBIDDEN } from '../scripts/build-functions.mjs';
@@ -51,7 +51,7 @@ test('复本的样子：不 import 别档、顶层名字一律 cp／Cp／CP_ 开
   const names = [...SRC.matchAll(TOP)].map((m) => m[1]);
   assert.ok(names.length >= 15, '应该抓到很多顶层名字：' + names.join(','));
   for (const n of ['cpTodayMY', 'cpDueDateOf', 'cpFirstPeriod', 'cpNextPeriod', 'cpPrevPeriod', 'cpCardState', 'cpCardLabel',
-    'cpNameWith', 'cpDayText', 'cpPaidOf', 'cpDayNumber']) assert.ok(names.includes(n), `要有 ${n}`);
+    'cpNameWith', 'cpDayText', 'cpPaidOf', 'cpDayNumber', 'cpTypeText']) assert.ok(names.includes(n), `要有 ${n}`);
   assert.deepEqual(names.filter((n) => !/^(cp|Cp|CP_)/.test(n)), []);
   // 本地时间的 getter（getDate 等）一个都不准；getUTCDate 可以（量法先试：抓得到 .getDate(、不抓 .getUTCDate(）
   const LOCAL = /\.(getFullYear|getMonth|getDate|getDay|getHours|getMinutes|getTimezoneOffset|toLocale\w*|toDateString)\(/;
@@ -206,8 +206,9 @@ test('cpPaidOf：格式对不上当 \'\'；cpDayNumber：日数差（跨年、�
 });
 
 test('cpCardLabel、cpNameWith、cpDayText：名称 × 类型 × 后面的字，跟 App 一样', () => {
-  const names = ['Maybank', 'Public Bank 车贷', 'Apple', 'iPhone', '信用卡', 'X 信用卡', 'Card', 'ＡＢＣ', '卡１', '😀卡', '(卡)', 'A'];
-  const types = ['信用卡', '车贷', 'iPhone', '卡', 'Card', '贷款'];
+  const names = ['Maybank', 'Public Bank 车贷', 'Apple', 'iPhone', '信用卡', 'X 信用卡', 'Card', 'ＡＢＣ', '卡１', '😀卡', '(卡)', 'A',
+    'Maybank Credit', 'maybank credit', 'Public Bank Credit Card', 'Accredit', 'Credits', 'Credit2', '大众Credit卡', 'Ｄｅｂｉｔ', 'Credit Union'];
+  const types = ['信用卡', '车贷', 'iPhone', '卡', 'Card', '贷款', '借记卡', '其他', 'Credit', 'constructor'];
   let n = 0;
   for (const name of names) {
     for (const type of types) {
@@ -233,4 +234,13 @@ test('cpCardLabel、cpNameWith、cpDayText：名称 × 类型 × 后面的字，
   assert.equal(S.cpNameWith(S.cpCardLabel({ name: 'Apple', type: 'iPhone' }), '今天到期'), 'Apple iPhone 今天到期');
   assert.equal(S.cpNameWith('Maybank 信用卡', '3 天后到期（12 月 15 号）'), 'Maybank 信用卡 3 天后到期（12 月 15 号）');
   assert.equal(S.cpDayText('2027-01-05'), '1 月 5 号');
+});
+
+test('cpTypeText：跟 App 的 typeText 一样（信用卡→Credit、借记卡→Debit，其他照原字；用户 2026-12-11）', () => {
+  for (const t of ['信用卡', '借记卡', '车贷', '房贷', '保险', '其他', 'Credit', '', 'constructor', 'toString', '__proto__']) {
+    assert.equal(S.cpTypeText(t), typeText(t), t);
+  }
+  assert.equal(S.cpTypeText('借记卡'), 'Debit');
+  assert.equal(S.cpCardLabel({ name: 'Public Bank Credit Card', type: '信用卡' }), 'Public Bank Credit Card');
+  assert.equal(S.cpCardLabel({ name: 'Maybank', type: '信用卡' }), 'Maybank Credit');
 });

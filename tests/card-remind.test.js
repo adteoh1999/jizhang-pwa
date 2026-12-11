@@ -251,7 +251,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     assert.equal(f.callsTo('api.telegram.org').length, 0);
     open();
     await quiet(() => Promise.all(waits));
-    assert.deepEqual(textsOf(f), ['⏰ Maybank 信用卡今天到期']);
+    assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期']);
   });
 
   test(`${label}：没注入 waitUntil → 交给 EdgeRuntime.waitUntil`, async () => {
@@ -268,7 +268,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
         return x;
       });
       assert.equal(res.status, 202);
-      assert.deepEqual(textsOf(f), ['⏰ Maybank 信用卡今天到期']);
+      assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期']);
     } finally {
       delete globalThis.EdgeRuntime;
     }
@@ -321,9 +321,9 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     });
     const { sends } = await run(f);
     assert.deepEqual(sends.map((b) => b.text), [
-      '⏰ Maybank 信用卡 3 天后到期（12 月 15 号）',
-      '⏰ Maybank 信用卡今天到期',
-      '⏰ Maybank 信用卡昨天到期了。还了的话，去卡包按一下「我还了」',
+      '⏰ Maybank Credit 3 天后到期（12 月 15 号）',
+      '⏰ Maybank Credit 今天到期',
+      '⏰ Maybank Credit 昨天到期了。还了的话，去卡包按一下「我还了」',
     ]);
     assert.deepEqual(sends.map((b) => b.chat_id), [TG1, TG2, TG3]);
     for (const b of sends) {
@@ -351,7 +351,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     }
     // 对照：同一个人另有一张今天到期的 → 只发那张
     const { texts } = await one([card(1, { due_day: 14 }), card(2, { name: 'CIMB', due_day: 12 }), card(3, { due_day: 10 })]);
-    assert.deepEqual(texts, ['⏰ CIMB 信用卡今天到期']);
+    assert.deepEqual(texts, ['⏰ CIMB Credit 今天到期']);
   });
 
   test(`${label}：这期已经还了的不发（到期日当天已还、昨天到期已还、提早还了 3 天后那期、提早还多期）`, async () => {
@@ -370,7 +370,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
       assert.equal(f.callsTo('svc_card_remind_reserve').length, 0);
     }
     // 对照：同样的卡、还没还（已还到上一期）→ 照发
-    for (const [day, text] of [[12, '⏰ Maybank 信用卡今天到期'], [11, `⏰ Maybank 信用卡昨天到期了。${HINT}`], [15, '⏰ Maybank 信用卡 3 天后到期（12 月 15 号）']]) {
+    for (const [day, text] of [[12, '⏰ Maybank Credit 今天到期'], [11, `⏰ Maybank Credit 昨天到期了。${HINT}`], [15, '⏰ Maybank Credit 3 天后到期（12 月 15 号）']]) {
       const { texts } = await one([card(1, { due_day: day, paid_through: '2026-11' })]);
       assert.deepEqual(texts, [text], `每月 ${day} 号、已还到 2026-11`);
     }
@@ -379,13 +379,13 @@ for (const [label, mod] of await loadBoth('card-remind')) {
   test(`${label}：已还到的格式对不上（每月卡写 'YYYY'、13 月、null）当没还 → 照发`, async () => {
     for (const paid of ['2026', '2026-13', null]) {
       const { texts } = await one([card(1, { due_day: 12, paid_through: paid })]);
-      assert.deepEqual(texts, ['⏰ Maybank 信用卡今天到期'], JSON.stringify(paid));
+      assert.deepEqual(texts, ['⏰ Maybank Credit 今天到期'], JSON.stringify(paid));
     }
   });
 
   test(`${label}：上一期没按「我还了」，下一期 3 天后照样发 pre3（period＝下一期）`, async () => {
     const { texts, reserves } = await one([card(1, { due_day: 15, paid_through: '2026-10' })]);
-    assert.deepEqual(texts, ['⏰ Maybank 信用卡 3 天后到期（12 月 15 号）']);
+    assert.deepEqual(texts, ['⏰ Maybank Credit 3 天后到期（12 月 15 号）']);
     assert.deepEqual(reserves[0].p_items, [{ card_id: cid(1), period: '2026-12', kind: 'pre3', due_on: '2026-12-15' }]);
   });
 
@@ -399,23 +399,23 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     assert.deepEqual(r.texts, []);
     // 对照：今天建、今天到期 → 到期日等于开始日算这一期，照发 today
     r = await one([card(1, { due_day: 12, start_on: TODAY })]);
-    assert.deepEqual(r.texts, ['⏰ Maybank 信用卡今天到期']);
+    assert.deepEqual(r.texts, ['⏰ Maybank Credit 今天到期']);
     // 下个月那期（1 月 5 号）3 天前：发 pre3
     r = await one([card(1, { due_day: 5, start_on: '2026-12-10' })], { now: () => new Date(at('2027-01-02T09:00:00+08:00')) });
-    assert.deepEqual(r.texts, ['⏰ Maybank 信用卡 3 天后到期（1 月 5 号）']);
+    assert.deepEqual(r.texts, ['⏰ Maybank Credit 3 天后到期（1 月 5 号）']);
     assert.deepEqual(r.reserves[0], { p_user: U1, p_day: '2027-01-02', p_items: [{ card_id: cid(1), period: '2027-01', kind: 'pre3', due_on: '2027-01-05' }] });
   });
 
   test(`${label}：每年的卡、月底、闰年、跨年`, async () => {
     const cases = [
       // [卡, 马来西亚时间, 讯息, period, due_on, kind]
-      [{ due_kind: 'yearly', due_month: 12, due_day: 15 }, '2026-12-12T09:00:00+08:00', '⏰ Maybank 信用卡 3 天后到期（12 月 15 号）', '2026', '2026-12-15', 'pre3'],
-      [{ due_day: 31 }, '2027-02-25T09:00:00+08:00', '⏰ Maybank 信用卡 3 天后到期（2 月 28 号）', '2027-02', '2027-02-28', 'pre3'],
-      [{ due_kind: 'yearly', due_month: 2, due_day: 29 }, '2028-02-26T09:00:00+08:00', '⏰ Maybank 信用卡 3 天后到期（2 月 29 号）', '2028', '2028-02-29', 'pre3'],
-      [{ due_kind: 'yearly', due_month: 2, due_day: 29 }, '2027-03-01T09:00:00+08:00', `⏰ Maybank 信用卡昨天到期了。${HINT}`, '2027', '2027-02-28', 'over1'],
-      [{ due_day: 1 }, '2026-12-29T09:00:00+08:00', '⏰ Maybank 信用卡 3 天后到期（1 月 1 号）', '2027-01', '2027-01-01', 'pre3'],
-      [{ due_day: 31 }, '2027-01-01T12:00:00+08:00', `⏰ Maybank 信用卡昨天到期了。${HINT}`, '2026-12', '2026-12-31', 'over1'],
-      [{ due_day: 30 }, '2027-02-28T09:00:00+08:00', '⏰ Maybank 信用卡今天到期', '2027-02', '2027-02-28', 'today'],
+      [{ due_kind: 'yearly', due_month: 12, due_day: 15 }, '2026-12-12T09:00:00+08:00', '⏰ Maybank Credit 3 天后到期（12 月 15 号）', '2026', '2026-12-15', 'pre3'],
+      [{ due_day: 31 }, '2027-02-25T09:00:00+08:00', '⏰ Maybank Credit 3 天后到期（2 月 28 号）', '2027-02', '2027-02-28', 'pre3'],
+      [{ due_kind: 'yearly', due_month: 2, due_day: 29 }, '2028-02-26T09:00:00+08:00', '⏰ Maybank Credit 3 天后到期（2 月 29 号）', '2028', '2028-02-29', 'pre3'],
+      [{ due_kind: 'yearly', due_month: 2, due_day: 29 }, '2027-03-01T09:00:00+08:00', `⏰ Maybank Credit 昨天到期了。${HINT}`, '2027', '2027-02-28', 'over1'],
+      [{ due_day: 1 }, '2026-12-29T09:00:00+08:00', '⏰ Maybank Credit 3 天后到期（1 月 1 号）', '2027-01', '2027-01-01', 'pre3'],
+      [{ due_day: 31 }, '2027-01-01T12:00:00+08:00', `⏰ Maybank Credit 昨天到期了。${HINT}`, '2026-12', '2026-12-31', 'over1'],
+      [{ due_day: 30 }, '2027-02-28T09:00:00+08:00', '⏰ Maybank Credit 今天到期', '2027-02', '2027-02-28', 'today'],
     ];
     for (const [o, when, text, period, due, kind] of cases) {
       const { texts, reserves } = await one([card(1, o)], { now: () => new Date(at(when)) });
@@ -436,6 +436,19 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     assert.deepEqual(r.texts, ['⏰ Public Bank 车贷 3 天后到期（12 月 15 号）']);
   });
 
+  test(`${label}：Credit／Debit（用户 2026-12-11）：信用卡、借记卡接英文字；名称里有整个字 Credit／Debit 不再接；贷款照旧接中文`, async () => {
+    const cases = [
+      [{ name: '测试卡' }, '⏰ 测试卡 Credit 今天到期'],
+      [{ name: 'RHB', type: '借记卡' }, '⏰ RHB Debit 今天到期'],
+      [{ name: 'Public Bank Credit Card' }, '⏰ Public Bank Credit Card 今天到期'],
+      [{ name: 'Maybank', type: '房贷' }, '⏰ Maybank 房贷今天到期'],
+      [{ name: 'Credit Union', type: '车贷' }, '⏰ Credit Union 车贷今天到期'],
+    ];
+    for (const [o, want] of cases) assert.deepEqual((await one([card(1, { ...o, due_day: 12 })])).texts, [want], o.name);
+    const r = await one([card(1, { name: '测试卡', due_day: 11 }), card(2, { name: '安信', due_day: 15 }), card(3, { name: '中信', due_day: 15 })]);
+    assert.deepEqual(r.texts, [[HEAD, '测试卡 Credit 昨天到期了', '安信 Credit 3 天后到期（12 月 15 号）', '中信 Credit 3 天后到期（12 月 15 号）', HINT].join('\n')]);
+  });
+
   // ======================= 合并、排序 =======================
 
   test(`${label}：同一人多张合并一则：第 1 行标题、每张一行（行首不加 ⏰、不加句号）、到期日早的先；有昨天到期 → 最后一行提示（只一次）`, async () => {
@@ -449,8 +462,8 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     assert.deepEqual(texts, [[
       HEAD,
       'Apple iPhone 昨天到期了',
-      'Maybank 信用卡昨天到期了',
-      'CIMB 信用卡今天到期',
+      'Maybank Credit 昨天到期了',
+      'CIMB Credit 今天到期',
       'Public Bank 车贷 3 天后到期（12 月 15 号）',
       HINT,
     ].join('\n')]);
@@ -460,7 +473,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
 
   test(`${label}：多张、没有昨天到期 → 没有提示那行`, async () => {
     const { texts } = await one([card(1, { due_day: 15 }), card(2, { name: 'CIMB', due_day: 12 })]);
-    assert.deepEqual(texts, [[HEAD, 'CIMB 信用卡今天到期', 'Maybank 信用卡 3 天后到期（12 月 15 号）'].join('\n')]);
+    assert.deepEqual(texts, [[HEAD, 'CIMB Credit 今天到期', 'Maybank Credit 3 天后到期（12 月 15 号）'].join('\n')]);
   });
 
   test(`${label}：同一天到期 → 按名称（中文按拼音 zh-Hans-CN）再按 id`, async () => {
@@ -470,7 +483,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
       card(1, { name: '安信', type: '车贷', due_day: 12 }),
     ]);
     // 安（an）在中（zhong）前面；两张「安信」名称一样 → id 小的先（id 1 是车贷那张）
-    assert.deepEqual(texts, [[HEAD, '安信 车贷今天到期', '安信 信用卡今天到期', '中信 信用卡今天到期'].join('\n')]);
+    assert.deepEqual(texts, [[HEAD, '安信 车贷今天到期', '安信 Credit 今天到期', '中信 Credit 今天到期'].join('\n')]);
   });
 
   // ======================= reserve 的结果 =======================
@@ -486,18 +499,18 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     const cards = [card(1, { due_day: 11 }), card(2, { name: 'CIMB', due_day: 12 }), card(3, { name: 'Apple', type: 'iPhone', due_day: 15 })];
     const only = (ids) => (u, i, b) => jsonRes(200, b.p_items.filter((x) => ids.includes(x.card_id)));
     let r = await one(cards, { routes: { reserve: only([cid(2)]) } });
-    assert.deepEqual(r.texts, ['⏰ CIMB 信用卡今天到期']);
+    assert.deepEqual(r.texts, ['⏰ CIMB Credit 今天到期']);
     r = await one(cards, { routes: { reserve: only([cid(2), cid(3)]) } });
-    assert.deepEqual(r.texts, [[HEAD, 'CIMB 信用卡今天到期', 'Apple iPhone 3 天后到期（12 月 15 号）'].join('\n')]);
+    assert.deepEqual(r.texts, [[HEAD, 'CIMB Credit 今天到期', 'Apple iPhone 3 天后到期（12 月 15 号）'].join('\n')]);
     r = await one(cards, { routes: { reserve: only([cid(1)]) } });
-    assert.deepEqual(r.texts, [`⏰ Maybank 信用卡昨天到期了。${HINT}`]);
+    assert.deepEqual(r.texts, [`⏰ Maybank Credit 昨天到期了。${HINT}`]);
     assert.deepEqual(r.releases, []);
   });
 
   test(`${label}：reserve 回的 card_id 是大写 → 转小写照样对得上`, async () => {
     const upper = (u, i, b) => jsonRes(200, b.p_items.map((x) => ({ ...x, card_id: x.card_id.toUpperCase() })));
     const { texts, releases } = await one([card(1, { due_day: 12 }), card(2, { name: 'CIMB', due_day: 15 })], { routes: { reserve: upper } });
-    assert.deepEqual(texts, [[HEAD, 'Maybank 信用卡今天到期', 'CIMB 信用卡 3 天后到期（12 月 15 号）'].join('\n')]);
+    assert.deepEqual(texts, [[HEAD, 'Maybank Credit 今天到期', 'CIMB Credit 3 天后到期（12 月 15 号）'].join('\n')]);
     assert.deepEqual(releases, []);
   });
 
@@ -564,7 +577,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     });
     const { logs } = await run(f);
     assert.deepEqual(f.calls.map(shortOf), ['targets', 'reserve:11', 'send:101', 'release:11', 'reserve:22', 'send:202']);
-    assert.deepEqual(textsOf(f), ['⏰ Maybank 信用卡今天到期', '⏰ CIMB 信用卡今天到期']);
+    assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期', '⏰ CIMB Credit 今天到期']);
     assert.ok(logs.some((l) => l.includes('release')), logs.join('｜'));
   });
 
@@ -581,7 +594,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     });
     await run(f);
     assert.deepEqual(f.calls.map(shortOf), ['targets', 'reserve:11', 'release:11', 'reserve:33', 'send:303']);
-    assert.deepEqual(textsOf(f), ['⏰ CIMB 信用卡 3 天后到期（12 月 15 号）']);
+    assert.deepEqual(textsOf(f), ['⏰ CIMB Credit 3 天后到期（12 月 15 号）']);
   });
 
   test(`${label}：整个请求只算一次今天（跨午夜也一样，每个人 p_day 相同）`, async () => {
@@ -640,7 +653,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     const { logs } = await run(f);
     assert.deepEqual(f.calls.map(shortOf), ['targets', 'reserve:33', 'send:303']);
     assert.deepEqual(reservesOf(f)[0].p_items, [{ card_id: cid(11), period: '2026-12', kind: 'today', due_on: '2026-12-12' }]);
-    assert.deepEqual(textsOf(f), ['⏰ CIMB 信用卡今天到期']);
+    assert.deepEqual(textsOf(f), ['⏰ CIMB Credit 今天到期']);
     assertCleanLogs(logs, '资料格式不对');
   });
 
@@ -681,7 +694,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
       const t = Date.UTC(2026, 11, 11, 16, 30, 0);   // 马来西亚 2026-12-12 00:30、纽约 2026-12-11 11:30
       assert.equal(new Date(t).getDate(), 11, '确认真的换成纽约时区（本地日期是 11 号）');
       const { texts, reserves } = await one([card(1, { due_day: 12 })], { now: () => new Date(t) });
-      assert.deepEqual(texts, ['⏰ Maybank 信用卡今天到期']);
+      assert.deepEqual(texts, ['⏰ Maybank Credit 今天到期']);
       assert.equal(reserves[0].p_day, '2026-12-12');
     } finally {
       if (orig === undefined) delete process.env.TZ;

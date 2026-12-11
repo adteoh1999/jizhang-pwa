@@ -419,7 +419,7 @@ test('dueHintShown（用户 23:3x 选 b）：每月 29–31 号出现、28 号�
 });
 
 test('deleteTitle：「要删掉 <cardLabel>吗？」，名称前后接中文不空格、接英文数字空一格（同 nameWith 的规则）', () => {
-  assert.equal(deleteTitle({ name: 'Maybank', type: '信用卡' }), '要删掉 Maybank 信用卡吗？');            // 附录 A 原文
+  assert.equal(deleteTitle({ name: 'Maybank', type: '信用卡' }), '要删掉 Maybank Credit 吗？');            // 附录 A 原文是「Maybank 信用卡」，用户 2026-12-11 改显示 Credit
   assert.equal(deleteTitle({ name: 'Public Bank 车贷', type: '车贷' }), '要删掉 Public Bank 车贷吗？');   // 名称已经以类型结尾
   assert.equal(deleteTitle({ name: '房贷', type: '房贷' }), '要删掉房贷吗？');
   assert.equal(deleteTitle({ name: '小明', type: '学费' }), '要删掉小明 学费吗？');
@@ -1298,7 +1298,7 @@ test('新增：只打了名称就按取消也要问；下拉面板（按背景�
 // =====================================================================
 // 删除这张
 // =====================================================================
-test('编辑：底部「删除这张」→ 确认「要删掉 Maybank 信用卡吗？」「其他设备上也会一起删掉」［删除］［取消］；取消不删', async (t) => {
+test('编辑：底部「删除这张」→ 确认「要删掉 Maybank Credit 吗？」「其他设备上也会一起删掉」［删除］［取消］；取消不删', async (t) => {
   await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, click, topDialog, press, store, isOpen }) => {
     const del = one('.card-delete');
     assert.equal(del.textContent, '删除这张');
@@ -1306,7 +1306,7 @@ test('编辑：底部「删除这张」→ 确认「要删掉 Maybank 信用卡�
     click(del);
     const d = topDialog();
     assert.ok(d && d.classList.contains('alert'));
-    assert.equal(d.querySelector('.alert-title').textContent, '要删掉 Maybank 信用卡吗？');
+    assert.equal(d.querySelector('.alert-title').textContent, '要删掉 Maybank Credit 吗？');
     assert.equal(d.querySelector('.alert-message').textContent, '其他设备上也会一起删掉');
     assert.deepEqual(d.querySelectorAll('.alert-button').map((b) => b.textContent).sort(), ['删除', '取消'].sort());
     assert.ok(d.querySelectorAll('.alert-button').find((b) => b.textContent === '删除').classList.contains('is-destructive'));

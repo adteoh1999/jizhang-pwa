@@ -1,4 +1,4 @@
-// 卡片的期与到期：js/card-periods.js 的服务器复本（Task 21，给 card-remind 用），再加 js/cards.js 的 cardLabel、
+// 卡片的期与到期：js/card-periods.js 的服务器复本（Task 21，给 card-remind 用），再加 js/cards.js 的 typeText、cardLabel、
 // js/ui/cards-view.js 的 nameWith、dayText。逻辑逐行相同，只加型别标注与 cp／CP_ 前缀（打包后跟别的 _shared 档在同一个档，
 // 名字不能撞）；dayNumber、paidOf 多加 export 给 card-remind 用。heroPick、sortCards 没搬。
 // tests/card-periods-parity.test.js 用矩阵比对两边结果完全相同：改 App 那几个函数时，这里要一起改。
@@ -143,11 +143,28 @@ export function cpCardState(card: CpCard, today: string): CpState {
   };
 }
 
-// ---- 以下三个是 App 画面用字的复本（js/cards.js cardLabel、js/ui/cards-view.js nameWith、dayText） ----
+// ---- 以下四个是 App 画面用字的复本（js/cards.js typeText、cardLabel，js/ui/cards-view.js nameWith、dayText） ----
 
-// 显示名：名称已经以类型结尾（「Public Bank 车贷」）就只用名称，不然接上类型（「Maybank 信用卡」）
+// 显示用的类型字（用户 2026-12-11）：信用卡→Credit、借记卡→Debit，其他照原字；存的 type 不变。
+// 用 if 比对、不用物件查表（自己打的类型是「constructor」之类的字也照原字）
+export function cpTypeText(type: string): string {
+  if (type === '信用卡') return 'Credit';
+  if (type === '借记卡') return 'Debit';
+  return type;
+}
+
+// 名称里有整个英文字 Credit 或 Debit：不分大小写；前后不紧接英文字母或数字（「Accredit」「Credit2」不算）。
+// 不用 lookbehind（同 App）：前面那个字元（或开头）放进第 1 组一起对
+const CP_CARD_WORD = /(^|[^A-Za-z0-9])(credit|debit)(?![A-Za-z0-9])/i;
+
+// 显示名：名称已经以存的类型结尾（「Public Bank 车贷」「Maybank 信用卡」）就只用名称；
+// 信用卡、借记卡（显示字跟存的字不同）的名称里已经有整个字 Credit 或 Debit（「Public Bank Credit Card」；NFKC 后判断，
+// 输出照用原名称）也只用名称（用户 2026-12-11，只用在这两种）；不然接上显示用的类型字（「Maybank Credit」「Maybank 房贷」）
 export function cpCardLabel(card: { name: string; type: string }): string {
-  return card.name.endsWith(card.type) ? card.name : `${card.name} ${card.type}`;
+  if (card.name.endsWith(card.type)) return card.name;
+  const shown = cpTypeText(card.type);
+  if (shown !== card.type && CP_CARD_WORD.test(card.name.normalize('NFKC'))) return card.name;
+  return `${card.name} ${shown}`;
 }
 
 const CP_ALNUM = /^[A-Za-z0-9]$/;

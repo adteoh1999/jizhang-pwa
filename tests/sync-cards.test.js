@@ -129,7 +129,7 @@ test('没有旧卡片键要删：不碰 cursor:cards', async () => {
 });
 
 // ---------- 设置页「无法同步」明细 ----------
-test('syncErrorMessage：卡片一行「卡包 · Maybank 信用卡」；名字已含类型不重复（「Public Bank 车贷」）', async () => {
+test('syncErrorMessage：卡片一行「卡包 · Maybank Credit」；名字已含类型不重复（「Public Bank 车贷」）', async () => {
   const visa = rawCard(U(1), { name: 'Maybank', type: '信用卡' });
   const loan = rawCard(U(2), { kind: 'other', name: 'Public Bank 车贷', type: '车贷' });
   const linesOf = (m) => {
@@ -141,13 +141,13 @@ test('syncErrorMessage：卡片一行「卡包 · Maybank 信用卡」；名字�
   // 排在关键词后面
   assert.deepEqual(
     linesOf(syncErrorMessage({ txs: [], cats: [{ name: '宠物' }], kws: [{ keyword: 'grab' }], cards: [visa, loan] }, () => undefined)),
-    ['分类 · 宠物', '关键词 · grab', '卡包 · Maybank 信用卡', '卡包 · Public Bank 车贷'],
+    ['分类 · 宠物', '关键词 · grab', '卡包 · Maybank Credit', '卡包 · Public Bank 车贷'],
   );
   // 跟其他行一起受「最多 8 行」限制：7 个关键词＋2 张卡 → 第 8 行是第一张卡，其余算进「还有 1 项」
   const kws = Array.from({ length: 7 }, (_, i) => ({ keyword: `k${i}` }));
   assert.deepEqual(
     linesOf(syncErrorMessage({ kws, cards: [visa, loan] }, () => undefined)),
-    [...kws.map((k) => `关键词 · ${k.keyword}`), '卡包 · Maybank 信用卡', '还有 1 项'],
+    [...kws.map((k) => `关键词 · ${k.keyword}`), '卡包 · Maybank Credit', '还有 1 项'],
   );
   // 设置页传的是 store.syncErrorRows()：有 sync_error 的卡才列
   const db = await seed({
@@ -173,7 +173,7 @@ test('设置页：只有卡片上传不了 → 同步列写「有分类、关键
   // 设置页的状态＝sync.status()：state 加上 store.syncCounts() 的四个数
   assert.deepEqual(syncLabel({ state: 'idle', ...counts }), { text: '有分类、关键词或卡片无法同步', action: 'errors' });
   const msg = syncErrorMessage(store.syncErrorRows(), (id) => store.categoryById(id));
-  assert.ok(msg.split('\n').includes('卡包 · Maybank 信用卡'), msg);
+  assert.ok(msg.split('\n').includes('卡包 · Maybank Credit'), msg);
 });
 
 // ---------- 护栏（本来就绿：防以后改坏；用变异确认会红）----------

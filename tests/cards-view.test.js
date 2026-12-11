@@ -251,7 +251,7 @@ test('paidToast：平常「这期还了 ✓」；过期才按 → 「12 月 1 �
 test('recordedToast／UNDONE_TOAST：「记好了：账单 RM 1,250.00（Public Bank 车贷）」括号里用显示名；「撤销了」', () => {
   assert.equal(V.recordedToast('账单', 125000, mk({ name: 'Public Bank 车贷', type: '车贷' })),
     '记好了：账单 RM 1,250.00（Public Bank 车贷）');
-  assert.equal(V.recordedToast('账单', 125000, mk({ name: 'Maybank' })), '记好了：账单 RM 1,250.00（Maybank 信用卡）');
+  assert.equal(V.recordedToast('账单', 125000, mk({ name: 'Maybank' })), '记好了：账单 RM 1,250.00（Maybank Credit）');
   assert.equal(V.UNDONE_TOAST, '撤销了');
 });
 
@@ -274,7 +274,7 @@ test('recordedToast／unpaidToast 第 4 个参数 hidden：true → 金额换成
   assert.equal(unp, `改回还没还，也删掉了 账单 RM ${MASK}`);
   for (const s of [rec, unp]) assert.doesNotMatch(s, /[0-9]/);
   // 括号里的显示名照旧（显示名本身没有数字）
-  assert.equal(V.recordedToast('账单', 125000, may, true), `记好了：账单 RM ${MASK}（Maybank 信用卡）`);
+  assert.equal(V.recordedToast('账单', 125000, may, true), `记好了：账单 RM ${MASK}（Maybank Credit）`);
   // false 或不给：照旧
   assert.equal(V.recordedToast('账单', 125000, pb, false), '记好了：账单 RM 1,250.00（Public Bank 车贷）');
   assert.equal(V.unpaidToast(may, tx, '账单', false), '改回还没还，也删掉了 账单 RM 1,250.00');

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
   TYPE_PRESETS, kindOfType, CARD_NAME_MAX, CARD_TYPE_MAX, CARD_NOTE_MAX,
-  looksLikeCardNumber, buildCard, paymentTxId, cardLabel,
+  looksLikeCardNumber, buildCard, paymentTxId, cardLabel, typeText,
 } from '../js/cards.js';
 import { ValidationError } from '../js/model.js';
 import { MAX_MINOR } from '../js/money.js';
@@ -265,10 +265,35 @@ test("buildCard 编辑时旧列缺 paid_through（规则没变）→ 存成 ''�
   assert.equal(buildCard(base, { ...old, paid_through: '2026-11' }, noNewId).paid_through, '2026-11');
 });
 
-test('cardLabel：「Maybank／信用卡」→「Maybank 信用卡」；「Public Bank 车贷／车贷」→「Public Bank 车贷」', () => {
-  assert.equal(cardLabel({ name: 'Maybank', type: '信用卡' }), 'Maybank 信用卡');
+test('cardLabel：「Maybank／信用卡」→「Maybank Credit」（用户 2026-12-11）；「Public Bank 车贷／车贷」→「Public Bank 车贷」', () => {
+  assert.equal(cardLabel({ name: 'Maybank', type: '信用卡' }), 'Maybank Credit');
   assert.equal(cardLabel({ name: 'Public Bank 车贷', type: '车贷' }), 'Public Bank 车贷');
   assert.equal(cardLabel({ name: '孩子学费', type: '其他' }), '孩子学费 其他');
+});
+
+test('typeText：信用卡→Credit、借记卡→Debit，其他照原字（用户 2026-12-11；只管显示）', () => {
+  assert.equal(typeText('信用卡'), 'Credit');
+  assert.equal(typeText('借记卡'), 'Debit');
+  for (const t of ['车贷', '房贷', '保险', '其他', 'Credit', 'iPhone', '', 'constructor', 'toString', '__proto__']) assert.equal(typeText(t), t, t);
+});
+
+test('cardLabel：信用卡、借记卡接 Credit／Debit；名称以存的类型结尾只用名称；信用卡、借记卡的名称里有整个字 Credit 或 Debit（不分大小写、NFKC）只用名称（用户 2026-12-11）', () => {
+  const L = (name, type) => cardLabel({ name, type });
+  assert.equal(L('Maybank', '信用卡'), 'Maybank Credit');
+  assert.equal(L('RHB', '借记卡'), 'RHB Debit');
+  assert.equal(L('Maybank 信用卡', '信用卡'), 'Maybank 信用卡');
+  assert.equal(L('Public Bank 车贷', '车贷'), 'Public Bank 车贷');
+  assert.equal(L('孩子学费', '其他'), '孩子学费 其他');
+  for (const n of ['Maybank Credit', 'maybank credit', 'Public Bank Credit Card', 'Public Bank DEBIT Card', 'Credit 大众', '大众Credit卡', 'Ｃｒｅｄｉｔ 卡', 'credit', 'A-Credit']) {
+    assert.equal(L(n, '信用卡'), n, n);
+  }
+  assert.equal(L('CIMB Debit', '借记卡'), 'CIMB Debit');
+  assert.equal(L('CIMB Credit', '借记卡'), 'CIMB Credit');      // 两个字都算
+  for (const n of ['Accredit', 'Credits', 'Credit2', 'Creditcard']) assert.equal(L(n, '信用卡'), `${n} Credit`, n);
+  assert.equal(L('2Debit', '借记卡'), '2Debit Debit');
+  assert.equal(L('Credit Union', '车贷'), 'Credit Union 车贷');   // 用户 16:3x 选 A：只用在信用卡、借记卡
+  assert.equal(L('Debit', '其他'), 'Debit 其他');
+  assert.equal(L('X', 'Credit'), 'X Credit');                    // 自己打的类型照原字
 });
 
 // ---- 审核修正（r3 Task 4 审核后主控裁定）：数字组之间只隔分隔符算同一串，同一串里相邻几组接起来 13–19 位都检查 ----
