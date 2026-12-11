@@ -279,7 +279,7 @@ test('07：只新增——不 drop、不改旧表旧函数、不碰 lww_guard �
 });
 
 // ---------- verify-card-remind.sql ----------
-const KEYS = ['CR0', 'CR1', 'CR2', 'CR3', 'CR4', 'CR5', 'CR6', 'CR7', 'CR8', 'CR9', 'CR10', 'CR11'];
+const KEYS = ['CR0', 'CR1', 'CR2', 'CR3', 'CR4', 'CR5', 'CR6', 'CR7', 'CR8', 'CR9', 'CR10', 'CR11', 'CR12'];
 // verify 的一项：从这一项的「total := total + 1;」切到它自己的 exception（('k:' || sqlerrm)）
 const item = (s, k) => {
   const end = at1(s, `fails := array_append(fails, ('${k}:' || sqlerrm))`);
@@ -306,7 +306,7 @@ test('verify：故意用错误结束（全部撤回）、开头 do $$ declare、
   assert.doesNotMatch(code, /\b(commit|rollback|create|alter|drop|grant|revoke|truncate|execute)\b/i);
 });
 
-test('verify：CR0–CR11 各有自己的 exception、依序出现（CR11 删号放最后）', () => {
+test('verify：CR0–CR12 各有自己的 exception、依序出现（CR11 删号放在用到测试资料的项目最后；CR12 只查权限、不碰测试资料）', () => {
   const s = sv();
   inOrder(s, KEYS.map((k) => `fails := array_append(fails, ('${k}:' || sqlerrm))`));
   assert.equal(count(s, 'total := total + 1;'), KEYS.length);
@@ -447,6 +447,28 @@ test('verify CR11：删掉假用户 B → B 的登记列跟着删，A 的不受�
     'if n >= 2 and n2 = 0 and n3 >= 1 and n4 = n3 then'], 'CR11');
 });
 
+// 用户 2026-12-11：「App 的用户身份（anon、authenticated）读不到放密钥的那个表。」主控裁定这次只查 Vault、只看权限布尔值
+test('verify CR12：App 的身份 anon、authenticated 读不到 vault.secrets、vault.decrypted_secrets（schema USAGE 与表 SELECT 都看、四个组合都要读不到；表不在就失败）；失败讯息只有身份名与表名', () => {
+  const i12 = item(sv(), 'CR12');
+  seq(i12, [
+    "if to_regclass('vault.secrets') is null or to_regclass('vault.decrypted_secrets') is null then v := v || 'vault 表不在 '; else",
+    "select v || coalesce(string_agg(r.rl || ' 读得到 ' || t.tb || ' ', '' order by r.rl, t.tb), '') into v",
+    "from unnest(array['anon', 'authenticated']) r(rl), unnest(array['vault.secrets', 'vault.decrypted_secrets']) t(tb)",
+    "where has_schema_privilege(r.rl, 'vault', 'USAGE') and has_table_privilege(r.rl, t.tb, 'SELECT'); end if;",
+    "ok := v = '';",
+    "if ok then pass := pass + 1; else fails := array_append(fails, ('CR12 Vault 权限不对:' || v)); end if;",
+  ], 'CR12');
+  // 这一项不切身份、不碰测试资料（只查权限布尔值）
+  assert.doesNotMatch(i12, /set_config|private\.|svc\./);
+});
+
+test('verify：只查 Vault 的权限、绝不读 Vault 内容——去掉字串之后整份不出现 vault、decrypted_secret（只把名字当字串传给权限函数）', () => {
+  const s = sv();
+  assert.ok(s.includes("'vault.decrypted_secrets'"), '对照：CR12 有把表名当字串传进去');
+  const code = s.replace(/'[^']*'/g, "''");
+  assert.doesNotMatch(code, /\bvault\b|decrypted_secret/i);
+});
+
 // ---------- 08-card-remind-cron.sql ----------
 const REMIND_URL = `${SUPABASE_URL}/functions/v1/card-remind`;
 const SECRET = "(select decrypted_secret from vault.decrypted_secrets where name = 'card_remind_secret')";
@@ -466,6 +488,21 @@ test('08：注释写清楚 UTC 01:00＝马来西亚 09:00（UTC+8，没有夏令
   }
   // 直接写 9 点＝UTC 09:00＝马来西亚下午 5 点（错）；12 点同理（注释里也不准出现）
   assert.doesNotMatch(raw, /'0 9 \* \* \*'|'0 12 \* \* \*'|'0 17 \* \* \*'|'0 20 \* \* \*'/);
+});
+
+test('08（审核 M2）：档头「跑之前要先有」那段写明 card-remind 要用 --no-verify-jwt 部署、密钥格式（只用英数、至少 32 字）、Edge secret 与 Vault 是同一个值要两边一起换', () => {
+  const raw = read('supabase/sql/08-card-remind-cron.sql');
+  const start = raw.indexOf('-- 跑之前要先有 ');
+  assert.ok(start >= 0, '找不到「跑之前要先有」那段');
+  const end = raw.indexOf('\n-- 时间：', start);
+  assert.ok(end > start, '找不到下一段「时间：」');
+  const part = raw.slice(start, end);
+  for (const line of part.split('\n')) assert.ok(line.startsWith('--'), `这段每行都要是注释：${line.slice(0, 40)}`);
+  for (const must of ['card-remind 要用 --no-verify-jwt 部署', '不然网关先回 401、每天静悄悄不发',
+    '只用英数、至少 32 字（例如 64 个十六进制字）', '没有空白、换行、#、=、引号',
+    'Edge secret CARD_REMIND_SECRET 与 Vault card_remind_secret 是同一个值', '换密钥要两边一起换']) {
+    assert.ok(part.includes(must), `08「跑之前要先有」那段少了「${must}」`);
+  }
 });
 
 test('08：begin; … commit; 包两个排程（逐字）：card-remind-0900 用 0 1 * * *、card-remind-1200 用 0 4 * * *', () => {

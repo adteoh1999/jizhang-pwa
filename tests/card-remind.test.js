@@ -110,6 +110,22 @@ test('原始码（护栏）：密钥用固定时间比较 tgSecretEqual（行为
   assert.doesNotMatch(SRC_CODE, /x-card-remind-secret'\)\s*(===|!==|==|!=)/);
 });
 
+// 去掉注释（先 /* */、再 //；网址里的 :// 不算注释）：注释里写 .catch( 不能让下面那条护栏照过
+const SRC_NC = SRC_CODE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+test('原始码（护栏）：交给 waitUntil 的 promise 一定先接 .catch(（背景出错也不会交出会 reject 的 promise；行为测不出来，所以锁原始码）', () => {
+  const start = SRC_NC.indexOf('function crHandOff(deps: CrDeps, today: string): void {');
+  assert.ok(start >= 0, '找不到 crHandOff');
+  const end = SRC_NC.indexOf('function crWaitUntil(p: Promise<unknown>): void {', start);
+  assert.ok(end > start, '找不到 crHandOff 的结尾（下一个函数 crWaitUntil）');
+  const body = SRC_NC.slice(start, end);
+  // 整份只有这一处把 promise 交给注入的 waitUntil
+  assert.equal(SRC_NC.split('deps.waitUntil').length - 1, 1, '交给 waitUntil 的地方应该只有 crHandOff 一处');
+  const m = body.match(/\(deps\.waitUntil \?\? crWaitUntil\)\((\w+)\);/);
+  assert.ok(m, '找不到交给 waitUntil 的那一句');
+  assert.match(body, new RegExp(`const ${m[1]} = \\w+\\.catch\\(`), `交给 waitUntil 的 ${m[1]} 要先接 .catch(`);
+});
+
 for (const [label, mod] of await loadBoth('card-remind')) {
   // 送一个请求；waitUntil 收背景的 promise，跑完再看。回传 { res, body, logs, waits, sends }
   const run = async (f, { env = ENV, method = 'POST', secret = SECRET, now = () => new Date(NOW) } = {}) => {
@@ -175,6 +191,37 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     }
   });
 
+  // 审核 M1：用 --no-verify-jwt 部署后密钥是唯一的门 → env 的值要过 tgSecretOk（至少 32 字、只收英数与 _-）才算设好；
+  // 不合格跟没设一样（header 带一模一样的值也不行）
+  test(`${label}：env 的密钥不合格（31 字、含空白、含 #、含 =）→ header 一模一样也 401，不叫 rpc、不交背景，日志记「密钥设定不合格」；刚好 32 字照常 202（对照组）`, async () => {
+    const weak = {
+      '31 字': SECRET.slice(0, 31),
+      '含空白': `${SECRET.slice(0, 20)} ${SECRET.slice(20)}`,
+      '含 #': `${SECRET.slice(0, 20)}#${SECRET.slice(20)}`,
+      '含 =': `${SECRET.slice(0, 20)}=${SECRET.slice(20)}`,
+    };
+    for (const [what, val] of Object.entries(weak)) {
+      const f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })])] });
+      const { res, body, waits, logs } = await run(f, { env: envOf({ ...ENV_OBJ, CARD_REMIND_SECRET: val }), secret: val });
+      assert.equal(res.status, 401, what);
+      assert.deepEqual(body, { ok: false }, what);
+      assert.equal(f.calls.length, 0, `${what}：不叫 rpc`);
+      assert.equal(waits.length, 0, `${what}：不交背景`);
+      assert.ok(logs.some((l) => l.includes('[card-remind] 认人: 密钥设定不合格')), `${what}：${logs.join('｜')}`);
+      assert.ok(!logs.some((l) => l.includes('密钥不对') || l.includes('没设密钥')), `${what}：${logs.join('｜')}`);
+      assert.ok(!logs.join('\n').includes(val), `${what}：日志不能有密钥`);
+    }
+    // 对照组：刚好 32 字（英数与 -）→ 合格，照常 202、交背景
+    const ok32 = SECRET.slice(0, 32);
+    assert.equal(ok32.length, 32);
+    const f = routes({ targets: [] });
+    const { res, body, waits } = await run(f, { env: envOf({ ...ENV_OBJ, CARD_REMIND_SECRET: ok32 }), secret: ok32 });
+    assert.equal(res.status, 202);
+    assert.deepEqual(body, { ok: true });
+    assert.equal(waits.length, 1);
+    assert.equal(f.callsTo('svc_card_remind_targets').length, 1);
+  });
+
   test(`${label}：密钥对 → 马上回 202 { ok: true }（no-store），背景照做；targets 只叫一次、body {}、带 secret key`, async () => {
     const f = routes({ targets: [] });
     const { res, body, waits } = await run(f);
@@ -227,7 +274,9 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     }
   });
 
-  test(`${label}：交给背景的 promise 绝不 reject（设定读不到、env 丢错也一样）`, async () => {
+  // 这条证明的是 crRun 自己的 try 接住 env 丢错；拿掉 crHandOff 交给 waitUntil 前的 .catch( 这条照过，
+  // 那个 .catch( 由上面「原始码（护栏）：交给 waitUntil 的 promise 一定先接 .catch(」锁住
+  test(`${label}：读其他设定时 env 丢错 → crRun 自己接住（日志记「设定」、一个请求都不送），交给背景的 promise 照样完成`, async () => {
     const env = (k) => { if (k === 'CARD_REMIND_SECRET') return SECRET; throw new Error('env 坏了'); };
     const f = routes();
     const waits = [];

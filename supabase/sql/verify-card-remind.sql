@@ -2,7 +2,8 @@
 --   CR0 结构与权限；CR1 targets 只给连了 Telegram 的人、没删、有到期日的卡（只有 8 栏）；
 --   CR2 第一次登记回全部、同一天第二次回 []；CR3 部分已发过 → 只回新的；CR4 改了到期日，同一期同一种能再登记；
 --   CR5 别人同一天不受影响；CR6 release 后能再登记；CR7 空阵列回 []、那天还算没发过；CR8 参数不合格 → 报错、没登记；
---   CR9 顺便删早于 60 天的列（只删这个人的）；CR10 未登录、一般登录的人叫不到、读不到；CR11 删号跟着删（放最后）
+--   CR9 顺便删早于 60 天的列（只删这个人的）；CR10 未登录、一般登录的人叫不到、读不到；
+--   CR11 删号跟着删（用到测试资料的项目里放最后）；CR12 App 的身份（anon、authenticated）读不到 Vault（只查权限、不读内容）
 -- 用法：先跑过 07-card-remind.sql，再 supabase db query --remote -f supabase/sql/verify-card-remind.sql --yes（或贴到 SQL Editor 按 Run）。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY card-remind: 通过数 / 总数 PASS。失败: …
 --       这是故意的：用错误结束，脚本里建的临时用户、卡片、Telegram 连接、登记列会全部自动撤回，不留垃圾。
@@ -467,6 +468,26 @@ begin
     if n >= 2 and n2 = 0 and n3 >= 1 and n4 = n3 then pass := pass + 1;
     else fails := array_append(fails, format('CR11 删号后登记列没跟着删（删前 %s 列、删后 %s 列；A 的 %s → %s 列）', n, n2, n3, n4)); end if;
   exception when others then fails := array_append(fails, ('CR11:' || sqlerrm));
+  end;
+
+  -- CR12. App 的用户身份读不到放密钥的表（用户 2026-12-11 要求）：anon、authenticated × vault.secrets、vault.decrypted_secrets，
+  --       「读得到」＝ vault schema 有 USAGE 而且表有 SELECT；四个组合都要读不到才通过。
+  --       只查权限布尔值、绝不读 Vault 内容；表不在（to_regclass 是 null）→ 这项失败。失败讯息只写身份名与表名。
+  --       不切身份、不碰测试资料，所以放在 CR11 删号之后也没关系。
+  total := total + 1;
+  begin
+    v := '';
+    if to_regclass('vault.secrets') is null or to_regclass('vault.decrypted_secrets') is null then
+      v := v || 'vault 表不在 ';
+    else
+      select v || coalesce(string_agg(r.rl || ' 读得到 ' || t.tb || ' ', '' order by r.rl, t.tb), '') into v
+        from unnest(array['anon', 'authenticated']) r(rl),
+             unnest(array['vault.secrets', 'vault.decrypted_secrets']) t(tb)
+       where has_schema_privilege(r.rl, 'vault', 'USAGE') and has_table_privilege(r.rl, t.tb, 'SELECT');
+    end if;
+    ok := v = '';
+    if ok then pass := pass + 1; else fails := array_append(fails, ('CR12 Vault 权限不对:' || v)); end if;
+  exception when others then fails := array_append(fails, ('CR12:' || sqlerrm));
   end;
 
   raise exception 'VERIFY card-remind: % / % PASS。失败: %', pass, total,

@@ -2,7 +2,8 @@
 // supabase/sql/08-card-remind-cron.sql）POST 进来，用 Telegram bot 提醒卡片到期：
 //   pre3 到期前 3 天｜today 今天到期｜over1 昨天到期（这一期还没按「我还了」才发）。
 // 部署要 --no-verify-jwt（不用登录）：header x-card-remind-secret 跟 env CARD_REMIND_SECRET 比（固定时间比较）。
-// 回应：不是 POST → 405；密钥不对（含 env 没设、空字串）→ 401；都马上回、不碰资料库、不进背景。
+// 回应：不是 POST → 405；密钥不对（含 env 没设、空字串、env 的值不合格：不到 32 字或有英数与 _- 以外的字）→ 401；
+//   都马上回、不碰资料库、不进背景。
 //   认人通过 → 马上回 202 { ok: true }，其余交给背景（waitUntil）：pg_net 预设 2 秒逾时、文件查不到断线会不会
 //   停掉函数（docs/cards-loans/b-verify.md ⑤）。
 // 背景：整个请求只算一次「今天」（马来西亚日期）→ targets（谁、哪些卡）→ 一个人一个人依序做：算出要提醒的项目
@@ -14,7 +15,7 @@
 // 不回 CORS 头（只给排程叫，不给网页叫）。
 // 打包规则：这个档自己的顶层名字一律 cr／Cr／CR_ 开头；提到共用档的行只能是下面的单行 import。
 import { json, secretKey, rpc } from '../_shared/http.ts';
-import { tgBotTokenOk, tgBotCallResult, tgSecretEqual } from '../_shared/telegram.ts';
+import { tgBotTokenOk, tgBotCallResult, tgSecretOk, tgSecretEqual } from '../_shared/telegram.ts';
 import { cpTodayMY, cpDueDateOf, cpCardState, cpCardLabel, cpNameWith, cpDayText, cpPaidOf, cpDayNumber } from '../_shared/card-periods.ts';
 
 export type CrDeps = {
@@ -59,6 +60,11 @@ export async function crHandle(req: Request, deps: CrDeps): Promise<Response> {
     const want = deps.env('CARD_REMIND_SECRET');
     if (!want) {
       crLog('认人', '没设密钥');
+      return crReply(401, { ok: false });
+    }
+    // 设了但不够强（tgSecretOk：至少 32 字、只收英数与 _-）→ 跟没设一样：--no-verify-jwt 部署后这是唯一的门
+    if (!tgSecretOk(want)) {
+      crLog('认人', '密钥设定不合格');
       return crReply(401, { ok: false });
     }
     if (!(await tgSecretEqual(req.headers.get('x-card-remind-secret'), want))) {
@@ -135,6 +141,7 @@ async function crRun(deps: CrDeps, today: string): Promise<void> {
     try {
       await crPerson(deps, call, token, today, row, st);
     } catch {
+      // 走到这里时可能已经登记、当天 12:00 不会补发（已知限制，用户 2026-12-11 选不改；reserve 之后各步不会丢错）
       st.failed++;
       crLog('处理一个人', '失败');
     }

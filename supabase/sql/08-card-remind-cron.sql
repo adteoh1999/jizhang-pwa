@@ -3,6 +3,9 @@
 --       cron.schedule 用同一个名字再跑一次＝更新那个排程（不会多出一个）。
 -- 跑之前要先有 pg_cron、pg_net 与 Vault 里的 card_remind_secret（这三样这个档都不建；少一样，开头的检查会报错、什么都不排）。
 --       也要先跑过 07-card-remind.sql、部署好 card-remind（它的 CARD_REMIND_SECRET 跟 Vault 里的是同一个值）。
+--       card-remind 要用 --no-verify-jwt 部署（不然网关先回 401、每天静悄悄不发）。
+--       密钥格式：只用英数、至少 32 字（例如 64 个十六进制字），没有空白、换行、#、=、引号；
+--       Edge secret CARD_REMIND_SECRET 与 Vault card_remind_secret 是同一个值，换密钥要两边一起换。
 -- 时间：pg_cron 预设用 GMT（＝UTC；跑之前先只读 show cron.timezone 确认，不是 GMT／UTC 就停下重算）。
 --       UTC 01:00＝马来西亚 09:00（UTC+8，没有夏令时）→ card-remind-0900 用 '0 1 * * *'
 --       UTC 04:00＝马来西亚 12:00 → card-remind-1200 用 '0 4 * * *'（补发：9 点没送出去的，12 点再试一次；已送出的不会重发）
