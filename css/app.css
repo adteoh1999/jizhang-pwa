@@ -510,7 +510,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .tab-ic-solid { opacity: 0; }
 .tabbar-item[aria-selected="true"] .tab-ic-line { opacity: 0; }
 .tabbar-item[aria-selected="true"] .tab-ic-solid { opacity: 1; }
-/* 换分页时离开那格：底色走了就不能还看得出选中色（新选中那格照上面的 0.2s／0.18s 过渡）。
+/* 换分页时离开那格：底色走了就不能还看得出选中色（新选中那格：个人圆钮照上面的 0.2s／0.18s 过渡；胶囊格见下面那条，延后 0.09s）。
    胶囊格之间换：底色胶囊最快约 16ms 就离开图示，颜色、实心／线条立刻换回没选中，只留让位的 transform。
    选「个人」、从「个人」回来：底色是原地淡出（0.2s），颜色跟着淡但快一点（0.18s），底色淡到 5% 时颜色已经换完 95% 以上；
    不立刻换，是因为浅色模式的没选中色跟深色底色几乎同色，立刻换的话图示会先消失、等底色淡掉才出现。
