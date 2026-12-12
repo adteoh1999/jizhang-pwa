@@ -190,6 +190,9 @@ export function splashLeave() {
  * 进首页。update：画首页的同步函数（只会执行一次）。出错只有一条路：update 丢的错一律交给 onError(err)，
  * 这个函数自己不丢错、回传的 promise 不 reject（开场整个退完、或 update 跑完而开场不在时 resolve）。
  * update 回传 promise（不是同步函数）也当成错误：async 的错在 View Transitions 里会被吞掉。
+ * update 一律拿到 { morph }（Task 12d，裁定 12d-1）：只有真的走 exitFx（开场缩成首页卡）的那次是 true；
+ * 开场不在、不缩卡（morph false、减少动态、不支援）、被 splashLeave 叫走、exitFx 丢错或没呼叫 update 的保险都是 false。
+ * 首页靠它决定后叠两张要不要滑上来（js/ui/home.js 的 playStackIn），所以 update 里不必自己判断减少动态、VT。
  * - 开场不在 → 同步执行 update。
  * - 开场在 → 先等 ready（字出完＋停 0.3 秒；资料已经好了，所以实际退场＝两者比较晚的那个）：
  *   morph、支援 View Transitions、没有减少动态 → exitFx（开场缩成首页卡）；包好的 update 先藏开场、呼叫 onEnd，exitFx 结束才移除开场。
@@ -200,10 +203,11 @@ export function splashExitHome(update, { morph = false, onError = noop } = {}) {
   const report = (err) => {
     try { onError(err); } catch (e) { console.error(e); }
   };
-  const run = () => {
+  // morphed：只有缩卡那条（exitFx 的回呼、在 View Transition 里）是 true，其他路都是 false
+  const run = (morphed = false) => {
     if (ran) return;
     ran = true;
-    const r = update();
+    const r = update({ morph: morphed });
     if (r && typeof r.then === 'function') {
       r.then(noop, noop);
       throw new TypeError('splashExitHome：update 要是同步函数');
@@ -236,7 +240,7 @@ export function splashExitHome(update, { morph = false, onError = noop } = {}) {
         const wrapped = () => {
           s.el.hidden = true;
           callEnd(s);
-          run();
+          run(true);
         };
         const settle = (failed, err) => {
           callEnd(s);

@@ -88,6 +88,37 @@ function defaultStorage() {
   try { return globalThis.localStorage ?? null; } catch { return null; }
 }
 
+const STACK_IN_CLASS = 'is-stack-in';
+const STACK_IN_NAME = 'stack-in';     // css @keyframes stack-in
+const STACK_IN_SAFETY_MS = 1000;      // 保险：米色那张（::after）延迟 330＋420＝750ms 播完，事件没来也照样拿掉
+
+/**
+ * 开场缩卡退场那一次：结余卡后面两张（.home-card-wrap::before 青、::after 米）依序从卡片下面滑上来（第 6 件 Task 12d，
+ * 手机样品 renderHome(true) 的 p1／p2；动画写在 css .home-card-wrap.is-stack-in::before／::after）。
+ * app.js 只在 splashExitHome 给 { morph: true }（真的缩卡）时呼叫，传首页那个 wrap（卡包大卡不传）。
+ * class 不能在 splashExitHome 结束时拿（缩卡 0.5 秒就结束，米色那张还没播完会跳回原位），也不能一直留着（首页藏起来再显示，
+ * CSS 动画会重播）：米色那张的 stack-in 播完（animationend）或被取消（animationcancel，例如切到别页、首页 hidden），
+ * 或保险计时先到，就拿掉 class，监听与计时一起清掉。class 已经在（还在播）→ 不再挂一次。
+ */
+export function playStackIn(wrap, { setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  if (!wrap || wrap.classList.contains(STACK_IN_CLASS)) return;
+  let timer = null;
+  const done = () => {
+    wrap.removeEventListener('animationend', onAnim);
+    wrap.removeEventListener('animationcancel', onAnim);
+    clearTimer(timer);
+    wrap.classList.remove(STACK_IN_CLASS);
+  };
+  // 只认 wrap 自己的 ::after（子孙的动画事件会冒泡上来；青色那张 ::before 比米色早 70ms 播完）
+  function onAnim(e) {
+    if (e.target === wrap && e.pseudoElement === '::after' && e.animationName === STACK_IN_NAME) done();
+  }
+  wrap.addEventListener('animationend', onAnim);
+  wrap.addEventListener('animationcancel', onAnim);
+  timer = setTimer(done, STACK_IN_SAFETY_MS);
+  wrap.classList.add(STACK_IN_CLASS);
+}
+
 /**
  * 结余卡要显示的内容（纯函数）。
  * 隐藏时：数字都换成 ••••，负号、缩级 class 也拿掉（不能从大小或正负看出金额），读屏读「已隐藏」。
@@ -325,7 +356,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   });
 
   // ---------- 静态骨架 ----------
-  // 结余卡（改版 C 柠檬卡）：后面叠的两张是 .home-card-wrap::before／::after（静态，在卡片后面）
+  // 结余卡（改版 C 柠檬卡）：后面叠的两张是 .home-card-wrap::before／::after（在卡片后面；平常静态，开场缩卡那次由 app.js 叫 playStackIn 滑上来）
   // 视觉上拆成三段（aria-hidden），读屏读完整金额（.sr-only）；隐藏金额时读屏读「已隐藏」
   // 隐藏状态在第一次 render 之前就读好，启动时金额不会先闪一下
   let hidden = readHidden(storage);

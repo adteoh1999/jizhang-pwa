@@ -431,6 +431,109 @@ test('exitFx 已经开始、回呼还没跑时来了 splashLeave → update 只�
   assert.equal(await stateOf(p), 'resolved');
 });
 
+// Task 12d（裁定 12d-1）：update 拿到 { morph }——首页靠它决定后叠两张要不要滑上来（只在真的缩卡那次播）
+test('splashExitHome：update 一律拿到 { morph }；只有走 exitFx（开场缩成首页卡）的回呼是 true，其他路（开场不在、不缩卡、减少动态、不支援、被叫走、10 秒保险、exitFx 丢错或没呼叫 update、开场被换掉）都是 false', async () => {
+  const record = () => { const got = []; return { got, update: (...a) => { got.push(a); } }; };
+  const holdFx = (box) => (clock, log) => ({ update }) => {
+    log.exitCalls += 1;
+    return new Promise((resolve) => { box.callback = () => { update(); resolve(); }; });
+  };
+  const cases = [
+    ['缩卡（exitFx 的回呼）', true, async () => {
+      const s = setup();
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      await s.clock.advance(2000);
+      assert.equal(s.log.exitCalls, 1, '有走 exitFx');
+      return r.got;
+    }],
+    ['缩卡：exitFx 开始后才来 splashLeave（回呼照常执行）', true, async () => {
+      const box = {};
+      const s = setup({ exitFx: holdFx(box) });
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      await s.clock.advance(1100);
+      splashLeave();
+      box.callback();
+      await s.clock.advance(100);
+      return r.got;
+    }],
+    ['开场不在', false, async () => {
+      _resetSplash();
+      const r = record();
+      splashExitHome(r.update, { morph: true });
+      return r.got;
+    }],
+    ['morph false（深链进卡包）', false, async () => {
+      const s = setup();
+      const r = record();
+      splashExitHome(r.update, { morph: false, onError: s.onError });
+      await s.clock.advance(2000);
+      return r.got;
+    }],
+    ['减少动态', false, async () => {
+      const s = setup({ reduced: true });
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      await s.clock.advance(2000);
+      return r.got;
+    }],
+    ['vt() false（不支援）', false, async () => {
+      const s = setup({ vt: false });
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      await s.clock.advance(2000);
+      return r.got;
+    }],
+    ['等字出完时被 splashLeave 叫走', false, async () => {
+      const s = setup();
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      await s.clock.advance(100);
+      splashLeave();
+      await s.clock.advance(2000);
+      return r.got;
+    }],
+    ['10 秒保险', false, async () => {
+      const s = setup({ letters: () => new Promise(() => {}) });
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      await s.clock.advance(SPLASH_MAX_MS + 1000);
+      return r.got;
+    }],
+    ['exitFx 同步丢错', false, async () => {
+      const s = setup({ exitFx: (clock, log) => () => { log.exitCalls += 1; throw new Error('exitFx 坏了'); } });
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      await s.clock.advance(2000);
+      assert.equal(s.log.exitCalls, 1, '有试 exitFx');
+      return r.got;
+    }],
+    ['exitFx resolve 却没呼叫 update', false, async () => {
+      const s = setup({ exitFx: (clock, log) => () => { log.exitCalls += 1; return Promise.resolve(); } });
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      await s.clock.advance(2000);
+      assert.equal(s.log.exitCalls, 1, '有试 exitFx');
+      return r.got;
+    }],
+    ['等的时候开场被换掉（_resetSplash）', false, async () => {
+      const s = setup();
+      const r = record();
+      splashExitHome(r.update, { morph: true, onError: s.onError });
+      _resetSplash();
+      await s.clock.advance(2000);
+      assert.equal(s.log.exitCalls, 0, '不走 exitFx');
+      return r.got;
+    }],
+  ];
+  for (const [name, want, go] of cases) {
+    const got = await go();
+    assert.equal(got.length, 1, `${name}：update 一次`);
+    assert.deepEqual(got[0], [{ morph: want }], `${name}：update 的参数`);
+  }
+});
+
 // ---------------- 保险分支（修正回合 1，裁定 11-2） ----------------
 const FADE_SPARE_MS = 100; // js/splash.js 里同名常数（没 export）：淡出的 finished 不来时多等这么久
 // 淡出动画的 finished 永远不来（在背景、浏览器卡住）

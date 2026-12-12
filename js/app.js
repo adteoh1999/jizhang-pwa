@@ -8,7 +8,7 @@ import { h } from './ui/dom.js';
 import { mountTabBar } from './ui/tabbar.js';
 import { onDepthChange, depth, canPop, popLayer } from './ui/nav.js';
 import { maybeShowInstallHint } from './ui/install-hint.js';
-import { mountHome } from './ui/home.js';
+import { mountHome, playStackIn } from './ui/home.js';
 import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
@@ -298,13 +298,15 @@ function mountShell(root, store, session, { telegram = null } = {}) {
 /**
  * 登录成功后进 App（PWA 与 Telegram 共用）：挂好画面、焦点移到目前分页的大标题（深链进来时是卡包）。
  * 开场还在（Telegram 启动直接进 App）→ 等字出完才退场，首页卡由开场卡缩过来；深链进卡包不缩（第 6 件 Task 11）。
+ * splashExitHome 给的 exit.morph＝这次真的缩卡了 → 后叠两张依序滑上来（Task 12d；减少动态、不支援时 splashExitHome 给 false）。
  */
 function enterApp(root, store, s, opts) {
   window.scrollTo(0, 0); // 键盘曾让页面滚动过：首页从顶端开始
   const morph = initialTab(location.search) === 'home';
-  splashExitHome(() => {
+  splashExitHome((exit = {}) => {
     mountShell(root, store, s, opts);
     if (morph) { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = 'hero'; }
+    if (exit.morph) playStackIn(root.querySelector('#screen-home .home-card-wrap'));
     const title = root.querySelector('.screen:not([hidden]) .large-title');
     if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
   }, {
@@ -443,11 +445,12 @@ async function boot() {
         onSignedIn: (s) => enterApp(root, store, s),
       });
     } else {
-      // 等字出完才退场（首页卡由开场卡缩过来；深链进卡包不缩）。这条照旧不移焦点
+      // 等字出完才退场（首页卡由开场卡缩过来；深链进卡包不缩；真的缩卡那次后叠两张滑上来）。这条照旧不移焦点
       const morph = initialTab(location.search) === 'home';
-      await splashExitHome(() => {
+      await splashExitHome((exit = {}) => {
         mountShell(root, store, session);
         if (morph) { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = 'hero'; }
+        if (exit.morph) playStackIn(root.querySelector('#screen-home .home-card-wrap'));
       }, {
         morph,
         onError: (err) => { console.warn('boot failed:', err); renderDbError(root, err); },

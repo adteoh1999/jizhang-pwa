@@ -1374,6 +1374,12 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 /* 按下结余卡：后叠两张往上收 3／5px（Task 19，样品 v3 .card-wrap.is-pressed .peek-1／-2）；is-pressed 由 js/ui/spotlight.js 跟卡片一起加 */
 .home-card-wrap.is-pressed::before { transform: translateY(-3px); transition: transform 160ms ease-out; }
 .home-card-wrap.is-pressed::after { transform: translateY(-5px); transition: transform 160ms ease-out; }
+/* 开场缩卡退场那一次：后叠两张依序从卡片下面淡入滑上来（第 6 件 Task 12d；手机样品 renderHome(true) 的 p1 420ms 延迟 260ms、p2 420ms 延迟 330ms、@keyframes up）。
+   keyframes 只写 from（结束回到上面的样式）；backwards（不是 both）：播完不留填充，按压下沉的 transform 照常有效。
+   is-stack-in 由 js/ui/home.js 的 playStackIn 加（只在真的缩卡那次），米色那张播完就拿掉 */
+.home-card-wrap.is-stack-in::before { animation: stack-in 420ms cubic-bezier(.2, .8, .2, 1) 260ms backwards; }
+.home-card-wrap.is-stack-in::after { animation: stack-in 420ms cubic-bezier(.2, .8, .2, 1) 330ms backwards; }
+@keyframes stack-in { from { opacity: 0; transform: translateY(26px); } }
 /* 首页结余卡：最矮 246px（同样品 v3）；长金额、大字级时由内容撑高（不能设 height / overflow / contain，测试锁）。
    不要再加 aspect-ratio：有比例时明写的 min-height 会取消「内容撑高」的下限，大字级内容会超出卡片 */
 .home-card {
@@ -1819,11 +1825,13 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 
 /* Reduce Motion：左滑放开后直接定位，不做弹回动画；按下不缩放，只留遮罩淡入淡出（样品 v3 第 346 行）。
    柠檬卡（首页结余卡、统计摘要卡，Task 19）：没有亮光、不下沉、后叠不动，只留淡色按下（样品 v3 第 344–350 行）。
+   开场后叠两张滑上来（Task 12d）也不播（减少动态本来就不缩卡、不会加 is-stack-in；这里再保险一次）。
    眼睛、「记一笔」按下不缩、不过渡（同第 12 节的 .pressable）：它们的基础规则写在第 12 节之后，覆盖要写在这里才盖得过 */
 @media (prefers-reduced-motion: reduce) {
   .home-row-content.is-animating, .home-row-delete.is-animating { transition: none; }
   .home-row.is-pressed { scale: none; }
   .home-card.is-pressed, .stats-summary.is-pressed, .home-card-wrap.is-pressed::before, .home-card-wrap.is-pressed::after { transform: none; }
+  .home-card-wrap.is-stack-in::before, .home-card-wrap.is-stack-in::after { animation: none; }
   .home-card.is-pressed::after, .stats-summary.is-pressed::after { opacity: 0.06; transition-duration: 100ms; }
   .spot { display: none; }
   .home-card > .home-eye:active, .home-add:active { transform: none; }

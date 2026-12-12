@@ -241,10 +241,11 @@ function between(src, a, b) {
 }
 const enterFn = () => between(app, 'function enterApp(', '\n}\n');
 const bootFn = () => between(app, 'async function boot() {', '\n}\n');
-// splashExitHome(() => { update }, { morph, onError: (err) => { … } }).finally(() => { … });
+// splashExitHome((exit = {}) => { update }, { morph, onError: (err) => { … } }).finally(() => { … });
+// Task 12d（裁定 12d-1）：update 收 splashExitHome 给的 { morph }（真的缩卡那次才 true），所以参数是 (exit = {})
 function exitCall(fn, name) {
-  const m = fn.match(/splashExitHome\(\(\) => \{([\s\S]*?)\n\s*\}, \{\s*morph,\s*onError: \(err\) => \{([^}]*)\},?\s*\}\)\.finally\(\(\) => \{([^}]*)\}\);/);
-  assert.ok(m, `${name}：找不到 splashExitHome(() => { … }, { morph, onError: (err) => { … } }).finally(() => { … });`);
+  const m = fn.match(/splashExitHome\(\(exit = \{\}\) => \{([\s\S]*?)\n\s*\}, \{\s*morph,\s*onError: \(err\) => \{([^}]*)\},?\s*\}\)\.finally\(\(\) => \{([^}]*)\}\);/);
+  assert.ok(m, `${name}：找不到 splashExitHome((exit = {}) => { … }, { morph, onError: (err) => { … } }).finally(() => { … });`);
   return { update: m[1], onError: m[2], after: m[3] };
 }
 
