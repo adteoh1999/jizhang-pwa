@@ -1,7 +1,8 @@
 // 第 6 件 Task 12d：开场缩卡退场后，首页柠檬卡后面两张（青 ::before、米 ::after）依序滑上来
 // （简报 .superpowers/sdd/2026-12-11-nav-theme/task-12d-brief.md；主控裁定 12d-1、12d-2、减少动态那条）。
-// 数值照手机样品 docs/nav-theme/sample/index.html：renderHome(true) 的 go(p1, 'up', 420, 260)、go(p2, 'up', 420, 330)，
-// go 的 cubic-bezier(.2,.8,.2,1)，@keyframes up 的 from（opacity 0、translateY(26px)）。样品 p1＝青（--aqua）、p2＝米（--peek2）。
+// 数值照手机样品（抄成下面的 SAMPLE 常数，执行时不读 docs/：docs/ 在 .gitignore 里，新 clone、worktree、git archive 都没有）：
+// renderHome(true) 的 go(p1, 'up', 420, 260)、go(p2, 'up', 420, 330)，go 的 cubic-bezier(.2,.8,.2,1)，
+// @keyframes up 的 from（opacity 0、translateY(26px)）。样品 p1＝青（--aqua）、p2＝米（--peek2）。
 // - CSS：两条规则在顶层、fill 用 backwards（播完不留填充，按压下沉照常）；keyframes 只写 from、只动 opacity／transform；
 //   减少动态写进现有那块（有 .home-card-wrap.is-pressed::before 的那块），不新增 @media 区块。
 // - js/ui/home.js 的 playStackIn：加 is-stack-in；米色那张（::after）的 stack-in 播完或被取消、或保险计时先到，就拿掉（两者都清干净）。
@@ -18,11 +19,26 @@ const playStackIn = (...a) => home.playStackIn(...a);
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
-const sample = read('docs/nav-theme/sample/index.html');
 
 const BEFORE = '.home-card-wrap.is-stack-in::before';
 const AFTER = '.home-card-wrap.is-stack-in::after';
 const RM = '@media (prefers-reduced-motion: reduce)';
+
+// 手机样品的数值（Task 12d 修正 2：照抄成常数，执行时不读 docs/ 底下任何档）。出处 docs/nav-theme/sample/index.html：
+//   :52  .peek.p1{bottom:-12px;background:var(--aqua)}.peek.p2{…;background:var(--peek2)}（p1 青、p2 米）
+//   :165 @keyframes up{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+//   :325 const go = (el, name, dur, delay) => { el.style.animation = `${name} ${dur}ms cubic-bezier(.2,.8,.2,1) ${delay}ms both`; };
+//   :326 go(body.querySelector('.p1'), 'up', 420, 260); go(body.querySelector('.p2'), 'up', 420, 330);
+// App 对应：青＝.home-card-wrap::before（var(--aqua)）、米＝.home-card-wrap::after（var(--peek-2)，样品叫 --peek2）
+const SAMPLE = Object.freeze({
+  ease: 'cubic-bezier(.2,.8,.2,1)',
+  peeks: Object.freeze([
+    Object.freeze({ sel: BEFORE, cls: 'p1', color: '--aqua', dur: 420, delay: 260 }),
+    Object.freeze({ sel: AFTER, cls: 'p2', color: '--peek2', dur: 420, delay: 330 }),
+  ]),
+  from: Object.freeze({ opacity: '0', transform: 'translateY(26px)' }),
+  to: Object.freeze({ opacity: '1', transform: 'none' }),
+});
 
 // 顶层区块：{ prelude, body, at }（at＝左大括号在 css 里的位置）
 function topBlocks(src) {
@@ -53,23 +69,6 @@ const ALL_RULES = TOPS.flatMap((b) => (b.prelude.startsWith('@media')
   ? rulesIn(b.body, b.at + 1).map((r) => ({ ...r, media: b.prelude }))
   : b.prelude.startsWith('@') ? [] : [{ sel: b.prelude, body: b.body, at: b.at, media: null }]));
 
-// 样品：go(body.querySelector('.p1'), 'up', 420, 260) 之类
-function sampleGo(cls) {
-  const m = sample.match(new RegExp(`go\\(body\\.querySelector\\('\\.${cls}'\\), 'up', (\\d+), (\\d+)\\)`));
-  assert.ok(m, `样品找不到 go(… '.${cls}' …)`);
-  return { dur: Number(m[1]), delay: Number(m[2]) };
-}
-function sampleEase() {
-  const m = sample.match(/const go = \(el, name, dur, delay\) => \{ el\.style\.animation = `\$\{name\} \$\{dur\}ms (cubic-bezier\([^)]*\)) \$\{delay\}ms both`; \};/);
-  assert.ok(m, '样品找不到 go 的定义');
-  return m[1];
-}
-function sampleUpFrom() {
-  const m = sample.match(/@keyframes up\{from\{([^}]*)\}to\{([^}]*)\}\}/);
-  assert.ok(m, '样品找不到 @keyframes up');
-  return { from: decls(m[1]), to: decls(m[2]) };
-}
-
 // 顶层那条只有这个选择器的规则的 animation，拆成 { name, dur, ease, delay, fill, rest }
 function stackRule(sel) {
   const hit = TOP_RULES.filter((r) => selList(r.sel).includes(sel));
@@ -84,23 +83,20 @@ function stackRule(sel) {
 
 // ---------------- CSS ----------------
 test('CSS：后叠两张滑上来——青 ::before 420ms 延迟 260ms、米 ::after 420ms 延迟 330ms、cubic-bezier(.2, .8, .2, 1)，都等于手机样品 go(p1／p2, \'up\', …)；顶层、fill 是 backwards（不是 both／forwards）', () => {
-  const ease = sampleEase();
-  for (const [sel, cls] of [[BEFORE, 'p1'], [AFTER, 'p2']]) {
-    const r = stackRule(sel);
-    const want = sampleGo(cls);
-    assert.equal(r.name, 'stack-in', sel);
-    assert.equal(r.dur, `${want.dur}ms`, `${sel} 时长＝样品 ${cls}`);
-    assert.equal(r.delay, `${want.delay}ms`, `${sel} 延迟＝样品 ${cls}`);
-    assert.equal(noSpace(r.ease), noSpace(ease), `${sel} 曲线＝样品 go 的 ${ease}`);
-    assert.equal(r.ease, 'cubic-bezier(.2, .8, .2, 1)', `${sel} 曲线写法`);
-    assert.equal(r.fill, 'backwards', `${sel}：fill 用 backwards（播完不留填充，按压下沉的 transform 照常有效）`);
-    assert.doesNotMatch(r.raw, /\b(both|forwards|infinite|alternate|reverse)\b/, sel);
+  for (const p of SAMPLE.peeks) {
+    const r = stackRule(p.sel);
+    assert.equal(r.name, 'stack-in', p.sel);
+    assert.equal(r.dur, `${p.dur}ms`, `${p.sel} 时长＝样品 ${p.cls}（sample :326）`);
+    assert.equal(r.delay, `${p.delay}ms`, `${p.sel} 延迟＝样品 ${p.cls}（sample :326）`);
+    assert.equal(noSpace(r.ease), SAMPLE.ease, `${p.sel} 曲线＝样品 go 的 ${SAMPLE.ease}（sample :325）`);
+    assert.equal(r.ease, 'cubic-bezier(.2, .8, .2, 1)', `${p.sel} 曲线写法`);
+    assert.equal(r.fill, 'backwards', `${p.sel}：fill 用 backwards（播完不留填充，按压下沉的 transform 照常有效）`);
+    assert.doesNotMatch(r.raw, /\b(both|forwards|infinite|alternate|reverse)\b/, p.sel);
   }
   // 数值本身（样品改了也要回来对）：420／260、420／330
   assert.deepEqual([stackRule(BEFORE).dur, stackRule(BEFORE).delay, stackRule(AFTER).dur, stackRule(AFTER).delay], ['420ms', '260ms', '420ms', '330ms']);
-  // 样品 p1 是青（--aqua）、p2 是米（--peek2）；App 的 ::before 是青、::after 是米
-  assert.match(sample, /\.peek\.p1\{[^}]*background:var\(--aqua\)/);
-  assert.match(sample, /\.peek\.p2\{[^}]*background:var\(--peek2\)/);
+  // 样品 p1 是青（--aqua）、p2 是米（--peek2）（sample :52）；App 的 ::before 是青、::after 是米
+  assert.deepEqual(SAMPLE.peeks.map((p) => [p.sel, p.cls, p.color]), [[BEFORE, 'p1', '--aqua'], [AFTER, 'p2', '--peek2']], '青对 ::before、米对 ::after');
   assert.match(decls(TOP_RULES.find((r) => r.sel === '.home-card-wrap::before').body).background, /^var\(--aqua\)$/);
   assert.match(decls(TOP_RULES.find((r) => r.sel === '.home-card-wrap::after').body).background, /^var\(--peek-2\)$/);
 });
@@ -113,14 +109,13 @@ test('CSS：@keyframes stack-in 只有一份、只写 from（opacity 0、transla
   assert.deepEqual(frames.map((f) => f.sel), ['from'], '只写 from');
   const from = decls(frames[0].body);
   assert.deepEqual(from, { opacity: '0', transform: 'translateY(26px)' });
-  const up = sampleUpFrom();
-  assert.deepEqual(from, up.from, '＝样品 @keyframes up 的 from');
-  assert.deepEqual(up.to, { opacity: '1', transform: 'none' }, '样品 to＝不透明、不位移');
+  assert.deepEqual(from, { ...SAMPLE.from }, '＝样品 @keyframes up 的 from（sample :165）');
+  // 样品 to 是 opacity 1／transform none（SAMPLE.to）：App 不写 to，靠基础规则不设 opacity／transform（＝1／none）
   for (const sel of ['.home-card-wrap::before', '.home-card-wrap::after']) {
     for (const r of TOP_RULES.filter((x) => selList(x.sel).includes(sel))) {
       const d = decls(r.body);
-      assert.equal(d.opacity, undefined, `${r.sel} 基础规则不设 opacity`);
-      assert.equal(d.transform, undefined, `${r.sel} 基础规则不设 transform`);
+      assert.equal(d.opacity, undefined, `${r.sel} 基础规则不设 opacity（样品 to ${SAMPLE.to.opacity}）`);
+      assert.equal(d.transform, undefined, `${r.sel} 基础规则不设 transform（样品 to ${SAMPLE.to.transform}）`);
     }
   }
 });
