@@ -127,6 +127,8 @@
   --dim: rgba(28, 30, 18, 0.26);
   --seg-track: rgba(40, 40, 40, 0.07);   /* 分段控件轨道、日期灰胶囊、步进器按钮 */
   --grabber: rgba(40, 40, 40, 0.22);
+  /* 外观页小手机缩图的外缘（第 6 件 Task 3，照 docs/nav-theme/tools/mock.css .mk-mini）：浅色墨色淡框、深色米白淡框 */
+  --thumb-edge: rgba(40, 40, 40, 0.14);
 
   /* 旧名别名：未改到的旧样式自动跟上新 token */
   --label: var(--ink);
@@ -175,6 +177,7 @@
     --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5);
     --seg-track: rgba(241, 243, 230, 0.08);
     --grabber: rgba(241, 243, 230, 0.25);
+    --thumb-edge: rgba(241, 243, 230, 0.22);
   }
 }
 :root[data-theme="dark"] {
@@ -215,6 +218,7 @@
   --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5);
   --seg-track: rgba(241, 243, 230, 0.08);
   --grabber: rgba(241, 243, 230, 0.25);
+  --thumb-edge: rgba(241, 243, 230, 0.22);
 }
 
 /* ---------- 2. 设计 token：字级、间距、尺寸 ----------
@@ -2309,6 +2313,40 @@ button.inset-row:active { background: var(--press-bg); }
 }
 .info-action:active { opacity: 0.7; }
 .info-note { padding-top: 10px; }
+
+/* 第 6 件 Task 3：外观子页面（js/ui/appearance-page.js；设计 §4.4，样图 docs/nav-theme/3-方向C.png，数值照 tools/mock.css 的 .mk-preview／.mk-mini）。
+   缩图画的是「浅色」「深色」两种画面：里面的颜色固定、不跟主题（照 token 区的浅／深值抄）；外缘（--thumb-edge）、圈框、字跟主题走 token。
+   圈框画在缩图外面一圈框上：padding 3px 留空、平常透明、is-shown 才上 --ink（深色缩图放在浅色页面上，框贴着缩图会分不出来）；
+   框一直都在、只换颜色，圈框换边时版面不跳。缩图本身 86×160，点按范围远超 44。三列用 .inset-row（最小高 54），选中的那列右边打勾 */
+.appearance-thumbs { display: flex; justify-content: center; gap: 8px; padding: 8px 0 0; }
+.appearance-thumb { display: grid; justify-items: center; gap: 4px; color: var(--ink); font: var(--font-subhead); }
+.appearance-frame {
+  display: block;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 21px;
+}
+.appearance-thumb.is-shown .appearance-frame { border-color: var(--ink); }
+.appearance-mini {
+  position: relative;
+  display: block;
+  width: 86px;
+  height: 160px;
+  padding: 12px 6px 0;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--thumb-edge), 0 6px 12px -8px rgba(40, 40, 30, 0.5);
+}
+.appearance-mini.is-light { background: #F1F3E6; }
+.appearance-mini.is-dark { background: #121310; }
+.appearance-mini-card { display: block; height: 42px; border-radius: 6px; background: linear-gradient(170deg, #ECFF6E, #DFF645); }
+.appearance-mini-row { display: block; height: 12px; margin-top: 5px; border-radius: 3px; }
+.appearance-mini.is-light .appearance-mini-row { background: #FAFBF5; box-shadow: 0 0 0 1px rgba(40, 40, 40, 0.06); }
+.appearance-mini.is-dark .appearance-mini-row { background: #22231F; }
+.appearance-mini-nav { position: absolute; left: 9px; right: 9px; bottom: 7px; height: 13px; border-radius: 5px; }
+.appearance-mini.is-light .appearance-mini-nav { background: #FAFBF5; box-shadow: 0 0 0 1px rgba(40, 40, 40, 0.08); }
+.appearance-mini.is-dark .appearance-mini-nav { background: #2A2B26; }
+.appearance-check { flex: none; display: flex; width: 20px; height: 20px; color: var(--ink); }
 
 .cat-row { position: relative; overflow: hidden; }
 /* 列本身不铺底色（跟 .inset-row 一样，露出卡片上缘的亮边），按下才铺 --press-bg */

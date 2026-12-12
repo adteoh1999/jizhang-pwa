@@ -1,4 +1,4 @@
-// 设置页（iOS inset grouped 列表）：账号（2d：邮箱、登出；3b-10：Telegram 列、解除连接）、
+// 设置页（iOS inset grouped 列表）：外观（第 6 件 Task 3：最上面一区，推入外观子页面）、账号（2d：邮箱、登出；3b-10：Telegram 列、解除连接）、
 // 管理（2f-3：只有站主看得到的邀请码管理；3b-10：设定 Telegram bot；Task 10：TNG 自动记账，试用期只给站主）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）、
 // 删除账号（2f，最下面）。Telegram 模式没有「登出」，改成「解除连接」（spec §8.6、R2）。
 // 导出在 export-csv.js（提醒对话框也用）。
@@ -24,6 +24,8 @@ import { openInvitesPage } from './invites-page.js';
 import { runSignOut, SIGNOUT_TEXT } from './sign-out.js';
 import { openInfoPage } from './info-page.js';
 import { openTngPage } from './tng-page.js';
+import { openAppearancePage } from './appearance-page.js';
+import { readAppearance, appearanceLabel } from '../appearance.js';
 import { cardLabel } from '../cards.js';
 
 /**
@@ -566,7 +568,19 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   renderKeywordCount();
   store.subscribe(renderKeywordCount);
 
+  // ---------- 外观（第 6 件 Task 3，设计 §4.3）：最上面一区，没有标题，只有一列「外观 ›」；右边小字＝现在的选择 ----------
+  // 外观页每次选都会发 jizhang:theme-changed：收到就重读（设置页常驻，不用解除）
+  const appearanceDetail = h('span', { class: 'inset-row-detail' });
+  const renderAppearance = () => { appearanceDetail.textContent = appearanceLabel(readAppearance(platform), platform); };
+  renderAppearance();
+  window.addEventListener('jizhang:theme-changed', renderAppearance);
+  const appearanceRow = h('button', { type: 'button', class: 'inset-row', on: { click: () => openAppearancePage({ platform }) } },
+    h('span', { class: 'inset-row-label' }, '外观'),
+    appearanceDetail,
+    h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
+
   root.replaceChildren(
+    section('', [appearanceRow]),
     ...[accountEl].filter(Boolean),
     adminSection,
     section('分类', [
