@@ -1,7 +1,7 @@
 {
  "note": "嵌套圆角 Task 5b：改圆角之前冻结的 B 与配对清单；--check 只读这份、不重新推导 B。screens：画面 → 状态 → 组合（逗号分隔）→ 配对清单（子 ← 父 角）。",
- "createdAt": "2026-12-12T11:02:53.643Z",
- "cssSha256": "8188bb849f99b77970522bcb63fa9a607edda61f2d7a10debd868af0eed8f4f2",
+ "createdAt": "2026-12-12T14:22:02.752Z",
+ "cssSha256": "e7ca0a7e9b11a1ec1627c97cb2ef6c656338d22882ec8f5339b1900bd8254fef",
  "B": {
   "a.info-action@320": {
    "tl": {
@@ -1327,88 +1327,88 @@
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    }
   },
   "button.invite-action.is-secondary.pressable@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    }
   },
   "button.invite-action.pressable@320": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    }
   },
   "button.invite-action.pressable@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2657"
+    "src": "css/app.css:2678"
    }
   },
   "button.sheet-button.is-destructive@320": {
@@ -1459,44 +1459,44 @@
    "tl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2638"
+    "src": "css/app.css:2659"
    },
    "tr": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2638"
+    "src": "css/app.css:2659"
    },
    "br": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2638"
+    "src": "css/app.css:2659"
    },
    "bl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2638"
+    "src": "css/app.css:2659"
    }
   },
   "button.stepper-button@390": {
    "tl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2638"
+    "src": "css/app.css:2659"
    },
    "tr": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2638"
+    "src": "css/app.css:2659"
    },
    "br": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2638"
+    "src": "css/app.css:2659"
    },
    "bl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2638"
+    "src": "css/app.css:2659"
    }
   },
   "button@320": {
@@ -2625,132 +2625,132 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2827"
+    "src": "css/app.css:2848"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2827"
+    "src": "css/app.css:2848"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2827"
+    "src": "css/app.css:2848"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2827"
+    "src": "css/app.css:2848"
    }
   },
   "div.wl-card::after@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2827"
+    "src": "css/app.css:2848"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2827"
+    "src": "css/app.css:2848"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2827"
+    "src": "css/app.css:2848"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2827"
+    "src": "css/app.css:2848"
    }
   },
   "div.wl-card@320": {
    "tl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2803"
+    "src": "css/app.css:2824"
    },
    "tr": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2803"
+    "src": "css/app.css:2824"
    },
    "br": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2803"
+    "src": "css/app.css:2824"
    },
    "bl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2803"
+    "src": "css/app.css:2824"
    }
   },
   "div.wl-card@390": {
    "tl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2803"
+    "src": "css/app.css:2824"
    },
    "tr": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2803"
+    "src": "css/app.css:2824"
    },
    "br": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2803"
+    "src": "css/app.css:2824"
    },
    "bl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2803"
+    "src": "css/app.css:2824"
    }
   },
   "div.wl-tx@320": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2839"
+    "src": "css/app.css:2860"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2839"
+    "src": "css/app.css:2860"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2839"
+    "src": "css/app.css:2860"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2839"
+    "src": "css/app.css:2860"
    }
   },
   "div.wl-tx@390": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2839"
+    "src": "css/app.css:2860"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2839"
+    "src": "css/app.css:2860"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2839"
+    "src": "css/app.css:2860"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2839"
+    "src": "css/app.css:2860"
    }
   },
   "input.entry-input@320": {
@@ -4407,88 +4407,88 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2703"
+    "src": "css/app.css:2724"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2703"
+    "src": "css/app.css:2724"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2703"
+    "src": "css/app.css:2724"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2703"
+    "src": "css/app.css:2724"
    }
   },
   "span.tng-switch::after@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2703"
+    "src": "css/app.css:2724"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2703"
+    "src": "css/app.css:2724"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2703"
+    "src": "css/app.css:2724"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2703"
+    "src": "css/app.css:2724"
    }
   },
   "span.tng-switch@320": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2699"
+    "src": "css/app.css:2720"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2699"
+    "src": "css/app.css:2720"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2699"
+    "src": "css/app.css:2720"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2699"
+    "src": "css/app.css:2720"
    }
   },
   "span.tng-switch@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2699"
+    "src": "css/app.css:2720"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2699"
+    "src": "css/app.css:2720"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2699"
+    "src": "css/app.css:2720"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2699"
+    "src": "css/app.css:2720"
    }
   },
   "span.trend-focus@320": {
@@ -4627,132 +4627,132 @@
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2669"
+    "src": "css/app.css:2690"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2669"
+    "src": "css/app.css:2690"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2669"
+    "src": "css/app.css:2690"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2669"
+    "src": "css/app.css:2690"
    }
   },
   "span.use-tag@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2669"
+    "src": "css/app.css:2690"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2669"
+    "src": "css/app.css:2690"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2669"
+    "src": "css/app.css:2690"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2669"
+    "src": "css/app.css:2690"
    }
   },
   "span.wl-badge::after@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2774"
+    "src": "css/app.css:2795"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2774"
+    "src": "css/app.css:2795"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2774"
+    "src": "css/app.css:2795"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2774"
+    "src": "css/app.css:2795"
    }
   },
   "span.wl-badge::after@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2774"
+    "src": "css/app.css:2795"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2774"
+    "src": "css/app.css:2795"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2774"
+    "src": "css/app.css:2795"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2774"
+    "src": "css/app.css:2795"
    }
   },
   "span.wl-tx-ic@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2845"
+    "src": "css/app.css:2866"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2845"
+    "src": "css/app.css:2866"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2845"
+    "src": "css/app.css:2866"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2845"
+    "src": "css/app.css:2866"
    }
   },
   "span.wl-tx-ic@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2845"
+    "src": "css/app.css:2866"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2845"
+    "src": "css/app.css:2866"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2845"
+    "src": "css/app.css:2866"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2845"
+    "src": "css/app.css:2866"
    }
   },
   "svg.trend-svg@320": {
@@ -13151,6 +13151,176 @@
     ]
    }
   },
+  "tg-bot": {
+   "base": {
+    "390-浅,390-深,320-浅,320-深": [
+     "button#tab-me.tabbar-item.tabbar-side::before ← button#tab-me.tabbar-item.tabbar-side bl",
+     "button#tab-me.tabbar-item.tabbar-side::before ← button#tab-me.tabbar-item.tabbar-side br",
+     "button#tab-me.tabbar-item.tabbar-side::before ← button#tab-me.tabbar-item.tabbar-side tl",
+     "button#tab-me.tabbar-item.tabbar-side::before ← button#tab-me.tabbar-item.tabbar-side tr",
+     "button.inset-row.is-action::before ← div.inset-group bl",
+     "button.inset-row.is-action::before ← div.inset-group br",
+     "button.inset-row.is-action::before ← div.inset-group tl",
+     "button.inset-row.is-action::before ← div.inset-group tr",
+     "button.inset-row.is-destructive::before ← div.inset-group bl",
+     "button.inset-row.is-destructive::before ← div.inset-group br",
+     "button.inset-row.is-destructive::before ← div.inset-group tl",
+     "button.inset-row.is-destructive::before ← div.inset-group tr",
+     "button.inset-row::before ← div.inset-group bl",
+     "button.inset-row::before ← div.inset-group br",
+     "button.inset-row::before ← div.inset-group tl",
+     "button.inset-row::before ← div.inset-group tr",
+     "div.inset-group ← div.nav-page-body bl",
+     "div.inset-group ← div.nav-page-body br",
+     "div.inset-group ← div.nav-page-body tl",
+     "div.inset-group ← div.nav-page-body tr",
+     "span.me-avatar ← div.me-card bl",
+     "span.me-avatar ← div.me-card br",
+     "span.me-avatar ← div.me-card tl",
+     "span.me-avatar ← div.me-card tr",
+     "span.me-chip ← div.me-card bl",
+     "span.me-chip ← div.me-card br",
+     "span.me-chip ← div.me-card tl",
+     "span.me-chip ← div.me-card tr",
+     "span.me-chip-dot ← span.me-chip bl",
+     "span.me-chip-dot ← span.me-chip br",
+     "span.me-chip-dot ← span.me-chip tl",
+     "span.me-chip-dot ← span.me-chip tr",
+     "span.tabbar-badge ← span.tabbar-cap bl",
+     "span.tabbar-badge ← span.tabbar-cap br",
+     "span.tabbar-badge ← span.tabbar-cap tl",
+     "span.tabbar-badge ← span.tabbar-cap tr",
+     "svg ← button#tab-me.tabbar-item.tabbar-side::before bl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side::before br",
+     "svg ← button#tab-me.tabbar-item.tabbar-side::before tl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side::before tr",
+     "svg ← div.inset-group bl",
+     "svg ← div.inset-group br",
+     "svg ← div.inset-group tl",
+     "svg ← div.inset-group tr",
+     "svg ← header.nav-page-bar bl",
+     "svg ← header.nav-page-bar br",
+     "svg ← header.nav-page-bar tl",
+     "svg ← header.nav-page-bar tr",
+     "svg ← span.tabbar-cap bl",
+     "svg ← span.tabbar-cap br",
+     "svg ← span.tabbar-cap tl",
+     "svg ← span.tabbar-cap tr"
+    ]
+   },
+   "pressed": {
+    "390-浅,390-深,320-浅,320-深": [
+     "button#tab-me.tabbar-item.tabbar-side::before ← button#tab-me.tabbar-item.tabbar-side bl",
+     "button#tab-me.tabbar-item.tabbar-side::before ← button#tab-me.tabbar-item.tabbar-side br",
+     "button#tab-me.tabbar-item.tabbar-side::before ← button#tab-me.tabbar-item.tabbar-side tl",
+     "button#tab-me.tabbar-item.tabbar-side::before ← button#tab-me.tabbar-item.tabbar-side tr",
+     "button.inset-row ← div.inset-group bl",
+     "button.inset-row ← div.inset-group br",
+     "button.inset-row ← div.inset-group tl",
+     "button.inset-row ← div.inset-group tr",
+     "button.inset-row.is-action ← div.inset-group bl",
+     "button.inset-row.is-action ← div.inset-group br",
+     "button.inset-row.is-action ← div.inset-group tl",
+     "button.inset-row.is-action ← div.inset-group tr",
+     "button.inset-row.is-action::before ← button.inset-row.is-action bl",
+     "button.inset-row.is-action::before ← button.inset-row.is-action br",
+     "button.inset-row.is-action::before ← button.inset-row.is-action tl",
+     "button.inset-row.is-action::before ← button.inset-row.is-action tr",
+     "button.inset-row.is-action::before ← div.inset-group bl",
+     "button.inset-row.is-action::before ← div.inset-group br",
+     "button.inset-row.is-destructive ← div.inset-group bl",
+     "button.inset-row.is-destructive ← div.inset-group br",
+     "button.inset-row.is-destructive ← div.inset-group tl",
+     "button.inset-row.is-destructive ← div.inset-group tr",
+     "button.inset-row.is-destructive::before ← button.inset-row.is-destructive tl",
+     "button.inset-row.is-destructive::before ← button.inset-row.is-destructive tr",
+     "button.inset-row.is-destructive::before ← div.inset-group bl",
+     "button.inset-row.is-destructive::before ← div.inset-group br",
+     "button.inset-row::before ← button.inset-row bl",
+     "button.inset-row::before ← button.inset-row br",
+     "button.inset-row::before ← button.inset-row tl",
+     "button.inset-row::before ← button.inset-row tr",
+     "button.inset-row::before ← div.inset-group bl",
+     "button.inset-row::before ← div.inset-group br",
+     "div.inset-group ← div.nav-page-body bl",
+     "div.inset-group ← div.nav-page-body br",
+     "div.inset-group ← div.nav-page-body tl",
+     "div.inset-group ← div.nav-page-body tr",
+     "span.me-avatar ← div.me-card bl",
+     "span.me-avatar ← div.me-card br",
+     "span.me-avatar ← div.me-card tl",
+     "span.me-avatar ← div.me-card tr",
+     "span.me-chip ← div.me-card bl",
+     "span.me-chip ← div.me-card br",
+     "span.me-chip ← div.me-card tl",
+     "span.me-chip ← div.me-card tr",
+     "span.me-chip-dot ← span.me-chip bl",
+     "span.me-chip-dot ← span.me-chip br",
+     "span.me-chip-dot ← span.me-chip tl",
+     "span.me-chip-dot ← span.me-chip tr",
+     "span.tabbar-badge ← span.tabbar-cap bl",
+     "span.tabbar-badge ← span.tabbar-cap br",
+     "span.tabbar-badge ← span.tabbar-cap tl",
+     "span.tabbar-badge ← span.tabbar-cap tr",
+     "svg ← button#tab-me.tabbar-item.tabbar-side::before bl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side::before br",
+     "svg ← button#tab-me.tabbar-item.tabbar-side::before tl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side::before tr",
+     "svg ← button.inset-row bl",
+     "svg ← button.inset-row br",
+     "svg ← button.inset-row tl",
+     "svg ← button.inset-row tr",
+     "svg ← div.inset-group bl",
+     "svg ← div.inset-group br",
+     "svg ← div.inset-group tl",
+     "svg ← div.inset-group tr",
+     "svg ← header.nav-page-bar bl",
+     "svg ← header.nav-page-bar br",
+     "svg ← header.nav-page-bar tl",
+     "svg ← header.nav-page-bar tr",
+     "svg ← span.tabbar-cap bl",
+     "svg ← span.tabbar-cap br",
+     "svg ← span.tabbar-cap tl",
+     "svg ← span.tabbar-cap tr"
+    ]
+   },
+   "focus": {
+    "390-浅,390-深,320-浅,320-深": [
+     "button#tab-cards.tabbar-item ← span.tabbar-cap bl",
+     "button#tab-cards.tabbar-item ← span.tabbar-cap br",
+     "button#tab-cards.tabbar-item ← span.tabbar-cap tl",
+     "button#tab-cards.tabbar-item ← span.tabbar-cap tr",
+     "button#tab-home.tabbar-item ← span.tabbar-cap bl",
+     "button#tab-home.tabbar-item ← span.tabbar-cap br",
+     "button#tab-home.tabbar-item ← span.tabbar-cap tl",
+     "button#tab-home.tabbar-item ← span.tabbar-cap tr",
+     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side bl",
+     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side br",
+     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side tl",
+     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side tr",
+     "button#tab-settings.tabbar-item ← span.tabbar-cap bl",
+     "button#tab-settings.tabbar-item ← span.tabbar-cap br",
+     "button#tab-settings.tabbar-item ← span.tabbar-cap tl",
+     "button#tab-settings.tabbar-item ← span.tabbar-cap tr",
+     "button#tab-stats.tabbar-item ← span.tabbar-cap bl",
+     "button#tab-stats.tabbar-item ← span.tabbar-cap br",
+     "button#tab-stats.tabbar-item ← span.tabbar-cap tl",
+     "button#tab-stats.tabbar-item ← span.tabbar-cap tr",
+     "button.inset-row ← div.inset-group bl",
+     "button.inset-row ← div.inset-group br",
+     "button.inset-row ← div.inset-group tl",
+     "button.inset-row ← div.inset-group tr",
+     "button.inset-row.is-action ← div.inset-group bl",
+     "button.inset-row.is-action ← div.inset-group br",
+     "button.inset-row.is-action ← div.inset-group tl",
+     "button.inset-row.is-action ← div.inset-group tr",
+     "button.inset-row.is-destructive ← div.inset-group bl",
+     "button.inset-row.is-destructive ← div.inset-group br",
+     "button.inset-row.is-destructive ← div.inset-group tl",
+     "button.inset-row.is-destructive ← div.inset-group tr"
+    ]
+   }
+  },
   "dialog-unlink": {
    "base": {
     "390-浅,390-深,320-浅,320-深": [
@@ -15542,10 +15712,6 @@
      "svg ← div.inset-group br",
      "svg ← div.inset-group tl",
      "svg ← div.inset-group tr",
-     "svg ← header.nav-page-bar bl",
-     "svg ← header.nav-page-bar br",
-     "svg ← header.nav-page-bar tl",
-     "svg ← header.nav-page-bar tr",
      "svg ← span.tabbar-cap bl",
      "svg ← span.tabbar-cap br",
      "svg ← span.tabbar-cap tl",
@@ -15672,10 +15838,6 @@
      "svg ← div.inset-group br",
      "svg ← div.inset-group tl",
      "svg ← div.inset-group tr",
-     "svg ← header.nav-page-bar bl",
-     "svg ← header.nav-page-bar br",
-     "svg ← header.nav-page-bar tl",
-     "svg ← header.nav-page-bar tr",
      "svg ← span.tabbar-cap bl",
      "svg ← span.tabbar-cap br",
      "svg ← span.tabbar-cap tl",
@@ -15753,7 +15915,11 @@
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
-     "button.inset-row.is-action ← div.inset-group tr"
+     "button.inset-row.is-action ← div.inset-group tr",
+     "h2.nav-page-title ← header.nav-page-bar bl",
+     "h2.nav-page-title ← header.nav-page-bar br",
+     "h2.nav-page-title ← header.nav-page-bar tl",
+     "h2.nav-page-title ← header.nav-page-bar tr"
     ]
    }
   },
