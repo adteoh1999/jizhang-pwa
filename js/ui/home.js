@@ -90,7 +90,10 @@ function defaultStorage() {
 
 const STACK_IN_CLASS = 'is-stack-in';
 const STACK_IN_NAME = 'stack-in';     // css @keyframes stack-in
-const STACK_IN_SAFETY_MS = 1000;      // 保险：米色那张（::after）延迟 330＋420＝750ms 播完，事件没来也照样拿掉
+// 保险（事件没来也照样拿掉）：米色那张（::after）延迟 330＋420＝750ms 播完，再留真机晚开始的余裕（裁定 12d-3）。
+// 从加 class 算；Chrome 量到加 class 到米色播完约 784ms，iPhone 的 View Transition 里动画可能更晚开始，太短会让米色那张中途跳回原位；
+// 太长的代价只有「动画事件都没来、又在 1.5 秒内切走再回首页」时重播一次
+const STACK_IN_SAFETY_MS = 1500;
 
 /**
  * 开场缩卡退场那一次：结余卡后面两张（.home-card-wrap::before 青、::after 米）依序从卡片下面滑上来（第 6 件 Task 12d，

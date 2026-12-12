@@ -175,7 +175,9 @@ function fakeTimers() {
 }
 const END = { pseudoElement: '::after', animationName: 'stack-in' };
 
-test('playStackIn：加 is-stack-in、挂 animationend／animationcancel、排一个保险计时（≥ 米色那张播完的 330＋420＝750ms，不超过 1.5 秒）', () => {
+// 保险计时（裁定 12d-3）：1500ms＝米色那张 750ms 播完＋真机（iPhone 的 View Transition 里）动画晚开始的余裕；
+// Chrome 量到加 class 到米色播完约 784ms，1000ms 只剩约 216ms，太短会让米色那张中途跳回原位
+test('playStackIn：加 is-stack-in、挂 animationend／animationcancel、排一个保险计时＝1500ms（米色那张 330＋420＝750ms 播完＋真机晚开始的余裕）', () => {
   const w = fakeWrap();
   const t = fakeTimers();
   playStackIn(w, { setTimer: t.setTimer, clearTimer: t.clearTimer });
@@ -187,7 +189,8 @@ test('playStackIn：加 is-stack-in、挂 animationend／animationcancel、排�
   const a = stackRule(AFTER);
   const end = parseFloat(a.delay) + parseFloat(a.dur);
   assert.equal(end, 750);
-  assert.ok(ms >= end && ms <= 1500, `保险 ${ms}ms 要 ≥ ${end}、≤ 1500`);
+  assert.equal(ms, 1500, `保险 ${ms}ms 要＝1500（裁定 12d-3）`);
+  assert.ok(ms - end >= 700, `保险比米色播完（${end}ms）至少多 700ms 余裕（现在 ${ms - end}）`);
 });
 
 test('playStackIn：米色那张（::after）的 stack-in 播完 → 拿掉 class、两个监听、保险计时都清掉；青色那张、别的动画名、子孙冒泡上来的都不算', () => {
