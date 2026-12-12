@@ -1791,6 +1791,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   }
   .stats-summary .stats-sum-item + .stats-sum-item { box-shadow: inset 0 1px 0 var(--card-line); }
   .stats-summary .stats-sum-v { font-size: min(0.9412rem, 17px); }
+  /* 个人页身份卡（第 6 件 Task 5 停点 1 修正；写进这块、不另开窄屏区块，home-format.test.js:65 锁 3 块）：320 宽左右内距 22→18（同上面统计摘要卡窄屏的 18）、
+     头像与文字间距 14→12，文字栏 172→182，demo@example.com（18px 半粗约 176px）一行放得下；字级、头像都不缩。
+     基础规则写在设置页那段（这块后面），所以多一层 .screen 压过，不靠文件顺序。23px 字级时文字栏基准 8em＝184 放不进 182 → 照旧整栏换到头像下面 */
+  .screen .me-card { padding: 20px 18px; gap: 12px; }
 }
 
 .stats-summary + .segmented { margin: 16px 0 0; }
@@ -2323,7 +2327,8 @@ button.inset-row:active { background: var(--press-bg); }
 /* 个人页身份卡（第 6 件 Task 5，设计 §4.2；数值照 docs/nav-theme/tools/mock.css .mk-idcard）：底色、字色、投影、增加对比度
    都吃上面柠檬卡那几条共用规则（.me-card 加在选择器清单里），这里只排版。头像深底柠檬字（--card-ink／--card-btn-fg，三块同值：
    浅深都是柠檬卡）。右边文字栏可缩（min-width: 0），很长、没有空格的邮箱在任何地方换行；文字栏放不下 8 个字宽
-   （320 宽＋大字级）时整栏换到头像下面，不会被挤成一两个字一行。头像字固定 px（装饰、读屏不念），不跟字级放大撑出圆圈 */
+   （320 宽＋大字级）时整栏换到头像下面，不会被挤成一两个字一行。头像字固定 px（装饰、读屏不念），不跟字级放大撑出圆圈。
+   320 宽缩左右内距与间距（让 demo@example.com 一行放得下）写在统计摘要卡那块 359 区块 */
 .me-card {
   display: flex;
   flex-wrap: wrap;
@@ -2346,7 +2351,9 @@ button.inset-row:active { background: var(--press-bg); }
   letter-spacing: -0.01em;
 }
 .me-card-text { flex: 1 1 8em; min-width: 0; }
-.me-card-email { font: 600 1.059rem/1.3 var(--font-family); overflow-wrap: anywhere; }   /* 1.059rem ＝ 18／17，照样品（mock.css .mk-id-v）换算 */
+/* 1.059rem ＝ 18／17，照样品（mock.css .mk-id-v）换算。邮箱放不下一行时：任何字之间都能断（break-all）、各行宽度平均（balance），
+   不会只剩一两个字母单独一行（停点 1 修正）；浏览器不认 balance 时退回现在的断法（尽量填满、最后一行可能很短） */
+.me-card-email { font: 600 1.059rem/1.3 var(--font-family); overflow-wrap: anywhere; word-break: break-all; text-wrap: balance; }
 .me-card-sync { margin-top: 2px; font: var(--font-subhead); color: var(--card-ink-2); overflow-wrap: anywhere; }
 
 /* =====================================================================

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { identityParts, meGroups, accountRows, adminRows, mountSettings, syncLabel } from '../js/ui/settings.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
 import { TG_STATUS_KEY } from '../js/tg-status.js';
-import { css } from './helpers/css-tokens.js';
+import { css, blockAfter } from './helpers/css-tokens.js';
 
 const S = { user_id: 'u-A', email: 'me@x.com' };
 const kinds = (rows) => rows.map((r) => r.kind);
@@ -549,4 +549,63 @@ test('护栏：身份卡没有 ::before 反光边（同 green-card.test.js:103�
   assert.ok(!EDGE_RE.test('.me-card-text::before') && !EDGE_RE.test('.me-card .me-avatar::before'), '别的元素的 ::before 不算');
   const hits = rules().filter((r) => r.sels.some((s) => EDGE_RE.test(s)));
   assert.deepEqual(hits.map((r) => r.sels.join(', ')), []);
+});
+
+// ---------------- 停点 1 修正：320 宽邮箱（stop1-shots-report.md 3.3：320 宽 demo@example.com 的「m」单独掉到第二行） ----------------
+const declsOf = (body) => Object.fromEntries(body.split(';').map((s) => s.trim()).filter(Boolean).map((s) => [s.slice(0, s.indexOf(':')).trim(), s.slice(s.indexOf(':') + 1).trim()]));
+const pxOf = (v) => {
+  const m = /^(\d+(?:\.\d+)?)px$/.exec(String(v));
+  assert.ok(m, `不是 px 值：${v}`);
+  return Number(m[1]);
+};
+// 优先度 [ID, class／属性／伪类, 标签]（这里只会碰到 class 组成的选择器）
+const specOf = (sel) => [(sel.match(/#[\w-]+/g) || []).length, (sel.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) || []).length, (sel.replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|::?[\w-]+/g, ' ').match(/[a-z][\w-]*/gi) || []).length];
+const specGt = (x, y) => (x[0] - y[0] || x[1] - y[1] || x[2] - y[2]) > 0;
+
+test('停点 1 修正：320 宽身份卡左右内距 18、头像与文字间距 12（写进现有 359 区块、多一层 class 压过后面的基础规则、字级不动）；文字栏 182 放得下 demo@example.com（量到 176），23px 字级（8em＝184）照旧整栏换到头像下面；390 宽的基础值不变', () => {
+  const MARK = '@media (max-width: 359px) {';
+  const blocks = [];
+  for (let i = css.indexOf(MARK); i >= 0; i = css.indexOf(MARK, i + 1)) blocks.push(blockAfter(css, MARK, i));
+  assert.ok(blocks.length >= 1, '找不到 359 区块');   // 全档几块由 home-format.test.js:65 锁（3 块），这里不数
+  const mine = blocks.flatMap((body) => [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] })))
+    .filter((r) => /\.me-(card|avatar)\b/.test(r.sel));
+  assert.equal(mine.length, 1, `359 区块里身份卡的规则刚好一条（现在 ${mine.length} 条）`);
+  const [narrow] = mine;
+  assert.ok(!narrow.sel.includes(','), `只写身份卡一个选择器：${narrow.sel}`);
+  assert.match(narrow.sel, /^\.[\w-]+ \.me-card$/, `最后一段是 .me-card、前面多一层祖先 class：${narrow.sel}`);
+  // 基础规则写在 359 区块后面（设置页那段），不能靠文件顺序：要比每一条单独写 .me-card 的规则优先度高
+  const bases = rules().flatMap((r) => r.sels).filter((s) => s === '.me-card');
+  assert.ok(bases.length >= 1, '要有 .me-card 基础规则');
+  for (const s of bases) assert.ok(specGt(specOf(narrow.sel), specOf(s)), `${narrow.sel} 的优先度要高过 ${s}`);
+  // 只动内距与间距（不缩字、不缩头像）
+  const d = declsOf(narrow.body);
+  assert.deepEqual(d, { padding: '20px 18px', gap: '12px' });
+  // 390 宽（不进 359 区块）照旧：基础规则的内距、间距不变
+  const base = rules().filter((r) => r.sels.length === 1 && r.sels[0] === '.me-card');
+  assert.equal(base.length, 1, '.me-card 单独的基础规则一条');
+  assert.equal(declsOf(base[0].body).padding, '20px 22px');
+  assert.equal(declsOf(base[0].body).gap, '12px 14px');
+  // 算 320 宽的文字栏：.screen 左右各 --margin，卡片左右内距，头像，间距
+  assert.ok(rules().some((r) => r.sels.length === 1 && r.sels[0] === '.screen' && /padding-left: calc\(var\(--margin\) \+ var\(--safe-left\)\);/.test(r.body)), '.screen 左右内距＝--margin');
+  const margins = [...css.matchAll(/--margin:\s*([^;]+);/g)].map((m) => m[1].trim());
+  assert.deepEqual(margins, ['16px'], '--margin 只定义一次');
+  const [padY, padX] = d.padding.split(/\s+/).map(pxOf);
+  assert.equal(padY, pxOf(declsOf(base[0].body).padding.split(/\s+/)[0]), '上下内距跟基础规则一样');
+  const avatarW = pxOf(declsOf(ruleOf('.me-avatar')).width);
+  const col = 320 - 2 * pxOf(margins[0]) - 2 * padX - avatarW - pxOf(d.gap);
+  assert.equal(col, 182);
+  // demo@example.com（18px 半粗，macOS 系统字）在无头 Chrome 159 量到 176px 宽（报告「停点 1 修正」段）；至少留 4px
+  assert.ok(col >= 176 + 4, `文字栏 ${col} 要放得下 176`);
+  // 23px（iOS 一般字级最大档）：文字栏的基准宽 8em＝184 放不进 → 跟改前一样整栏换到头像下面（宽 244、一行），不会挤成两行
+  const basis = /^1 1 (\d+(?:\.\d+)?)em$/.exec(declsOf(ruleOf('.me-card-text')).flex);
+  assert.ok(basis, '文字栏 flex 写法变了');
+  assert.ok(col < Number(basis[1]) * 23, `23px 时 ${Number(basis[1]) * 23} 要大于文字栏 ${col}`);
+});
+
+test('停点 1 修正：长邮箱任何字之间都能断、各行宽度平均（word-break: break-all＋text-wrap: balance），不会只剩一两个字母单独一行；overflow-wrap: anywhere 照留、字级不变', () => {
+  const d = declsOf(ruleOf('.me-card-email'));
+  assert.equal(d['word-break'], 'break-all');
+  assert.equal(d['text-wrap'], 'balance');
+  assert.equal(d['overflow-wrap'], 'anywhere');
+  assert.equal(d.font, '600 1.059rem/1.3 var(--font-family)', '字级不变');
 });
