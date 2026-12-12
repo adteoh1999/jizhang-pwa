@@ -445,7 +445,7 @@ test('cards-page.js：「今天」只用 todayMY(new Date())，不用本地时�
 // ---------------- app.js 接线（读原始码：app.js 一载入就跑 boot()，没办法 import） ----------------
 const app = noComments(read('js/app.js'));
 
-test('app.js：TABS 4 格，第三格是卡包（插在统计与设置之间）', () => {
+test('app.js：TABS 5 格（首页、统计、卡包、设置、个人），第三格是卡包（插在统计与设置之间）', () => {
   const tabs = between(app, 'const TABS = [', '];');
   assert.deepEqual([...tabs.matchAll(/\{ id: '(\w+)'/g)].map((m) => m[1]), ['home', 'stats', 'cards', 'settings', 'me']);
   assert.ok(tabs.includes("{ id: 'cards', label: '卡包', icon: 'tab-cards', title: '卡包' }"));

@@ -51,7 +51,7 @@ test('TAB_ICON_DATA[tab-cards]：线条版＝后面那张、前面那张、短�
   assert.ok(!ICON_NAMES.includes('tab-cards'), '导航图示不放在单版图示里');
 });
 
-test('TAB_ICON_DATA：导航图示顺序照 TABS（首页、统计、卡包、设置）', () => {
+test('TAB_ICON_DATA：导航图示顺序照 TABS（首页、统计、卡包、设置、个人）', () => {
   assert.deepEqual(Object.keys(TAB_ICON_DATA), ['tab-home', 'tab-stats', 'tab-cards', 'tab-settings', 'tab-me']);
 });
 

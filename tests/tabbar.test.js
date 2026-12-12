@@ -49,7 +49,7 @@ test('导航岛离底 14；页底留 120（岛高 62＋离底 14＋最后一张�
   assert.match(blockAfter(css, '\n.shell {'), /--shell-pad-bottom:\s*calc\(var\(--tabbar-total\) \+ 44px\);/);
 });
 
-test('导航字 600、11px/12px（样品 .tab；固定字级，不跟 Dynamic Type 放大）', () => {
+test('导航字 600、15px、行高 12px（样图方向 C 选中格的字；固定字级，不跟 Dynamic Type 放大）', () => {
   const lab = blockAfter(css, '\n.tabbar-label {');
   assert.match(lab, /font-size:\s*15px;/);
   assert.match(lab, /font-weight:\s*600;/);

@@ -112,7 +112,7 @@ test('iconKey maps non-category glyph names to other colours', () => {
 const TAB_KEYS = ['tab-home', 'tab-stats', 'tab-cards', 'tab-settings', 'tab-me'];
 const PATH_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9\s.,-]+$/;
 
-test('TAB_ICON_DATA：四个导航图示，各有线条版与实心版，路径合法、被冻结；旧的单版图示拿掉', () => {
+test('TAB_ICON_DATA：五个导航图示（含个人），各有线条版与实心版，路径合法、被冻结；旧的单版图示拿掉', () => {
   assert.deepEqual(Object.keys(TAB_ICON_DATA).sort(), [...TAB_KEYS].sort());
   assert.ok(Object.isFrozen(TAB_ICON_DATA));
   for (const k of TAB_KEYS) {

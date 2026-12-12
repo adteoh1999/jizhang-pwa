@@ -257,7 +257,7 @@ test('entry-sheet：新增与编辑都标记「本机刚存」，没存成就清
 // ---- T1 墨绿小岛导航栏（B 改版 2026-11-27） ----
 const tabRules = () => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] })).filter((r) => /\.tab(bar|-ic)/.test(r.sel));
 
-test('导航岛：置中 272px、离底部避开安全区、米白半透明岛（深色模式深岛）＋原本的模糊、深色胶囊（深色模式柠檬）', () => {
+test('导航：胶囊＋个人圆钮整组置中（宽＝胶囊＋间距＋圆钮）、离底部避开安全区；胶囊与圆钮都是米白半透明底（深色模式深底）＋原本的模糊、深色底色胶囊（深色模式柠檬）', () => {
   const bar = blockAfter(css, '\n.tabbar {');
   assert.match(bar, /margin-inline:\s*auto/);
   assert.match(bar, /width:\s*calc\(var\(--tab-cap-w\) \+ var\(--tab-side-gap\) \+ var\(--tabbar-h\)\)/);

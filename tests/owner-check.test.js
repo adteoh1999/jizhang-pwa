@@ -135,7 +135,7 @@ test('readOwnerFlag：没有快取、value 不是 true → false', async () => {
   assert.equal(await readOwnerFlag(store, 'u-A'), false);
 });
 
-test('设置页：只有站主才有「管理」区（TNG 自动记账、邀请码管理…）', () => {
+test('adminRows：只有站主才有管理用的 5 列（TNG 自动记账、邀请朋友、设定／检查／暂停 Telegram bot；由画的地方分到设置页、个人页、bot 子页面）', () => {
   assert.deepEqual(adminRows(false), []);
   assert.deepEqual(adminRows(true), [{ kind: 'tng-auto', label: 'TNG 自动记账' }, { kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定 Telegram bot' }, { kind: 'tg-status', label: '检查 Telegram bot' }, { kind: 'tg-pause', label: '暂停 Telegram bot' }]);
 });
