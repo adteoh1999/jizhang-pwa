@@ -1,0 +1,110 @@
+// 外观（深浅色）设定（第 6 件，设计 §5）：读写 localStorage、套到 <html data-theme> 与两个 theme-color、读画面现在是深还是浅。
+// 只存这台设备的 localStorage：主屏幕 App／浏览器用 jz_appearance，Telegram 用 jz_appearance_tg；值只有 system／light／dark，
+// 读不到、读坏、丢错一律当 system（跟随）。登出、删号不清。
+// import 时不碰 document／window（Node 测试会 import 这一串）：只在函数里用，默认参数用 globalThis.document?.… 的写法。
+// 只准 import tg-chrome.js；tg-chrome.js 不准 import 这里（避免互相 import）。这里的函数都不丢错。
+// 第一帧由 index.html 内嵌 script 先套一次（它不能 import，键名与颜色是抄过去的，tests/appearance-inline 检查）。
+import { TG_SKY_TOP } from './tg-chrome.js';
+
+export const APPEARANCE_KEYS = { pwa: 'jz_appearance', telegram: 'jz_appearance_tg' };
+
+// 状态栏退路（设计 §5）：true＝两个 theme-color 跟着选的颜色；真机看了旧 iOS 状态栏字看不清就改 false
+// （状态栏维持手机的颜色）。改 false 时 index.html 内嵌 script 改 theme-color 那几行也要一起拿掉。
+export const THEME_COLOR_FOLLOWS_CHOICE = true;
+
+const PREFS = ['system', 'light', 'dark'];
+const isPref = (v) => typeof v === 'string' && PREFS.includes(v);
+const forcedOf = (pref) => (pref === 'light' || pref === 'dark' ? pref : null);
+const keyOf = (platform) => (platform === 'telegram' ? APPEARANCE_KEYS.telegram : APPEARANCE_KEYS.pwa);
+const attempt = (fn) => { try { fn(); } catch { /* 这个环境不支援：忽略 */ } };
+
+/** 拿到 localStorage；取用本身就可能丢错（Safari 停用网站资料、某些 WebView）。拿不到 → null。 */
+function defaultStorage() {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
+/** 读设定：'system' | 'light' | 'dark'。没存、怪值、丢错 → 'system'。 */
+export function readAppearance(platform, storage = defaultStorage()) {
+  try {
+    const v = storage.getItem(keyOf(platform));
+    return isPref(v) ? v : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+/** 存设定：只收 system／light／dark；不合格的值不写、回 false；存不了（丢错）回 false。 */
+export function writeAppearance(platform, pref, storage = defaultStorage()) {
+  if (!isPref(pref)) return false;
+  try {
+    storage.setItem(keyOf(platform), pref);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 手机现在是不是深色（prefers-color-scheme）。没有 matchMedia、丢错 → false。 */
+export function systemPrefersDark(win = globalThis.window) {
+  try { return win.matchMedia('(prefers-color-scheme: dark)')?.matches === true; } catch { return false; }
+}
+
+/** 「跟随」时跟的那一边是不是深色：PWA 看手机；Telegram 要看 Telegram 的深浅。 */
+export function followDark(platform) {
+  // Task 2 在这里加：platform 是 'telegram' → tgScheme() === 'dark'（tg-chrome 现在还没有 tgScheme，这次先一律看手机）
+  return systemPrefersDark();
+}
+
+/** 设定＋「跟随的那边是不是深色」→ 画面应该是 'light' | 'dark'。怪值当「跟随」。 */
+export function effectiveTheme(pref, followIsDark) {
+  return forcedOf(pref) ?? (followIsDark ? 'dark' : 'light');
+}
+
+/** 画面现在是深还是浅：读 <html> 的 color-scheme（token 区每块都有）。读不到 → 'light'。 */
+export function shownTheme(root = globalThis.document?.documentElement, win = globalThis.window) {
+  try { return win.getComputedStyle(root).colorScheme === 'dark' ? 'dark' : 'light'; } catch { return 'light'; }
+}
+
+/** 设置页、外观页显示的名字（设计附录 A）。 */
+export function appearanceLabel(pref, platform) {
+  if (pref === 'light') return '浅色';
+  if (pref === 'dark') return '深色';
+  return platform === 'telegram' ? '跟随 Telegram' : '跟随手机';
+}
+
+// 两个 theme-color：选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；跟随 → 各回自己 media 的颜色
+function applyThemeColor(doc, forced) {
+  const metas = doc.querySelectorAll('meta[name="theme-color"]');
+  for (let i = 0; i < metas.length; i += 1) {
+    const m = metas[i];
+    attempt(() => {
+      const own = /dark/.test(String(m.media ?? '')) ? 'dark' : 'light';
+      m.setAttribute('content', TG_SKY_TOP[forced && THEME_COLOR_FOLLOWS_CHOICE ? forced : own]);
+    });
+  }
+}
+
+/**
+ * 把设定套到画面（不存）。PWA：light／dark → <html data-theme>；跟随（或怪值）→ 删掉 data-theme，交给 CSS 媒体查询。
+ * Telegram：data-theme 与 Telegram 顶栏／底色由 tg-chrome 管（Task 2 接 setTgAppearance），这里只改 meta。
+ * 最后发 jizhang:theme-changed。每一步各自包 try，前面出错后面照做。
+ */
+export function applyAppearance(pref, {
+  root = globalThis.document?.documentElement, doc = globalThis.document, platform = 'pwa', win = globalThis.window,
+} = {}) {
+  const forced = forcedOf(pref);
+  if (platform !== 'telegram') {
+    attempt(() => {
+      if (forced) root.dataset.theme = forced;
+      else delete root.dataset.theme;
+    });
+  }
+  attempt(() => applyThemeColor(doc, forced));
+  attempt(() => win.dispatchEvent(new Event('jizhang:theme-changed')));
+}
+
+/** 存＋套（外观页按下时用）。存不了也照样套：这次开启有效。deps：{ storage, root, doc, win }。 */
+export function setAppearance(platform, pref, { storage = defaultStorage(), ...deps } = {}) {
+  writeAppearance(platform, pref, storage);
+  applyAppearance(pref, { ...deps, platform });
+}

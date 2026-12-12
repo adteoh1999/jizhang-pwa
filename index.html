@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="记账">
-  <!-- theme-color 必须等于 --sky-top（iOS 18 以前的状态栏颜色）；以后若加手动深浅色开关，要用 JS 同步改这两个 meta -->
+  <!-- theme-color 必须等于 --sky-top（iOS 18 以前的状态栏颜色）；选了浅色／深色时，下面的内嵌 script（第一帧）与 js/appearance.js 会同步改这两个 meta -->
   <meta name="theme-color" content="#F1F3E6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121310" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
@@ -16,7 +16,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="css/app.css">
   <!-- Telegram Mini App（3b-6）：只有 Telegram 桥接物件存在才载 SDK；一般浏览器打开带 #tgWebAppData 的链接也不载。
-       hash 有 tgWebAppData 就记在 sessionStorage，重新整理后还认得。ES5、整段 try，不印东西。 -->
+       hash 有 tgWebAppData 就记在 sessionStorage，重新整理后还认得。第 6 件起也在这里第一帧套外观（深浅色）。ES5、整段 try，不印东西。 -->
   <script>
   (function () {
     try {
@@ -24,6 +24,20 @@
       try {
         if (String(w.location.hash || '').indexOf('tgWebAppData=') !== -1) w.sessionStorage.setItem('jz_tg', '1');
       } catch (e1) { /* 无痕模式等 */ }
+      // 外观（第 6 件，设计 §5）：第一帧就套选的深浅色。键名、颜色要等于 js/appearance.js 与 --sky-top（tests/appearance-inline 检查）。
+      // 平台用网址有没有 Telegram 资料猜（猜错时 boot 会再套一次）；读不到当「跟随」。自己包 try，不挡后面载 SDK。
+      try {
+        var tg = String(w.location.hash || '').indexOf('tgWebAppData=') !== -1;
+        if (!tg) {
+          try { tg = w.sessionStorage.getItem('jz_tg') === '1'; } catch (e4) { /* 读不到就当不是 */ }
+        }
+        var look = w.localStorage.getItem(tg ? 'jz_appearance_tg' : 'jz_appearance');
+        if (look === 'light' || look === 'dark') {
+          w.document.documentElement.setAttribute('data-theme', look);
+          var metas = w.document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < metas.length; i += 1) metas[i].setAttribute('content', look === 'dark' ? '#121310' : '#F1F3E6');
+        }
+      } catch (e3) { /* 无痕模式、localStorage 丢错：当「跟随」 */ }
       if (w.TelegramWebviewProxy) {
         w.__tgSdk = new Promise(function (resolve) {
           try {
