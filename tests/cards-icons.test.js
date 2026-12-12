@@ -52,7 +52,7 @@ test('TAB_ICON_DATA[tab-cards]：线条版＝后面那张、前面那张、短�
 });
 
 test('TAB_ICON_DATA：导航图示顺序照 TABS（首页、统计、卡包、设置）', () => {
-  assert.deepEqual(Object.keys(TAB_ICON_DATA), ['tab-home', 'tab-stats', 'tab-cards', 'tab-settings']);
+  assert.deepEqual(Object.keys(TAB_ICON_DATA), ['tab-home', 'tab-stats', 'tab-cards', 'tab-settings', 'tab-me']);
 });
 
 test('tabIcon(tab-cards)：跟预览 TAB_SVG 同一棵树——线条组 3 条都不加属性；实心组先后面那张（只描边、不加任何属性）、再前面那张（填色 evenodd、不描边）', () => {

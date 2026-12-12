@@ -447,7 +447,7 @@ const app = noComments(read('js/app.js'));
 
 test('app.js：TABS 4 格，第三格是卡包（插在统计与设置之间）', () => {
   const tabs = between(app, 'const TABS = [', '];');
-  assert.deepEqual([...tabs.matchAll(/\{ id: '(\w+)'/g)].map((m) => m[1]), ['home', 'stats', 'cards', 'settings']);
+  assert.deepEqual([...tabs.matchAll(/\{ id: '(\w+)'/g)].map((m) => m[1]), ['home', 'stats', 'cards', 'settings', 'me']);
   assert.ok(tabs.includes("{ id: 'cards', label: '卡包', icon: 'tab-cards', title: '卡包' }"));
 });
 

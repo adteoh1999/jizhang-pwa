@@ -112,6 +112,12 @@ export const TAB_ICON_DATA = Object.freeze({
     solid: Object.freeze([`${GEAR} M8.4 12a3.6 3.6 0 1 0 7.2 0a3.6 3.6 0 1 0 -7.2 0Z`]),
     solidFlat: Object.freeze([]),
   }),
+  // 个人（第 6 件，导航方向 C 的圆钮；路径照 docs/nav-theme/tools/mock.js 的 personIcon）：头＋肩；实心版只填色不描边
+  'tab-me': Object.freeze({
+    line: Object.freeze(['M8.3 8.2a3.7 3.7 0 1 0 7.4 0a3.7 3.7 0 1 0 -7.4 0Z', 'M4.7 20.2c.6-3.9 3.7-6.3 7.3-6.3s6.7 2.4 7.3 6.3']),
+    solid: Object.freeze([]),
+    solidFlat: Object.freeze(['M7.8 8.2a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0 -8.4 0Z', 'M4 20.6c.5-4.3 3.9-7.2 8-7.2s7.5 2.9 8 7.2Z']),
+  }),
 });
 
 /** 导航栏图示：两组 <g>（.tab-ic-line／.tab-ic-solid），CSS 依选中状态切 opacity。未知名称退回首页图示。 */

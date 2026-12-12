@@ -47,6 +47,7 @@ const TABS = [
   { id: 'stats', label: '统计', icon: 'tab-stats', title: '统计' },
   { id: 'cards', label: '卡包', icon: 'tab-cards', title: '卡包' }, // 第 4 件（设计 §6.4）
   { id: 'settings', label: '设置', icon: 'tab-settings', title: '设置' },
+  { id: 'me', label: '个人', icon: 'tab-me', title: '个人' }, // 第 6 件：胶囊旁边的圆钮（tabbar.js 的 sideTab）；内容在 Task 5
 ];
 
 // 同步引擎在这些状态时，Realtime 不连线（登录过期、换了账号、账本不是这个账号的、还没开始同步、已停止）
@@ -205,6 +206,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
       if (id === 'stats') stats.enter();
       if (id === 'cards') cards.enter();
       if (id === 'settings') settings.enter(); // 站主判断（最多一天问一次服务器，S16）
+      if (id === 'me') settings.enter();
     },
   });
 

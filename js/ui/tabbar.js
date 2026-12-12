@@ -1,4 +1,10 @@
-// 底部 Tab Bar：mountTabBar(root, { tabs: [{id,label,icon}], onSelect(id) }) → { setSelected, setBadge, element }
+// 底部导航（方向 C，设计 §4.1）：mountTabBar(root, { tabs: [{id,label,icon}], onSelect(id), selected, sideTab = 'me' })
+// → { setSelected, setBadge, element }
+// nav.tabbar 是透明的排版容器（role="tablist"）：子元素依序 span.tabbar-cap（胶囊底）、span.tabbar-pill（选中格的底色）、
+// 每个分页一颗按钮（都是 nav 的直接子元素）。sideTab 那颗是胶囊旁边的圆钮（className 多 tabbar-side、只有图示没有字），排在最后。
+// 换分页只设属性（按钮的 aria-selected、选中格后面那几格的 data-after、选圆钮时 nav 的 data-side-on、nav 的 --i）；
+// 位移、过渡全写在 CSS（css/app.css「5. Tab Bar」），不量位置、不用 JS 动画。
+// 只用 tests/tabbar-badge.test.js 假 DOM 有的方法（setAttribute、removeAttribute、className、style.setProperty、append、focus…）。
 import { h } from './dom.js';
 import { tabIcon } from './icons.js';
 
@@ -8,23 +14,38 @@ export function pillIndex(tabs, id) {
   return i === -1 ? 0 : i;
 }
 
-export function mountTabBar(root, { tabs, onSelect, selected = tabs[0].id }) {
+export function mountTabBar(root, { tabs, onSelect, selected = tabs[0].id, sideTab = 'me' }) {
+  const capTabs = tabs.filter((t) => t.id !== sideTab);   // 胶囊里的格子（照 tabs 顺序）
+  const order = [...capTabs, ...tabs.filter((t) => t.id === sideTab)];   // 画面上的顺序：胶囊四格，再来圆钮
   const buttons = new Map();
   const bar = h('nav', { class: 'tabbar', role: 'tablist', 'aria-label': '主选单' },
-    [h('span', { class: 'tabbar-pill', 'aria-hidden': 'true' }), ...tabs.map((t) => {
+    h('span', { class: 'tabbar-cap', 'aria-hidden': 'true' }),
+    h('span', { class: 'tabbar-pill', 'aria-hidden': 'true' }),
+    order.map((t) => {
+      const side = t.id === sideTab;
       const btn = h('button', {
-        type: 'button', class: 'tabbar-item', role: 'tab', 'data-tab': t.id,
+        type: 'button', class: side ? 'tabbar-item tabbar-side' : 'tabbar-item', role: 'tab', 'data-tab': t.id,
         id: `tab-${t.id}`, 'aria-controls': `screen-${t.id}`, 'aria-label': t.label,
         on: { click: () => onSelect(t.id) },
-      }, tabIcon(t.icon), h('span', { class: 'tabbar-label', 'aria-hidden': 'true' }, t.label));
+      }, tabIcon(t.icon), side ? null : h('span', { class: 'tabbar-label', 'aria-hidden': 'true' }, t.label));
+      // 胶囊里第几格：选圆钮时 CSS 用它把四格平均分
+      if (!side) btn.style.setProperty('--k', String(capTabs.indexOf(t)));
       buttons.set(t.id, btn);
       return btn;
-    })]);
-
-  bar.style.setProperty('--n', String(tabs.length));
+    }));
 
   function setSelected(id) {
-    bar.style.setProperty('--i', String(pillIndex(tabs, id)));
+    const inCap = capTabs.some((t) => t.id === id);
+    const at = pillIndex(capTabs, id);
+    // 底色胶囊停在选中格；选圆钮（或不认识的 id）时 --i 不动：底色胶囊在原处淡出，不会滑出胶囊
+    if (inCap) bar.style.setProperty('--i', String(at));
+    if (buttons.has(sideTab) && id === sideTab) bar.setAttribute('data-side-on', '');
+    else bar.removeAttribute('data-side-on');
+    capTabs.forEach((t, k) => {
+      const btn = buttons.get(t.id);
+      if (inCap && k > at) btn.setAttribute('data-after', '');   // 选中格后面的格子往右让出字的位置
+      else btn.removeAttribute('data-after');
+    });
     for (const [tid, btn] of buttons) {
       const on = tid === id;
       btn.setAttribute('aria-selected', String(on));
@@ -32,12 +53,12 @@ export function mountTabBar(root, { tabs, onSelect, selected = tabs[0].id }) {
     }
   }
 
-  // 左右方向键在分页之间移动（tablist 惯例）
+  // 左右方向键在分页之间移动（tablist 惯例；照画面上的顺序，含圆钮，头尾循环）
   bar.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if (e.repeat) return; // 按住不放不要一直切（每次切都会重播淡入，画面会闪）
-    const ids = tabs.map((t) => t.id);
-    const cur = ids.indexOf(document.activeElement?.dataset?.tab);
+    const ids = order.map((t) => t.id);
+    const cur = ids.findIndex((id) => buttons.get(id) === document.activeElement);
     if (cur === -1) return;
     const next = ids[(cur + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length];
     buttons.get(next).focus();

@@ -108,8 +108,8 @@ function blurSelectors(src) {
   }
   return out;
 }
-test('backdrop-filter used exactly on the 4 allowed selectors', () => {
-  assert.deepEqual(blurSelectors(css).sort(), ['.alert', '.nav-page-bar', '.sheet-group', '.tabbar']);
+test('backdrop-filter used exactly on the 5 allowed selectors', () => {
+  assert.deepEqual(blurSelectors(css).sort(), ['.alert', '.nav-page-bar', '.sheet-group', '.tabbar-cap', '.tabbar-side']);
 });
 
 test('no forbidden perf patterns', () => {
@@ -260,10 +260,10 @@ const tabRules = () => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ 
 test('导航岛：置中 272px、离底部避开安全区、米白半透明岛（深色模式深岛）＋原本的模糊、深色胶囊（深色模式柠檬）', () => {
   const bar = blockAfter(css, '\n.tabbar {');
   assert.match(bar, /margin-inline:\s*auto/);
-  assert.match(bar, /width:\s*min\(272px, calc\(100% - 32px\)\)/);
+  assert.match(bar, /width:\s*calc\(var\(--tab-cap-w\) \+ var\(--tab-side-gap\) \+ var\(--tabbar-h\)\)/);
   assert.match(bar, /bottom:\s*calc\(var\(--tabbar-gap\) \+ var\(--safe-bottom\)\)/);
-  assert.match(bar, /background:\s*var\(--tab-island\)/);
-  assert.match(bar, /backdrop-filter:\s*saturate\(180%\) blur\(20px\)/);
+  for (const glass of ['\n.tabbar-cap {', '\n.tabbar-side {']) assert.match(blockAfter(css, glass), /background:\s*var\(--tab-island\)/, glass);
+  for (const glass of ['\n.tabbar-cap {', '\n.tabbar-side {']) assert.match(blockAfter(css, glass), /backdrop-filter:\s*saturate\(180%\) blur\(20px\)/, glass);
   assert.match(blockAfter(css, '\n.tabbar-pill {'), /background:\s*var\(--tab-pill\)/);
   assert.match(css, /--tabbar-h:\s*62px/);
   for (const t of [light, mediaDark, attrDark]) {

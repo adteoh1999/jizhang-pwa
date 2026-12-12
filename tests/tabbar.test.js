@@ -51,7 +51,7 @@ test('导航岛离底 14；页底留 120（岛高 62＋离底 14＋最后一张�
 
 test('导航字 600、11px/12px（样品 .tab；固定字级，不跟 Dynamic Type 放大）', () => {
   const lab = blockAfter(css, '\n.tabbar-label {');
-  assert.match(lab, /font-size:\s*11px;/);
+  assert.match(lab, /font-size:\s*15px;/);
   assert.match(lab, /font-weight:\s*600;/);
   assert.match(lab, /line-height:\s*12px;/);
 });

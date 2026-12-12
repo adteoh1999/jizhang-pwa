@@ -1,0 +1,441 @@
+// 第 6 件 Task 4：方向 C 导航＋第 5 个分页「个人」（设计 §4.1；样图 docs/nav-theme/3-方向C.png、tools/mock.css:39-51）。
+// 结构：nav.tabbar 是透明的排版容器（role="tablist"），子元素依序 span.tabbar-cap（胶囊底）、span.tabbar-pill（选中底色）、5 颗按钮；
+// sideTab（预设 'me'）那颗是胶囊旁边的圆钮。换分页只设属性，位移、过渡全写在 CSS。
+// mountTabBar 用跟 tabbar-badge.test.js:10-37 同一套最小假 DOM（只多一件事：focus() 会把自己记成 document.activeElement，
+// 用来测方向键）；假 DOM 没有 classList、dataset、querySelector、getBoundingClientRect、animate，实作用到就会丢错。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { css, blockAfter, namesAndValues } from './helpers/css-tokens.js';
+import { mountTabBar } from '../js/ui/tabbar.js';
+import { TAB_ICON_DATA } from '../js/ui/icons.js';
+
+// ---------------- 假 DOM（同 tabbar-badge.test.js） ----------------
+class FakeNode {}
+function fakeDom() {
+  const made = [];
+  const document = { activeElement: null };
+  const mk = (tag) => {
+    const el = new FakeNode();
+    let cls = '';
+    Object.assign(el, {
+      tagName: tag.toUpperCase(), attrs: {}, children: [], parent: null, listeners: [], tabIndex: 0,
+      style: { props: {}, setProperty(k, v) { this.props[k] = v; } },
+      setAttribute(k, v) { el.attrs[k] = String(v); },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(el.attrs, k) ? el.attrs[k] : null; },
+      removeAttribute(k) { delete el.attrs[k]; },
+      append(...cs) { for (const c of cs) { if (c instanceof FakeNode) c.parent = el; el.children.push(c); } },
+      appendChild(c) { el.append(c); return c; },
+      remove() { if (el.parent) el.parent.children = el.parent.children.filter((c) => c !== el); el.parent = null; },
+      addEventListener(type, fn) { el.listeners.push({ type, fn }); },
+      focus() { document.activeElement = el; },
+    });
+    Object.defineProperty(el, 'className', { get: () => cls, set: (v) => { cls = String(v); } });
+    made.push(el);
+    return el;
+  };
+  Object.assign(document, { createElement: (tag) => mk(tag), createElementNS: (ns, tag) => mk(tag) });
+  return { document, mk, made };
+}
+
+// 照 app.js 的 TABS（第 5 格「个人」）
+const TABS = [
+  { id: 'home', label: '首页', icon: 'tab-home' },
+  { id: 'stats', label: '统计', icon: 'tab-stats' },
+  { id: 'cards', label: '卡包', icon: 'tab-cards' },
+  { id: 'settings', label: '设置', icon: 'tab-settings' },
+  { id: 'me', label: '个人', icon: 'tab-me' },
+];
+const CAP = ['home', 'stats', 'cards', 'settings'];
+
+/** 换上假 DOM、挂好导航跑 fn({ bar, nav, btn, dom, picked })；结束还原全域。 */
+function withBar(fn, { selected = 'home' } = {}) {
+  const keys = ['document', 'Node'];
+  const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
+  const dom = fakeDom();
+  globalThis.document = dom.document;
+  globalThis.Node = FakeNode;
+  try {
+    const root = dom.mk('div');
+    const picked = [];
+    const bar = mountTabBar(root, { tabs: TABS, onSelect: (id) => picked.push(id), selected });
+    assert.equal(root.children.length, 1, 'root 里只挂一个 nav');
+    const nav = root.children[0];
+    const btn = (id) => nav.children.find((c) => c.attrs && c.attrs['data-tab'] === id);
+    return fn({ bar, nav, btn, dom, picked });
+  } finally {
+    for (const k of keys) { if (keep[k] === undefined) delete globalThis[k]; else globalThis[k] = keep[k]; }
+  }
+}
+const has = (el, attr) => Object.prototype.hasOwnProperty.call(el.attrs, attr);
+const afterIds = (btn) => TABS.map((t) => t.id).filter((id) => has(btn(id), 'data-after'));
+
+// ---------------- 结构 ----------------
+test("方向 C：5 个按钮都是 nav 的直接子元素，'me' 那颗 className 含 tabbar-side", () => {
+  withBar(({ nav, btn }) => {
+    assert.equal(nav.tagName, 'NAV');
+    assert.equal(nav.className, 'tabbar');
+    assert.equal(nav.attrs.role, 'tablist');
+    const kids = nav.children.map((c) => `${c.tagName}.${c.className}`);
+    assert.deepEqual(kids, [
+      'SPAN.tabbar-cap', 'SPAN.tabbar-pill',
+      'BUTTON.tabbar-item', 'BUTTON.tabbar-item', 'BUTTON.tabbar-item', 'BUTTON.tabbar-item', 'BUTTON.tabbar-item tabbar-side',
+    ]);
+    assert.equal(nav.children[0].attrs['aria-hidden'], 'true', '胶囊底读屏不念');
+    assert.equal(nav.children[1].attrs['aria-hidden'], 'true', '底色胶囊读屏不念');
+    assert.deepEqual(nav.children.slice(2).map((b) => b.attrs['data-tab']), TABS.map((t) => t.id), '按钮顺序照 tabs，圆钮在最后');
+    for (const t of TABS) {
+      const b = btn(t.id);
+      assert.equal(b.attrs.role, 'tab', t.id);
+      assert.equal(b.attrs['aria-label'], t.label, `${t.id} 有 aria-label（没选中的格没有字，读屏靠这个）`);
+      assert.equal(b.attrs.id, `tab-${t.id}`);
+      assert.equal(b.attrs['aria-controls'], `screen-${t.id}`);
+    }
+    assert.equal(btn('me').attrs['aria-label'], '个人');
+    assert.ok(btn('me').className.split(' ').includes('tabbar-side'));
+    for (const id of CAP) assert.ok(!btn(id).className.includes('tabbar-side'), id);
+  });
+});
+
+test('方向 C：圆钮「个人」只有图示（子元素只有 svg、没有 .tabbar-label）；胶囊四格照旧是图示＋字（字 aria-hidden）', () => {
+  withBar(({ btn }) => {
+    assert.deepEqual(btn('me').children.map((c) => `${c.tagName}.${c.className}`), ['SVG.']);
+    for (const id of CAP) {
+      const kids = btn(id).children;
+      assert.equal(kids.length, 2, id);
+      assert.equal(kids[0].tagName, 'SVG', id);
+      assert.equal(kids[1].className, 'tabbar-label', id);
+      assert.equal(kids[1].attrs['aria-hidden'], 'true', id);
+      assert.deepEqual(kids[1].children, [TABS.find((t) => t.id === id).label], id);
+    }
+  });
+});
+
+test('方向 C：胶囊四格依序有 --k（0–3，选「个人」时 CSS 用来平均分）；圆钮没有', () => {
+  withBar(({ btn }) => {
+    assert.deepEqual(CAP.map((id) => btn(id).style.props['--k']), ['0', '1', '2', '3']);
+    assert.equal(btn('me').style.props['--k'], undefined);
+  });
+});
+
+test('方向 C：没传 sideTab 就是 \'me\'；tabs 里没有那一格（4 格）时没有圆钮、也不出错', () => {
+  const keys = ['document', 'Node'];
+  const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
+  const dom = fakeDom();
+  globalThis.document = dom.document;
+  globalThis.Node = FakeNode;
+  try {
+    const root = dom.mk('div');
+    const bar = mountTabBar(root, { tabs: TABS.slice(0, 4), onSelect: () => {} });
+    const nav = root.children[0];
+    assert.equal(nav.children.length, 6);
+    assert.ok(!nav.children.some((c) => c.className.includes('tabbar-side')));
+    bar.setSelected('me');
+    assert.ok(!has(nav, 'data-side-on'), '没有圆钮就不会标 data-side-on');
+  } finally {
+    for (const k of keys) { if (keep[k] === undefined) delete globalThis[k]; else globalThis[k] = keep[k]; }
+  }
+});
+
+// ---------------- setSelected：只设属性 ----------------
+test("方向 C：setSelected('me') → nav 有 data-side-on；setSelected('home') → 没有", () => {
+  withBar(({ bar, nav, btn }) => {
+    assert.ok(!has(nav, 'data-side-on'), '一开始在首页');
+    bar.setSelected('cards');
+    assert.equal(nav.style.props['--i'], '2');
+    bar.setSelected('me');
+    assert.ok(has(nav, 'data-side-on'));
+    assert.equal(btn('me').attrs['aria-selected'], 'true');
+    for (const id of CAP) assert.equal(btn(id).attrs['aria-selected'], 'false', id);
+    assert.deepEqual(afterIds(btn), [], '选圆钮时胶囊里没有「选中格后面的格子」');
+    assert.equal(nav.style.props['--i'], '2', '选圆钮时 --i 不动（底色胶囊在原处淡出，不滑出胶囊）');
+    assert.equal(btn('me').tabIndex, 0);
+    for (const id of CAP) assert.equal(btn(id).tabIndex, -1, id);
+    bar.setSelected('home');
+    assert.ok(!has(nav, 'data-side-on'));
+    assert.equal(nav.style.props['--i'], '0');
+    assert.equal(btn('me').attrs['aria-selected'], 'false');
+  });
+});
+
+test("方向 C：setSelected('stats') → cards、settings 有 data-after，home 没有", () => {
+  withBar(({ bar, nav, btn }) => {
+    assert.deepEqual(afterIds(btn), ['stats', 'cards', 'settings'], '一开始在首页：后面三格都让位');
+    bar.setSelected('stats');
+    assert.deepEqual(afterIds(btn), ['cards', 'settings']);
+    assert.ok(!has(btn('home'), 'data-after'));
+    assert.ok(!has(btn('stats'), 'data-after'), '选中格自己不让位');
+    assert.ok(!has(btn('me'), 'data-after'), '圆钮不在胶囊里，不让位');
+    assert.equal(nav.style.props['--i'], '1');
+    assert.equal(btn('stats').attrs['aria-selected'], 'true');
+    bar.setSelected('settings');
+    assert.deepEqual(afterIds(btn), []);
+    assert.equal(nav.style.props['--i'], '3');
+  });
+});
+
+test('方向 C：连续 setSelected 三次不丢错（假 DOM 没有 getBoundingClientRect／animate）', () => {
+  withBar(({ bar, nav, btn }) => {
+    assert.doesNotThrow(() => {
+      bar.setSelected('cards');
+      bar.setSelected('me');
+      bar.setSelected('stats');
+    });
+    assert.equal(btn('stats').attrs['aria-selected'], 'true');
+    assert.ok(!has(nav, 'data-side-on'));
+    assert.deepEqual(afterIds(btn), ['cards', 'settings']);
+  });
+});
+
+// ---------------- 方向键 ----------------
+const keydown = (nav, key, repeat = false) => {
+  const hits = nav.listeners.filter((l) => l.type === 'keydown');
+  assert.equal(hits.length, 1, 'nav 上有一个 keydown');
+  hits[0].fn({ key, repeat });
+};
+
+test('方向 C：右键从「设置」到「个人」、再右键回「首页」', () => {
+  withBar(({ nav, btn, dom, picked }) => {
+    dom.document.activeElement = btn('settings');
+    keydown(nav, 'ArrowRight');
+    assert.deepEqual(picked, ['me']);
+    assert.equal(dom.document.activeElement, btn('me'), '焦点移到圆钮');
+    keydown(nav, 'ArrowRight');
+    assert.deepEqual(picked, ['me', 'home']);
+    assert.equal(dom.document.activeElement, btn('home'));
+    keydown(nav, 'ArrowLeft');
+    assert.deepEqual(picked, ['me', 'home', 'me'], '左键从首页绕回个人');
+    keydown(nav, 'ArrowRight', true);
+    assert.deepEqual(picked, ['me', 'home', 'me'], '按住不放（repeat）照旧不切');
+    dom.document.activeElement = null;
+    keydown(nav, 'ArrowRight');
+    assert.equal(picked.length, 3, '焦点不在按钮上不动');
+  });
+});
+
+// ---------------- 小红点 ----------------
+test('方向 C：setBadge(\'cards\', 2, …) 照旧（红点在卡包按钮里）', () => {
+  withBar(({ bar, btn }) => {
+    bar.setBadge('cards', 2, '卡包，2 张快到期');
+    const dots = btn('cards').children.filter((c) => c.className === 'tabbar-badge');
+    assert.equal(dots.length, 1);
+    assert.equal(dots[0].attrs['aria-hidden'], 'true');
+    assert.equal(btn('cards').attrs['aria-label'], '卡包，2 张快到期');
+    for (const id of ['home', 'stats', 'settings', 'me']) {
+      assert.ok(!btn(id).children.some((c) => c.className === 'tabbar-badge'), id);
+    }
+    bar.setSelected('me');
+    assert.equal(btn('cards').children.filter((c) => c.className === 'tabbar-badge').length, 1, '换到个人红点照留');
+    bar.setBadge('cards', 0);
+    assert.equal(btn('cards').attrs['aria-label'], '卡包');
+  });
+});
+
+// ---------------- 人形图示、app.js 接线 ----------------
+test('方向 C：tab-me 人形图示照 mock.js 的 personIcon（线条两条；实心两条只填色、不描边）', () => {
+  const d = TAB_ICON_DATA['tab-me'];
+  assert.ok(d, 'tab-me');
+  assert.deepEqual([...d.line], ['M8.3 8.2a3.7 3.7 0 1 0 7.4 0a3.7 3.7 0 1 0 -7.4 0Z', 'M4.7 20.2c.6-3.9 3.7-6.3 7.3-6.3s6.7 2.4 7.3 6.3']);
+  assert.deepEqual([...d.solid], []);
+  assert.deepEqual([...d.solidFlat], ['M7.8 8.2a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0 -8.4 0Z', 'M4 20.6c.5-4.3 3.9-7.2 8-7.2s7.5 2.9 8 7.2Z']);
+  for (const v of [d, d.line, d.solid, d.solidFlat]) assert.ok(Object.isFrozen(v));
+});
+
+const noComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/.*$/gm, '$1');
+const app = noComments(readFileSync(new URL('../js/app.js', import.meta.url), 'utf8'));
+function between(src, a, b) {
+  const i = src.indexOf(a);
+  assert.ok(i >= 0, `找不到 ${a}`);
+  const j = src.indexOf(b, i + a.length);
+  assert.ok(j > i, `找不到 ${b}`);
+  return src.slice(i, j);
+}
+
+test('方向 C：app.js TABS 第 5 格是「个人」；onSelect 选「个人」时叫 settings.enter()', () => {
+  const tabs = between(app, 'const TABS = [', '];');
+  assert.ok(tabs.includes("{ id: 'me', label: '个人', icon: 'tab-me', title: '个人' }"));
+  const sel = between(app, 'onSelect(id) {', '\n    },\n  });');
+  assert.match(sel, /\n {6}if \(id === 'me'\) settings\.enter\(\);/);
+  assert.match(sel, /\n {6}if \(id === 'settings'\) settings\.enter\(\);/, '设置那行照旧');
+});
+
+// ---------------- CSS ----------------
+const allRules = (src) => [...src.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+const declsOf = (body) => Object.fromEntries([...body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim().replace(/\s+/g, ' ')]));
+// 顶层（不在 @media 里）的规则：选择器整串等于 sel 的刚好一条，回传它的宣告
+function topLevelRules(src) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  let open = -1;
+  for (let k = 0; k < src.length; k++) {
+    const ch = src[k];
+    if (ch === '{') {
+      if (depth++ === 0) open = k;
+    } else if (ch === '}') {
+      if (--depth === 0) { out.push({ sel: src.slice(from, open).trim(), body: src.slice(open + 1, k) }); from = k + 1; }
+    } else if (ch === ';' && depth === 0) from = k + 1;
+  }
+  return out.filter((r) => !r.sel.startsWith('@'));
+}
+const BASE = topLevelRules(css);
+const one = (sel) => {
+  const hits = BASE.filter((r) => r.sel === sel);
+  assert.equal(hits.length, 1, `${sel} 基础规则刚好一条（现在 ${hits.length} 条）`);
+  return declsOf(hits[0].body);
+};
+const NARROW = '@media (max-width: 359px) {';
+// 第一块 359（首页结余那块，主控交代导航的 320 宽规则写进这块）
+const narrow0 = () => {
+  const at = css.indexOf(NARROW);
+  assert.ok(at >= 0, '找不到 359 区块');
+  return { at, body: blockAfter(css, NARROW, at) };
+};
+const BLUR = 'saturate(180%) blur(20px)';
+
+test('方向 C CSS：.tabbar 是透明的排版容器（没有底、模糊、投影）；格宽固定 px：一般 52、选中 93，胶囊宽＝选中＋3 格＋左右 5', () => {
+  const bar = one('.tabbar');
+  for (const p of ['background', 'background-color', 'backdrop-filter', '-webkit-backdrop-filter', 'box-shadow']) assert.ok(!(p in bar), `.tabbar 不能有 ${p}`);
+  assert.equal(bar['--tab-w'], '52px');
+  assert.equal(bar['--tab-sel-w'], '93px');
+  assert.equal(bar['--tab-side-gap'], '10px');
+  assert.equal(bar['--tab-cap-w'], 'calc(var(--tab-sel-w) + 3 * var(--tab-w) + 10px)');
+  assert.equal(bar.width, 'calc(var(--tab-cap-w) + var(--tab-side-gap) + var(--tabbar-h))');
+  assert.equal(one('.tabbar-item').width, 'var(--tab-w)');
+  assert.equal(one('.tabbar-pill').width, 'var(--tab-sel-w)');
+  assert.equal(one('.tabbar-pill').transform, 'translateX(calc(var(--i, 0) * var(--tab-w)))');
+});
+
+test('方向 C CSS：.tabbar-cap 有 var(--tab-island) 底与毛玻璃（照原本导航岛的值）', () => {
+  const cap = one('.tabbar-cap');
+  assert.equal(cap.position, 'absolute');
+  assert.equal(cap.width, 'var(--tab-cap-w)');
+  assert.equal(cap.background, 'var(--tab-island)');
+  assert.equal(cap['-webkit-backdrop-filter'], BLUR);
+  assert.equal(cap['backdrop-filter'], BLUR);
+  assert.equal(cap['box-shadow'], 'var(--tab-shadow)');
+  assert.equal(cap['border-radius'], '31px');
+});
+
+test('方向 C CSS：.tabbar-side 圆形、直径 var(--tabbar-h)，有 var(--tab-island) 底与毛玻璃；选中时内圈出现 --tab-pill 底色', () => {
+  const side = one('.tabbar-side');
+  assert.equal(side.width, 'var(--tabbar-h)');
+  assert.equal(side.height, 'var(--tabbar-h)');
+  assert.equal(side['border-radius'], '50%');
+  assert.equal(side.background, 'var(--tab-island)');
+  assert.equal(side['-webkit-backdrop-filter'], BLUR);
+  assert.equal(side['backdrop-filter'], BLUR);
+  assert.equal(side['box-shadow'], 'var(--tab-shadow)');
+  // 圆钮要排在 .tabbar-item 后面（同优先度，宽高、圆角才盖得过）
+  assert.ok(css.indexOf('\n.tabbar-side {') > css.indexOf('\n.tabbar-item {'), '.tabbar-side 在 .tabbar-item 之后');
+  const ring = one('.tabbar-side::before');
+  assert.equal(ring.background, 'var(--tab-pill)');
+  assert.equal(ring.opacity, '0');
+  assert.equal(ring['z-index'], '-1', '画在按钮的底之上、图示之下（按钮是 z-index 1 的堆叠环境）');
+  assert.equal(one('.tabbar-side[aria-selected="true"]::before').opacity, '1');
+});
+
+test('方向 C CSS：[data-after] 的规则只用 transform（往右让出 选中宽 − 一般宽）；.tabbar-item 的过渡含 transform', () => {
+  const after = allRules(css).filter((r) => r.sel.includes('[data-after]'));
+  assert.ok(after.length >= 1, '有 [data-after] 的规则');
+  for (const r of after) assert.deepEqual(Object.keys(declsOf(r.body)), ['transform'], r.sel);
+  assert.equal(one('.tabbar-item[data-after]').transform, 'translateX(calc(var(--tab-sel-w) - var(--tab-w)))');
+  assert.match(one('.tabbar-item').transition, /(^|, )transform 0\.25s var\(--spring\)(,|$)/, '跟底色胶囊同一个时长与回弹');
+});
+
+test('方向 C CSS：选「个人」时底色胶囊淡出、胶囊四格平均分（只用 transform）', () => {
+  const fade = allRules(css).filter((r) => r.sel === '.tabbar[data-side-on] .tabbar-pill');
+  assert.equal(fade.length, 1, '有 .tabbar[data-side-on] .tabbar-pill');
+  assert.deepEqual(declsOf(fade[0].body), { opacity: '0' });
+  const spread = allRules(css).filter((r) => r.sel === '.tabbar[data-side-on] .tabbar-item:not(.tabbar-side)');
+  assert.equal(spread.length, 1);
+  assert.deepEqual(declsOf(spread[0].body), { transform: 'translateX(calc((var(--tab-sel-w) - var(--tab-w)) * (var(--k) + 0.5) / 4))' });
+  assert.match(one('.tabbar-pill').transition, /opacity 0\.2s ease/);
+});
+
+test('方向 C CSS：没选中的 .tabbar-label 是 opacity: 0，选中的 opacity: 1、15px；359 区块里选中的字 14px', () => {
+  const lab = one('.tabbar-label');
+  assert.equal(lab.opacity, '0');
+  assert.equal(lab['white-space'], 'nowrap');
+  assert.equal(lab['pointer-events'], 'none', '藏起来的字不挡别的格子');
+  const on = allRules(css).filter((r) => r.sel === '.tabbar-item[aria-selected="true"] .tabbar-label');
+  assert.equal(on.length, 1);
+  const onD = declsOf(on[0].body);
+  assert.equal(onD.opacity, '1');
+  assert.equal(onD['pointer-events'], 'auto', '选中格多出来的那段（字）按得到');
+  // 选中的字级：选中规则有写就看它，没写就是 .tabbar-label 的（字级写在基础规则：淡出时不会先变大小）
+  assert.equal(onD['font-size'] ?? lab['font-size'], '15px');
+  const { body } = narrow0();
+  const nLab = allRules(body).filter((r) => r.sel === '.tabbar-label');
+  assert.equal(nLab.length, 1, '359 区块里一条 .tabbar-label');
+  assert.equal(declsOf(nLab[0].body)['font-size'], '14px');
+  assert.ok(!allRules(body).some((r) => r.sel === '.tabbar-item[aria-selected="true"] .tabbar-label' && /font-size/.test(r.body)), '359 区块没有别的规则盖掉 14px');
+});
+
+test('方向 C CSS：359 区块里有格宽 44（选中 81、圆钮间距 8，样图 320 宽：胶囊 13.5–236.5、圆到 306.5）', () => {
+  const { at, body } = narrow0();
+  assert.ok(at > css.indexOf('\n.tabbar {'), '359 区块在导航基础规则之后（同优先度靠顺序）');
+  const bars = allRules(body).filter((r) => r.sel === '.tabbar');
+  assert.equal(bars.length, 1);
+  const d = declsOf(bars[0].body);
+  assert.equal(d['--tab-w'], '44px');
+  assert.equal(d['--tab-sel-w'], '81px');
+  assert.equal(d['--tab-side-gap'], '8px');
+  // 算一次 320 宽的位置（border-box：.tabbar 的宽含左内距 5）
+  const capW = 81 + 3 * 44 + 10;
+  const total = capW + 8 + 62;
+  const left = (320 - total) / 2;
+  assert.deepEqual([left, left + capW, left + total], [13.5, 236.5, 306.5]);
+});
+
+test('方向 C CSS：减少动态区块里关掉格子位移、字、圆钮内圈的 transition（跟原本的胶囊、图示同一块）', () => {
+  const rm = blockAfter(css, '@media (prefers-reduced-motion: reduce) {', css.indexOf('\n.tabbar-pill {'));
+  const r = allRules(rm).find((x) => x.sel.split(',').map((s) => s.trim()).includes('.tabbar-item'));
+  assert.ok(r, '减少动态区块里有 .tabbar-item');
+  const sels = r.sel.split(',').map((s) => s.trim());
+  for (const s of ['.tabbar-pill', '.tabbar-item', '.tabbar-label', '.tabbar-side::before']) assert.ok(sels.includes(s), s);
+  assert.equal(declsOf(r.body).transition, 'none');
+  // 这块要排在那几条基础规则之后（同优先度靠顺序）
+  const rmAt = css.indexOf('@media (prefers-reduced-motion: reduce) {', css.indexOf('\n.tabbar-pill {'));
+  for (const base of ['\n.tabbar-label {', '\n.tabbar-side::before {', '\n.tabbar-item {']) assert.ok(css.indexOf(base) >= 0 && css.indexOf(base) < rmAt, base);
+});
+
+// 增加对比度：顶层 @media (prefers-contrast: more) 区块里，选择器清单含 sel、有 box-shadow 的规则
+function hcShadow(sel) {
+  const marker = '@media (prefers-contrast: more) {';
+  const out = [];
+  for (let i = css.indexOf(marker); i >= 0; i = css.indexOf(marker, i + 1)) {
+    for (const r of allRules(blockAfter(css, marker, i))) {
+      const d = declsOf(r.body);
+      if (r.sel.split(',').map((s) => s.trim()).includes(sel) && d['box-shadow']) out.push({ at: i, value: d['box-shadow'] });
+    }
+  }
+  return out;
+}
+// 降低透明度的后备区（同 tabbar.test.js 的 fallbackIsland）
+function fallbackIsland() {
+  const MARK = '@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {';
+  let at = css.indexOf(MARK);
+  while (at >= 0 && !/^\s*:root\s*\{/.test(blockAfter(css, MARK, at))) at = css.indexOf(MARK, at + 1);
+  assert.ok(at >= 0, '找不到后备区');
+  const fb = blockAfter(css, MARK, at);
+  const sys = blockAfter(css, '@media (prefers-contrast: more) and (prefers-color-scheme: dark)');
+  return [
+    namesAndValues(blockAfter(fb, ':root {'))['--tab-island'],
+    namesAndValues(blockAfter(fb, ':root[data-theme="dark"] {'))['--tab-island'],
+    namesAndValues(blockAfter(sys, ':root:not([data-theme="light"])'))['--tab-island'],
+  ];
+}
+
+test('方向 C CSS：.tabbar-side（和 .tabbar-cap）在增加对比度区块有实线边、在降低透明度区块有不透明后备色', () => {
+  for (const sel of ['.tabbar-side', '.tabbar-cap']) {
+    const hits = hcShadow(sel);
+    assert.equal(hits.length, 1, `${sel} 增加对比度的 box-shadow 刚好一条`);
+    assert.equal(hits[0].value, '0 0 0 1px var(--ink-2)', sel);
+    assert.ok(hits[0].at > css.indexOf(`\n${sel} {`), `${sel} 增加对比度规则在基础规则之后`);
+    // 底色走 --tab-island：后备区把它换成不透明色（浅、深、跟随系统的深）
+    assert.equal(one(sel).background, 'var(--tab-island)', sel);
+  }
+  for (const v of fallbackIsland()) assert.match(v, /^#[0-9A-F]{6}$/i, `后备岛不透明：${v}`);
+  assert.ok(!hcShadow('.tabbar').length, '旧的 .tabbar 实线边拿掉（容器是透明的）');
+});

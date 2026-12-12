@@ -403,76 +403,139 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   text-align: left;
 }
 
-/* ---------- 5. Tab Bar：导航岛（改版 C 设计 §5.7，样子照样品 v3 .tabbar） ----------
-   置中浮岛 272×62、离底 14：浅＝米白半透明岛、深色胶囊、柠檬图示与字；深＝深色岛、柠檬胶囊、深色图示与字（全走 --tab-* token）。
-   岛只有 272px 宽、置中，所以不再用左右安全区（横屏时离边很远，影响可忽略）；底部照旧避开横条（--safe-bottom，含 Telegram）。
-   模糊仍是原本这一处（全 App 4 处，测试锁）。 */
+/* ---------- 5. Tab Bar：导航（第 6 件方向 C「紧凑胶囊＋个人圆钮」，设计 §4.1；数值照 docs/nav-theme/tools/mock.css:39-51） ----------
+   胶囊放首页、统计、卡包、设置四格，旁边隔 10px 一颗圆的「个人」（直径＝导航高 62）；整组置中、离底 14＋安全区（--safe-bottom，含 Telegram）。
+   浅＝米白半透明底、深色底色胶囊、柠檬图示与字；深＝深色底、柠檬底色胶囊、深色图示与字（全走 --tab-* token）。
+   nav.tabbar 是透明的排版容器：胶囊底画在 .tabbar-cap、圆钮自己带底。只有选中那格有底色胶囊和字，其他格只有图示。
+   格宽固定 px（一般 --tab-w、选中 --tab-sel-w），选中哪格、选不选「个人」，胶囊都一样宽：
+   按钮本身一律是一般格宽，选中格多出来的那段由字（.tabbar-label）盖住；选中格后面的格子往右让出（data-after），
+   选「个人」时四格平均分（data-side-on＋每格的 --k）。tabbar.js 只设属性，位移只动 transform、字与底色只动 opacity。
+   模糊：胶囊底、圆钮两处（全 App 5 处，测试锁）。 */
 .tabbar {
+  --tab-w: 52px;          /* 一般格宽（样图 .mk-item 52） */
+  --tab-sel-w: 93px;      /* 选中格宽：左 14＋图示 24＋间距 6＋字 15px 两个字 30＋右 19（样图左 15、右 18；左边照一般格置中，图示不跳位） */
+  --tab-side-gap: 10px;   /* 胶囊到圆钮 */
+  --tab-cap-w: calc(var(--tab-sel-w) + 3 * var(--tab-w) + 10px);   /* 胶囊宽：选中格＋三格＋左右内距 5（259） */
   position: fixed;
   left: 0;
   right: 0;
-  width: min(272px, calc(100% - 32px));
+  width: calc(var(--tab-cap-w) + var(--tab-side-gap) + var(--tabbar-h));   /* 331（320 宽 293，见第一块窄屏区块） */
   margin-inline: auto;
   bottom: calc(var(--tabbar-gap) + var(--safe-bottom));
   z-index: 50;
-  display: grid;
-  grid-template-columns: repeat(var(--n, 3), 1fr);
+  display: flex;
+  align-items: center;
   height: var(--tabbar-h);
-  padding: 5px;
+  padding-left: 5px;      /* 胶囊左内距；圆钮靠 margin-left: auto 贴右边 */
+}
+/* 胶囊底（aria-hidden 的 span）：按到格子之间的空隙也不会穿到底下的画面 */
+.tabbar-cap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--tab-cap-w);
+  height: 100%;
   border-radius: 31px;
   background: var(--tab-island);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
   box-shadow: var(--tab-shadow);
 }
-/* 胶囊随选中项滑动，带一点回弹；没有投影（样品 .pill） */
+/* 底色胶囊（选中格的底）：随选中格滑动，带一点回弹；没有投影（样品 .pill）。选「个人」时在原处淡出（--i 不动） */
 .tabbar-pill {
   position: absolute;
   top: 5px; bottom: 5px; left: 5px;
-  width: calc((100% - 10px) / var(--n, 3));
+  width: var(--tab-sel-w);
   border-radius: 26px;
   background: var(--tab-pill);
-  transform: translateX(calc(var(--i, 0) * 100%));
-  transition: transform 0.25s var(--spring);
+  transform: translateX(calc(var(--i, 0) * var(--tab-w)));
+  transition: transform 0.25s var(--spring), opacity 0.2s ease;
 }
+.tabbar[data-side-on] .tabbar-pill { opacity: 0; }
 
 .tabbar-item {
   position: relative;
   z-index: 1;
+  flex: none;
+  width: var(--tab-w);
+  height: calc(var(--tabbar-h) - 10px);
   min-width: var(--hit);
   display: grid;
   place-items: center;
-  align-content: center;
-  gap: 2px;
   border-radius: 26px;
   color: var(--tab-off);
-  transition: color 0.2s ease;
+  transition: color 0.2s ease, transform 0.25s var(--spring);   /* 让位、平均分跟底色胶囊同一个时长与回弹 */
   -webkit-tap-highlight-color: transparent;
 }
+/* 选中格后面的格子往右让出字的位置（选中宽 − 一般宽） */
+.tabbar-item[data-after] { transform: translateX(calc(var(--tab-sel-w) - var(--tab-w))); }
+/* 选「个人」：胶囊里四格平均分——每格 (选中宽＋3×一般宽)÷4，按钮放在格中间；第 k 格要多移 (k＋0.5)×(选中宽 − 一般宽)÷4 */
+.tabbar[data-side-on] .tabbar-item:not(.tabbar-side) { transform: translateX(calc((var(--tab-sel-w) - var(--tab-w)) * (var(--k) + 0.5) / 4)); }
 .tabbar-item svg { transition: transform 0.2s var(--spring); }   /* 线宽由 SVG 自己的 1.8 决定，这里不能设 stroke-width */
 .tabbar-item[aria-selected="true"] { color: var(--tab-on); }   /* 选中的图示不放大（样品没有）；按下缩放照旧 .88（设计 §5.7） */
 .tabbar-item:active svg { transform: scale(0.88); }
 .tabbar-item:focus-visible { outline-offset: -4px; outline-color: var(--tab-off); }   /* 焦点框用跟字同一个色：没选的画在岛上、选中的画在胶囊上，浅深都看得见（全域 --ink 压在浅色模式的深色胶囊上会看不见） */
 .tabbar-item[aria-selected="true"]:focus-visible { outline-color: var(--tab-on); }
+/* 「个人」圆钮：直径＝导航高，自己带底（同胶囊底）；nav 宽＝胶囊＋间距＋圆钮，margin-left: auto 贴右边。
+   要排在 .tabbar-item 后面（同优先度，宽高、圆角才盖得过） */
+.tabbar-side {
+  width: var(--tabbar-h);
+  height: var(--tabbar-h);
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--tab-island);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: var(--tab-shadow);
+}
+/* 选中时出现内圈底色（同底色胶囊，内缩 5）。按钮是 position: relative＋z-index 1 的堆叠环境，
+   z-index −1 画在按钮自己的底之上、图示之下 */
+.tabbar-side::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--tab-pill);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.tabbar-side[aria-selected="true"]::before { opacity: 1; }
 /* 图示：没选中＝线条版、选中＝实心版，只切 opacity */
 .tab-ic-line,
 .tab-ic-solid { transition: opacity 0.18s ease; }
 .tab-ic-solid { opacity: 0; }
 .tabbar-item[aria-selected="true"] .tab-ic-line { opacity: 0; }
 .tabbar-item[aria-selected="true"] .tab-ic-solid { opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-  .tabbar-pill, .tabbar-item, .tabbar-item svg, .tab-ic-line, .tab-ic-solid { transition: none; }
-}
 
+/* 字：只有选中那格显示（没选中的 opacity 0，字照样在，读屏念按钮的 aria-label）；跟图示横排，
+   画在按钮右边、盖住选中格多出来的那段（整段都按得到）。藏起来的字不接点按，不挡后面的格子。
+   固定字级、两个字（15px 约 30 宽，放得进 49），不跟 Dynamic Type 放大，选中格不会被撑破；字级写在这里，淡出时不会先变大小。
+   选中时晚 0.06s 才淡入，让后面的格子先让开 */
 .tabbar-label {
-  font-size: 11px;      /* 600 11/12（样品 .tab）；固定小字级，不跟 Dynamic Type 放大，避免撑破 */
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--tab-w) / 2 + 18px);            /* 图示右缘（格中线＋12）再空 6 */
+  right: calc(var(--tab-w) - var(--tab-sel-w));   /* 伸到选中格的右缘 */
+  display: flex;
+  align-items: center;
+  font-size: 15px;      /* 600 15（样图方向 C 选中格的字） */
   font-weight: 600;
   line-height: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+.tabbar-item[aria-selected="true"] .tabbar-label { opacity: 1; pointer-events: auto; transition-delay: 0.06s; }
+@media (prefers-reduced-motion: reduce) {
+  .tabbar-pill, .tabbar-item, .tabbar-item svg, .tab-ic-line, .tab-ic-solid, .tabbar-label, .tabbar-side::before { transition: none; }
 }
 
 /* 小红点（卡包有快到期的卡，设计 §6.4；tabbar.js setBadge 加／拿）：8×8 系统红圆点，贴在图示右上——
-   按钮高 52、图示 24＋间距 2＋字 12 置中，图示上缘离按钮约 7px、右缘在中线右 12px；点从中线右 9px、上缘 5px 起，
-   不压到卡包图示后面那张卡的右上角。没有动画（出现、消失都直接）；读屏不念点，改念按钮的 aria-label。 */
+   按钮是一般格宽、高 52，图示 24 置中（上缘离按钮 14、右缘在中线右 12）；点从中线右 9px、上缘 5px 起（同样图 .mk-badge），
+   不压到卡包图示后面那张卡的右上角；选中时字从图示右缘再空 6（窄屏 5）才开始，点（到中线右 17）压不到字。没有动画（出现、消失都直接）；读屏不念点，改念按钮的 aria-label。 */
 .tabbar-badge {
   position: absolute;
   top: 5px;
@@ -491,7 +554,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   margin: 8px calc(var(--margin) + var(--safe-right)) 0 calc(var(--margin) + var(--safe-left));
   padding: 10px 4px 10px 14px;
   border-radius: var(--radius-card);
-  /* 玻璃样式但不模糊（backdrop-filter 只留四处） */
+  /* 玻璃样式但不模糊（backdrop-filter 只留五处） */
   background: var(--glass);
   border: 1px solid var(--glass-edge);
   box-shadow: 0 1px 0 var(--glass-shade);
@@ -530,7 +593,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .overlay.is-visible { opacity: 1; }
 
 /* ---------- 8. Alert（置中，270pt 宽） ----------
-   改版 C（设计 §5.11，C 预览 light-alert）：圆角 24、米白半透明材质＋真模糊（4 处之一）、往下的柔和投影（cfull.css .alert） */
+   改版 C（设计 §5.11，C 预览 light-alert）：圆角 24、米白半透明材质＋真模糊（5 处之一）、往下的柔和投影（cfull.css .alert） */
 .overlay-alert {
   display: flex;
   align-items: center;
@@ -611,7 +674,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .sync-diag .nowrap { display: inline-block; white-space: normal; } /* 诊断行每段整组换行；过宽（大字级）才在段内换行 */
 
 /* ---------- 9. Action sheet（底部） ----------
-   改版 C（设计 §5.11，C 预览 light-discard）：选项组与「取消」都是圆角 22；选项组米白半透明材质＋真模糊（4 处之一），
+   改版 C（设计 §5.11，C 预览 light-discard）：选项组与「取消」都是圆角 22；选项组米白半透明材质＋真模糊（5 处之一），
    「取消」实色米白（--sheet-cancel-bg，深色模式暗橄榄） */
 .overlay-sheet {
   display: flex;
@@ -1259,6 +1322,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   .home-balance.is-long .home-balance-dec { font-size: min(calc(1rem * 1.06), 17px); }  /* ≈17 */
   .home-balance.is-xlong .home-balance-int { font-size: min(calc(1rem * 1.6), 27px); }  /* ≈27 */
   .home-balance.is-xlong .home-balance-dec { font-size: min(calc(1rem * 0.94), 15px); } /* ≈15 */
+  /* 底部导航（第 6 件方向 C，设计 §4.1；写进这块、不另开窄屏区块）：一般格 44、选中格 81（左 10＋图示 24＋间距 5＋字 14px 两个字 28＋右 14），
+     圆钮间距 8（样图 mock.css:47-51；320 宽：胶囊 13.5–236.5、圆到 306.5） */
+  .tabbar { --tab-w: 44px; --tab-sel-w: 81px; --tab-side-gap: 8px; }
+  .tabbar-label { left: calc(var(--tab-w) / 2 + 17px); font-size: 14px; }
 }
 
 /* 底部一排（改版 C 设计 §5.2）：左边收入、支出（标签＋金额各一行；超支时下面多一行红字），右边圆环，沉到卡片底部。
@@ -2833,8 +2900,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .spot { display: none; }
   /* 首页卡后叠两张（Task 20-4 ②：留着不藏）：投影换成一圈实线，两张一起；压在页面底上，浅深都用 --ink-2（深色时两张是深底，线要浅） */
   .home-card-wrap::before, .home-card-wrap::after { box-shadow: 0 0 0 1px var(--ink-2); }
-  /* 导航岛、对话框、底部选单（选项组、取消钮）、账单卡、空月份的圆图示、青色分类卡：浮起阴影（含上缘亮边）换成一圈实线；子页导航条下缘 1px 实线 */
-  .tabbar, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
+  /* 导航胶囊底、「个人」圆钮、对话框、底部选单（选项组、取消钮）、账单卡、空月份的圆图示、青色分类卡：浮起阴影（含上缘亮边）换成一圈实线；子页导航条下缘 1px 实线 */
+  .tabbar-cap, .tabbar-side, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的每一列（Task 14）：跟账单卡一样，浮起阴影换成一圈实线 */
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */

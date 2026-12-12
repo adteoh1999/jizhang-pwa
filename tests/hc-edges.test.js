@@ -43,7 +43,7 @@ function hcOne(sel, prop, baseSel = sel) {
 }
 
 // ---------- R2-1 实线边 ----------
-const EDGED = ['.tabbar', '.alert', '.sheet-group', '.sheet-cancel', '.home-row'];
+const EDGED = ['.tabbar-cap', '.tabbar-side', '.alert', '.sheet-group', '.sheet-cancel', '.home-row'];
 test('R2-1 增加对比度：导航岛、对话框、底部选单（选项组、取消钮）、账单卡加一圈 --ink-2 实线（box-shadow 外圈，不加 border），排在基础规则之后', () => {
   for (const sel of EDGED) {
     assert.equal(hcOne(sel, 'box-shadow'), '0 0 0 1px var(--ink-2)', sel);
