@@ -70,7 +70,10 @@ export function openAppearancePage({ platform, onPick = (pref) => setAppearance(
   },
   h('span', { class: 'inset-row-label' }, appearanceLabel(pref, platform)),
   checks[i]));
-  const group = h('div', { class: 'inset-group', role: 'radiogroup', 'aria-label': T.group }, rows);
+  // 读屏到了这一组会念下面那句小字（审核 Minor 7）
+  const group = h('div', {
+    class: 'inset-group', role: 'radiogroup', 'aria-label': T.group, 'aria-describedby': `${uid}-note`,
+  }, rows);
   group.addEventListener('keydown', (e) => {
     const step = STEP[e.key];
     const at = rows.indexOf(e.target);
@@ -85,7 +88,7 @@ export function openAppearancePage({ platform, onPick = (pref) => setAppearance(
     h('div', { class: 'appearance-thumbs' }, thumbs),
     h('section', { class: 'settings-section' },
       group,
-      h('p', { class: 'settings-footer' }, platform === 'telegram' ? T.footer.telegram : T.footer.pwa)));
+      h('p', { class: 'settings-footer', id: `${uid}-note` }, platform === 'telegram' ? T.footer.telegram : T.footer.pwa)));
   const el = h('div', {
     class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`,
   }, bar, body);

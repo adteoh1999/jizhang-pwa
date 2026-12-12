@@ -8,11 +8,16 @@ let seq = 0;
 // 3f：加 a[href]（说明页的「打开 @adjizhangbot」是真的链接，Tab 要按得到）
 export const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-/** 焦点留在 panel 里（Tab / Shift+Tab 循环）。sheet.js 也用。 */
+/**
+ * 焦点留在 panel 里（Tab / Shift+Tab 循环）。sheet.js 也用。
+ * 只算 Tab 按得到的：FOCUSABLE 的 button／input／a 不管 tabindex，tabindex -1 的另外排掉（第 6 件 Task 3 审核 Important 1：
+ * 外观页的缩图与没选中的列都是 -1，不排掉的话最后一个永远是「深色」那列，没选深色时 Tab 会跑出这一页）。
+ * 用 getAttribute 比字串（不用 el.tabIndex）。
+ */
 export function trapFocus(overlay, panel) {
   overlay.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
-    const items = [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.closest('[inert]'));
+    const items = [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.closest('[inert]') && el.getAttribute('tabindex') !== '-1');
     if (items.length === 0) return;
     const first = items[0];
     const last = items[items.length - 1];

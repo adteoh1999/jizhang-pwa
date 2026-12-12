@@ -19,8 +19,9 @@ const TG_FOOTER = '「跟随 Telegram」：Telegram 换深浅色，记账也跟�
 class FakeNode {}
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
-// 选择器：逗号分开的清单；每一段是几个复合选择器，中间是空白（后代）或 >（子）；复合＝标签、.class、#id、[属性]、[属性="值"]。
-// 其他（:not、:focus…）一律报错，免得测试悄悄对不到
+// 选择器：逗号分开的清单；每一段是几个复合选择器，中间是空白（后代）或 >（子）；复合＝标签、.class、#id、[属性]、[属性="值"]，
+// 加上 :not([属性])、:not([属性="值"])（dialogs.js 的 FOCUSABLE 用到，trapFocus 要跑得起来）。
+// 其他（:not(.x)、:focus…）一律报错，免得测试悄悄对不到
 function splitTop(s, ch) {
   const out = [];
   let depthB = 0;
@@ -38,7 +39,7 @@ function splitTop(s, ch) {
   return out;
 }
 function parseCompound(str) {
-  const out = { tag: null, id: null, classes: [], attrs: [] };
+  const out = { tag: null, id: null, classes: [], attrs: [], nots: [] };
   let i = 0;
   const t = /^(\*|[a-zA-Z][\w-]*)/.exec(str);
   if (t) { out.tag = t[1] === '*' ? null : t[1].toUpperCase(); i = t[0].length; }
@@ -48,6 +49,7 @@ function parseCompound(str) {
     if ((m = /^\.([\w-]+)/.exec(rest))) out.classes.push(m[1]);
     else if ((m = /^#([\w-]+)/.exec(rest))) out.id = m[1];
     else if ((m = /^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]/.exec(rest))) out.attrs.push({ name: m[1], value: m[2] ?? m[3] ?? m[4] });
+    else if ((m = /^:not\(\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]\)/.exec(rest))) out.nots.push({ name: m[1], value: m[2] ?? m[3] ?? m[4] });
     else throw new Error(`假 DOM 不认得的选择器：${str}`);
     i += m[0].length;
   }
@@ -72,6 +74,9 @@ function matchCompound(el, c) {
   for (const a of c.attrs) {
     if (!el.hasAttribute(a.name)) return false;
     if (a.value !== undefined && el.getAttribute(a.name) !== a.value) return false;
+  }
+  for (const a of c.nots) {
+    if (el.hasAttribute(a.name) && (a.value === undefined || el.getAttribute(a.name) === a.value)) return false;
   }
   return true;
 }
@@ -348,19 +353,29 @@ test("外观页：下键从「跟随手机」到「浅色」→ onPick 收到的
   });
 });
 
-test("外观页：上键从「跟随手机」绕到「深色」；其他键不选；按「跟随手机」那列 → onPick 收到的参数只有 ['system']", async (t) => {
+test("外观页：上键从「跟随手机」绕到「深色」；右键／左键同下键／上键（护栏）；其他键不选；按「跟随手机」那列 → onPick 收到的参数只有 ['system']", async (t) => {
   await withEnv(t, { storage: {} }, ({ dom }) => {
     const r = recorder();
     const ui = openAppearancePage({ platform: 'pwa', onPick: r.onPick });
     const pg = onePage(dom);
     const [follow, , darkRow] = radios(pg);
     follow.focus();
-    // 其他键（这里用字母 a；Tab 会走 trapFocus，它的 :not() 选择器假 DOM 不认得）
+    // 其他键（字母 a：组里的方向键处理器、trapFocus 都不接）
     const other = fire(follow, 'keydown', { key: 'a' });
     assert.deepEqual(r.calls, [], '其他键不选');
     assert.equal(other.defaultPrevented, false);
     fire(follow, 'keydown', { key: 'ArrowUp' });
     assert.deepEqual(r.calls, [['dark']], '上键头尾相接');
+    assert.equal(dom.doc.activeElement, darkRow);
+    // 右键＝下键、左键＝上键（radio 惯例；审核 Minor 4，护栏：变异拿掉 STEP 里的 ArrowRight／ArrowLeft 要红）
+    r.calls.length = 0;
+    const right = fire(darkRow, 'keydown', { key: 'ArrowRight' });
+    assert.deepEqual(r.calls, [['system']], '右键从「深色」绕回「跟随手机」');
+    assert.equal(right.defaultPrevented, true);
+    assert.equal(dom.doc.activeElement, follow);
+    const left = fire(follow, 'keydown', { key: 'ArrowLeft' });
+    assert.deepEqual(r.calls, [['system'], ['dark']], '左键从「跟随手机」绕到「深色」');
+    assert.equal(left.defaultPrevented, true);
     assert.equal(dom.doc.activeElement, darkRow);
     r.calls.length = 0;
     fire(follow, 'click');
@@ -457,6 +472,60 @@ test('外观页：返回键关掉这一层', async (t) => {
   });
 });
 
+test('假 DOM 自我检查：认得 :not([属性])、:not([属性="值"])；其他伪类照旧丢错', () => {
+  const dom = fakeDom();
+  const b = dom.mk('button');
+  assert.equal(matches(b, 'button:not([disabled])'), true);
+  b.setAttribute('disabled', '');
+  assert.equal(matches(b, 'button:not([disabled])'), false);
+  const s = dom.mk('span');
+  s.setAttribute('tabindex', '0');
+  assert.equal(matches(s, '[tabindex]:not([tabindex="-1"])'), true);
+  s.setAttribute('tabindex', '-1');
+  assert.equal(matches(s, '[tabindex]:not([tabindex="-1"])'), false);
+  assert.throws(() => matches(b, 'button:focus'), /假 DOM 不认得的选择器/);
+  assert.throws(() => matches(b, 'button:not(.x)'), /假 DOM 不认得的选择器/);
+});
+
+// 审核 Important 1：trapFocus 只算 Tab 按得到的（tabindex -1 的按钮不算）；没选深色时，Tab 不会跑出这一页
+test('外观页：选中的列按 Tab 回到返回键；返回键按 Shift+Tab 到选中的列', async (t) => {
+  for (const [pref, at] of [['system', 0], ['light', 1], ['dark', 2]]) {
+    await withEnv(t, { storage: { jz_appearance: pref } }, ({ dom }) => {
+      const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+      const pg = onePage(dom);
+      const back = one(pg, '.nav-back');
+      const row = radios(pg)[at];
+      assert.equal(row.getAttribute('aria-checked'), 'true', `前提：${pref} 那列是选中的`);
+      row.focus();
+      const tab = fire(row, 'keydown', { key: 'Tab', shiftKey: false });
+      assert.equal(tab.defaultPrevented, true, `${pref}：Tab 被拦下`);
+      assert.equal(dom.doc.activeElement, back, `${pref}：Tab 回到返回键`);
+      const shiftTab = fire(back, 'keydown', { key: 'Tab', shiftKey: true });
+      assert.equal(shiftTab.defaultPrevented, true, `${pref}：Shift+Tab 被拦下`);
+      assert.equal(dom.doc.activeElement, row, `${pref}：Shift+Tab 到选中的列`);
+      ui.close();
+    });
+  }
+});
+
+// 审核 Minor 7：读屏到了这一组会念下面那句小字
+test('外观页：radiogroup 用 aria-describedby 指向下面那句小字（每次打开的 id 不同）', async (t) => {
+  await withEnv(t, {}, ({ dom }) => {
+    const ids = [];
+    for (let i = 0; i < 2; i += 1) {
+      const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+      const pg = dom.doc.body.querySelectorAll('.nav-page').at(-1);
+      const note = one(pg, '.settings-footer');
+      const id = note.getAttribute('id');
+      assert.ok(id, '小字有 id');
+      assert.equal(one(pg, '[role="radiogroup"]').getAttribute('aria-describedby'), id);
+      ids.push(id);
+      ui.close();
+    }
+    assert.notEqual(ids[0], ids[1]);
+  });
+});
+
 // ---------------- 设置页 ----------------
 const fakeAppStore = () => ({ keywords: () => [], subscribe: () => () => {} });
 
@@ -515,4 +584,10 @@ test('外观页样式：缩图圈框跟缩图之间留空（框平常透明、is
   assert.ok(Number(w[1]) >= 44 && Number(h[1]) >= 44, '点按范围 ≥ 44');
   assert.ok(light['--thumb-edge'] && mediaDark['--thumb-edge'] && attrDark['--thumb-edge'], '--thumb-edge 三块都有');
   assert.match(blockAfter(css, '\n.appearance-check {'), /color: var\(--ink\);/);
+});
+
+// 审核 Minor 5：缩图按下要有回馈，比照 .info-action:active（只动 opacity）
+test('外观页样式：缩图按下变淡（.appearance-thumb:active 只有 opacity: 0.7）', () => {
+  const decls = blockAfter(css, '\n.appearance-thumb:active {').split(';').map((s) => s.trim()).filter(Boolean);
+  assert.deepEqual(decls, ['opacity: 0.7']);
 });

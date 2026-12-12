@@ -30,7 +30,7 @@
   color-scheme: light;
 
   /* 整页渐变（改版 C 新五色，设计 §4.2）：米白，往下带一点点橄榄（0% / 30% / 65% / 100%）；状态栏＝sky-top */
-  --sky-top: #F1F3E6;
+  --sky-top: #F1F3E6;   /* 外观页缩图有抄一份（.appearance-mini.is-light），改颜色要一起改 */
   --sky-mid: #F1F3E6;
   --sky-low: #EFF1E3;
   --sky-bottom: #ECEFDF;
@@ -40,7 +40,7 @@
   --glass: rgba(255, 255, 255, 0.52);
   --glass-edge: rgba(40, 40, 40, 0.10);   /* 近白底上要用淡灰边，白边会消失；暖色照 C 预览 cfull.css:6（用户 2026-12-10 放进 v4.1） */
   --glass-shade: rgba(60, 66, 20, 0.16);
-  --drawer: #FAFBF5;
+  --drawer: #FAFBF5;   /* 外观页缩图有抄一份（.appearance-mini.is-light 的列与导航），改颜色要一起改 */
   --hairline: rgba(40, 40, 40, 0.08);
   --btn-bg: #282828;               /* 主按钮：浅色深底米白字、深色柠檬底深字 */
   --btn-fg: #FAFBF5;
@@ -141,7 +141,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --sky-top: #121310; --sky-mid: #121310; --sky-low: #131411; --sky-bottom: #141512;
+    --sky-top: #121310; --sky-mid: #121310; --sky-low: #131411; --sky-bottom: #141512;   /* --sky-top：外观页缩图有抄一份（.appearance-mini.is-dark），改颜色要一起改 */
     --ink: #F1F3E6; --ink-2: rgba(241, 243, 230, 0.72); --ink-3: rgba(241, 243, 230, 0.4);
     --glass: rgba(255, 255, 255, 0.07); --glass-edge: rgba(255, 255, 255, 0.16); --glass-shade: rgba(0, 0, 0, 0.35);
     --drawer: #1B1C18; --hairline: rgba(241, 243, 230, 0.08);
@@ -182,7 +182,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --sky-top: #121310; --sky-mid: #121310; --sky-low: #131411; --sky-bottom: #141512;
+  --sky-top: #121310; --sky-mid: #121310; --sky-low: #131411; --sky-bottom: #141512;   /* --sky-top：外观页缩图有抄一份（.appearance-mini.is-dark），改颜色要一起改 */
   --ink: #F1F3E6; --ink-2: rgba(241, 243, 230, 0.72); --ink-3: rgba(241, 243, 230, 0.4);
   --glass: rgba(255, 255, 255, 0.07); --glass-edge: rgba(255, 255, 255, 0.16); --glass-shade: rgba(0, 0, 0, 0.35);
   --drawer: #1B1C18; --hairline: rgba(241, 243, 230, 0.08);
@@ -2320,6 +2320,7 @@ button.inset-row:active { background: var(--press-bg); }
    框一直都在、只换颜色，圈框换边时版面不跳。缩图本身 86×160，点按范围远超 44。三列用 .inset-row（最小高 54），选中的那列右边打勾 */
 .appearance-thumbs { display: flex; justify-content: center; gap: 8px; padding: 8px 0 0; }
 .appearance-thumb { display: grid; justify-items: center; gap: 4px; color: var(--ink); font: var(--font-subhead); }
+.appearance-thumb:active { opacity: 0.7; }   /* 按下回馈，比照 .info-action:active（审核 Minor 5） */
 .appearance-frame {
   display: block;
   padding: 3px;
