@@ -864,7 +864,7 @@ test('Telegram：换账号（已确认清除）→ 连接成功才 resetForAccou
 });
 
 test('Telegram：user_taken → 作废 session、不存、本地账不动、回邮箱页显示服务器句子', async () => {
-  const msg = '这个邮箱已连接另一个 Telegram，请先在 PWA 的「个人」页解除连接';
+  const msg = '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接';
   const { telegram } = tg({ link: async () => ({ ok: false, status: 409, code: 'user_taken', error: msg, retry: false }) });
   const { flow, store, calls, signed } = setup({ ...B(), telegram });
   await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });
@@ -877,6 +877,56 @@ test('Telegram：user_taken → 作废 session、不存、本地账不动、回�
   assert.equal(flow.state.step, 'email');
   assert.equal(flow.state.error, msg);
   assert.equal(signed.length, 0);
+});
+
+// 第 6 件 Task 9b（用户 12-12）：上面那条照 v4.2 模拟「服务器回旧句」；新句另外两条——
+// ① link 回的已经是新句：flow 照样显示（flow 不改字）；② 服务器回旧句、经过真的 tgLink（js/tg-api.js 的 SHOW_AS）→ 显示新句
+const TAKEN_OLD = '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接';
+const TAKEN_NEW = '这个邮箱已连接另一个 Telegram，请先在 PWA 的「个人」页解除连接';
+
+test('Telegram：user_taken，link 回新句（Task 9b ①）→ 作废 session、本地账不动、回邮箱页照样显示新句', async () => {
+  const { telegram, tc } = tg({ link: async () => ({ ok: false, status: 409, code: 'user_taken', error: TAKEN_NEW, retry: false }) });
+  const { flow, store, calls, signed } = setup({ ...B(), telegram });
+  await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });
+  await login(flow);
+  await flow.confirmLink();
+  await flush();
+  assert.equal(tc.link.length, 1, '叫了一次 link');
+  assert.equal(calls.discardSession.length, 1);
+  assert.equal(await loadSession(store), null);
+  assert.equal(store.transactions().length, 2);
+  assert.equal(flow.state.step, 'email');
+  assert.equal(flow.state.error, TAKEN_NEW);
+  assert.equal(signed.length, 0);
+});
+
+test('Telegram：user_taken，服务器回旧句、经过真的 tgLink（Task 9b ②）→ 回邮箱页显示 App 换过的新句', async () => {
+  const { tgLink } = await import('../js/tg-api.js');
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ code: 'user_taken', error: TAKEN_OLD }), { status: 409 });
+  };
+  const { telegram } = tg({ link: (s) => tgLink(fetchFn, s.access_token, 'bind', { initData: 'init-data' }) });
+  const { flow, store, calls, signed } = setup({ ...B(), telegram });
+  await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });
+  await login(flow);
+  const warns = [];
+  const orig = console.warn;
+  console.warn = (...a) => { warns.push(a.join(' ')); };
+  try {
+    await flow.confirmLink();
+    await flush();
+  } finally { console.warn = orig; }
+  assert.equal(sent.length, 1, '真的 tgLink 送了一次请求（假 fetch）');
+  assert.deepEqual(sent[0].body, { action: 'bind', initData: 'init-data' });
+  assert.ok(warns.some((w) => w.includes('tg-link bind') && w.includes('409')), `真的 tgLink 记了失败：${warns.join(' | ')}`);
+  assert.equal(calls.discardSession.length, 1);
+  assert.equal(store.transactions().length, 2);
+  assert.equal(signed.length, 0);
+  assert.equal(flow.state.step, 'email');
+  assert.notEqual(flow.state.error, TAKEN_OLD, '不显示服务器旧句');
+  assert.equal(flow.state.error, TAKEN_NEW);
 });
 
 test('Telegram：init_stale → 作废 session、onInitStale 一次、不回邮箱页', async () => {
