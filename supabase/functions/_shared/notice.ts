@@ -4,7 +4,7 @@
 // 不 throw、不记日志：回传结果种类（都是固定文字，可以直接写进日志）。
 
 export const NOTICE_SUBJECT = '你的记账已连接 Telegram';
-export const NOTICE_TEXT = '一个 Telegram 账号刚刚连接到你的记账账号。如果不是你本人操作，请到记账 App 设置里按「解除 Telegram 连接」。';
+export const NOTICE_TEXT = '一个 Telegram 账号刚刚连接到你的记账账号。如果不是你本人操作，请打开记账 App，到「个人」页按「解除 Telegram 连接」。';
 
 // 预约（svc_tg_notify_reserve：同一个连接只寄一次、每个账号 24 小时最多 3 封）→ 寄 → 寄失败就撤回（svc_tg_notify_release）。
 // call：呼叫端包好的 rpc（name, args, timeoutMs）；budget(cap)：这一步可以用的毫秒数（tg-login 会用剩下的总时间缩短）。

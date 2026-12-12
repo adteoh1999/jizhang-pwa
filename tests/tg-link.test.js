@@ -286,7 +286,7 @@ for (const [label, mod] of await loadBoth('tg-link')) {
     assert.deepEqual(mails[0].to, [EMAIL]);
     assert.equal(mails[0].subject, '你的记账已连接 Telegram');
     assert.equal(mails[0].subject, NOTICE_SUBJECT);
-    assert.equal(mails[0].text, '一个 Telegram 账号刚刚连接到你的记账账号。如果不是你本人操作，请到记账 App 设置里按「解除 Telegram 连接」。');
+    assert.equal(mails[0].text, '一个 Telegram 账号刚刚连接到你的记账账号。如果不是你本人操作，请打开记账 App，到「个人」页按「解除 Telegram 连接」。');
     assert.equal(mails[0].text, NOTICE_TEXT);
     const c = f.callsTo('api.resend.com')[0];
     assert.equal(c.url, 'https://api.resend.com/emails');
