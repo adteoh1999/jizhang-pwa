@@ -540,7 +540,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   align-items: center;
   font-size: 15px;      /* 600 15（样图方向 C 选中格的字） */
   font-weight: 600;
-  line-height: 12px;
+  line-height: 1;       /* 照样图（第 6 件停点 1 用户同意；字框整高置中，行高只影响字框里的行，字的位置不变） */
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
