@@ -645,6 +645,122 @@ test('trapFocus：焦点在最后一个之后（tabindex -1 的字）按 Tab →
   });
 });
 
+// ---------------- Tab 循环跳过藏起来的元素（Task 7 审核 I-1） ----------------
+// 邀请码页的「重试」一开始就藏着、排在清单前面；明细页「用这个码注册的人」的「重试」藏着、排在最后。
+// 藏着的元素 focus() 不会成功：算进首尾的话，Shift+Tab 会跑出这一页、Tab 会卡住。
+const invitesNet = (listReplies) => {
+  const calls = [];
+  let n = 0;
+  const fetchFn = (url, init) => {
+    if (!String(url).includes('/functions/v1/invites')) return new Promise(() => {}); // 不回
+    const body = JSON.parse(init.body);
+    calls.push(body.action);
+    if (body.action === 'list') {
+      const reply = listReplies[Math.min(n, listReplies.length - 1)];
+      n += 1;
+      return Promise.resolve(reply());
+    }
+    if (body.action === 'uses') return Promise.resolve(res(200, { uses: [] }));
+    if (body.action === 'set_active') return Promise.resolve(res(200, { ok: true }));
+    return Promise.reject(new Error(`测试没准备这个动作：${body.action}`));
+  };
+  return { calls, fetchFn };
+};
+const tabFrom = (doc, el, shiftKey) => {
+  el.focus();
+  assert.ok(doc.activeElement === el, '前提：焦点放得上去');
+  return fire(el, 'keydown', { key: 'Tab', shiftKey });
+};
+const keyName = (shiftKey) => (shiftKey ? 'Shift+Tab' : 'Tab');
+
+test('Telegram 6.1 邀请码页（有码）：最后一列按 Tab 回到「新增邀请码」；「新增邀请码」按 Shift+Tab 到最后一列（藏着的「重试」不算）', async (t) => {
+  await withEnv(t, { tg: '6.1' }, async (env) => {
+    await openInvites(env);
+    const pg = env.top();
+    assert.ok(one(pg, '.invites-status-button').hidden, '前提：「重试」藏着');
+    const addMain = one(pg, '.cat-row-add > .cat-row-main');
+    const row = one(pg, '.invite-row');
+    const fwd = tabFrom(env.doc, row, false);
+    assert.equal(fwd.defaultPrevented, true, '最后一列按 Tab：拦下');
+    assert.ok(env.doc.activeElement === addMain, '最后一列按 Tab 回到「新增邀请码」（没有卡住）');
+    const back = tabFrom(env.doc, addMain, true);
+    assert.equal(back.defaultPrevented, true, '「新增邀请码」按 Shift+Tab：拦下（不跑出这一页）');
+    assert.ok(env.doc.activeElement === row, '「新增邀请码」按 Shift+Tab 到最后一列');
+  });
+});
+
+test('Telegram 6.1 邀请码页（一个码都没有）：只剩「新增邀请码」，Tab、Shift+Tab 都拦下、焦点留在它上面', async (t) => {
+  await withEnv(t, { tg: '6.1' }, async (env) => {
+    const net = invitesNet([() => res(200, { invites: [] })]);
+    openInvitesPage(env.store, { userId: 'u-A', fetchFn: net.fetchFn });
+    await until(() => { const l = env.top().querySelectorAll('.invite-list')[0]; return !!l && !l.hidden; }, '空清单画好');
+    const pg = env.top();
+    assert.equal(one(pg, '.invites-status-text').textContent, INVITE_TEXT.empty, '前提：空状态');
+    assert.ok(one(pg, '.invites-status-button').hidden, '前提：「重试」藏着');
+    const addMain = one(pg, '.cat-row-add > .cat-row-main');
+    for (const shiftKey of [false, true]) {
+      const ev = tabFrom(env.doc, addMain, shiftKey);
+      assert.equal(ev.defaultPrevented, true, `${keyName(shiftKey)}：拦下（不跑出这一页）`);
+      assert.ok(env.doc.activeElement === addMain, `${keyName(shiftKey)}：焦点留在「新增邀请码」`);
+    }
+  });
+});
+
+test('Telegram 6.1 邀请码页：载入过、再载入失败（清单连「新增邀请码」一起藏起来、只剩「重试」）：Tab、Shift+Tab 都留在「重试」', async (t) => {
+  await withEnv(t, { tg: '6.1' }, async (env) => {
+    const net = invitesNet([() => res(200, { invites: [INV] }), () => res(500, { error: 'boom' })]);
+    openInvitesPage(env.store, { userId: 'u-A', fetchFn: net.fetchFn });
+    await until(() => env.top().querySelectorAll('.invite-row').length === 1, '清单载入');
+    const listPage = env.top();
+    // 明细页停用这个码 → 清单页重新载入，这次失败
+    fire(one(listPage, '.invite-row'), 'click');
+    await until(() => depth() === 2 && net.calls.includes('uses'), '明细页打开');
+    await flush();
+    fire(one(env.top(), '.inset-row.is-action'), 'click');
+    await until(() => !one(listPage, '.invites-status-button').hidden, '清单页重新载入失败、露出「重试」');
+    popLayer(); // 关掉明细页，回到清单页
+    assert.equal(depth(), 1, '回到清单页');
+    assert.ok(one(listPage, '.invite-list').hidden, '前提：清单（含「新增邀请码」）藏起来了');
+    const retry = one(listPage, '.invites-status-button');
+    for (const shiftKey of [false, true]) {
+      const ev = tabFrom(env.doc, retry, shiftKey);
+      assert.equal(ev.defaultPrevented, true, `${keyName(shiftKey)}：拦下（不跑出这一页）`);
+      assert.ok(env.doc.activeElement === retry, `${keyName(shiftKey)}：焦点留在「重试」`);
+    }
+  });
+});
+
+test('邀请码明细（没有可移除的人，藏着的「重试」排在最后）：Telegram 6.1 只剩「停用」、Tab 和 Shift+Tab 都留在它上面；主屏幕 App 在返回键和「停用」之间绕', async (t) => {
+  for (const tg of ['6.1', null]) {
+    await withEnv(t, { tg }, async (env) => {
+      await openInvites(env);
+      fire(one(env.top(), '.invite-row'), 'click');
+      await until(() => env.net.calls.some((c) => c.action === 'uses'), '明细问「用这个码注册的人」');
+      const pg = env.top();
+      await until(() => one(pg, '.invite-users-status').textContent === INVITE_TEXT.usersEmpty, '「还没有人用」画好');
+      assert.ok(one(pg, '.invite-users-box > .invites-status-button').hidden, '前提：「重试」藏着');
+      assert.equal(pg.querySelectorAll('.use-remove').length, 0, '前提：没有可移除的人');
+      const toggle = one(pg, '.inset-row.is-action');
+      const where = tg ? 'Telegram 6.1' : '主屏幕 App';
+      if (tg) {
+        for (const shiftKey of [false, true]) {
+          const ev = tabFrom(env.doc, toggle, shiftKey);
+          assert.equal(ev.defaultPrevented, true, `${where}「停用」按 ${keyName(shiftKey)}：拦下（不跑出这一页）`);
+          assert.ok(env.doc.activeElement === toggle, `${where}「停用」按 ${keyName(shiftKey)}：焦点留在它上面`);
+        }
+      } else {
+        const back = one(pg, '.nav-back');
+        const fwd = tabFrom(env.doc, toggle, false);
+        assert.equal(fwd.defaultPrevented, true, `${where}「停用」按 Tab：拦下`);
+        assert.ok(env.doc.activeElement === back, `${where}「停用」按 Tab 回到返回键`);
+        const bwd = tabFrom(env.doc, back, true);
+        assert.equal(bwd.defaultPrevented, true, `${where}返回键按 Shift+Tab：拦下`);
+        assert.ok(env.doc.activeElement === toggle, `${where}返回键按 Shift+Tab 到「停用」`);
+      }
+    });
+  }
+});
+
 // ---------------- 原本放返回键的焦点后备 ----------------
 test('关键词页：满 200 个时编辑中的那列被删掉、关掉编辑面板 → Telegram 6.1 焦点到标题；主屏幕 App 照旧放返回键', async (t) => {
   for (const tg of ['6.1', null]) {

@@ -16,11 +16,13 @@ export const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href]
  * 第 6 件 Task 7：Telegram 里子页面没有 App 的返回键，打开时焦点在标题（tabindex -1，不算在里面）：
  * - 一个都没有（例如隐私说明）：Tab、Shift+Tab 都拦下，焦点留在原地，不跑出这一层；
  * - 焦点在第一个之前（标题）按 Shift+Tab、在最后一个之后按 Tab：一样绕回来（不支援 compareDocumentPosition 的环境照旧）。
+ * Task 7 审核 I-1：自己或祖先带 hidden 的也排掉（藏着的 focus() 没作用；邀请码页藏着的「重试」排在清单前面、
+ * 明细页的排在最后，算进首尾的话 Shift+Tab 会跑出这一页、Tab 会卡住）。
  */
 export function trapFocus(overlay, panel) {
   overlay.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
-    const items = [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.closest('[inert]') && el.getAttribute('tabindex') !== '-1');
+    const items = [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.closest('[inert]') && !el.closest('[hidden]') && el.getAttribute('tabindex') !== '-1');
     if (items.length === 0) { e.preventDefault(); return; }
     const first = items[0];
     const last = items[items.length - 1];
