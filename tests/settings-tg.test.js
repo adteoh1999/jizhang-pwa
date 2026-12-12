@@ -41,7 +41,7 @@ test('tgRowDetail：有名字显示名字；名字空 → 「已连接」；没�
 test('adminRows：站主多「设定 Telegram bot」；Task 10：「TNG 自动记账」固定在最前面', () => {
   assert.deepEqual(adminRows(true).map((r) => r.kind), ['tng-auto', 'invites', 'tg-setup', 'tg-status', 'tg-pause']);
   assert.equal(adminRows(true)[0].label, 'TNG 自动记账');
-  assert.equal(adminRows(true)[2].label, '设定 Telegram bot');
+  assert.equal(adminRows(true)[2].label, '设定');
   assert.deepEqual(adminRows(false), []);
 });
 
@@ -69,8 +69,8 @@ test('tgStatusText：正常、待处理、最近错误（马来西亚时间）�
   assert.deepEqual(tgStatusText({ webhook: 'ok', pending: 0, lastErrorAt: null, aiUsed24h: 5 }), {
     title: '正常', message: '待处理讯息：0 则\n最近错误：没有\n24 小时内 AI 用了：5 次' });
   assert.deepEqual(tgStatusText({ webhook: 'none', pending: 3, lastErrorAt: '2026-11-26T02:05:00.000Z', aiUsed24h: null }), {
-    title: '没设好，请按「设定 Telegram bot」', message: '待处理讯息：3 则\n最近错误：2026-11-26 10:05\n24 小时内 AI 用了：—' });
-  assert.equal(tgStatusText({ webhook: 'wrong_url', pending: 0, lastErrorAt: null, aiUsed24h: 0 }).title, '没设好，请按「设定 Telegram bot」');
+    title: '没设好，请按「设定」', message: '待处理讯息：3 则\n最近错误：2026-11-26 10:05\n24 小时内 AI 用了：—' });
+  assert.equal(tgStatusText({ webhook: 'wrong_url', pending: 0, lastErrorAt: null, aiUsed24h: 0 }).title, '没设好，请按「设定」');
 });
 
 // 3d 接线（审核 M3：行为测试在 tg-admin-actions.test.js；这里只确认设置页用了那个模块）

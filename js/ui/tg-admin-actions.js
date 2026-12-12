@@ -9,7 +9,7 @@ export const TG_ADMIN_TEXT = Object.freeze({
   ok: { 'tg-setup': '已设定 Telegram bot', 'tg-pause': '已暂停 Telegram bot' },
   failTitle: { 'tg-setup': '没能设定 Telegram bot', 'tg-status': '没能检查 Telegram bot', 'tg-pause': '没能暂停 Telegram bot' },
   pauseTitle: '暂停 Telegram bot？',
-  pauseMessage: '暂停期间传给 bot 的讯息不会补记。再按「设定 Telegram bot」就恢复。',
+  pauseMessage: '暂停期间传给 bot 的讯息不会补记。再按「设定」就恢复。',
   pauseConfirm: '暂停',
   relogin: '请重新登录后再试',
   generic: '暂时无法完成，请稍后再试',
@@ -27,7 +27,7 @@ export function tgStatusText({ webhook, pending, lastErrorAt, aiUsed24h }, nowMs
     err = `${d.slice(0, 10)} ${d.slice(11, 16)}`;
   }
   return {
-    title: webhook !== 'ok' ? '没设好，请按「设定 Telegram bot」'
+    title: webhook !== 'ok' ? '没设好，请按「设定」'
       : lastErrorAt && nowMs - Date.parse(lastErrorAt) <= RECENT_ERROR_MS ? '已设定，但最近有错误' : '正常',
     message: `待处理讯息：${pending} 则\n最近错误：${err}\n24 小时内 AI 用了：${aiUsed24h === null ? '—' : `${aiUsed24h} 次`}`,
   };

@@ -18,7 +18,7 @@ const openTgBotPage = (...a) => {
   return pageMod.openTgBotPage(...a);
 };
 
-const TG_LABELS = ['设定 Telegram bot', '检查 Telegram bot', '暂停 Telegram bot'];
+const TG_LABELS = ['设定', '检查', '暂停'];
 
 // ---------------- 假 DOM（照 tests/appearance-page.test.js） ----------------
 class FakeNode {}
@@ -453,7 +453,7 @@ function tgBotRow(meRoot) {
 function press(row) { row.focus(); fire(row, 'click'); }
 const pageRows = (dom) => one(onePage(dom), '.nav-page-body .inset-group').children;
 
-test("设置：按「Telegram bot」→ 开页，三列 label 是「设定／检查／暂停 Telegram bot」；按「检查」→ tgAdmin.click('tg-status')", async (t) => {
+test("设置：按「Telegram bot」→ 开页，三列 label 是「设定／检查／暂停」；按「检查」→ tgAdmin.click('tg-status')", async (t) => {
   const net = fakeAdminFetch(t);
   await withPages(t, async ({ dom, meRoot }) => {
     assert.equal(dom.doc.body.querySelectorAll('.nav-page').length, 0, '前提：还没有子页面');
@@ -480,7 +480,7 @@ test("设置：按「Telegram bot」→ 开页，三列 label 是「设定／检
     // 按「检查」→ tgAdmin.click('tg-status')：问 tg-admin 的 status；忙碌时三颗都停用、只有「检查」改字
     fire(rows[1], 'click');
     assert.deepEqual(ariaOf(rows), ['true', 'true', 'true'], '忙碌：三颗都 aria-disabled');
-    assert.deepEqual(rows.map(labelOf), ['设定 Telegram bot', '正在检查…', '暂停 Telegram bot']);
+    assert.deepEqual(rows.map(labelOf), ['设定', '正在检查…', '暂停']);
     await until(() => net.calls.length === 1, '叫 tg-admin');
     assert.deepEqual(net.calls, [{ action: 'status' }]);
     // 回应 → 三颗恢复；跳出「检查」的对话框（tgStatusText 的标题「正常」）
@@ -490,6 +490,28 @@ test("设置：按「Telegram bot」→ 开页，三列 label 是「设定／检
     assert.deepEqual(rows.map(labelOf), TG_LABELS);
     assert.equal(one(dom.doc.body, '.alert .alert-title').textContent, '正常');
     assert.equal(net.calls.length, 1, 'tg-admin 只叫一次');
+  });
+});
+
+// Task 9b（用户 12-12「跟着改」）：三列缩成「设定／检查／暂停」，提示句里叫人去按的字跟着改成这页那列的字；
+// 「暂停 Telegram bot？」这类完整句子不改
+test('Task 9b：按「暂停」→ 确认框标题照旧「暂停 Telegram bot？」，内文叫人按的是这页第一列的字「设定」', async (t) => {
+  const net = fakeAdminFetch(t);
+  await withPages(t, async ({ dom, meRoot }) => {
+    press(tgBotRow(meRoot));
+    const rows = pageRows(dom);
+    assert.deepEqual(rows.map(labelOf), ['设定', '检查', '暂停'], '前提：三列是新字');
+    fire(rows[2], 'click');
+    await until(() => dom.doc.body.querySelectorAll('.alert').length === 1, '「暂停」的确认框');
+    assert.equal(one(dom.doc.body, '.alert .alert-title').textContent, '暂停 Telegram bot？');
+    assert.equal(one(dom.doc.body, '.alert .alert-message').textContent, `暂停期间传给 bot 的讯息不会补记。再按「${labelOf(rows[0])}」就恢复。`);
+    assert.equal(one(dom.doc.body, '.alert .alert-message').textContent, '暂停期间传给 bot 的讯息不会补记。再按「设定」就恢复。');
+    // 按「取消」：不叫 tg-admin
+    const cancel = dom.doc.body.querySelectorAll('.alert .alert-button').filter((b) => b.textContent === '取消');
+    assert.equal(cancel.length, 1, '「取消」钮刚好一颗');
+    fire(cancel[0], 'click');
+    await flush();
+    assert.equal(net.calls.length, 0, '取消：不叫 tg-admin');
   });
 });
 
@@ -515,7 +537,7 @@ test('关页后再开：忙碌状态（aria-disabled）照 createTgAdminActions 
     const second = pageRows(dom);
     second.forEach((r, i) => assert.notEqual(r, first[i], `第 ${i + 1} 列是新的元素`));
     assert.deepEqual(ariaOf(second), ['true', 'true', 'true'], '新的列：忙碌中就停用');
-    assert.deepEqual(second.map(labelOf), ['设定 Telegram bot', '正在检查…', '暂停 Telegram bot']);
+    assert.deepEqual(second.map(labelOf), ['设定', '正在检查…', '暂停']);
     // 忙碌中按别颗：不做事（一次只做一件）
     fire(second[0], 'click');
     await flush();
@@ -541,7 +563,7 @@ test('关页后再开：忙碌状态（aria-disabled）照 createTgAdminActions 
     assert.deepEqual(ariaOf(third), [null, null, null], '没在忙：新的列不停用');
     fire(third[0], 'click'); // 「设定」
     assert.deepEqual(ariaOf(third), ['true', 'true', 'true']);
-    assert.deepEqual(third.map(labelOf), ['正在设定…', '检查 Telegram bot', '暂停 Telegram bot']);
+    assert.deepEqual(third.map(labelOf), ['正在设定…', '检查', '暂停']);
     assert.deepEqual(ariaOf(second), [null, null, null], '旧的那批不受影响');
     await until(() => net.calls.length === 2, '叫 tg-admin setup');
     assert.deepEqual(net.calls[1], { action: 'setup' });

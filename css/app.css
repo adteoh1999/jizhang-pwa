@@ -3014,6 +3014,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .home-card, .stats-summary, .wl-card, .me-card { box-shadow: 0 0 0 1px var(--card-ink-2); }
   .home-card, .stats-summary, .wl-card, .me-card { background: linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%); }
   .spot { display: none; }
+  /* 身份卡的状态胶囊（第 6 件 Task 9b，用户 12-12「加细线」）：胶囊在柠檬卡上，用柠檬卡的线色；inset 不让版面位移 */
+  .me-chip { box-shadow: inset 0 0 0 1px var(--card-ink-2); }
   /* 首页卡后叠两张（Task 20-4 ②：留着不藏）：投影换成一圈实线，两张一起；压在页面底上，浅深都用 --ink-2（深色时两张是深底，线要浅） */
   .home-card-wrap::before, .home-card-wrap::after { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 导航胶囊底、「个人」圆钮、对话框、底部选单（选项组、取消钮）、账单卡、空月份的圆图示、青色分类卡：浮起阴影（含上缘亮边）换成一圈实线；子页导航条下缘 1px 实线 */

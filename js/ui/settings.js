@@ -211,8 +211,8 @@ export function meGroups(rows) {
 export function adminRows(isOwner) {
   return isOwner ? [
     { kind: 'tng-auto', label: 'TNG 自动记账' },
-    { kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定 Telegram bot' },
-    { kind: 'tg-status', label: '检查 Telegram bot' }, { kind: 'tg-pause', label: '暂停 Telegram bot' },
+    { kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定' },
+    { kind: 'tg-status', label: '检查' }, { kind: 'tg-pause', label: '暂停' },
   ] : [];
 }
 

@@ -525,7 +525,7 @@ const PAGES = [
   { id: '隐私说明', back: '设置', title: INFO_PAGES.privacy.title, open: () => { openInfoPage('privacy'); } },
   { id: '在 Telegram 记账', back: '个人', title: INFO_PAGES.telegram.title, open: () => { openInfoPage('telegram', { from: '个人' }); } },
   { id: '外观', back: '设置', title: '外观', open: () => { openAppearancePage({ platform: 'telegram', onPick: () => {} }); } },
-  { id: 'Telegram bot', back: '个人', title: 'Telegram bot', open: ({ dom }) => { openTgBotPage({ rows: fakeRows(dom, ['设定 Telegram bot', '检查 Telegram bot', '暂停 Telegram bot']) }); } },
+  { id: 'Telegram bot', back: '个人', title: 'Telegram bot', open: ({ dom }) => { openTgBotPage({ rows: fakeRows(dom, ['设定', '检查', '暂停']) }); } },
 ];
 
 for (const c of PAGES) {
@@ -601,7 +601,7 @@ test('隐私说明页 hideBack=true：页里没有可聚焦元素，焦点在标
 
 test('Telegram 里焦点在标题（在第一个按得到的东西前面）：Shift+Tab 绕到最后一个、不跑出这一页；Tab 交给浏览器往下走到第一个', async (t) => {
   await withEnv(t, { tg: '6.1' }, ({ dom, doc, top }) => {
-    const rows = fakeRows(dom, ['设定 Telegram bot', '检查 Telegram bot', '暂停 Telegram bot']);
+    const rows = fakeRows(dom, ['设定', '检查', '暂停']);
     openTgBotPage({ rows });
     const title = one(top(), '.nav-page-title');
     assert.equal(doc.activeElement, title, '前提：焦点在标题');

@@ -101,7 +101,7 @@ test('tgStatusText：10 分钟内有错误 → 「已设定，但最近有错误
   assert.equal(tgStatusText(d('2026-11-27T07:50:00.000Z'), now).title, '已设定，但最近有错误');
   assert.equal(tgStatusText(d('2026-11-27T07:49:59.000Z'), now).title, '正常');
   assert.equal(tgStatusText(d(null), now).title, '正常');
-  assert.equal(tgStatusText(d('2026-11-27T07:59:00.000Z', 'wrong_url'), now).title, '没设好，请按「设定 Telegram bot」');
+  assert.equal(tgStatusText(d('2026-11-27T07:59:00.000Z', 'wrong_url'), now).title, '没设好，请按「设定」');
 });
 test('检查：对话框标题用当下时间判断（最近错误 → 提醒）', async () => {
   const data = { webhook: 'ok', pending: 0, lastErrorAt: new Date(Date.now() - 60000).toISOString(), aiUsed24h: 0 };

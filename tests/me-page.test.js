@@ -51,7 +51,7 @@ test("meGroups：PWA 已连接 → account ['sync']、telegram ['tg','tg-help','
 test('adminRows(true)：照旧 5 列，kind 顺序不变', () => {
   const rows = adminRows(true);
   assert.deepEqual(kinds(rows), ['tng-auto', 'invites', 'tg-setup', 'tg-status', 'tg-pause']);
-  assert.deepEqual(rows.map((r) => r.label), ['TNG 自动记账', '邀请朋友', '设定 Telegram bot', '检查 Telegram bot', '暂停 Telegram bot']);
+  assert.deepEqual(rows.map((r) => r.label), ['TNG 自动记账', '邀请朋友', '设定', '检查', '暂停']);
   assert.deepEqual(adminRows(false), []);
 });
 
@@ -624,7 +624,7 @@ test('个人页：管理区标题「管理」、小字「只有管理的人看�
     assert.equal(one(rows[0], '.inset-row-detail').textContent, '邀请码');
     assert.equal(rows[1].querySelectorAll('.inset-row-detail').length, 0);
     // 三列 bot 动作不画在这两页（Task 6 的子页面）；TNG 那列画在设置页
-    for (const gone of ['设定 Telegram bot', '检查 Telegram bot', '暂停 Telegram bot', 'TNG 自动记账']) assert.ok(!labels(meRoot).includes(gone), gone);
+    for (const gone of ['设定', '检查', '暂停', 'TNG 自动记账']) assert.ok(!labels(meRoot).includes(gone), gone);
     const auto = sectionNamed(root, '自动记账');
     assert.equal(auto.hidden, false);
     assert.deepEqual(labels(auto), ['TNG 自动记账']);
@@ -734,6 +734,24 @@ const ruleOf = (sel) => {
   assert.equal(found.length, 1, `${sel} 的单独规则要刚好一条（现在 ${found.length} 条）`);
   return found[0].body;
 };
+// Task 9b：增加对比度区块（@media）里另有一条 .me-chip（加细线）；量「胶囊基础规则」的地方只看 @media 外面
+const outsideMedia = (src) => {
+  let out = '';
+  let from = 0;
+  for (let at = src.indexOf('@media', from); at >= 0; at = src.indexOf('@media', from)) {
+    const open = src.indexOf('{', at);
+    const body = blockAfter(src, '@media', at);
+    out += src.slice(from, at);
+    from = open + 1 + body.length + 1;
+  }
+  return out + src.slice(from);
+};
+const baseRuleOf = (sel) => {
+  const found = [...outsideMedia(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(',').map((s) => s.trim()), body: m[2] }))
+    .filter((r) => r.sels.length === 1 && r.sels[0] === sel);
+  assert.equal(found.length, 1, `${sel} 在 @media 外面的单独规则要刚好一条（现在 ${found.length} 条）`);
+  return found[0].body;
+};
 
 test('身份卡样式：跟柠檬卡同一套（共用规则与增加对比度那两条都含 .me-card）；头像深底柠檬字；长邮箱可在任何地方换行', () => {
   const LEMON = ['.home-card', '.stats-summary', '.wl-card'];
@@ -840,7 +858,7 @@ test('身份卡小字与胶囊样式：照样图（小字 footnote 次要色；�
   const cardGap = declsOf(rules().find((r) => r.sels.length === 1 && r.sels[0] === '.me-card').body).gap.split(/\s+/)[0];
   assert.equal(pxOf(cardGap) + pxOf(box['margin-top']), 18, '卡片行距＋胶囊排上外距＝样图 18');
   // 胶囊：样图 height 30、padding 0 12 → 写成 min-height 30＋上下 4（大字级、换行时撑开，不写死高度）；一般字级算出来一样高 30
-  assert.deepEqual(declsOf(ruleOf('.me-chip')), {
+  assert.deepEqual(declsOf(baseRuleOf('.me-chip')), {
     display: 'inline-flex', 'align-items': 'center', gap: '6px', 'max-width': '100%', 'min-height': '30px', padding: '4px 12px',
     'border-radius': '15px', background: 'var(--card-chip)', font: '600 0.7647rem/1 var(--font-family)',
   });
@@ -880,7 +898,7 @@ test('胶囊颜色 token：--card-chip（胶囊底）、--card-ok（绿点，样
 });
 
 test('320 宽＋最大字级（53px）＋40 字长邮箱不溢出的 CSS 护栏（实量在 Task 5c 报告）：胶囊最宽＝卡片内宽、不写死高度、字任何地方都能断、圆点不缩；胶囊排可换行；邮箱照旧任何地方断', () => {
-  const chip = declsOf(ruleOf('.me-chip'));
+  const chip = declsOf(baseRuleOf('.me-chip'));
   assert.equal(chip['max-width'], '100%');
   assert.ok(!('height' in chip), '不写死高度');
   const text = declsOf(ruleOf('.me-chip-text'));
@@ -890,4 +908,25 @@ test('320 宽＋最大字级（53px）＋40 字长邮箱不溢出的 CSS 护栏�
   assert.equal(declsOf(ruleOf('.me-chips'))['flex-wrap'], 'wrap');
   assert.equal(declsOf(ruleOf('.me-card-text'))['min-width'], '0');
   assert.equal(declsOf(ruleOf('.me-card-email'))['overflow-wrap'], 'anywhere');
+});
+
+// ---------------- 停点 2 修正（Task 9b，用户 12-12「加细线（推荐）」）：增加对比度时身份卡的胶囊加一圈细线 ----------------
+test('css：增加对比度区块里 .me-chip 有 inset 1px var(--card-ink-2)', () => {
+  // 量法自测：outsideMedia 拿掉整块 @media（含里面的规则），外面的照留
+  assert.equal(outsideMedia('a{x}@media (m){b{y} c{z}}d{w}'), 'a{x}d{w}');
+  const MARK = '@media (prefers-contrast: more) {';
+  const at = css.lastIndexOf(MARK); // 档案最后那块「增加对比度」区块
+  assert.ok(at >= 0, '找不到增加对比度区块');
+  const body = blockAfter(css, MARK, at);
+  assert.ok(body.length > 0, '区块是空的');
+  const mine = [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(',').map((s) => s.trim()), body: m[2] }))
+    .filter((r) => r.sels.includes('.me-chip'));
+  assert.equal(mine.length, 1, `区块里写 .me-chip 的规则刚好一条（现在 ${mine.length} 条）`);
+  assert.deepEqual(mine[0].sels, ['.me-chip'], '只写胶囊一个选择器');
+  // 胶囊在柠檬卡上：用柠檬卡的线色 --card-ink-2；inset 不让版面位移
+  assert.deepEqual(declsOf(mine[0].body), { 'box-shadow': 'inset 0 0 0 1px var(--card-ink-2)' });
+  // 跟基础规则同优先度（都是 .me-chip），靠写在后面赢；基础规则本身没有 box-shadow（一般模式没有线）
+  const base = css.indexOf('.me-chip {');
+  assert.ok(base >= 0 && base < at, '基础规则写在增加对比度区块前面');
+  assert.ok(!('box-shadow' in declsOf(baseRuleOf('.me-chip'))), '一般模式的胶囊没有线');
 });

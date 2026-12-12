@@ -1,5 +1,5 @@
 // 第 6 件 Task 6：Telegram bot 子页面（设计 §4.5、附录 A）。从个人页管理区「Telegram bot」那列推入；标题「Telegram bot」、返回「个人」。
-// - 三列（设定／检查／暂停 Telegram bot）由设置页现有的 adminRowEl 产生，这里照传进来的顺序原样放进一组 inset-group，不自己排、不加别的东西。
+// - 三列（设定／检查／暂停）由设置页现有的 adminRowEl 产生，这里照传进来的顺序原样放进一组 inset-group，不自己排、不加别的东西。
 //   按了做的事、忙碌时的样子都在设置页（createTgAdminActions 不改）；这一页只负责画。
 // - onClosed()：任何途径关页（返回键、Esc、Telegram 返回、close()）后叫一次，在焦点还原之后（同 openCategoryEditor）：
 //   设置页在这里清掉三列的登记（tgAdminRows），再开时重新产生、重新登记。
