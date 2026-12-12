@@ -11,6 +11,8 @@ import { announce } from './announce.js';
 import { onDepthChange } from './nav.js';
 import { createLoginFlow } from '../login-flow.js';
 import { setPageBack, clearPageBack } from '../tg-chrome.js';
+// 另起一行、不跟上一行合并：tests/tg-chrome-wiring.test.js:59 逐字锁上一行（同 app.js:25–26 的做法，第 6 件 Task 12b）
+import { tgBackAvailable } from '../tg-chrome.js';
 import { splashLeave } from '../splash.js';
 import { registerEmail, requestOtp, verifyOtp, logoutServer } from '../auth.js';
 import { announceLedgerReset } from '../ledger-channel.js';
@@ -228,10 +230,16 @@ export function mountLogin(root, { store, fetchFn, onSignedIn, now = () => Date.
   const tgBack = () => flow.back();
   let backStep = null;
   const extras = loginExtras({ telegram, iosTab: isIosBrowserTab() });
+  // 第 6 件 Task 12b（用户 12-12 停点 2）：Telegram 的返回键能用（tg-chrome 装上了、6.1 以上）就不画 App 的「‹」，
+  // 只留 Telegram 的返回（同 page-bar.js 的规则）。旧版 Telegram（返回键不能用）、主屏幕 App、浏览器照样画（保底）。
+  // 开页时算一次：Telegram 里 tg-chrome 在挂登录页之前就装好了（app.js boot）。焦点本来就不放在「‹」上，不用改。
+  const hideBack = tgBackAvailable();
 
   // ---------- 共用小件 ----------
   const primary = (label, attrs = {}) => h('button', { class: 'login-primary pressable', ...attrs }, label);
-  const backBtn = (label) => h('button', { type: 'button', class: 'login-back pressable', 'aria-label': label, on: { click: () => flow.back() } }, icon('chevron-left', 24));
+  // 不画时回 null（h() 跳过 null 子元素）
+  const backBtn = (label) => (hideBack ? null
+    : h('button', { type: 'button', class: 'login-back pressable', 'aria-label': label, on: { click: () => flow.back() } }, icon('chevron-left', 24)));
   const statusRows = () => ({
     notice: h('p', { class: 'login-notice' }),   // 提示改走 announce()，这里不设 aria-live（免得念两次）
     error: h('p', { class: 'login-error', role: 'alert' }),
@@ -390,7 +398,7 @@ export function mountLogin(root, { store, fetchFn, onSignedIn, now = () => Date.
     const body = activeBody();
     if (!vv || !body) return;
     const form = body.querySelector('.login-form');
-    const first = body.firstElementChild;        // Safari 提示或返回键：表单最多移到它原本的位置
+    const first = body.firstElementChild;        // Safari 提示、返回键或标题（Telegram 里没有返回键）：表单最多移到它原本的位置
     const cur = actualLift(body);
     const r = form.getBoundingClientRect();
     const focused = body.contains(document.activeElement) && document.activeElement.matches('input')
