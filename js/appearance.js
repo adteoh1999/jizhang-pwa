@@ -72,17 +72,48 @@ export function appearanceLabel(pref, platform) {
   return platform === 'telegram' ? '跟随 Telegram' : '跟随手机';
 }
 
-// 两个 theme-color：选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；其他 → 各回自己 media 的颜色。
+// 浅色开场时的状态栏颜色（第 6 件 Task 10，设计 §7.1 写法 1）：首页卡柠檬渐层 0% 那一色。
+// index.html 内嵌 script 抄了一份、css 浅色 --splash-bg 也是这个色号（tests/splash-markup 检查）。
+export const SPLASH_BAR = '#ECFF6E';
+
+// 两个 theme-color：开场柠檬（bar）→ 两个都是 SPLASH_BAR；选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；其他 → 各回自己 media 的颜色。
 // media 用 getAttribute 读：旧浏览器的 meta 元素可能没有 media 这个 DOM 属性（审核 Minor 1）。
-function applyThemeColor(doc, forced, follows) {
+function applyThemeColor(doc, forced, follows, bar) {
   const metas = doc.querySelectorAll('meta[name="theme-color"]');
   for (let i = 0; i < metas.length; i += 1) {
     const m = metas[i];
     attempt(() => {
       const own = /dark/.test(String(m.getAttribute('media') ?? '')) ? 'dark' : 'light';
-      m.setAttribute('content', TG_SKY_TOP[forced && follows ? forced : own]);
+      m.setAttribute('content', bar ? SPLASH_BAR : TG_SKY_TOP[forced && follows ? forced : own]);
     });
   }
+}
+
+/**
+ * 照设定写两个 theme-color（applyAppearance 用的就是这个）。不丢错。
+ * 浅色开场还没退（<html> 有 splash-bar，而且画面现在是浅色）→ 两个都写 SPLASH_BAR：开场期间 boot 再套一次外观也不会把柠檬盖掉。
+ * themeColorFollowsChoice：测试注入用（同 applyAppearance），App 程式不准传。
+ */
+export function syncThemeColor(pref, {
+  root = globalThis.document?.documentElement, doc = globalThis.document, win = globalThis.window,
+  themeColorFollowsChoice = THEME_COLOR_FOLLOWS_CHOICE,
+} = {}) {
+  let bar = false;
+  attempt(() => { bar = root.classList.contains('splash-bar') && shownTheme(root, win) === 'light'; });
+  attempt(() => applyThemeColor(doc, forcedOf(pref), themeColorFollowsChoice === true, bar));
+}
+
+/**
+ * 开场开始退的那一刻（Task 11 呼叫）：拿掉 <html> 的 splash-bar，两个 theme-color 照 <html> 现在的 data-theme
+ * （'light'／'dark'；没有或怪值就当 'system'）写回去。不丢错。
+ */
+export function endSplashBar({
+  root = globalThis.document?.documentElement, doc = globalThis.document, win = globalThis.window,
+} = {}) {
+  attempt(() => root.classList.remove('splash-bar'));
+  let pref = 'system';
+  attempt(() => { pref = forcedOf(root.dataset.theme) ?? 'system'; });
+  attempt(() => syncThemeColor(pref, { root, doc, win }));
 }
 
 /**
@@ -98,7 +129,7 @@ export function applyAppearance(pref, {
 } = {}) {
   const forced = forcedOf(pref);
   // meta 先写：Telegram 路的 setTgAppearance 颜色有变时会同步发一次 jizhang:theme-changed，那时 meta 要已经是新值（审核 Minor 2）
-  attempt(() => applyThemeColor(doc, forced, themeColorFollowsChoice === true));
+  syncThemeColor(pref, { root, doc, win, themeColorFollowsChoice });
   if (platform === 'telegram') {
     attempt(() => setTgAppearance(pref));
   } else {

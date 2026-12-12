@@ -1,0 +1,475 @@
+// 第 6 件 Task 10：index.html 里的开场画面（底色＋8 个字母升起）、内嵌 script 的「重新整理不画开场／浅色开场状态栏柠檬」、
+// js/appearance.js 的 SPLASH_BAR／syncThemeColor／endSplashBar。简报 .superpowers/sdd/2026-12-11-nav-theme/task-10-brief.md；
+// 数值照手机样品 docs/nav-theme/sample/index.html 的开场（.fx-rise、.c1–.c8）。退场与开机接线是 Task 11（js/splash.js）。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { css, light, mediaDark, attrDark } from './helpers/css-tokens.js';
+import { stripComments } from './helpers/strip-comments.js';
+import * as A from '../js/appearance.js';
+import { TG_SKY_TOP } from '../js/tg-chrome.js';
+
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const BAR = '#ECFF6E';
+const LIGHT = light['--sky-top'];
+const DARK = attrDark['--sky-top'];
+// 首页卡同一组柠檬（简报 .splash-card；首页卡共用规则 css/app.css「柠檬卡」段）
+const CARD_BG = 'radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%), linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%)';
+const CARD_SEL = ['.home-card', '.stats-summary', '.wl-card'];
+const norm = (s) => String(s).replace(/\s+/g, ' ').trim();
+
+// ---------- HTML 小工具：只解析 <body> 里面（div／span／noscript 与文字），每个字元都要被吃到 ----------
+function parseBody() {
+  const a = html.indexOf('<body>');
+  const b = html.indexOf('</body>');
+  assert.ok(a >= 0 && b > a, '找得到 <body>…</body>');
+  const src = html.slice(a + '<body>'.length, b);
+  const top = { tag: '#body', attrs: {}, kids: [] };
+  const stack = [top];
+  let eaten = 0;
+  for (const m of src.matchAll(/<(\/?)([a-z]+)((?:\s+[\w-]+="[^"]*")*)\s*>|([^<]+)/g)) {
+    eaten += m[0].length;
+    const cur = stack[stack.length - 1];
+    if (m[4] !== undefined) { cur.kids.push({ text: m[4] }); continue; }
+    if (m[1]) { assert.equal(cur.tag, m[2], `结束标签对不上：</${m[2]}>`); stack.pop(); continue; }
+    const node = { tag: m[2], attrs: Object.fromEntries([...m[3].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], x[2]])), kids: [] };
+    cur.kids.push(node);
+    stack.push(node);
+  }
+  assert.equal(eaten, src.length, '<body> 里每个字元都要解析到（没有解析不了的标签）');
+  assert.equal(stack.length, 1, '标签都有关');
+  return top;
+}
+const els = (n) => n.kids.filter((k) => k.tag);
+const textOf = (n) => (n.text !== undefined ? n.text : n.kids.map(textOf).join(''));
+const shape = (n) => n.kids.map((k) => (k.tag ? `${k.tag}.${k.attrs.class}` : JSON.stringify(k.text)));
+
+function splashEl() {
+  const first = els(parseBody())[0];
+  assert.ok(first, 'body 里有元素');
+  assert.equal(first.attrs.id, 'splash', 'body 第一个元素要是 #splash');
+  return first;
+}
+
+// ---------- CSS 小工具（css 已去注释）：逐字走大括号，每条规则记下选择器、内容、位置、外层 @ 区块 ----------
+function scan(src = css) {
+  const out = [];
+  const stack = [];
+  let last = 0;
+  for (let i = 0; i < src.length; i += 1) {
+    const c = src[i];
+    if (c === '{') { stack.push({ prelude: src.slice(last, i).trim(), open: i }); last = i + 1; }
+    else if (c === '}') {
+      const t = stack.pop();
+      assert.ok(t, `多出来的 }（位置 ${i}）`);
+      out.push({ sel: t.prelude, body: src.slice(t.open + 1, i), at: t.open, parents: stack.map((s) => s.prelude) });
+      last = i + 1;
+    } else if (c === ';') last = i + 1;
+  }
+  assert.equal(stack.length, 0, '大括号要配对');
+  return out;
+}
+const ALL = scan();
+const TOP = ALL.filter((r) => r.parents.length === 0);
+const decls = (body) => Object.fromEntries([...body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], norm(m[2])]));
+function topRule(sel) {
+  const hits = TOP.filter((r) => r.sel === sel);
+  assert.equal(hits.length, 1, `最外层 ${sel} 规则要刚好一条（找到 ${hits.length}）`);
+  return hits[0];
+}
+const topDecls = (sel) => decls(topRule(sel).body);
+function frames(name) {
+  assert.equal(css.split(`@keyframes ${name} {`).length - 1, 1, `@keyframes ${name} 要刚好一个`);
+  const f = ALL.filter((r) => r.parents[r.parents.length - 1] === `@keyframes ${name}`).map((r) => [r.sel, decls(r.body)]);
+  assert.ok(f.length > 0, `@keyframes ${name} 里有影格`);
+  return f;
+}
+function stops(value) {
+  const g = norm(value).match(/linear-gradient\(170deg, (#[0-9A-F]{6}) 0%, (#[0-9A-F]{6}) 55%, (#[0-9A-F]{6}) 100%\)/);
+  assert.ok(g, `找得到 170deg 三段柠檬：${value}`);
+  return g.slice(1);
+}
+/** 首页卡共用的柠檬规则（同 tests/green-card.test.js:88 的找法：三个卡片选择器都在、有 170deg；只看最外层）。 */
+function sharedLemon() {
+  const hits = TOP.filter((r) => CARD_SEL.every((s) => r.sel.split(',').map((x) => x.trim()).includes(s)) && /linear-gradient\(170deg/.test(r.body));
+  assert.equal(hits.length, 1, '首页卡共用柠檬规则要刚好一条');
+  return decls(hits[0].body).background;
+}
+/** 逗号分开（括号里的逗号不算），取每段第一个字＝动画名字。 */
+function animNames(value) {
+  const parts = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of value) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
+  }
+  parts.push(cur);
+  return parts.map((p) => p.trim().split(/\s+/)[0]).filter((n) => n && n !== 'none');
+}
+
+// ---------- 内嵌 script 小工具（取法同 tests/telegram-env.test.js:68、tests/appearance-inline.test.js） ----------
+function inlineScript() {
+  const m = [...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*type="module")[^>]*>([\s\S]*?)<\/script>/g)];
+  assert.equal(m.length, 1, 'index.html 应该刚好有一段内嵌脚本');
+  return m[0][1];
+}
+function fakeStorage(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { map: m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); } };
+}
+function fakeMeta(media, content) {
+  const attrs = { name: 'theme-color', media, content };
+  return { media, attrs, setAttribute(k, v) { attrs[k] = String(v); }, getAttribute(k) { return k in attrs ? attrs[k] : null; } };
+}
+// perf：'ok'＝getEntriesByType('navigation') 回 [{ type: nav }]；'none'＝没有 performance；'nofn'＝没有 getEntriesByType；'throw'＝丢错；'empty'＝空清单
+// mm：false＝没有 matchMedia；dark：matchMedia 说手机是深色
+function fakeWin({ local, nav = 'navigate', perf = 'ok', dark = false, mm = true, className = '' } = {}) {
+  const htmlAttrs = {};
+  const root = {
+    className,
+    setAttribute(k, v) { htmlAttrs[k] = String(v); },
+    getAttribute(k) { return k in htmlAttrs ? htmlAttrs[k] : null; },
+  };
+  const metas = [fakeMeta('(prefers-color-scheme: light)', LIGHT), fakeMeta('(prefers-color-scheme: dark)', DARK)];
+  const asked = [];
+  const win = {
+    location: { hash: '', pathname: '/', search: '' },
+    sessionStorage: fakeStorage(),
+    root, htmlAttrs, metas, asked, scripts: [],
+    document: {
+      documentElement: root,
+      querySelectorAll: (sel) => (sel === 'meta[name="theme-color"]' ? metas : []),
+      createElement: (tag) => ({ tag, src: '', onload: null, onerror: null }),
+      head: { appendChild: (el) => { win.scripts.push(el); } },
+    },
+  };
+  if (local) win.localStorage = local;
+  if (perf === 'ok') win.performance = { getEntriesByType: (t) => { asked.push(t); return t === 'navigation' ? [{ type: nav }] : []; } };
+  else if (perf === 'nofn') win.performance = {};
+  else if (perf === 'throw') win.performance = { getEntriesByType: () => { throw new Error('nope'); } };
+  else if (perf === 'empty') win.performance = { getEntriesByType: () => [] };
+  if (mm) win.matchMedia = (q) => ({ matches: q === '(prefers-color-scheme: dark)' ? dark : false });
+  return win;
+}
+function runInline(win) {
+  vm.runInContext(inlineScript(), vm.createContext({ window: win, setTimeout, Promise }));
+  return win;
+}
+const contents = (w) => w.metas.map((m) => m.attrs.content);
+const classes = (w) => w.root.className.split(/\s+/).filter(Boolean);
+// 选了浅／深时两个 meta 应该是什么：跟着状态栏退路常数走（同 tests/appearance-inline.test.js:16）
+const chosen = (color) => (A.THEME_COLOR_FOLLOWS_CHOICE ? [color, color] : [LIGHT, DARK]);
+const chosenMetas = (pref) => (A.THEME_COLOR_FOLLOWS_CHOICE ? [TG_SKY_TOP[pref], TG_SKY_TOP[pref]] : [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
+
+// ---------- appearance.js 的假 DOM：root 用 dataset＋classList；win.getComputedStyle 回画面现在的 color-scheme ----------
+function fakeClassList(init) {
+  const s = new Set(init);
+  return { set: s, contains: (c) => s.has(c), add: (...c) => c.forEach((x) => s.add(x)), remove: (...c) => c.forEach((x) => s.delete(x)) };
+}
+// scheme：画面现在的 color-scheme；没给就照 data-theme，再没有就 light
+function fakeDom({ cls = [], theme, scheme, metaInit } = {}) {
+  const metas = [
+    fakeMeta('(prefers-color-scheme: light)', metaInit ?? TG_SKY_TOP.light),
+    fakeMeta('(prefers-color-scheme: dark)', metaInit ?? TG_SKY_TOP.dark),
+  ];
+  const root = { dataset: theme ? { theme } : {}, classList: fakeClassList(cls) };
+  const doc = { querySelectorAll: (sel) => (sel === 'meta[name="theme-color"]' ? metas : []) };
+  const events = [];
+  const win = {
+    dispatchEvent: (e) => { events.push(e.type); return true; },
+    getComputedStyle: (el) => ({ get colorScheme() { return scheme ?? (el.dataset.theme === 'dark' ? 'dark' : 'light'); } }),
+  };
+  return { metas, root, doc, win, events, deps: { root, doc, win } };
+}
+const metaOf = (d) => d.metas.map((m) => m.attrs.content);
+
+// =====================================================================
+// HTML
+// =====================================================================
+test('index.html：body 第一个元素是 #splash（class splash、aria-hidden="true"），里面依序 .splash-card、.splash-word、.splash-status；.splash-word 的字是「my ledger」', () => {
+  const sp = splashEl();
+  assert.equal(sp.tag, 'div');
+  assert.deepEqual(sp.attrs, { id: 'splash', class: 'splash', 'aria-hidden': 'true' });
+  assert.deepEqual(shape(sp), ['div.splash-card', 'div.splash-word', 'div.splash-status'], '标签之间不放空白');
+  const [card, word, status] = sp.kids;
+  assert.deepEqual(card.kids, [], '.splash-card 是空的');
+  assert.deepEqual(status.kids, [], '.splash-status 是空的（慢的时候 Task 11 才写字）');
+  assert.equal(textOf(word), 'my ledger');
+  assert.equal((html.match(/id="splash"/g) || []).length, 1, 'id splash 只有一个');
+});
+
+test('字母：.splash-ch 刚好 8 个，依序 m y l e d g e r，各有 splash-c1…splash-c8；分在两个 .splash-w（my／ledger），中间只有一个空格', () => {
+  const word = splashEl().kids[1];
+  assert.equal(word?.attrs?.class, 'splash-word', '#splash 第二个是 .splash-word');
+  assert.deepEqual(shape(word), ['span.splash-w', '" "', 'span.splash-w']);
+  const [w1, , w2] = word.kids;
+  for (const w of [w1, w2]) assert.ok(w.kids.every((k) => k.tag === 'span'), '.splash-w 里只有字母、没有空白');
+  assert.equal(textOf(w1), 'my');
+  assert.equal(textOf(w2), 'ledger');
+  const chs = [...w1.kids, ...w2.kids];
+  assert.equal(chs.length, 8);
+  assert.deepEqual(chs.map(textOf), ['m', 'y', 'l', 'e', 'd', 'g', 'e', 'r']);
+  chs.forEach((c, i) => {
+    assert.deepEqual(c.attrs, { class: `splash-ch splash-c${i + 1}` }, `第 ${i + 1} 个字母`);
+    assert.equal(c.kids.length, 1, `第 ${i + 1} 个字母只有一个字`);
+  });
+  assert.equal((html.match(/\bsplash-ch\b/g) || []).length, 8, '整份 index.html 只有这 8 个字母');
+});
+
+// =====================================================================
+// CSS
+// =====================================================================
+test('CSS：.splash-c1…c8 的 --k 依序 0、.176、.422、.572、.71、.832、.934、1', () => {
+  const K = ['0', '.176', '.422', '.572', '.71', '.832', '.934', '1'];
+  assert.deepEqual(K.map((_, i) => topDecls(`.splash-c${i + 1}`)['--k']), K);
+});
+
+test('CSS：@keyframes splash-letter-up 只有 transform（translateY(1.3em) → none）；.splash-ch 的 animation 是上面那串（时长 ×.55、延迟 ×.45×--k、cubic-bezier(.2, .9, .25, 1)、both）', () => {
+  assert.deepEqual(frames('splash-letter-up'), [['from', { transform: 'translateY(1.3em)' }], ['to', { transform: 'none' }]]);
+  const ch = topDecls('.splash-ch');
+  assert.equal(ch.animation, 'splash-letter-up calc(var(--splash-letters) * .55) cubic-bezier(.2, .9, .25, 1) calc(var(--splash-letters) * .45 * var(--k)) both');
+  assert.equal(ch.display, 'inline-block', 'transform 要在 inline-block 上才有用');
+});
+
+test('CSS：.splash 的 --splash-letters 是 .8s；z-index 比 app.css 其他所有 z-index 都大；app.css 里没有 #splash 选择器', () => {
+  const sp = topDecls('.splash');
+  assert.equal(sp['--splash-letters'], '.8s');
+  const z = Number(sp['z-index']);
+  assert.ok(Number.isInteger(z), `.splash 的 z-index 是整数：${sp['z-index']}`);
+  const others = ALL.filter((r) => !r.body.includes('{') && r.sel !== '.splash')
+    .flatMap((r) => [...r.body.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => [r.sel, Number(m[1])]));
+  assert.ok(others.length > 10, `找得到其他 z-index（${others.length}）`);
+  const max = others.reduce((a, b) => (b[1] > a[1] ? b : a));
+  assert.ok(z > max[1], `.splash ${z} 要大过其他最大的 ${max[0]} ${max[1]}`);
+  assert.doesNotMatch(css, /#splash\b/, 'CSS 只用 .splash');
+});
+
+test('CSS：.no-splash .splash 有 display: none，而且写在设 display: grid 的 .splash 规则后面', () => {
+  const base = TOP.filter((r) => r.sel === '.splash' && decls(r.body).display === 'grid');
+  assert.equal(base.length, 1, '设 display: grid 的 .splash 规则');
+  const hide = topRule('.no-splash .splash');
+  assert.equal(decls(hide.body).display, 'none');
+  assert.ok(hide.at > base[0].at, `.no-splash .splash（${hide.at}）要在 .splash（${base[0].at}）后面`);
+});
+
+test('CSS：.splash 有 splash-give-up 15s 保底；splash-give-up 只有 visibility: hidden；15 秒 > SPLASH_MAX_MS（Task 11 加常数后，这条在 splash.test 对照）', () => {
+  const anim = topDecls('.splash').animation;
+  assert.equal(anim, 'splash-give-up 1ms linear 15s both');
+  assert.deepEqual(frames('splash-give-up'), [['to', { visibility: 'hidden' }]]);
+  const m = anim.match(/^splash-give-up \S+ linear (\d+(?:\.\d+)?)s both$/);
+  assert.ok(m, '读得到延迟');
+  // 15 秒保底要比开场最长时间（10 秒保险，Task 11 的 SPLASH_MAX_MS）晚；跟常数的对照写在 Task 11 的 tests/splash.test.js
+  assert.equal(Number(m[1]) * 1000, 15000);
+});
+
+test('CSS：浅色 --splash-bg 是 #ECFF6E、两块深色是 var(--sky-top)；浅色 --splash-bg-image 的 170deg 三段颜色＝首页卡共用规则的三段，深色是 none', () => {
+  assert.equal(light['--splash-bg'], '#ECFF6E');
+  assert.equal(mediaDark['--splash-bg'], 'var(--sky-top)');
+  assert.equal(attrDark['--splash-bg'], 'var(--sky-top)');
+  assert.deepEqual(stops(light['--splash-bg-image']), stops(sharedLemon()));
+  assert.equal(mediaDark['--splash-bg-image'], 'none');
+  assert.equal(attrDark['--splash-bg-image'], 'none');
+});
+
+test('CSS：.splash-w 有 clip-path: inset(0)、padding .1em .08em .2em、margin -.1em -.08em -.2em', () => {
+  const w = topDecls('.splash-w');
+  assert.equal(w['clip-path'], 'inset(0)');
+  assert.equal(w.padding, '.1em .08em .2em');
+  assert.equal(w.margin, '-.1em -.08em -.2em');
+  assert.equal(w.display, 'inline-block');
+  assert.equal(w.position, 'relative');
+});
+
+test('CSS：减少动态效果区块里 .splash-ch 没有动画、.splash-word 用 splash-word-in .3s；splash-word-in 只有 opacity', () => {
+  const RM = '@media (prefers-reduced-motion: reduce)';
+  const rm = ALL.filter((r) => r.parents.length === 1 && r.parents[0] === RM);
+  const ch = rm.filter((r) => r.sel === '.splash-ch');
+  assert.equal(ch.length, 1, '减少动态效果里的 .splash-ch 刚好一条');
+  assert.equal(decls(ch[0].body).animation, 'none');
+  assert.ok(ch[0].at > topRule('.splash-ch').at, '要写在 .splash-ch 基础规则后面（同优先度靠顺序）');
+  const word = rm.filter((r) => r.sel === '.splash-word');
+  assert.equal(word.length, 1, '减少动态效果里的 .splash-word 刚好一条');
+  assert.equal(decls(word[0].body).animation, 'splash-word-in .3s ease both');
+  assert.deepEqual(frames('splash-word-in'), [['from', { opacity: '0' }], ['to', { opacity: '1' }]]);
+});
+
+test('CSS：六个 --splash-* token 三块都有，值照上表', () => {
+  const NAMES = ['--splash-bg', '--splash-bg-image', '--splash-card-w', '--splash-card-h', '--splash-card-r', '--splash-status-ink'];
+  const LIGHT_V = ['#ECFF6E', CARD_BG, '100%', '100%', '0px', 'var(--card-ink-2)'];
+  const DARK_V = ['var(--sky-top)', 'none', 'min(358px, calc(100% - 32px))', '246px', '30px', 'var(--ink-2)'];
+  for (const [name, block, want] of [['浅 :root', light, LIGHT_V], ['@media 深色', mediaDark, DARK_V], ['data-theme 深色', attrDark, DARK_V]]) {
+    assert.deepEqual(Object.keys(block).filter((k) => k.startsWith('--splash-')).sort(), [...NAMES].sort(), `${name}：刚好这六个`);
+    assert.deepEqual(NAMES.map((n) => norm(block[n])), want, name);
+  }
+});
+
+test('CSS：.splash-card 的 170deg 三段颜色＝首页卡共用规则（green-card.test.js:88 找到的那条）的三段颜色', () => {
+  const bg = topDecls('.splash-card').background;
+  assert.deepEqual(stops(bg), stops(sharedLemon()));
+  assert.deepEqual(stops(bg), ['#ECFF6E', '#E7FE54', '#DFF645']);
+  assert.ok(bg.startsWith('radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%), '), '右上白光在前');
+});
+
+test('CSS：开场的 keyframes 名字都以 splash- 开头', () => {
+  const names = new Set();
+  for (const r of ALL.filter((x) => !x.body.includes('{') && /\.splash(?:-[\w-]+)?(?![\w-])/.test(x.sel))) {
+    const d = decls(r.body);
+    for (const k of ['animation', 'animation-name']) if (d[k]) animNames(d[k]).forEach((n) => names.add(n));
+  }
+  assert.deepEqual([...names].sort(), ['splash-give-up', 'splash-letter-up', 'splash-word-in']);
+  for (const n of names) {
+    assert.ok(n.startsWith('splash-'), n);
+    assert.equal(css.split(`@keyframes ${n} {`).length - 1, 1, `@keyframes ${n} 刚好一个`);
+  }
+});
+
+// 简报没列、另加：开场最要紧的底色写法（iOS 26 状态栏取样 background-color）与其余版面
+test('CSS：.splash 底色是纯色 background-color: var(--splash-bg)、渐层另放 background-image；.splash-card、.splash-word、.splash-status 照简报', () => {
+  const sp = topDecls('.splash');
+  assert.equal(sp['background-color'], 'var(--splash-bg)');
+  assert.equal(sp['background-image'], 'var(--splash-bg-image)');
+  assert.ok(!('background' in sp), '不写 background 简写（会把 background-color 一起盖掉）');
+  for (const [k, v] of [['position', 'fixed'], ['inset', '0'], ['display', 'grid'], ['place-items', 'center']]) assert.equal(sp[k], v, k);
+  const card = topDecls('.splash-card');
+  for (const [k, v] of [['position', 'absolute'], ['left', '50%'], ['top', '50%'], ['transform', 'translate(-50%, -50%)'],
+    ['width', 'var(--splash-card-w)'], ['height', 'var(--splash-card-h)'], ['border-radius', 'var(--splash-card-r)'], ['view-transition-name', 'hero']]) {
+    assert.equal(card[k], v, `.splash-card ${k}`);
+  }
+  assert.equal(norm(card.background), CARD_BG);
+  const word = topDecls('.splash-word');
+  for (const [k, v] of [['position', 'relative'], ['view-transition-name', 'splash-word'], ['font-size', '38px'], ['font-weight', '700'],
+    ['letter-spacing', '-0.035em'], ['line-height', '1.2'], ['color', 'var(--card-ink)'], ['white-space', 'nowrap']]) {
+    assert.equal(word[k], v, `.splash-word ${k}`);
+  }
+  const st = topDecls('.splash-status');
+  for (const [k, v] of [['position', 'absolute'], ['left', '0'], ['right', '0'], ['bottom', '22%'], ['text-align', 'center'],
+    ['font-size', '14px'], ['color', 'var(--splash-status-ink)']]) {
+    assert.equal(st[k], v, `.splash-status ${k}`);
+  }
+});
+
+// =====================================================================
+// 内嵌 script
+// =====================================================================
+test("内嵌 script：navigation type 'reload' → <html> 有 no-splash、theme-color 不改、没有 splash-bar；'navigate' → 没有 no-splash；performance 不存在 → 不丢错", () => {
+  const r = runInline(fakeWin({ nav: 'reload' }));
+  assert.deepEqual(r.asked, ['navigation']);
+  assert.deepEqual(classes(r), ['no-splash']);
+  assert.deepEqual(contents(r), [LIGHT, DARK], '跟随、重新整理：meta 不动');
+  const rl = runInline(fakeWin({ nav: 'reload', local: fakeStorage({ jz_appearance: 'light' }) }));
+  assert.deepEqual(classes(rl), ['no-splash']);
+  assert.deepEqual(contents(rl), chosen(LIGHT), '选了浅色、重新整理：照第一帧套外观，不变柠檬');
+  assert.deepEqual(classes(runInline(fakeWin({ nav: 'reload', className: 'x' }))), ['x', 'no-splash'], '原本的 className 留着');
+  for (const nav of ['navigate', 'back_forward']) {
+    assert.ok(!classes(runInline(fakeWin({ nav }))).includes('no-splash'), nav);
+  }
+  // 读不到这次是怎么打开的：照样画开场（没有 no-splash），状态栏也不改（不确定是不是重新整理，宁可不变柠檬）
+  for (const perf of ['none', 'nofn', 'throw', 'empty']) {
+    const w = fakeWin({ perf });
+    assert.doesNotThrow(() => runInline(w), perf);
+    assert.deepEqual(classes(w), [], perf);
+    assert.deepEqual(contents(w), [LIGHT, DARK], `${perf}：meta 不动`);
+  }
+  const broken = fakeWin({ nav: 'reload' });
+  broken.document = null;
+  assert.doesNotThrow(() => runInline(broken), 'document 坏掉也不丢错');
+});
+
+test('内嵌 script：没设定、matchMedia 浅色 → 两个 theme-color 都是 #ECFF6E、有 splash-bar；matchMedia 不存在 → 当浅色；jz_appearance＝dark → theme-color 是深色 --sky-top、没有 splash-bar；jz_appearance＝light、手机深色 → 柠檬、有 splash-bar', () => {
+  const a = runInline(fakeWin({ dark: false }));
+  assert.deepEqual(contents(a), ['#ECFF6E', '#ECFF6E']);
+  assert.deepEqual(classes(a), ['splash-bar']);
+  const b = runInline(fakeWin({ mm: false }));
+  assert.deepEqual(contents(b), ['#ECFF6E', '#ECFF6E'], '没有 matchMedia 当浅色');
+  assert.deepEqual(classes(b), ['splash-bar']);
+  const c = runInline(fakeWin({ local: fakeStorage({ jz_appearance: 'dark' }) }));
+  assert.deepEqual(c.htmlAttrs, { 'data-theme': 'dark' });
+  assert.deepEqual(contents(c), chosen(DARK));
+  assert.deepEqual(classes(c), []);
+  const d = runInline(fakeWin({ local: fakeStorage({ jz_appearance: 'light' }), dark: true }));
+  assert.deepEqual(d.htmlAttrs, { 'data-theme': 'light' });
+  assert.deepEqual(contents(d), ['#ECFF6E', '#ECFF6E'], '选了浅色、手机深色：画面是浅色 → 柠檬');
+  assert.deepEqual(classes(d), ['splash-bar']);
+  const e = runInline(fakeWin({ dark: true }));
+  assert.deepEqual(contents(e), [LIGHT, DARK], '跟随、手机深色：深色开场，meta 不动');
+  assert.deepEqual(classes(e), []);
+  assert.deepEqual(classes(runInline(fakeWin({ className: 'x' }))), ['x', 'splash-bar'], '原本的 className 留着');
+});
+
+test("SPLASH_BAR＝'#ECFF6E'＝内嵌 script 里那个字串＝浅色 --splash-bg＝.splash-card 170deg 的第一色", () => {
+  assert.equal(A.SPLASH_BAR, '#ECFF6E');
+  const s = stripComments(inlineScript());
+  const lits = [...s.matchAll(/setAttribute\('content', '(#[0-9A-Fa-f]{6})'\)/g)].map((m) => m[1]);
+  assert.deepEqual(lits, [A.SPLASH_BAR], '内嵌 script 写柠檬的那一个字串');
+  assert.equal(light['--splash-bg'], A.SPLASH_BAR);
+  assert.equal(stops(topDecls('.splash-card').background)[0], A.SPLASH_BAR);
+  assert.equal(BAR, A.SPLASH_BAR);
+});
+
+// =====================================================================
+// js/appearance.js
+// =====================================================================
+test("syncThemeColor：root 有 splash-bar、shownTheme 'light' → 两个 meta 都是 SPLASH_BAR；有 splash-bar 但 shownTheme 'dark' → 照 pref；没有 splash-bar → 照 pref（值同 applyAppearance 的测试，从 TG_SKY_TOP 取）", () => {
+  assert.equal(typeof A.syncThemeColor, 'function', 'syncThemeColor 要 export');
+  const want = { system: [TG_SKY_TOP.light, TG_SKY_TOP.dark], light: chosenMetas('light'), dark: chosenMetas('dark') };
+  for (const pref of ['system', 'light', 'dark']) {
+    const on = fakeDom({ cls: ['splash-bar'], scheme: 'light' });
+    A.syncThemeColor(pref, on.deps);
+    assert.deepEqual(metaOf(on), [A.SPLASH_BAR, A.SPLASH_BAR], `splash-bar＋浅色 ${pref}`);
+    assert.deepEqual(on.root.dataset, {}, '只写 meta，不碰 data-theme');
+    assert.ok(on.root.classList.contains('splash-bar'), '不拿掉 splash-bar（那是 endSplashBar 的事）');
+    assert.deepEqual(on.events, [], '不发事件');
+    const darkShown = fakeDom({ cls: ['splash-bar'], scheme: 'dark' });
+    A.syncThemeColor(pref, darkShown.deps);
+    assert.deepEqual(metaOf(darkShown), want[pref], `splash-bar＋深色 ${pref}`);
+    const off = fakeDom({ scheme: 'light' });
+    A.syncThemeColor(pref, off.deps);
+    assert.deepEqual(metaOf(off), want[pref], `没有 splash-bar ${pref}`);
+  }
+  // 开场期间 boot 再套一次外观（applyAppearance 呼叫 syncThemeColor）：柠檬不会被盖掉；data-theme 照设
+  const boot = fakeDom({ cls: ['splash-bar'], scheme: 'light', metaInit: A.SPLASH_BAR });
+  A.applyAppearance('light', boot.deps);
+  assert.deepEqual(metaOf(boot), [A.SPLASH_BAR, A.SPLASH_BAR]);
+  assert.deepEqual(boot.root.dataset, { theme: 'light' });
+  // root 没有 classList（旧的假 root）、doc 没有 querySelectorAll、什么都不给：不丢错
+  const old = fakeDom();
+  delete old.root.classList;
+  assert.doesNotThrow(() => A.syncThemeColor('dark', old.deps));
+  assert.deepEqual(metaOf(old), chosenMetas('dark'));
+  assert.doesNotThrow(() => A.syncThemeColor('dark', { ...fakeDom({ cls: ['splash-bar'] }).deps, doc: {} }));
+  assert.doesNotThrow(() => A.syncThemeColor('light'));
+  // 退路开关注入 false（同 applyAppearance）：没有 splash-bar → 维持手机的颜色
+  const keep = fakeDom();
+  A.syncThemeColor('dark', { ...keep.deps, themeColorFollowsChoice: false });
+  assert.deepEqual(metaOf(keep), [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
+});
+
+test("endSplashBar：拿掉 splash-bar；data-theme 'dark' → 两个 meta 都是 TG_SKY_TOP.dark；没有 data-theme → 各回 light／dark；doc 没有 querySelectorAll 也不丢错", () => {
+  assert.equal(typeof A.endSplashBar, 'function', 'endSplashBar 要 export');
+  const d = fakeDom({ cls: ['splash-bar', 'other'], theme: 'dark', metaInit: A.SPLASH_BAR });
+  A.endSplashBar(d.deps);
+  assert.deepEqual([...d.root.classList.set], ['other'], '只拿掉 splash-bar');
+  assert.deepEqual(metaOf(d), chosenMetas('dark'));
+  assert.deepEqual(metaOf(d), A.THEME_COLOR_FOLLOWS_CHOICE ? [TG_SKY_TOP.dark, TG_SKY_TOP.dark] : [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
+  // 浅色开场退场：先拿掉 splash-bar 再写，所以不会留着柠檬
+  const l = fakeDom({ cls: ['splash-bar'], theme: 'light', metaInit: A.SPLASH_BAR });
+  A.endSplashBar(l.deps);
+  assert.equal(l.root.classList.contains('splash-bar'), false);
+  assert.deepEqual(metaOf(l), chosenMetas('light'));
+  for (const theme of [undefined, 'blue']) {
+    const s = fakeDom({ cls: ['splash-bar'], theme, metaInit: A.SPLASH_BAR });
+    A.endSplashBar(s.deps);
+    assert.equal(s.root.classList.contains('splash-bar'), false, String(theme));
+    assert.deepEqual(metaOf(s), [TG_SKY_TOP.light, TG_SKY_TOP.dark], `${theme}：当跟随，各回自己的颜色`);
+  }
+  assert.deepEqual(l.events, [], '不发事件');
+  const noQs = fakeDom({ cls: ['splash-bar'], theme: 'dark' });
+  assert.doesNotThrow(() => A.endSplashBar({ ...noQs.deps, doc: {} }));
+  assert.equal(noQs.root.classList.contains('splash-bar'), false, 'doc 坏了照样拿掉 splash-bar');
+  assert.doesNotThrow(() => A.endSplashBar());
+  assert.doesNotThrow(() => A.endSplashBar({ root: null, doc: null, win: null }));
+  assert.doesNotThrow(() => A.endSplashBar({ root: {}, doc: {}, win: {} }));
+});

@@ -133,6 +133,15 @@
   --grabber: rgba(40, 40, 40, 0.22);
   /* 外观页小手机缩图的外缘（第 6 件 Task 3，照 docs/nav-theme/tools/mock.css .mk-mini）：浅色墨色淡框、深色米白淡框 */
   --thumb-edge: rgba(40, 40, 40, 0.14);
+  /* 开场（第 6 件 Task 10，设计 §7.1 写法 1，值照手机样品的开场 --sp-*）：浅色整片柠檬（底色是柠檬、柠檬卡再盖满整个画面）；深色深底中间一张柠檬卡。
+     --splash-bg 一定是纯色（给 background-color）：iOS 26 以上主屏幕 App 的状态栏取「贴顶、满宽的 fixed 元素的底色」，渐层是 background-image 取不到。
+     浅色色号＝js/appearance.js SPLASH_BAR＝index.html 内嵌 script 那个字串（tests/splash-markup） */
+  --splash-bg: #ECFF6E;
+  --splash-bg-image: radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%), linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%);
+  --splash-card-w: 100%;
+  --splash-card-h: 100%;
+  --splash-card-r: 0px;
+  --splash-status-ink: var(--card-ink-2);
 
   /* 旧名别名：未改到的旧样式自动跟上新 token */
   --label: var(--ink);
@@ -183,6 +192,7 @@
     --seg-track: rgba(241, 243, 230, 0.08);
     --grabber: rgba(241, 243, 230, 0.25);
     --thumb-edge: rgba(241, 243, 230, 0.22);
+    --splash-bg: var(--sky-top); --splash-bg-image: none; --splash-card-w: min(358px, calc(100% - 32px)); --splash-card-h: 246px; --splash-card-r: 30px; --splash-status-ink: var(--ink-2);
   }
 }
 :root[data-theme="dark"] {
@@ -225,6 +235,7 @@
   --seg-track: rgba(241, 243, 230, 0.08);
   --grabber: rgba(241, 243, 230, 0.25);
   --thumb-edge: rgba(241, 243, 230, 0.22);
+  --splash-bg: var(--sky-top); --splash-bg-image: none; --splash-card-w: min(358px, calc(100% - 32px)); --splash-card-h: 246px; --splash-card-r: 30px; --splash-status-ink: var(--ink-2);
 }
 
 /* ---------- 2. 设计 token：字级、间距、尺寸 ----------
@@ -851,6 +862,86 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   border-radius: 999px;
   font: var(--font-headline);
 }
+
+/* ---------- 11b. 开场（第 6 件 Task 10，设计 §7；数值照手机样品 docs/nav-theme/sample 开场的 --sp-*、.fx-rise、.c1–.c8） ----------
+   index.html 里 <body> 第一个元素就是开场（第一帧就看得到）；退场与开机接线在 js/splash.js（Task 11），藏起来一律用 hidden。
+   浅深不同的地方都走 token（--splash-*，在 token 区）；选择器一律用 class（用 ID 的话 .no-splash .splash 盖不过）。 */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 400;   /* 比其他所有浮层（阻挡画面 300）都高 */
+  /* 底色给 iOS 26 状态栏取样（纯色）；浅色再叠柠檬渐层，深色 none */
+  background-color: var(--splash-bg);
+  background-image: var(--splash-bg-image);
+  display: grid;
+  place-items: center;
+  --splash-letters: .8s;   /* 字出来要多久：第一个字母开始到最后一个出完（用户 12-11 定 0.8 秒） */
+  /* 保底：JS 没载到（模组 404、旧快取混新档）或没开 JavaScript 时，15 秒后自己消失、露出底下（<noscript> 那句也看得到）。
+     JS 正常时 10 秒保险（js/splash.js）一定先到。visibility 是计时用、不是动效 */
+  animation: splash-give-up 1ms linear 15s both;
+}
+@keyframes splash-give-up { to { visibility: hidden; } }
+.no-splash .splash { display: none; }   /* 重新整理不画开场（index.html 内嵌 script 加 no-splash）；写在 .splash 后面多一层保险 */
+/* 柠檬卡：浅色盖满整个画面（整片柠檬），深色是中间一张卡。退场时被 View Transitions 单独拍走（名字 hero） */
+.splash-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--splash-card-w);
+  height: var(--splash-card-h);
+  transform: translate(-50%, -50%);
+  border-radius: var(--splash-card-r);
+  background: radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%), linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%);   /* 同首页卡共用柠檬规则（tests/splash-markup 对照） */
+  view-transition-name: hero;
+}
+.splash-word {
+  position: relative;
+  view-transition-name: splash-word;
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  color: var(--card-ink);
+  white-space: nowrap;
+}
+/* 字的外框静态裁切（不是动画）：字母在框下面的部分看不到，「升起」时从框下冒出来 */
+.splash-w {
+  display: inline-block;
+  position: relative;
+  padding: .1em .08em .2em;
+  margin: -.1em -.08em -.2em;
+  clip-path: inset(0);
+}
+/* 字母一个一个升起：只动 transform。--k＝这个字母开始的位置（0～1，间隔越来越短，my 与 ledger 之间多一拍） */
+.splash-ch {
+  display: inline-block;
+  animation: splash-letter-up calc(var(--splash-letters) * .55) cubic-bezier(.2, .9, .25, 1) calc(var(--splash-letters) * .45 * var(--k)) both;
+}
+.splash-c1 { --k: 0; }
+.splash-c2 { --k: .176; }
+.splash-c3 { --k: .422; }
+.splash-c4 { --k: .572; }
+.splash-c5 { --k: .71; }
+.splash-c6 { --k: .832; }
+.splash-c7 { --k: .934; }
+.splash-c8 { --k: 1; }
+@keyframes splash-letter-up { from { transform: translateY(1.3em); } to { transform: none; } }
+/* 开机慢时「正在准备资料…」（js/splash.js 写字） */
+.splash-status {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 22%;
+  text-align: center;
+  font-size: 14px;
+  color: var(--splash-status-ink);
+}
+/* 减少动态效果：不一个一个出来，整个字淡入 */
+@media (prefers-reduced-motion: reduce) {
+  .splash-ch { animation: none; }
+  .splash-word { animation: splash-word-in .3s ease both; }
+}
+@keyframes splash-word-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- 12. Reduce Motion：取消缩放 / 位移，只留淡入淡出 ---------- */
 @media (prefers-reduced-motion: reduce) {
