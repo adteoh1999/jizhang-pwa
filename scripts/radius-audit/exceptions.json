@@ -6,22 +6,6 @@
   "reason": "主控裁定 r2 第 16 点：焦点框（outline）也量、列表，这次不改；表.md「焦点框」那段逐项列出跟规则差多少。对照组 k11、k11b 先用截图确认过 Chrome 的画法（外缘圆角＝r＋offset＋width；r＝0 时是直角）。只放过「焦点框」这一类，同一个焦点状态里的别类（有变形等）照样检查。"
  },
  {
-  "child": "div.segmented::before",
-  "parent": "div.segmented",
-  "status": "fix-near",
-  "pin": { "r": 11, "target": 10 },
-  "kind": "锁定测试，等用户同意",
-  "reason": "锁定测试 tests/entry-sheet-look.test.js:52（测试在 :48「分段控件：轨道圆角 14、滑块 11、按钮（焦点框的形状）11」）。规则算出：轨道 R 14、1px 透明边框＋padding 3＝d 4 → r＝14－4＝10（现在 11，差 1，差一点）。裁定 24：这次不改，对照图用注入 CSS 的预览拍。注意 .segment（按钮，焦点框照它的圆角画）注释写「跟滑块同形状」，也锁在同一条测试 :53；用户同意改滑块时，要不要一起改 .segment 是焦点框的事（裁定 16），请一起问。钉「差一点、现在 r 11、目标 10」：滑块被改成别的值（例如 8 或 10.5）--check 就会红。"
- },
- {
-  "child": "div.segmented.is-multi::before",
-  "parent": "div.segmented.is-multi",
-  "status": "fix-near",
-  "pin": { "r": 11, "target": 10 },
-  "kind": "锁定测试，等用户同意",
-  "reason": "同上：多选项版（邀请码有效期）的滑块跟一般版共用 .segmented::before 的圆角（app.css .segmented::before 那条，锁在 tests/entry-sheet-look.test.js:52）；R 14、d 4 → 10（现在 11）。钉的数值同上。"
- },
- {
   "child": "div.wl-card",
   "parent": "div.wl-hero::before",
   "status": "transform",

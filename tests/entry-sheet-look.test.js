@@ -45,12 +45,12 @@ test('首页「记一笔」浅深只靠 token：规则里没有色号，也没�
 });
 
 // ---------- 分段控件（设计 §5.8，样品 v3 .seg）：淡轨道＋米白滑块，圆角 14／11；统计页、记一笔、关键词、分类、邀请码共用 ----------
-test('分段控件：轨道圆角 14、滑块 11、按钮（焦点框的形状）11；高度照旧 44（cmp7 第 19a 项有意不同）', () => {
+test('分段控件：轨道圆角 14、滑块 10、按钮（焦点框的形状）10；高度照旧 44（cmp7 第 19a 项有意不同）', () => {
   const seg = blockAfter(css, '\n.segmented {');
   assert.match(seg, /border-radius:\s*14px/);
   assert.match(seg, /min-height:\s*var\(--hit\)/);
-  assert.match(blockAfter(css, '\n.segmented::before {'), /border-radius:\s*11px/);
-  assert.match(blockAfter(css, '\n.segment {'), /border-radius:\s*11px/);
+  assert.match(blockAfter(css, '\n.segmented::before {'), /border-radius:\s*10px/);
+  assert.match(blockAfter(css, '\n.segment {'), /border-radius:\s*10px/);
 });
 
 test('分段控件字色：没选的 --ink-2、选中的 --ink；字色过渡照留，减少动态效果时关掉', () => {

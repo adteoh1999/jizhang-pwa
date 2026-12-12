@@ -956,7 +956,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
    ===================================================================== */
 .entry { display: flex; flex-direction: column; gap: 14px; }   /* 各元素间距 14（样品 .sheet-body） */
 
-/* 支出 / 收入 分段控件（改版 C 设计 §5.8，样品 v3 .seg）：淡轨道＋米白滑块，圆角 14／11；没选的字 --ink-2、选中 --ink。
+/* 支出 / 收入 分段控件（改版 C 设计 §5.8，样品 v3 .seg）：淡轨道＋米白滑块，圆角 14／10；没选的字 --ink-2、选中 --ink。
+   滑块与按钮 10（第 6 件停点 1，用户 12-12 同意）：嵌套圆角规则——轨道 R 14、1px 透明边框＋padding 3＝d 4 → r＝14－4＝10。
    共用于统计页、记一笔、关键词、分类管理（多选项版 .is-multi：邀请码有效期）。
    选中＝滑块（transform 滑动，只走合成）。高 44pt（样品 42：cmp7 第 19a 项有意不同）。 */
 .segmented {
@@ -977,7 +978,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   bottom: 3px;
   left: 3px;
   width: calc(50% - 3px);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--seg-thumb);
   box-shadow: var(--seg-shadow);
   transition: transform 0.25s var(--ease-out);
@@ -987,7 +988,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   position: relative;
   z-index: 1;
   min-height: 36px;
-  border-radius: 11px;   /* 跟滑块同形状（焦点框照这个圆角画） */
+  border-radius: 10px;   /* 跟滑块同形状（焦点框照这个圆角画） */
   font: var(--font-subhead);
   font-weight: 600;
   color: var(--ink-2);
