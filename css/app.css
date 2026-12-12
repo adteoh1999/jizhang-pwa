@@ -514,7 +514,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 /* 字：只有选中那格显示（没选中的 opacity 0，字照样在，读屏念按钮的 aria-label）；跟图示横排，
    画在按钮右边、盖住选中格多出来的那段（整段都按得到）。藏起来的字不接点按，不挡后面的格子。
    固定字级、两个字（15px 约 30 宽，放得进 49），不跟 Dynamic Type 放大，选中格不会被撑破；字级写在这里，淡出时不会先变大小。
-   选中时晚 0.06s 才淡入，让后面的格子先让开 */
+   离开的字立刻消失（transition: none）：底色胶囊最快约 13ms 就离开字（320 宽从设置跳回首页），再短的淡出都会露在米白底上；
+   新选中的字晚 0.09s 才淡入，等底色胶囊盖住整个字（约 90ms）。选中规则自己写完整的 transition，所以减少动态区块要把它也列进去 */
 .tabbar-label {
   position: absolute;
   top: 0;
@@ -529,11 +530,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.18s ease;
+  transition: none;
 }
-.tabbar-item[aria-selected="true"] .tabbar-label { opacity: 1; pointer-events: auto; transition-delay: 0.06s; }
+.tabbar-item[aria-selected="true"] .tabbar-label { opacity: 1; pointer-events: auto; transition: opacity 0.18s ease 0.09s; }
 @media (prefers-reduced-motion: reduce) {
-  .tabbar-pill, .tabbar-item, .tabbar-item svg, .tab-ic-line, .tab-ic-solid, .tabbar-label, .tabbar-side::before { transition: none; }
+  .tabbar-pill, .tabbar-item, .tabbar-item svg, .tab-ic-line, .tab-ic-solid, .tabbar-label, .tabbar-item[aria-selected="true"] .tabbar-label, .tabbar-side::before { transition: none; }
 }
 
 /* 小红点（卡包有快到期的卡，设计 §6.4；tabbar.js setBadge 加／拿）：8×8 系统红圆点，贴在图示右上——

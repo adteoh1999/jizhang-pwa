@@ -410,6 +410,29 @@ test('方向 C CSS：没选中的 .tabbar-label 是 opacity: 0，选中的 opaci
   assert.ok(!allRules(body).some((r) => r.sel === '.tabbar-item[aria-selected="true"] .tabbar-label' && /font-size/.test(r.body)), '359 区块没有别的规则盖掉 14px');
 });
 
+// 停点 1 截图（修正 2）：换分页时字不能露在米白底上。无头 Chrome 逐帧量（tmp/task-4/frames）：
+// 底色胶囊最快约 13 ms 就离开字（320 宽从「设置」跳回「首页」，那格还往右让位），淡出 0.03s 都还有 33% 露在外面，所以离开的字不做淡出
+test('方向 C CSS：离开那格的字立刻消失（.tabbar-label 基础规则 transition: none）', () => {
+  assert.equal(one('.tabbar-label').transition, 'none');
+});
+
+test('方向 C CSS：新选中的字等底色胶囊盖住整个字才淡入——选中规则自己写完整的 transition：opacity 0.18s ease、晚 0.09s', () => {
+  const on = one('.tabbar-item[aria-selected="true"] .tabbar-label');
+  assert.equal(on.transition, 'opacity 0.18s ease 0.09s');
+  for (const k of ['transition-delay', 'transition-duration', 'transition-property', 'transition-timing-function']) assert.ok(!(k in on), `不另写 ${k}`);
+});
+
+test('方向 C CSS：减少动态区块也关掉选中的字（选中规则优先度比 .tabbar-label 高，没列进去就照样淡入）', () => {
+  const marker = '@media (prefers-reduced-motion: reduce) {';
+  const rmAt = css.indexOf(marker, css.indexOf('\n.tabbar-pill {'));
+  const SEL = '.tabbar-item[aria-selected="true"] .tabbar-label';
+  const hits = allRules(blockAfter(css, marker, rmAt)).filter((x) => x.sel.split(',').map((s) => s.trim()).includes(SEL));
+  assert.equal(hits.length, 1, '减少动态区块里有选中的字');
+  assert.equal(declsOf(hits[0].body).transition, 'none');
+  const at = css.indexOf(`\n${SEL} {`);
+  assert.ok(at >= 0 && at < rmAt, '选中规则排在减少动态区块之前（同优先度靠顺序）');
+});
+
 test('方向 C CSS：359 区块里有格宽 44（选中 81、圆钮间距 8，样图 320 宽：胶囊 13.5–236.5、圆到 306.5）', () => {
   const { at, body } = narrow0();
   assert.ok(at > css.indexOf('\n.tabbar {'), '359 区块在导航基础规则之后（同优先度靠顺序）');
