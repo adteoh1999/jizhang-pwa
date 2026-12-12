@@ -18,7 +18,7 @@ import {
 } from '../invite-format.js';
 
 export const INVITE_TEXT = Object.freeze({
-  title: '邀请码',
+  title: '邀请朋友', // 第 6 件附录 A（用户 12-11 15:1x 选「邀请朋友」）
   back: '个人', // 第 6 件附录 A：入口搬到个人页管理区
   loading: '正在载入…',
   offline: '需要网络才能管理邀请码',
@@ -56,7 +56,7 @@ export const INVITE_TEXT = Object.freeze({
   share: '分享',
   shareFail: '没能打开分享，请改用复制。',
   // ---- 明细（Task 9）----
-  detailBack: '邀请码',
+  detailBack: '邀请朋友', // 第 6 件附录 A：跟上一层的标题一样
   statusRow: '状态',
   usesRow: '使用次数',
   expiryRow: '有效期',
@@ -70,7 +70,7 @@ export const INVITE_TEXT = Object.freeze({
   deletedUser: '已删除的用户',
   unfinishedUser: '删除未完成的用户',
   pendingUser: '注册未完成',
-  ownerTag: '站主',
+  ownerTag: '管理的人', // 第 6 件附录 A：画面不用「站主」
   remove: '移除',
   removeTitle: '移除这个用户？',
   removeContinue: '继续',

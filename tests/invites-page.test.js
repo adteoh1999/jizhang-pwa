@@ -313,11 +313,11 @@ test('移除：删除未完成的列，确认文字用「这个用户」', async
 
 test('移除：服务器失败 → 放开画面后显示服务器的中文、回 fail', async () => {
   const { log, dialogs, block, deps } = await removeSetup({ reply: () => res(403, { error: '不能移除站主' }) });
-  // 403 在这里是「不能移除站主」，不是没有权限：照样显示服务器的句子
+  // 403 在这里是「不能移除站主」，不是没有权限：照样显示服务器的句子（App 显示时换成「不能移除管理的人」，第 6 件附录 A）
   assert.equal(await runRemoveUser(deps, { code: 'K7MPQ4XZ', use: USE, dialogs, block }), 'fail');
   assert.equal(dialogs.lastMessage.title, '没能移除这个用户');
   assert.ok(log.indexOf('unblock') < log.indexOf('message:没能移除这个用户'));
-  assert.equal(dialogs.lastMessage.message, '不能移除站主');
+  assert.equal(dialogs.lastMessage.message, '不能移除管理的人');
   assert.equal(await readOwnerFlag(deps.store, 'u-A'), true, '「不能移除站主」不是没有权限：站主快取不能被改掉');
 });
 

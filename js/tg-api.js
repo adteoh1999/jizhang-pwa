@@ -20,9 +20,15 @@ const LINK_MESSAGES = [
 const LINK_CODES = ['init_stale', 'tg_invalid', 'telegram_taken', 'user_taken', 'busy'];
 const ADMIN_MESSAGES = ['没有权限', '请重新登录后再试', 'Telegram 暂时连不上，请稍后再试', '看不懂这个请求'];
 
+// 服务器原句 → App 显示的字（第 6 件附录 A：服务器不改，App 显示时换；白名单照旧认原句）。只换这一句
+const SHOW_AS = {
+  '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接': '这个邮箱已连接另一个 Telegram，请先在 PWA 的「个人」页解除连接',
+};
+const shown = (s) => (Object.prototype.hasOwnProperty.call(SHOW_AS, s) ? SHOW_AS[s] : s); // 不用 Object.hasOwn：旧 WebView 没有
+
 const isOk = (status) => status >= 200 && status < 300;
 const isObj = (b) => !!b && typeof b === 'object' && !Array.isArray(b);
-const pick = (body, list) => (isObj(body) && list.includes(body.error) ? body.error : GENERIC);
+const pick = (body, list) => (isObj(body) && list.includes(body.error) ? shown(body.error) : GENERIC);
 
 // 回 {status, body}；网络错或超时 status 0。超时用 AbortController（iOS 15 没有 AbortSignal.timeout）
 async function post(fetchFn, url, accessToken, payload, timeoutMs) {

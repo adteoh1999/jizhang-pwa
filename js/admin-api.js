@@ -11,6 +11,9 @@ const SERVER_MESSAGES = [
   '请重新登录后再试', '暂时无法删除，请稍后再试', GENERIC, DENIED_ERROR, '设定不正确',
   '找不到这个邀请码', '找不到这个用户', '不能移除站主', '看不懂这个请求',
 ];
+// 服务器原句 → App 显示的字（第 6 件附录 A：服务器不改，App 显示时换；白名单照旧认原句）。只换这一句
+const SHOW_AS = { '不能移除站主': '不能移除管理的人' };
+const shown = (s) => (Object.prototype.hasOwnProperty.call(SHOW_AS, s) ? SHOW_AS[s] : s); // 不用 Object.hasOwn：旧 WebView 没有
 const INVITES_TIMEOUT_MS = 10_000;
 const REMOVE_USER_TIMEOUT_MS = 30_000; // 服务器最坏约 19 秒（查身份、站主、明细、删资料、删账号）
 const DELETE_TIMEOUT_MS = 20_000;
@@ -44,7 +47,7 @@ async function post(fetchFn, name, accessToken, payload, timeoutMs) {
 const failOf = ({ status, body }) => ({
   ok: false,
   status,
-  error: status === 0 ? NET : (body && SERVER_MESSAGES.includes(body.error) ? body.error : GENERIC),
+  error: status === 0 ? NET : (body && SERVER_MESSAGES.includes(body.error) ? shown(body.error) : GENERIC),
 });
 const isOk = (status) => status >= 200 && status < 300;
 

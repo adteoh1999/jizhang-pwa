@@ -154,7 +154,7 @@ test('tgLink：各种失败的 code、句子、retry', async () => {
     [res(422, { code: 'init_stale', error: '太久没有完成，请关掉再重新打开' }), 422, 'init_stale', '太久没有完成，请关掉再重新打开', false],
     [res(403, { code: 'tg_invalid', error: '无法确认 Telegram 身份' }), 403, 'tg_invalid', '无法确认 Telegram 身份', false],
     [res(409, { code: 'telegram_taken', error: '这个 Telegram 已连接另一个邮箱' }), 409, 'telegram_taken', '这个 Telegram 已连接另一个邮箱', false],
-    [res(409, { code: 'user_taken', error: '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接' }), 409, 'user_taken', '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接', false],
+    [res(409, { code: 'user_taken', error: '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接' }), 409, 'user_taken', '这个邮箱已连接另一个 Telegram，请先在 PWA 的「个人」页解除连接', false],
     [res(503, { code: 'busy', error: '系统忙碌，请再试一次' }), 503, 'busy', '系统忙碌，请再试一次', true],
     [res(401, { error: '请重新登录后再试' }), 401, null, '请重新登录后再试', false],
     [res(403, { error: '没有权限' }), 403, null, '没有权限', false],

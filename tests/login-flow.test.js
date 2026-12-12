@@ -864,7 +864,7 @@ test('Telegram：换账号（已确认清除）→ 连接成功才 resetForAccou
 });
 
 test('Telegram：user_taken → 作废 session、不存、本地账不动、回邮箱页显示服务器句子', async () => {
-  const msg = '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接';
+  const msg = '这个邮箱已连接另一个 Telegram，请先在 PWA 的「个人」页解除连接';
   const { telegram } = tg({ link: async () => ({ ok: false, status: 409, code: 'user_taken', error: msg, retry: false }) });
   const { flow, store, calls, signed } = setup({ ...B(), telegram });
   await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });

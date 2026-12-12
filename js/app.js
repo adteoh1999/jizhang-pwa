@@ -327,7 +327,7 @@ async function bootTelegram(root, store, tg) {
         onInitStale: stale,
         onCancelUncertain: (linked) => messageDialog({
           title: linked ? '已经连接成功' : '可能已经连接成功',
-          message: '如果不想让这个 Telegram 使用这本账，请到手机 PWA 的设置里按「解除 Telegram 连接」。',
+          message: '如果不想让这个 Telegram 使用这本账，请到手机 PWA 的「个人」页按「解除 Telegram 连接」。', // 第 6 件附录 A
         }),
       },
       onSignedIn: (s) => enterApp(root, store, s, { telegram: tg }),

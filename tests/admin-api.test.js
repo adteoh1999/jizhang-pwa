@@ -61,7 +61,7 @@ test('callInvites：401、403 传回状态码与服务器的中文句子', async
   const f = fake(() => res(401, { error: '请重新登录后再试' }));
   assert.deepEqual(await callInvites(f, TOKEN, 'list'), { ok: false, status: 401, error: '请重新登录后再试' });
   const g = fake(() => res(403, { error: '不能移除站主' }));
-  assert.deepEqual(await callInvites(g, TOKEN, 'remove_user', { code: 'K7MPQ4XZ', use_id: 1 }), { ok: false, status: 403, error: '不能移除站主' });
+  assert.deepEqual(await callInvites(g, TOKEN, 'remove_user', { code: 'K7MPQ4XZ', use_id: 1 }), { ok: false, status: 403, error: '不能移除管理的人' });
 });
 
 test('callInvites：不认识的错误句子（英文、平台错误）换成固定中文', async () => {
