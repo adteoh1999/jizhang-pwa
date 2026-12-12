@@ -35,11 +35,12 @@ export function mountTabBar(root, { tabs, onSelect, selected = tabs[0].id, sideT
     }));
 
   function setSelected(id) {
+    if (!buttons.has(id)) return;   // 不认识的 id：什么都不改（不然每颗按钮都会变成 tabIndex −1，Tab 键走不到导航）
     const inCap = capTabs.some((t) => t.id === id);
     const at = pillIndex(capTabs, id);
-    // 底色胶囊停在选中格；选圆钮（或不认识的 id）时 --i 不动：底色胶囊在原处淡出，不会滑出胶囊
+    // 底色胶囊停在选中格；选圆钮时 --i 不动：底色胶囊在原处淡出，不会滑出胶囊
     if (inCap) bar.style.setProperty('--i', String(at));
-    if (buttons.has(sideTab) && id === sideTab) bar.setAttribute('data-side-on', '');
+    if (id === sideTab) bar.setAttribute('data-side-on', '');   // 上面已挡掉不认识的 id：没有圆钮时这里不会成立
     else bar.removeAttribute('data-side-on');
     capTabs.forEach((t, k) => {
       const btn = buttons.get(t.id);

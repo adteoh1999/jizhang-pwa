@@ -476,6 +476,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .tabbar-item:active svg { transform: scale(0.88); }
 .tabbar-item:focus-visible { outline-offset: -4px; outline-color: var(--tab-off); }   /* 焦点框用跟字同一个色：没选的画在岛上、选中的画在胶囊上，浅深都看得见（全域 --ink 压在浅色模式的深色胶囊上会看不见） */
 .tabbar-item[aria-selected="true"]:focus-visible { outline-color: var(--tab-on); }
+/* 「个人」圆钮选中：焦点框整圈画在内圈底色里面（内圈 inset 5；框离圆钮边 7–9，离内圈边 2–4，同胶囊选中格的框离底色胶囊边 2–4）；
+   −4 会落在内圈外面的岛上，跟岛几乎同色看不见（深色模式最明显） */
+.tabbar-side[aria-selected="true"]:focus-visible { outline-offset: -9px; }
 /* 「个人」圆钮：直径＝导航高，自己带底（同胶囊底）；nav 宽＝胶囊＋间距＋圆钮，margin-left: auto 贴右边。
    要排在 .tabbar-item 后面（同优先度，宽高、圆角才盖得过） */
 .tabbar-side {

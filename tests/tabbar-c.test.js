@@ -48,8 +48,8 @@ const TABS = [
 ];
 const CAP = ['home', 'stats', 'cards', 'settings'];
 
-/** 换上假 DOM、挂好导航跑 fn({ bar, nav, btn, dom, picked })；结束还原全域。 */
-function withBar(fn, { selected = 'home' } = {}) {
+/** 换上假 DOM、挂好导航跑 fn({ bar, nav, btn, dom, picked })；结束还原全域。tabs 预设照 app.js 的 5 格。 */
+function withBar(fn, { selected = 'home', tabs = TABS } = {}) {
   const keys = ['document', 'Node'];
   const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
   const dom = fakeDom();
@@ -58,7 +58,7 @@ function withBar(fn, { selected = 'home' } = {}) {
   try {
     const root = dom.mk('div');
     const picked = [];
-    const bar = mountTabBar(root, { tabs: TABS, onSelect: (id) => picked.push(id), selected });
+    const bar = mountTabBar(root, { tabs, onSelect: (id) => picked.push(id), selected });
     assert.equal(root.children.length, 1, 'root 里只挂一个 nav');
     const nav = root.children[0];
     const btn = (id) => nav.children.find((c) => c.attrs && c.attrs['data-tab'] === id);
@@ -119,22 +119,28 @@ test('方向 C：胶囊四格依序有 --k（0–3，选「个人」时 CSS 用�
 });
 
 test('方向 C：没传 sideTab 就是 \'me\'；tabs 里没有那一格（4 格）时没有圆钮、也不出错', () => {
-  const keys = ['document', 'Node'];
-  const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
-  const dom = fakeDom();
-  globalThis.document = dom.document;
-  globalThis.Node = FakeNode;
-  try {
-    const root = dom.mk('div');
-    const bar = mountTabBar(root, { tabs: TABS.slice(0, 4), onSelect: () => {} });
-    const nav = root.children[0];
+  withBar(({ bar, nav }) => {
     assert.equal(nav.children.length, 6);
     assert.ok(!nav.children.some((c) => c.className.includes('tabbar-side')));
     bar.setSelected('me');
     assert.ok(!has(nav, 'data-side-on'), '没有圆钮就不会标 data-side-on');
-  } finally {
-    for (const k of keys) { if (keep[k] === undefined) delete globalThis[k]; else globalThis[k] = keep[k]; }
-  }
+  }, { tabs: TABS.slice(0, 4) });
+});
+
+test('方向 C：setSelected 收到不认识的 id 什么都不改（不会把每颗按钮都变成 tabIndex −1、选中状态照旧）', () => {
+  withBar(({ bar, nav, btn }) => {
+    bar.setSelected('stats');
+    const snap = () => JSON.stringify({
+      nav: { attrs: nav.attrs, props: nav.style.props },
+      btns: TABS.map((t) => ({ attrs: btn(t.id).attrs, tabIndex: btn(t.id).tabIndex })),
+    });
+    const before = snap();
+    for (const id of ['nope', 'toString', '__proto__', '', undefined, null]) {
+      assert.doesNotThrow(() => bar.setSelected(id), String(id));
+      assert.equal(snap(), before, String(id));
+    }
+    assert.equal(btn('stats').tabIndex, 0, '选中那颗还能用 Tab 键走到');
+  });
 });
 
 // ---------------- setSelected：只设属性 ----------------
@@ -255,8 +261,8 @@ test('方向 C：app.js TABS 第 5 格是「个人」；onSelect 选「个人」
   const tabs = between(app, 'const TABS = [', '];');
   assert.ok(tabs.includes("{ id: 'me', label: '个人', icon: 'tab-me', title: '个人' }"));
   const sel = between(app, 'onSelect(id) {', '\n    },\n  });');
-  assert.match(sel, /\n {6}if \(id === 'me'\) settings\.enter\(\);/);
-  assert.match(sel, /\n {6}if \(id === 'settings'\) settings\.enter\(\);/, '设置那行照旧');
+  assert.match(sel, /\n\s+if \(id === 'me'\) settings\.enter\(\);/);
+  assert.match(sel, /\n\s+if \(id === 'settings'\) settings\.enter\(\);/, '设置那行照旧');
 });
 
 // ---------------- CSS ----------------
@@ -292,6 +298,18 @@ const narrow0 = () => {
   return { at, body: blockAfter(css, NARROW, at) };
 };
 const BLUR = 'saturate(180%) blur(20px)';
+// '44px'、'-9px' → 数字；不是 px 直接红（不会悄悄变成 NaN）
+const px = (v) => {
+  const m = /^(-?\d+(?:\.\d+)?)px$/.exec(String(v));
+  assert.ok(m, `不是 px 值：${v}`);
+  return Number(m[1]);
+};
+// 版面 token（例如 --tabbar-h）在顶层 :root 的值；档案里有两块 :root（颜色、版面），要刚好定义一次
+const rootVar = (name) => {
+  const vals = BASE.filter((r) => r.sel === ':root').map((r) => declsOf(r.body)[name]).filter((v) => v !== undefined);
+  assert.equal(vals.length, 1, `${name} 在顶层 :root 刚好定义一次（现在 ${vals.length} 次）`);
+  return vals[0];
+};
 
 test('方向 C CSS：.tabbar 是透明的排版容器（没有底、模糊、投影）；格宽固定 px：一般 52、选中 93，胶囊宽＝选中＋3 格＋左右 5', () => {
   const bar = one('.tabbar');
@@ -333,6 +351,26 @@ test('方向 C CSS：.tabbar-side 圆形、直径 var(--tabbar-h)，有 var(--ta
   assert.equal(ring.opacity, '0');
   assert.equal(ring['z-index'], '-1', '画在按钮的底之上、图示之下（按钮是 z-index 1 的堆叠环境）');
   assert.equal(one('.tabbar-side[aria-selected="true"]::before').opacity, '1');
+});
+
+test('方向 C CSS：圆钮选中时的焦点框整圈落在深色内圈里面（不跨内圈边界、不碰图示），颜色 --tab-on', () => {
+  const sel = '.tabbar-side[aria-selected="true"]:focus-visible';
+  const d = one(sel);
+  // 框宽来自全域 :focus-visible 的 outline（导航规则只改 offset、颜色）
+  const w = /^(\d+(?:\.\d+)?)px solid /.exec(one(':focus-visible').outline);
+  assert.ok(w, '全域 :focus-visible 的 outline 写法变了');
+  const width = Number(w[1]);
+  const offset = px(d['outline-offset']);
+  const ringInset = px(one('.tabbar-side::before').inset);
+  // offset 为负：框的外缘离圆钮边 −offset − 宽、内缘离圆钮边 −offset
+  assert.ok(-offset - width >= ringInset + 1, `框外缘（离边 ${-offset - width}）要在内圈（离边 ${ringInset}）里面、至少空 1px`);
+  const iconInset = (px(rootVar('--tabbar-h')) - 24) / 2;
+  assert.ok(-offset <= iconInset - 4, `框内缘（离边 ${-offset}）离图示（离边 ${iconInset}）至少 4px`);
+  // 颜色：这条有写就看它，没写就是选中格焦点框那条
+  const selFocus = one('.tabbar-item[aria-selected="true"]:focus-visible');
+  assert.equal(d['outline-color'] ?? selFocus['outline-color'], 'var(--tab-on)');
+  // 同优先度（都是 0,3,0），要排在选中格焦点框那条后面才盖得过 offset
+  assert.ok(css.indexOf(`\n${sel} {`) > css.indexOf('\n.tabbar-item[aria-selected="true"]:focus-visible {'), '排在 .tabbar-item[aria-selected="true"]:focus-visible 后面');
 });
 
 test('方向 C CSS：[data-after] 的规则只用 transform（往右让出 选中宽 − 一般宽）；.tabbar-item 的过渡含 transform', () => {
@@ -381,11 +419,28 @@ test('方向 C CSS：359 区块里有格宽 44（选中 81、圆钮间距 8，�
   assert.equal(d['--tab-w'], '44px');
   assert.equal(d['--tab-sel-w'], '81px');
   assert.equal(d['--tab-side-gap'], '8px');
-  // 算一次 320 宽的位置（border-box：.tabbar 的宽含左内距 5）
-  const capW = 81 + 3 * 44 + 10;
-  const total = capW + 8 + 62;
+  // 算一次 320 宽的位置：数值全从 CSS 取（border-box：.tabbar 的宽含左内距）
+  const base = one('.tabbar');
+  const cap = /^calc\(var\(--tab-sel-w\) \+ (\d+) \* var\(--tab-w\) \+ (\d+)px\)$/.exec(base['--tab-cap-w']);
+  assert.ok(cap, `--tab-cap-w 的写法变了：${base['--tab-cap-w']}`);
+  const [others, capPad] = [Number(cap[1]), Number(cap[2])];
+  assert.equal(capPad, 2 * px(base['padding-left']), '胶囊左右内距＝.tabbar 左内距的两倍');
+  assert.equal(base.width, 'calc(var(--tab-cap-w) + var(--tab-side-gap) + var(--tabbar-h))');
+  const capW = px(d['--tab-sel-w']) + others * px(d['--tab-w']) + capPad;
+  const total = capW + px(d['--tab-side-gap']) + px(rootVar('--tabbar-h'));
   const left = (320 - total) / 2;
   assert.deepEqual([left, left + capW, left + total], [13.5, 236.5, 306.5]);
+});
+
+test('护栏：方向 C CSS 版面值——字框 left／right、窄屏字框 left、圆钮 margin-left: auto、.tabbar 左内距 5', () => {
+  const lab = one('.tabbar-label');
+  assert.equal(lab.left, 'calc(var(--tab-w) / 2 + 18px)', '字从图示右缘（格中线＋12）再空 6 开始');
+  assert.equal(lab.right, 'calc(var(--tab-w) - var(--tab-sel-w))', '字框伸到选中格右缘');
+  const nLab = allRules(narrow0().body).filter((r) => r.sel === '.tabbar-label');
+  assert.equal(nLab.length, 1, '359 区块里一条 .tabbar-label');
+  assert.equal(declsOf(nLab[0].body).left, 'calc(var(--tab-w) / 2 + 17px)', '窄屏间距 5');
+  assert.equal(one('.tabbar-side')['margin-left'], 'auto', '圆钮贴 nav 右边');
+  assert.equal(one('.tabbar')['padding-left'], '5px', '胶囊左内距');
 });
 
 test('方向 C CSS：减少动态区块里关掉格子位移、字、圆钮内圈的 transition（跟原本的胶囊、图示同一块）', () => {
