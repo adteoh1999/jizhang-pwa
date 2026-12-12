@@ -1,0 +1,161 @@
+// 画面清单（每次从程式重新产生，裁定 18、22②）＋每个画面怎么打开（情境）。
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+// ---------- 画面清单：grep js/ 里 open／mount／render／show 开头的函数、role dialog、overlay ----------
+export function inventory(repo) {
+  const files = [];
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (f.endsWith('.js')) files.push(p); } };
+  walk(join(repo, 'js'));
+  const items = [];
+  for (const p of files.sort()) {
+    const rel = relative(repo, p);
+    const lines = readFileSync(p, 'utf8').split('\n');
+    let fn = '(档案开头)';
+    lines.forEach((line, i) => {
+      // 「所在函数」只认顶层函数（行首的 function／export function／async function），函数里面的小函数不算
+      const m = line.match(/^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)\s*\(/);
+      if (m) fn = m[1];
+      const f = line.match(/function\s+((?:open|mount|render|show)[A-Z][A-Za-z0-9_]*)\s*\(/);
+      if (f) items.push({ key: `${rel}#${f[1]}`, kind: '函数', line: i + 1 });
+      if (/role:\s*'(alert)?dialog'/.test(line)) items.push({ key: `${rel}#${fn}（dialog）`, kind: 'dialog', line: i + 1 });
+      if (/class:\s*[`']overlay[ `]/.test(line)) items.push({ key: `${rel}#${fn}（overlay）`, kind: 'overlay', line: i + 1 });
+    });
+  }
+  const seen = new Set();
+  return items.filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true)));
+}
+
+// 不是画面、或是某个画面的一部分（量那个画面时一起量到）：写清楚原因
+export const NOT_SCREEN = {
+  'js/db.js#openDatabase': '开资料库，不是画面',
+  'js/ui/keywords-page.js#showError': '关键词编辑的错误状态：在 keyword-editor-error 量',
+  'js/ui/keywords-page.js#showNotice': '关键词编辑的提示文字（纯文字，没有框）：在 keyword-editor 一起量',
+  'js/ui/keywords-page.js#renderGrid': '关键词编辑的分类格：在 keyword-editor 量',
+  'js/ui/keywords-page.js#renderList': '关键词页的清单：在 keywords 量',
+  'js/ui/invites-page.js#showStatus': '邀请码页的状态文字：在 invites 量（载入完会藏起来）',
+  'js/ui/invites-page.js#renderList': '邀请码页的清单：在 invites 量',
+  'js/ui/invites-page.js#renderInfo': '邀请码明细的资料列：在 invite-detail 量',
+  'js/ui/invites-page.js#openNewInvite': '只是转去 openNewInviteSheet：在 invite-new 量',
+  'js/ui/categories-page.js#showNameError': '分类编辑的错误状态：在 category-editor-error 量',
+  'js/ui/categories-page.js#renderIcons': '分类编辑的图示格：在 category-editor 量',
+  'js/ui/categories-page.js#renderList': '分类页的清单：在 categories 量',
+  'js/ui/home.js#openRowTo': '首页左滑露出删除：在 home 的 revealed 状态量',
+  'js/ui/entry-sheet.js#renderGrid': '记一笔的分类格：在 entry-new 量',
+  'js/ui/entry-sheet.js#showError': '记一笔的错误状态（.has-error）：在 entry-new 的 error 状态量',
+  'js/ui/card-sheet.js#showError': '卡片面板的错误状态（.has-error）：在 card-new 的 error 状态量',
+  'js/ui/settings.js#renderSync': '设置页同步列：在 me 量',
+  'js/ui/settings.js#renderAccount': '个人页账号区：在 me 量',
+  'js/ui/cards-page.js#openCardArgs': '纯函数（组参数），不是画面',
+  'js/ui/cards-page.js#mountHero': '卡包大卡：在 cards 量',
+  'js/ui/ring.js#mountRing': '圆环：在 home、stats 量',
+  'js/ui/month-switch.js#mountMonthSwitch': '月份切换：在 home、stats 量',
+  'js/app.js#showLedgerChangedNotice': '跟 showDbClosedNotice 同一个阻挡画面（showBlockingNotice），只是字不同：在 blocking 量',
+  'js/app.js#showBlockingNotice': '阻挡画面本体：在 blocking 量',
+  'js/app.js#showBlockingNotice（dialog）': '阻挡画面本体：在 blocking 量',
+  'js/app.js#showBlockingNotice（overlay）': '阻挡画面本体：在 blocking 量',
+  'js/app.js#renderClosed': 'Telegram「关不掉」挡画面＝renderFatal 同一个元件：在 fatal 量',
+  'js/ui/fatal.js#renderFatal': 'renderDbError、renderClosed 都用它：在 fatal 量',
+  'js/ui/sheet.js#openSheet（dialog）': '面板本体：在 entry-new 等面板画面量',
+  'js/ui/sheet.js#openSheet（overlay）': '面板遮罩：在 entry-new 等面板画面量',
+};
+
+// ---------- 情境 ----------
+// origin：data（有假资料）、empty（登录了、没资料）、login（没登录）。tg：在 Telegram 里。browserTab：iOS Safari 分页（不是主屏幕 App）。
+// open(S)：打开画面；states：另外要量的状态（选中、错误…）；press／focus：要不要量按住、焦点框（预设要）。
+const tab = (id) => async (S) => { await S.click(`#tab-${id}`); };
+const settingsRow = (label) => async (S) => { await S.click('#tab-settings'); await S.click('#screen-settings .inset-row', label, 900); };
+const meRow = (label) => async (S) => { await S.click('#tab-me'); await S.click('#screen-me .inset-row', label, 900); };
+const dlg = (expr) => async (S) => { await S.run(`(() => { ${expr}; return 1; })()`); await S.sleep(900); };
+
+export const SCENARIOS = [
+  { id: 'home', covers: ['js/app.js#mountShell', 'js/ui/home.js#mountHome', 'js/ui/tabbar.js#mountTabBar'], open: async () => {},
+    states: [
+      { id: 'revealed', keepScroll: true, apply: async (S) => { await S.run(`(() => { document.querySelector('.home-row-delete').focus(); return 1; })()`); await S.sleep(700); } },
+      // 「显示更多」要一个月超过 200 笔才出现（home.js:30 PAGE）；直接把按钮显示出来量外观
+      { id: 'more', apply: async (S) => { await S.run(`(() => { const m = document.querySelector('.home-more'); if (!m) throw new Error('找不到 .home-more'); m.hidden = false; m.scrollIntoView({ block: 'center' }); return 1; })()`); } },
+    ] },
+  { id: 'stats', covers: ['js/ui/stats-view.js#mountStats', 'js/ui/month-trend.js#mountMonthTrend'], open: tab('stats'),
+    states: [
+      { id: 'income', apply: async (S) => { await S.click('#screen-stats .segment', '收入'); } },
+      { id: 'trend-pick', apply: async (S) => { await S.click('#screen-stats .trend-hit button'); } },
+    ] },
+  { id: 'cards', covers: ['js/ui/cards-page.js#mountCards', 'js/ui/cards-list.js#mountCardsList'], open: tab('cards') },
+  { id: 'settings', covers: ['js/ui/settings.js#mountSettings'], open: tab('settings') },
+  { id: 'me', covers: [], open: tab('me') },
+  { id: 'entry-new', covers: ['js/ui/entry-sheet.js#openEntrySheet', 'js/ui/sheet.js#openSheet'], open: async (S) => { await S.click('.home-add', undefined, 1000); },
+    states: [
+      { id: 'cat-picked', apply: async (S) => { await S.click('.modal-sheet .cat-tile:not(.cat-tile-add)'); } },
+      { id: 'income', apply: async (S) => { await S.click('.modal-sheet .segment', '收入'); } },
+      { id: 'error', apply: async (S) => { await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
+    ] },
+  { id: 'entry-edit', covers: [], open: async (S) => { await S.click('.home-row-content', undefined, 1000); } },
+  { id: 'card-new', covers: ['js/ui/card-sheet.js#openCardSheet'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-add', undefined, 1000); },
+    states: [
+      { id: 'type-picked', apply: async (S) => { await S.click('.modal-sheet .card-type-option'); } },
+      { id: 'switch-on', apply: async (S) => { await S.click('.modal-sheet .card-record-switch'); } },
+      { id: 'error', apply: async (S) => { await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
+    ] },
+  { id: 'card-edit', covers: [], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-hero-main', undefined, 1000); } },
+  { id: 'card-delete', covers: [], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-hero-main', undefined, 1000); await S.click('.modal-sheet .card-delete', undefined, 900); } },
+  { id: 'categories', covers: ['js/ui/categories-page.js#openCategoriesPage', 'js/ui/categories-page.js#openCategoriesPage（dialog）'], open: settingsRow('管理分类') },
+  { id: 'category-editor', covers: ['js/ui/categories-page.js#openCategoryEditor'], open: async (S) => { await settingsRow('管理分类')(S); await S.click('.nav-page .cat-row:not(.cat-row-add) .cat-row-main', undefined, 1000); },
+    states: [
+      { id: 'icon-picked', apply: async (S) => { await S.click('.modal-sheet .icon-grid .cat-tile[aria-pressed="false"]'); } },
+      { id: 'error', apply: async (S) => { await S.run(`(() => { const i = document.querySelector('.modal-sheet .cat-name-input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
+    ] },
+  { id: 'category-delete', covers: ['js/ui/dialogs.js#actionSheet（dialog）'], open: async (S) => { await settingsRow('管理分类')(S); await S.click('.nav-page .cat-row:not(.cat-row-add) .cat-row-main', undefined, 1000); await S.click('.modal-sheet .entry-delete', undefined, 900); } },
+  { id: 'keywords', covers: ['js/ui/keywords-page.js#openKeywordsPage', 'js/ui/keywords-page.js#openKeywordsPage（dialog）'], open: settingsRow('关键词') },
+  { id: 'keyword-editor', covers: ['js/ui/keywords-page.js#openKeywordEditor'], open: async (S) => { await settingsRow('关键词')(S); await S.click('.nav-page .kw-list .cat-row-main', undefined, 1000); },
+    states: [
+      { id: 'error', apply: async (S) => { await S.run(`(() => { const i = document.querySelector('.modal-sheet .kw-input'); i.value = 'tng'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
+    ] },
+  { id: 'invites', covers: ['js/ui/invites-page.js#openInvitesPage', 'js/ui/invites-page.js#openInvitesPage（dialog）'], open: meRow('邀请朋友') },
+  { id: 'invite-new', covers: ['js/ui/invites-page.js#openNewInviteSheet'], open: async (S) => { await meRow('邀请朋友')(S); await S.click('.nav-page .cat-row-add .cat-row-main', undefined, 1000); } },
+  { id: 'invite-result', covers: ['js/ui/invites-page.js#openResultSheet'], open: async (S) => { await meRow('邀请朋友')(S); await S.click('.nav-page .cat-row-add .cat-row-main', undefined, 1000); await S.click('.modal-sheet .modal-sheet-bar button:last-of-type', undefined, 1500); } },
+  { id: 'invite-detail', covers: ['js/ui/invites-page.js#openInviteDetail', 'js/ui/invites-page.js#openInviteDetail（dialog）'], open: async (S) => { await meRow('邀请朋友')(S); await S.click('.nav-page .invite-row', undefined, 1200); } },
+  { id: 'tng', covers: ['js/ui/tng-page.js#openTngPage', 'js/ui/tng-page.js#openTngPage（dialog）'], open: settingsRow('TNG 自动记账'),
+    states: [{ id: 'switch-on', apply: async (S) => { await S.click('.nav-page .tng-switch-row', undefined, 900); } }] },
+  { id: 'info-privacy', covers: ['js/ui/info-page.js#openInfoPage', 'js/ui/info-page.js#openInfoPage（dialog）'], open: settingsRow('隐私说明') },
+  { id: 'info-telegram', covers: [], open: meRow('在 Telegram 记账') },
+  { id: 'appearance', covers: ['js/ui/appearance-page.js#openAppearancePage', 'js/ui/appearance-page.js#openAppearancePage（dialog）'], open: settingsRow('外观'),
+    states: [
+      { id: 'pick-light', apply: async (S) => { await S.click('.nav-page .appearance-option', '浅色', 1400); } },
+      { id: 'pick-dark', apply: async (S) => { await S.click('.nav-page .appearance-option', '深色', 1400); } },
+    ] },
+  { id: 'dialog-unlink', covers: [], open: meRow('解除 Telegram 连接') },
+  { id: 'dialog-signout', covers: [], open: meRow('登出') },
+  { id: 'dialog-delete-account', covers: [], open: meRow('删除账号和全部数据') },
+  { id: 'dialog-message', covers: ['js/ui/dialogs.js#alertPanel（dialog）', 'js/ui/dialogs.js#present（overlay）'], open: dlg(`import('./js/ui/dialogs.js').then((m) => m.messageDialog({ title: '储存失败', message: '请稍后再试一次。' }))`) },
+  { id: 'dialog-busy', covers: ['js/ui/dialogs.js#busyOverlay（dialog）', 'js/ui/dialogs.js#busyOverlay（overlay）'], press: false, open: dlg(`import('./js/ui/dialogs.js').then((m) => { window.__raUnblock = m.busyOverlay('正在建立密钥…'); })`) },
+  { id: 'toast-update', covers: [], open: dlg(`import('./js/ui/toast.js').then((m) => m.showToast('有新版本', { actionLabel: '更新', duration: Infinity, onAction: () => {} }))`) },
+  { id: 'toast-plain', covers: [], open: dlg(`import('./js/ui/toast.js').then((m) => m.showToast('已导入 3 笔，略过 0 笔', { duration: Infinity }))`) },
+  { id: 'blocking', covers: ['js/app.js#showDbClosedNotice'], press: false, open: dlg(`import('./js/app.js').then((m) => m.showDbClosedNotice())`) },
+  { id: 'fatal', covers: ['js/ui/fatal.js#renderDbError'], url: '?simulateDbError=1', ready: '.fatal-button', zero: '只有标题、说明和一颗按钮，都直接放在页面底上（没有看得到边的父容器，手机屏幕不算父），没有嵌套的盒子', open: async () => {} },
+  { id: 'loading', covers: ['js/ui/fatal.js#renderLoading'], press: false, ready: '.fatal-message', zero: '只有一行字，没有盒子', open: dlg(`import('./js/ui/fatal.js').then((m) => m.renderLoading(document.getElementById('app'), '正在准备资料…'))`) },
+  { id: 'welcome', origin: 'login', covers: ['js/ui/login.js#mountLogin'], open: async () => {} },
+  { id: 'login-email', origin: 'login', covers: [], ready: '#login-email', zero: '两个输入框、发送按钮都直接放在页面底上（没有看得到边的父容器），没有嵌套的盒子', open: async (S) => { await S.click('.wl-cta .login-primary', undefined, 1200); },
+    states: [{ id: 'error', apply: async (S) => { await S.run(`(() => { const i = document.getElementById('login-email'); i.value = 'abc'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.login-step[data-step="email"] .login-primary', undefined, 1000); } }] },
+  { id: 'install-hint', origin: 'empty', browserTab: true, covers: [], open: async () => {} },
+  { id: 'empty-home', origin: 'empty', covers: [], open: async () => {} },
+  { id: 'empty-stats', origin: 'empty', covers: [], open: tab('stats') },
+  { id: 'empty-cards', origin: 'empty', covers: [], open: tab('cards') },
+  { id: 'tg-me', tg: true, covers: [], open: tab('me') },
+  { id: 'tg-appearance', tg: true, covers: [], open: settingsRow('外观') },
+  // pay-toast 会改资料（把一张卡标成这期还了，卡包分页的红点跟着消失）：放最后，同一组合里它后面没有别的画面；下个组合会重新放假资料
+  { id: 'pay-toast', covers: ['js/ui/toast.js#showToast'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-pay', undefined, 1200); } },
+];
+
+// 页面内的找元件、点按小工具（每个页面一载入就有）
+export const PAGE_HELPERS = `(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+  const txt = (e) => (e.textContent || '').replace(/\\s+/g, ' ').trim();
+  window.__ra = {
+    q(sel, text) {
+      const list = [...document.querySelectorAll(sel)].filter(vis);
+      if (text === undefined || text === null) return list[0] || null;
+      return list.find((e) => txt(e) === text) || list.find((e) => txt(e).startsWith(text)) || null;
+    },
+    click(sel, text) { const e = window.__ra.q(sel, text); if (!e) throw new Error('找不到 ' + sel + (text ? '「' + text + '」' : '')); e.click(); return true; },
+  };
+})();`;

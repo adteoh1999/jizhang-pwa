@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>嵌套圆角量测对照组</title>
+<link rel="icon" href="data:,">
+<!-- k5：贴边直角子在会裁切的父里（只有 30px 高，目标被短边一半压到 15，但看到的是父的弧 20）→ 父裁切、已同心。
+     k17：捲动容器（会裁切）里离边 8px 的直角子 → 角离裁切弧太远、看到的是直角 → 要改（不能照 max(r, R－d) 当已同心）。 -->
+<!-- run.mjs --control 用：每个子元件的 data-expect 写着四个角该得到的结论（data-expect-before＝它的 ::before；data-expect-focus＝焦点框）。 -->
+<style>
+body { margin: 0; padding: 16px; background: #fff; font: 12px/1.2 system-ui, sans-serif; }
+.case { position: relative; box-sizing: border-box; width: 200px; height: 120px; margin: 0 0 16px; }
+.p { background: #dddddd; border-radius: 20px; padding: 8px; }
+.c { box-sizing: border-box; width: 100%; height: 100%; background: #333333; border-radius: 12px; }
+.k2 .c { border-radius: 20px; }
+.k3 { padding: 8px 10px; }
+.k4::before { content: ""; position: absolute; inset: 8px; background: #555555; border-radius: 20px; }
+.flush { padding: 0; }
+.clip { overflow: hidden; }
+.sq { height: 30px; background: #555555; }
+.sc { transform: scale(0.9); }
+.pill { height: 60px; border-radius: 999px; }
+.r10 { border-radius: 10px; }
+.r22 { border-radius: 22px; }
+.pct { border-radius: 10%; }
+.round { width: 60px; height: 60px; border-radius: 50%; }
+.bd { border: 3px solid #999999; padding: 5px; }
+.ins { box-shadow: inset 0 0 0 3px #999999; padding: 8px; }
+.ring { outline: 2px solid #0a84ff; outline-offset: 2px; }
+.ring0 { border-radius: 0; }
+.same { background: #dddddd; }
+.square { border-radius: 0; }
+.c10 { box-sizing: border-box; width: 100%; height: 100%; background: #333333; border-radius: 10px; }
+.k13b .c10 { border-radius: 6px; }
+.c.v { border-radius: 6px; }
+.group { overflow: hidden; padding: 0; height: 120px; }
+.row { position: relative; height: 40px; background: #bbbbbb; }
+.row::before { content: ""; position: absolute; left: 0; top: 0; width: 30px; height: 10px; background: #777777; }
+.rot { transform: rotate(5deg); }
+.scroller { height: 120px; overflow: auto; }
+.tall { height: 60px; }
+.spacer { height: 200px; }
+/* k18：同层的底（父是透明的，底色画在比它早的绝对定位兄弟上，像导航的胶囊底与选中胶囊） */
+.under { position: absolute; inset: 0; background: #dddddd; border-radius: 20px; }
+.on { position: absolute; inset: 8px; width: auto; height: auto; }
+.r22w { border-radius: 22px; }
+</style>
+</head>
+<body>
+<div class="case p" id="k1"><div class="c" data-expect="tl:ok,tr:ok,br:ok,bl:ok"></div></div>
+<div class="case p k2" id="k2"><div class="c" data-expect="tl:fix,tr:fix,br:fix,bl:fix" data-expect-b="12"></div></div>
+<div class="case p k3" id="k3"><div class="c" data-expect="tl:uneven,tr:uneven,br:uneven,bl:uneven"></div></div>
+<div class="case p k4" id="k4" data-expect-before="tl:fix,tr:fix,br:fix,bl:fix" data-expect-before-b="20"></div>
+<div class="case p flush clip" id="k5"><div class="sq" data-expect="tl:clip-ok,tr:clip-ok,br:uneven,bl:uneven"></div></div>
+<div class="case p flush" id="k6"><div class="sq" data-expect="tl:fix,tr:fix,br:uneven,bl:uneven"></div></div>
+<div class="case p" id="k7"><div class="c sc" data-expect="tl:ok,tr:ok,br:ok,bl:ok"></div></div>
+<div class="case p sc" id="k7b"><div class="c" data-expect="tl:ok,tr:ok,br:ok,bl:ok"></div></div>
+<div class="case p pill" id="k8"><div class="c r10" data-expect="tl:fix,tr:fix,br:fix,bl:fix" data-expect-target="22"></div></div>
+<div class="case p pill" id="k8b"><div class="c r22" data-expect="tl:pill,tr:pill,br:pill,bl:pill"></div></div>
+<div class="case p pct" id="k9"><div class="c" data-expect="tl:ellipse,tr:ellipse,br:ellipse,bl:ellipse"></div></div>
+<div class="case p" id="k9b"><div class="round" style="background:#333333" data-expect="tl:pill,tr:pill,br:pill,bl:pill"></div></div>
+<div class="case p bd" id="k10"><div class="c" data-expect="tl:ok,tr:ok,br:ok,bl:ok" data-expect-stroke="border 3"></div></div>
+<div class="case p ins" id="k10b"><div class="c" data-expect="tl:ok,tr:ok,br:ok,bl:ok" data-expect-stroke="inset 3"></div></div>
+<div class="case p" id="k11" style="padding: 8px"><div class="c ring" data-expect="tl:ok,tr:ok,br:ok,bl:ok" data-expect-focus="tl:focus,tr:focus,br:focus,bl:focus" data-expect-focus-target="16" data-expect-focus-r="16"></div></div>
+<div class="case p" id="k11b"><div class="c ring ring0" data-expect-focus="tl:focus,tr:focus,br:focus,bl:focus" data-expect-focus-target="16" data-expect-focus-r="0"></div></div>
+<div class="case p" id="k12"><div class="c same" data-expect="tl:same-color,tr:same-color,br:same-color,bl:same-color"></div></div>
+<div class="case p square" id="k13"><div class="c10" data-expect="tl:ok,tr:ok,br:ok,bl:ok" data-expect-b="10"></div></div>
+<div class="case p square k13b" id="k13b"><div class="c10" data-expect="tl:variant,tr:variant,br:variant,bl:variant" data-expect-b="10"></div></div>
+<div class="case p square" id="k14"><div class="c v" data-expect="tl:ok,tr:ok,br:ok,bl:ok" data-expect-b="6"></div></div>
+<div class="case p group" id="k15"><div class="row" data-expect="tl:clip-ok,tr:clip-ok,br:uneven,bl:uneven" data-expect-before="tl:clip-ok"></div></div>
+<div class="case p" id="k16"><div class="c rot" data-expect="tl:transform,tr:transform,br:transform,bl:transform"></div></div>
+<div class="case" id="k18"><span class="under"></span><div class="c on" data-expect="tl:ok,tr:ok,br:ok,bl:ok"></div></div>
+<div class="case" id="k18b"><span class="under"></span><div class="c on r22w" data-expect="tl:fix,tr:fix,br:fix,bl:fix"></div></div>
+<!-- k19：svg 线条图示（盒子透明）四边等距也不算；k19b：svg 有底色＝看得到的盒子，照规则算（R20 d28：0.5R 10 往 B 0 线性，(28−25)/15 → 8） -->
+<div class="case p" id="k19" style="width: 120px; padding: 28px"><svg width="64" height="64" viewBox="0 0 24 24" data-expect="tl:icon,tr:icon,br:icon,bl:icon"><path d="M4 12h16" stroke="#333333" stroke-width="2" fill="none"/></svg></div>
+<div class="case p" id="k19b" style="width: 120px; padding: 28px"><svg width="64" height="64" viewBox="0 0 24 24" style="display: block; background: #333333" data-expect="tl:fix,tr:fix,br:fix,bl:fix" data-expect-target="8"><path d="M4 12h16" stroke="#ffffff" stroke-width="2" fill="none"/></svg></div>
+<div class="case p scroller" id="k17">
+  <div class="c tall" data-expect="tl:ok,tr:ok"></div>
+  <div class="spacer"></div>
+  <div class="c tall square" data-expect="bl:fix,br:fix"></div>
+</div>
+</body>
+</html>

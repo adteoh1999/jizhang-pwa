@@ -1,0 +1,31 @@
+[
+ {
+  "state": "focus",
+  "kind": "焦点框（这次不改）",
+  "reason": "主控裁定 r2 第 16 点：焦点框（outline）也量、列表，这次不改；表.md「焦点框」那段逐项列出跟规则差多少。对照组 k11、k11b 先用截图确认过 Chrome 的画法（外缘圆角＝r＋offset＋width；r＝0 时是直角）。"
+ },
+ {
+  "child": "div.segmented::before",
+  "parent": "div.segmented",
+  "kind": "锁定测试，等用户同意",
+  "reason": "锁定测试 tests/entry-sheet-look.test.js:52（测试在 :48「分段控件：轨道圆角 14、滑块 11、按钮（焦点框的形状）11」）。规则算出：轨道 R 14、1px 透明边框＋padding 3＝d 4 → r＝14－4＝10（现在 11，差 1，差一点）。裁定 24：这次不改，对照图用注入 CSS 的预览拍。注意 .segment（按钮，焦点框照它的圆角画）注释写「跟滑块同形状」，也锁在同一条测试 :53；用户同意改滑块时，要不要一起改 .segment 是焦点框的事（裁定 16），请一起问。"
+ },
+ {
+  "child": "div.segmented.is-multi::before",
+  "parent": "div.segmented.is-multi",
+  "kind": "锁定测试，等用户同意",
+  "reason": "同上：多选项版（邀请码有效期）的滑块跟一般版共用 .segmented::before 的圆角（app.css .segmented::before 那条，锁在 tests/entry-sheet-look.test.js:52）；R 14、d 4 → 10（现在 11）。"
+ },
+ {
+  "child": "div.wl-card",
+  "parent": "div.wl-hero::before",
+  "kind": "有变形，人工看",
+  "reason": "裁定 6：欢迎页示意卡整叠有旋转（transform: rotate），量不准、记「有变形、人工看」。人工看：父是 .wl-hero::before 的光球（radial-gradient 往外淡到透明，看不到边，app.css .wl-hero::before），示意卡跟它不是嵌套的盒子，维持。"
+ },
+ {
+  "child": "div.wl-tx",
+  "parent": "div.wl-hero::before",
+  "kind": "有变形，人工看",
+  "reason": "同上：示意账单列有旋转（.wl-layer-tx1 .wl-tx { transform: rotate(2deg) } 等），父是看不到边的光球，不是嵌套的盒子，维持。"
+ }
+]
