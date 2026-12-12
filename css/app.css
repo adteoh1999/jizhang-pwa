@@ -877,10 +877,12 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   place-items: center;
   --splash-letters: .8s;   /* 字出来要多久：第一个字母开始到最后一个出完（用户 12-11 定 0.8 秒） */
   /* 保底：JS 没载到（模组 404、旧快取混新档）或没开 JavaScript 时，15 秒后自己消失、露出底下（<noscript> 那句也看得到）。
-     JS 正常时 10 秒保险（js/splash.js）一定先到。visibility 是计时用、不是动效 */
-  animation: splash-give-up 1ms linear 15s both;
+     JS 正常时 10 秒保险（js/splash.js）一定先到。visibility 是计时用、不是动效。
+     from、to 都写 hidden＋forwards（Task 12c）：只写 to 的话，Chrome 1ms 播完进度是 0.9999999999998899、visibility 永远算 visible；
+     不能用 both／backwards，不然 15 秒延迟期间就被填成 hidden、开场一开始就看不见 */
+  animation: splash-give-up 1ms linear 15s forwards;
 }
-@keyframes splash-give-up { to { visibility: hidden; } }
+@keyframes splash-give-up { from, to { visibility: hidden; } }
 .no-splash .splash { display: none; }   /* 重新整理不画开场（index.html 内嵌 script 加 no-splash）；写在 .splash 后面多一层保险 */
 /* 柠檬卡：浅色盖满整个画面（整片柠檬），深色是中间一张卡。退场时被 View Transitions 单独拍走（名字 hero） */
 .splash-card {

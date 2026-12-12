@@ -257,12 +257,31 @@ test('CSS：.no-splash .splash 有 display: none，而且写在设 display: grid
 
 test('CSS：.splash 有 splash-give-up 15s 保底；splash-give-up 只有 visibility: hidden；15 秒 > SPLASH_MAX_MS（Task 11 加常数后，这条在 splash.test 对照）', () => {
   const anim = topDecls('.splash').animation;
-  assert.equal(anim, 'splash-give-up 1ms linear 15s both');
-  assert.deepEqual(frames('splash-give-up'), [['to', { visibility: 'hidden' }]]);
-  const m = anim.match(/^splash-give-up \S+ linear (\d+(?:\.\d+)?)s both$/);
+  // Task 12c：改成 from, to 都 hidden＋forwards（只写 to＋both 在 Chrome 播完进度是 0.9999999999998899，永远算 visible）
+  assert.equal(anim, 'splash-give-up 1ms linear 15s forwards');
+  assert.deepEqual(frames('splash-give-up'), [['from, to', { visibility: 'hidden' }]]);
+  const m = anim.match(/^splash-give-up \S+ linear (\d+(?:\.\d+)?)s forwards$/);
   assert.ok(m, '读得到延迟');
   // 15 秒保底要比开场最长时间（10 秒保险，Task 11 的 SPLASH_MAX_MS）晚；跟常数的对照写在 Task 11 的 tests/splash.test.js
   assert.equal(Number(m[1]) * 1000, 15000);
+});
+
+// Task 12c（停点 3 做错 1）：1ms 的 visibility 动画播完时，Chrome 算出的进度是 0.9999999999998899、不是 1；
+// visibility 在 0～1 之间一律算 visible，所以只写 to 的单格永远不会藏。每一格都要是 hidden（0% 与 100% 都写到），
+// 而且填充只能是 forwards：both／backwards 会把 0% 那格填进 15 秒延迟里，开场一开始就看不见。
+test('CSS：splash-give-up 的 keyframes 每一格都是 visibility: hidden（0% 与 100% 都有，没有只写 to 的单格）；.splash 的填充只能是 forwards', () => {
+  const OFFSET = { from: '0%', to: '100%' };
+  const seen = new Set();
+  for (const [sel, d] of frames('splash-give-up')) {
+    assert.deepEqual(d, { visibility: 'hidden' }, `影格「${sel}」只能有 visibility: hidden`);
+    for (const s of sel.split(',').map((x) => x.trim())) seen.add(OFFSET[s] || s);
+  }
+  assert.ok(seen.has('0%'), `0%（from）那格要有：${[...seen].join(' ')}`);
+  assert.ok(seen.has('100%'), `100%（to）那格要有：${[...seen].join(' ')}`);
+  const words = topDecls('.splash').animation.split(/\s+/);
+  assert.equal(words[0], 'splash-give-up', '.splash 的 animation 只有 splash-give-up 一个');
+  assert.ok(words.includes('forwards'), `填充要是 forwards：${words.join(' ')}`);
+  assert.ok(!words.includes('both') && !words.includes('backwards'), `不能是 both／backwards（延迟期间会被填成 hidden）：${words.join(' ')}`);
 });
 
 test('CSS：浅色 --splash-bg 是 #ECFF6E、两块深色是 var(--sky-top)；浅色 --splash-bg-image 的 170deg 三段颜色＝首页卡共用规则的三段，深色是 none', () => {
