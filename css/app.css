@@ -519,6 +519,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side) { transition: transform 0.25s var(--spring); }
 .tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side) .tab-ic-line,
 .tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side) .tab-ic-solid { transition: none; }
+/* 胶囊格之间换时新选中那格：颜色、实心图示晚 0.09s 才换（跟字同时），底色胶囊还没盖到之前不出现选中色
+   （浅色时柠檬色图示先出现在米白底上，像闪一下）。减少动态区块同样要列进去 */
+.tabbar:not([data-side-on]) .tabbar-item[aria-selected="true"]:not(.tabbar-side) { transition: color 0.2s ease 0.09s, transform 0.25s var(--spring); }
+.tabbar:not([data-side-on]) .tabbar-item[aria-selected="true"]:not(.tabbar-side) .tab-ic-line,
+.tabbar:not([data-side-on]) .tabbar-item[aria-selected="true"]:not(.tabbar-side) .tab-ic-solid { transition: opacity 0.18s ease 0.09s; }
 
 /* 字：只有选中那格显示（没选中的 opacity 0，字照样在，读屏念按钮的 aria-label）；跟图示横排，
    画在按钮右边、盖住选中格多出来的那段（整段都按得到）。藏起来的字不接点按，不挡后面的格子。
@@ -545,7 +550,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 @media (prefers-reduced-motion: reduce) {
   .tabbar-pill, .tabbar-item, .tabbar-item svg, .tab-ic-line, .tab-ic-solid, .tabbar-label, .tabbar-item[aria-selected="true"] .tabbar-label, .tabbar-side::before,
   .tabbar-item:not([aria-selected="true"]),
-  .tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side) { transition: none; }
+  .tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side),
+  .tabbar:not([data-side-on]) .tabbar-item[aria-selected="true"]:not(.tabbar-side),
+  .tabbar:not([data-side-on]) .tabbar-item[aria-selected="true"]:not(.tabbar-side) .tab-ic-line,
+  .tabbar:not([data-side-on]) .tabbar-item[aria-selected="true"]:not(.tabbar-side) .tab-ic-solid { transition: none; }
 }
 
 /* 小红点（卡包有快到期的卡，设计 §6.4；tabbar.js setBadge 加／拿）：8×8 系统红圆点，贴在图示右上——

@@ -464,6 +464,30 @@ test('方向 C CSS：减少动态区块也关掉离开那格的两条规则（�
   }
 });
 
+// 停点 1（修正 4，主控裁定）：新选中那格在底色胶囊盖到之前也不出现选中色（浅色时柠檬色图示先出现在米白底上，像闪一下）。
+// 逐帧量（tmp/task-4/frames）：原本 320 宽设置→首页，底色还没盖到时颜色已经走了 80.6%、实心 0.802
+const ENTER_CAP = '.tabbar:not([data-side-on]) .tabbar-item[aria-selected="true"]:not(.tabbar-side)';
+test('方向 C CSS：胶囊格之间换分页，新选中那格的颜色、实心／线条图示晚 0.09s 才换（跟字同一个延迟）', () => {
+  assert.deepEqual(one(ENTER_CAP), { transition: 'color 0.2s ease 0.09s, transform 0.25s var(--spring)' });
+  const want = [`${ENTER_CAP} .tab-ic-line`, `${ENTER_CAP} .tab-ic-solid`].join('|');
+  const ic = BASE.filter((r) => selList(r.sel).join('|') === want);
+  assert.equal(ic.length, 1, '新选中那格的线条／实心图示一条规则');
+  assert.deepEqual(declsOf(ic[0].body), { transition: 'opacity 0.18s ease 0.09s' });
+  assert.equal(one('.tabbar-item[aria-selected="true"] .tabbar-label').transition.split(' ').pop(), '0.09s', '跟字同一个延迟');
+});
+
+test('方向 C CSS：减少动态区块也关掉新选中那格的两条规则（优先度比区块里的 .tabbar-item、.tab-ic-line 高）', () => {
+  const marker = '@media (prefers-reduced-motion: reduce) {';
+  const rmAt = css.indexOf(marker, css.indexOf('\n.tabbar-pill {'));
+  for (const sel of [ENTER_CAP, `${ENTER_CAP} .tab-ic-line`, `${ENTER_CAP} .tab-ic-solid`]) {
+    const hits = allRules(blockAfter(css, marker, rmAt)).filter((x) => selList(x.sel).includes(sel));
+    assert.equal(hits.length, 1, `减少动态区块里有 ${sel}`);
+    assert.equal(declsOf(hits[0].body).transition, 'none');
+    const at = css.indexOf(`\n${sel}`);
+    assert.ok(at >= 0 && at < rmAt, `${sel} 排在减少动态区块之前`);
+  }
+});
+
 test('方向 C CSS：359 区块里有格宽 44（选中 81、圆钮间距 8，样图 320 宽：胶囊 13.5–236.5、圆到 306.5）', () => {
   const { at, body } = narrow0();
   assert.ok(at > css.indexOf('\n.tabbar {'), '359 区块在导航基础规则之后（同优先度靠顺序）');
