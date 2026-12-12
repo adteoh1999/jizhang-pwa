@@ -572,6 +572,49 @@ test('设置页：第一区只有「外观」一列，右边小字＝appearanceL
   });
 });
 
+// 第 6 件 Task 9：预设 onPick 改走 switchAppearance（非同步）。方向键选完也要存、外观页也要重画：
+// 不支援 View Transitions 时同步；有的话回呼跑完（setAppearance 发 jizhang:theme-changed）才存、才重画。
+test('外观页：预设 onPick（switchAppearance）——方向键选完马上存、马上重画；有 View Transitions 时回呼跑完才存、才重画', async (t) => {
+  await withEnv(t, { storage: { jz_appearance: 'system' } }, ({ dom, store }) => {
+    const ui = openAppearancePage({ platform: 'pwa' });
+    const pg = onePage(dom);
+    const [follow] = radios(pg);
+    follow.focus();
+    fire(follow, 'keydown', { key: 'ArrowDown' });
+    assert.equal(store.map.get('jz_appearance'), 'light', '不支援：马上存');
+    assert.deepEqual(checked(pg), [['false', '-1'], ['true', '0'], ['false', '-1']], '不支援：马上重画');
+    ui.close();
+  });
+  await withEnv(t, { storage: { jz_appearance: 'system' } }, async ({ dom, store, win }) => {
+    win.innerWidth = 390;
+    const vts = [];
+    dom.doc.startViewTransition = (cb) => {
+      let finish;
+      const vt = {
+        cb, ready: new Promise(() => {}), updateCallbackDone: Promise.resolve(), skipTransition() {},
+        finished: new Promise((r) => { finish = r; }),
+      };
+      vt.finish = finish;
+      vts.push(vt);
+      return vt;
+    };
+    dom.html.animate = () => ({});
+    const ui = openAppearancePage({ platform: 'pwa' });
+    const pg = onePage(dom);
+    const [follow] = radios(pg);
+    follow.focus();
+    fire(follow, 'keydown', { key: 'ArrowUp' }); // 跟随手机 → 深色（画面浅 → 深：播）
+    assert.equal(vts.length, 1, '播动画');
+    assert.equal(store.map.get('jz_appearance'), 'system', '回呼还没跑：还没存');
+    vts[0].cb();
+    assert.equal(store.map.get('jz_appearance'), 'dark', '回呼跑完：存了');
+    assert.deepEqual(checked(pg), [['false', '-1'], ['false', '-1'], ['true', '0']], '回呼跑完：重画');
+    vts[0].finish();
+    await new Promise((r) => setImmediate(r));
+    ui.close();
+  });
+});
+
 // ---------------- 样式 ----------------
 test('外观页样式：缩图圈框跟缩图之间留空（框平常透明、is-shown 才是 --ink）；缩图外缘用新 token --thumb-edge（三块都有）；缩图 ≥ 44', () => {
   const frame = blockAfter(css, '\n.appearance-frame {');

@@ -13,7 +13,8 @@ import { icon } from './icons.js';
 import { pushLayer } from './nav.js';
 import { trapFocus } from './dialogs.js';
 import { pageBar, focusPageStart } from './page-bar.js';
-import { readAppearance, setAppearance, shownTheme, appearanceLabel } from '../appearance.js';
+import { readAppearance, shownTheme, appearanceLabel } from '../appearance.js';
+import { switchAppearance } from '../view-fx.js';
 
 export const APPEARANCE_PAGE_TEXT = Object.freeze({
   title: '外观',
@@ -42,10 +43,11 @@ const mini = (theme) => h('span', { class: `appearance-mini is-${theme}` },
 
 /**
  * 推入外观页。platform：'pwa' | 'telegram'（读写各自的键；第一列「跟随手机」／「跟随 Telegram」）。
- * onPick(pref)：按缩图、按列、用方向键选时叫，pref 是 'system' | 'light' | 'dark'。
+ * onPick(pref)：按缩图、按列、用方向键选时叫，pref 是 'system' | 'light' | 'dark'。预设走 switchAppearance（存＋套用，
+ * 颜色有变才播切换动效；非同步、不会 reject，套用时发 jizhang:theme-changed，这页靠它重画）。
  * restoreFocus()：关页时打开它的那一列已经不在画面上，改由它放焦点。回 { close }。
  */
-export function openAppearancePage({ platform, onPick = (pref) => setAppearance(platform, pref), restoreFocus } = {}) {
+export function openAppearancePage({ platform, onPick = (pref) => switchAppearance(platform, pref), restoreFocus } = {}) {
   const T = APPEARANCE_PAGE_TEXT;
   const win = globalThis.window;
   const opener = document.activeElement;

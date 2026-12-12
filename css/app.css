@@ -2511,6 +2511,27 @@ button.inset-row:active { background: var(--press-bg); }
 .appearance-mini.is-dark .appearance-mini-nav { background: #2A2B26; }
 .appearance-check { flex: none; display: flex; width: 20px; height: 20px; color: var(--ink); }
 
+/* 第 6 件 Task 9：View Transitions（js/view-fx.js；设计 §6，数值照手机样品 docs/nav-theme/sample/index.html）。
+   动画全部由 JS 控制：这里只关掉浏览器预设的淡入淡出，而且只在 <html> 有动效 class 时生效。
+   虚拟元素挂在根元素自己身上：class 与 :: 中间不能有空格（写成后代选择器会对不到）。
+   vt-theme＝切换深浅色；vt-splash＝开场缩成首页卡（group(hero) 0.5s＝SPLASH_FX.heroMs、old(splash-word) 0.2s＝SPLASH_FX.wordMs）。
+   光晕 .theme-glow：只在新画面出现的圆圈（自己的 view-transition-name），圆心由 JS 放在右上角；三色由 JS 用 --g1–--g3 给。 */
+:root.vt-theme::view-transition-old(root), :root.vt-theme::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+:root.vt-theme::view-transition-new(theme-glow) { animation: none; }
+:root.vt-splash::view-transition-old(root), :root.vt-splash::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+:root.vt-splash::view-transition-group(hero) { animation-duration: 0.5s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root.vt-splash::view-transition-old(splash-word) { animation-duration: 0.2s; }
+.theme-glow {
+  position: fixed;
+  width: 400px;
+  height: 400px;
+  margin: -200px 0 0 -200px;
+  border-radius: 50%;
+  pointer-events: none;
+  view-transition-name: theme-glow;
+  background: radial-gradient(circle closest-side, transparent 86%, var(--g1) 92%, var(--g2) 96.5%, var(--g3) 99%, transparent 100%);
+}
+
 .cat-row { position: relative; overflow: hidden; }
 /* 列本身不铺底色（跟 .inset-row 一样，露出卡片上缘的亮边），按下才铺 --press-bg */
 .cat-row-main {

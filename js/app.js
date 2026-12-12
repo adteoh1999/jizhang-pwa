@@ -25,6 +25,7 @@ import { detectTelegram, closeMiniApp } from './telegram.js';
 import { installTgChrome, setPageBack } from './tg-chrome.js';
 import { setTgAppearance } from './tg-chrome.js';
 import { readAppearance, applyAppearance } from './appearance.js';
+import { installTapRelay } from './view-fx.js';
 import { tgLogin, tgLink } from './tg-api.js';
 import { runTgBoot, runTgCheck, checkDue, TG_TEXT } from './tg-boot.js';
 import { runTgGone, TG_GONE_EXPORT_FAIL } from './ui/tg-gone.js';
@@ -374,6 +375,7 @@ async function registerServiceWorker() {
 }
 
 async function boot() {
+  installTapRelay(); // 动画中点到画面：先结束动画，切换深浅色时再补送给手指下的按钮（设计 §6、§12 第 14 项）
   const root = document.getElementById('app');
   document.body.prepend(h('div', { class: 'sky', 'aria-hidden': 'true' }));
   initAnnouncer(); // 读屏朗读区：先放好，之后才念得出来
