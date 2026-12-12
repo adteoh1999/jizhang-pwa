@@ -74,9 +74,13 @@ export async function runApp(ctx, { combos = COMBOS, only = null, log = () => {}
   b.tgSdk = FAKE_TG_SDK;
   b.mocks.length = 0;
   b.mocks.push(...backendMocks());
-  await b.addInit(FAKE_NOW);
-  await b.addInit(ENV_INIT(true));
-  await b.addInit(PAGE_HELPERS);
+  // 同一个浏览器跑第二轮（--check 结尾的变异自检）时不重复加
+  if (!ctx.appInitDone) {
+    await b.addInit(FAKE_NOW);
+    await b.addInit(ENV_INIT(true));
+    await b.addInit(PAGE_HELPERS);
+    ctx.appInitDone = true;
+  }
   const ua = (await b.send('Browser.getVersion')).userAgent;
   const runs = [];
   const S = helper(b);

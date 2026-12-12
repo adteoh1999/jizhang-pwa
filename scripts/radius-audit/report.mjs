@@ -167,19 +167,97 @@ export function expandScreens(compact) {
   return out;
 }
 
-/** 例外比对：exceptions 每项 { child, parent?, corners?, states?, scenarios?, kind, reason }。 */
+/** 例外比对：exceptions 每项 { status（必填：只放过这一类）, state?, child?, parent?, corners?, states?, scenarios?, combos?, pin?, kind, reason }。
+ *  pin＝钉住的数值（R、d、r、target），量到的对不上 → checkAgainst 判失败（pinMismatch）。没写 status 的例外一律不放过。 */
 export function matchException(s, exceptions) {
-  return exceptions.find((e) => (e.state ? e.state === s.state : true)
+  return exceptions.find((e) => !!e.status && e.status === s.status && (e.state ? e.state === s.state : true)
     && (e.child ? e.child === s.child : true) && (e.parent ? e.parent === s.parent : true)
     && (e.corners ? e.corners.includes(s.corner) : true) && (e.states ? e.states.includes(s.state) : true)
     && (e.scenarios ? e.scenarios.includes(s.scenario) : true) && (e.combos ? e.combos.includes(s.combo) : true)) || null;
 }
 
-/** --check：①每个画面量到 > 0、跟 baseline 清单逐项对得上 ②画面清单每项都有量或有原因 ③差 ≥ 0.5 而不在例外 → 失败。 */
+/** 例外钉的数值（pin）跟量到的对不上 → 回传说明；对得上（或没钉）回 null。 */
+const PIN_KEYS = ['R', 'd', 'r', 'target'];
+export function pinMismatch(s, e) {
+  if (!e.pin) return null;
+  const bad = Object.entries(e.pin).filter(([k, v]) => !(typeof s[k] === 'number' && Math.abs(s[k] - v) < 0.01));
+  return bad.length ? bad.map(([k, v]) => `钉 ${k} ${v}、量到 ${s[k] ?? '—'}`).join('；') : null;
+}
+const excName = (e) => `${e.child || e.state || '（没写元件）'}${e.parent ? ` ← ${e.parent}` : ''}［${e.status || '没写类别'}］`;
+/** 例外清单本身要写对：每条都要有 status（只放过哪一类）、kind；pin 只能钉 R、d、r、target。 */
+export function exceptionErrors(exceptions) {
+  const out = [];
+  exceptions.forEach((e, i) => {
+    const name = `例外第 ${i + 1} 条 ${excName(e)}`;
+    if (!e.status) out.push(`${name} 没写 status（要写只放过哪一类，例如 fix-near、transform、focus）`);
+    else if (!STATUS_TEXT[e.status]) out.push(`${name} 的 status「${e.status}」不是量法的类别`);
+    if (!e.kind) out.push(`${name} 没写 kind`);
+    if (e.pin) for (const k of Object.keys(e.pin)) if (!PIN_KEYS.includes(k)) out.push(`${name} 的 pin 只能钉 ${PIN_KEYS.join('、')}（写了 ${k}）`);
+  });
+  return out;
+}
+
+/** --only、--combos 写的名字要存在（打错字时不准变成「量了 0 个、照样通过」）。only／combos 是 null 表示没写。 */
+export function checkSelection({ only, combos, scenarioIds, comboIds }) {
+  const out = [];
+  if (only) {
+    if (!only.length) out.push('--only 是空的');
+    for (const n of only) if (!scenarioIds.includes(n)) out.push(`--only 写的画面不存在：「${n}」（画面名字看 screens.mjs 的 SCENARIOS id）`);
+  }
+  if (combos) {
+    if (!combos.length) out.push('--combos 是空的');
+    for (const n of combos) if (!comboIds.includes(n)) out.push(`--combos 写的组合不存在：「${n}」（有的：${comboIds.join('、')}）`);
+  }
+  return out;
+}
+
+/** 变异自检：--check 不通过，而且失败行里点名了改坏的元件，才算抓到。 */
+export function mutationCaught(out, element) {
+  return !out.ok && out.lines.some((l) => l.startsWith('✗') && l.includes(element));
+}
+
+/** 重冻 baseline 前跟旧的比：配对（画面 组合 状态｜子 ← 父 角）新增、少了；B 只比数值（来源行号变了不算）。 */
+export function diffBaselines(oldBl, newBl) {
+  const flat = (bl) => {
+    const s = new Set();
+    for (const [sc, byC] of Object.entries(expandScreens(bl.screens || {}))) for (const [c, bySt] of Object.entries(byC)) for (const [st, keys] of Object.entries(bySt)) {
+      s.add(`${sc} ${c} ${st}｜（这个画面状态）`);
+      for (const k of keys) s.add(`${sc} ${c} ${st}｜${k}`);
+    }
+    return s;
+  };
+  const a = flat(oldBl); const b = flat(newBl);
+  const oB = oldBl.B || {}; const nB = newBl.B || {};
+  const vals = (x) => JSON.stringify(Object.keys(x).sort().map((k) => [k, x[k] && x[k].v]));
+  return {
+    added: [...b].filter((k) => !a.has(k)).sort(), removed: [...a].filter((k) => !b.has(k)).sort(),
+    bAdded: Object.keys(nB).filter((k) => !(k in oB)).sort(), bRemoved: Object.keys(oB).filter((k) => !(k in nB)).sort(),
+    bChanged: Object.keys(nB).filter((k) => k in oB && vals(oB[k]) !== vals(nB[k])).sort(),
+  };
+}
+export function formatBaselineDiff(d, n = 8) {
+  const eg = (list) => (list.length ? `（例：${list.slice(0, n).join('；')}${list.length > n ? ` …共 ${list.length} 项` : ''}）` : '');
+  return [
+    `重冻 baseline，跟旧的比：配对新增 ${d.added.length} 项、少了 ${d.removed.length} 项；B 新增 ${d.bAdded.length}、少了 ${d.bRemoved.length}、数值变了 ${d.bChanged.length} 个元件`,
+    ...(d.added.length ? [`  新增${eg(d.added)}`] : []),
+    ...(d.removed.length ? [`  少了${eg(d.removed)}`] : []),
+    ...(d.bAdded.length ? [`  B 新增${eg(d.bAdded)}`] : []),
+    ...(d.bRemoved.length ? [`  B 少了${eg(d.bRemoved)}`] : []),
+    ...(d.bChanged.length ? [`  B 数值变了${eg(d.bChanged)}`] : []),
+    '  （重冻要主控在账本记理由）',
+  ];
+}
+
+/** --check：⓪防空过（名字打错、一个都没量到、例外清单写错）①每个画面量到 > 0、baseline 有的配对一项都不能少（新增的只印出来、不算失败，照样走③）
+ *  ②画面清单每项都有量或有原因 ③差 ≥ 0.5 而不在例外（类别、钉的数值都要对上）→ 失败。没用到的例外印出来、不算失败。 */
 export function checkAgainst(res, { baseline: bl, exceptions, inv, NOT_SCREEN, SCENARIOS, only, combos }) {
   const baseline = { ...bl, screens: expandScreens(bl.screens) };
-  const lines = []; let ok = true;
-  const fail = (m) => { ok = false; lines.push(`✗ ${m}`); };
+  const fails = []; const infos = [];
+  const fail = (m) => fails.push(`✗ ${m}`);
+  // ⓪
+  for (const m of checkSelection({ only, combos: null, scenarioIds: SCENARIOS.map((x) => x.id), comboIds: [] })) fail(m);
+  if (!res.runs.length) fail('一个画面状态都没量到（--only／--combos 打错名字？）');
+  for (const m of exceptionErrors(exceptions)) fail(m);
   // ②
   for (const it of inv) {
     const sc = SCENARIOS.find((x) => x.covers.includes(it.key));
@@ -188,20 +266,29 @@ export function checkAgainst(res, { baseline: bl, exceptions, inv, NOT_SCREEN, S
   for (const sc of SCENARIOS) for (const k of sc.covers) if (!inv.find((it) => it.key === k)) fail(`情境 ${sc.id} 写的清单项目已经不在程式里：${k}`);
   for (const k of Object.keys(NOT_SCREEN)) if (!inv.find((it) => it.key === k)) fail(`「不是画面」清单写的项目已经不在程式里：${k}`);
   // ①
+  const added = new Map(); // 配对 → { n, eg }
   for (const run of res.runs) {
     if (run.error) { fail(`${run.scenario} ${run.combo} 量失败：${run.error}`); continue; }
     const sc0 = SCENARIOS.find((x) => x.id === run.scenario);
     if (run.state === 'base' && !run.rows.length) {
-      if (sc0 && sc0.zero && sc0.ready) lines.push(`· ${run.scenario} ${run.combo} 0 处（已确认打开：看得到 ${sc0.ready}；原因：${sc0.zero}）`);
+      if (sc0 && sc0.zero && sc0.ready) infos.push(`· ${run.scenario} ${run.combo} 0 处（已确认打开：看得到 ${sc0.ready}；原因：${sc0.zero}）`);
       else fail(`${run.scenario} ${run.combo} 一处都没量到`);
     }
     const want = baseline.screens[run.scenario] && baseline.screens[run.scenario][run.combo] && baseline.screens[run.scenario][run.combo][run.state];
     if (!want) { fail(`baseline 没有 ${run.scenario} ${run.combo} ${run.state}（新画面或新状态？）`); continue; }
     const got = new Set(run.rows.map((r) => pairKey(slim(run, r))));
     const missing = want.filter((k) => !got.has(k));
-    const extra = [...got].filter((k) => !want.includes(k));
     if (missing.length) fail(`${run.scenario} ${run.combo} ${run.state} 少了 ${missing.length} 项：${missing.slice(0, 5).join('；')}`);
-    if (extra.length) fail(`${run.scenario} ${run.combo} ${run.state} 多了 ${extra.length} 项（baseline 没有）：${extra.slice(0, 5).join('；')}`);
+    for (const k of got) {
+      if (want.includes(k)) continue;
+      const a = added.get(k) || { n: 0, eg: `${run.scenario} ${run.combo} ${run.state}` };
+      a.n++; added.set(k, a);
+    }
+  }
+  if (added.size) {
+    infos.push(`· 新增配对（baseline 没有；不算失败，照样走规则检查）${added.size} 种：`);
+    for (const [k, a] of [...added].slice(0, 20)) infos.push(`  ${k} ×${a.n} 个画面状态（例：${a.eg}）`);
+    if (added.size > 20) infos.push(`  …还有 ${added.size - 20} 种`);
   }
   for (const [sc, byCombo] of Object.entries(baseline.screens)) {
     if (only && !only.includes(sc)) continue;
@@ -217,15 +304,23 @@ export function checkAgainst(res, { baseline: bl, exceptions, inv, NOT_SCREEN, S
       const s = slim(run, r);
       if (!isProblem(s)) continue;
       problems++;
+      const where = `${s.scenario} ${s.combo} ${s.state}：${s.child} ← ${s.parent} ${CORNER_NAME[s.corner]}`;
       const e = matchException(s, exceptions);
-      if (e) { excUsed.set(e, (excUsed.get(e) || 0) + 1); continue; }
-      fail(`${s.scenario} ${s.combo} ${s.state}：${s.child} ← ${s.parent} ${CORNER_NAME[s.corner]} ${STATUS_TEXT[s.status]}（R ${s.R} d ${s.d} r ${s.r} → ${s.target}）`);
+      if (e) {
+        const bad = pinMismatch(s, e);
+        if (bad) { fail(`${where} 例外「${e.kind}」钉的数值对不上：${bad}`); continue; }
+        excUsed.set(e, (excUsed.get(e) || 0) + 1);
+        continue;
+      }
+      fail(`${where} ${STATUS_TEXT[s.status]}（R ${s.R} d ${s.d} r ${s.r} → ${s.target}）`);
     }
   }
-  for (const [e, n] of excUsed) lines.push(`· 例外（不算失败）×${n}：${e.child || e.state || ''}${e.parent ? ` ← ${e.parent}` : ''}——${e.kind}：${e.reason}`);
-  const summary = { problems, exceptions: [...excUsed.values()].reduce((a, b) => a + b, 0), runs: res.runs.length };
-  lines.push(`${ok ? '✓ 通过' : '✗ 不通过'}：量 ${res.runs.length} 个画面状态；差 ≥ 0.5px 的角 ${problems} 个，都在例外里的 ${summary.exceptions} 个`);
-  // 失败太多时只印前 60 行
-  if (lines.length > 80) { const head = lines.slice(0, 60); head.push(`…（还有 ${lines.length - 61} 行，略）`, lines[lines.length - 1]); return { ok, lines: head, summary }; }
-  return { ok, lines, summary };
+  for (const [e, n] of excUsed) infos.push(`· 例外（不算失败）×${n}：${e.child || e.state || ''}${e.parent ? ` ← ${e.parent}` : ''}［${e.status}］——${e.kind}：${e.reason}`);
+  for (const e of exceptions) if (!excUsed.has(e)) infos.push(`· 例外没用到（不算失败；可能已经修好、或这次没量到那个画面）：${excName(e)}——${e.kind}`);
+  const ok = !fails.length;
+  const summary = { problems, exceptions: [...excUsed.values()].reduce((a, b) => a + b, 0), runs: res.runs.length, added: added.size, fails: fails.length };
+  const verdict = `${ok ? '✓ 通过' : '✗ 不通过'}：量 ${res.runs.length} 个画面状态；差 ≥ 0.5px 的角 ${problems} 个，都在例外里的 ${summary.exceptions} 个${fails.length ? `；失败 ${fails.length} 条` : ''}`;
+  // 失败太多时只印前 60 条（失败放最前面，不会被说明行挤掉）
+  const shown = fails.length > 60 ? [...fails.slice(0, 60), `…（还有 ${fails.length - 60} 条失败，略）`] : fails;
+  return { ok, lines: [...shown, ...infos, verdict], summary };
 }
