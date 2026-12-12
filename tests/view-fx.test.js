@@ -13,6 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import * as fx from '../js/view-fx.js';
 import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
+import { stripComments } from './helpers/strip-comments.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8');
@@ -1095,83 +1096,6 @@ test('css：.theme-glow 400px、-200px、view-transition-name: theme-glow、渐�
 });
 
 // ---------------- 接线（读原文） ----------------
-// 去注释工具照抄 tests/wording-admin.test.js:410（字串、模板、正则原样留着，长度与换行位置不变）
-function stripComments(src) {
-  const out = [];
-  const stack = [];
-  const n = src.length;
-  let i = 0;
-  let prev = '';
-  let word = '';
-  const blank = (a, b) => out.push(src.slice(a, b).replace(/[^\n]/g, ' '));
-  const keep = (a, b) => out.push(src.slice(a, b));
-  const KW = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'yield', 'await', 'instanceof']);
-  const template = () => {
-    const a = i;
-    while (i < n) {
-      const c = src[i];
-      if (c === '\\') { i += 2; continue; }
-      if (c === '`') { i += 1; keep(a, i); prev = ')'; word = ''; return; }
-      if (c === '$' && src[i + 1] === '{') { i += 2; keep(a, i); stack.push('${'); prev = '('; word = ''; return; }
-      i += 1;
-    }
-    keep(a, n);
-  };
-  while (i < n) {
-    const c = src[i];
-    const d = src[i + 1];
-    if (c === '/' && d === '/') {
-      const a = i;
-      while (i < n && src[i] !== '\n') i += 1;
-      blank(a, i);
-    } else if (c === '/' && d === '*') {
-      const a = i;
-      const e = src.indexOf('*/', i + 2);
-      i = e < 0 ? n : e + 2;
-      blank(a, i);
-    } else if (c === "'" || c === '"') {
-      const a = i;
-      i += 1;
-      while (i < n && src[i] !== c && src[i] !== '\n') i += src[i] === '\\' ? 2 : 1;
-      i += 1;
-      keep(a, i); prev = ')'; word = '';
-    } else if (c === '`') {
-      i += 1; out.push('`'); template();
-    } else if (c === '/' && (prev === '' || '(,=:[!&|?{};+-*%<>~^'.includes(prev) || KW.has(word))) {
-      const a = i;
-      i += 1;
-      let cls = false;
-      while (i < n && src[i] !== '\n') {
-        const x = src[i];
-        if (x === '\\') { i += 2; continue; }
-        if (x === '[') cls = true;
-        else if (x === ']') cls = false;
-        else if (x === '/' && !cls) break;
-        i += 1;
-      }
-      i += 1;
-      while (i < n && /[a-z]/i.test(src[i])) i += 1;
-      keep(a, i); prev = ')'; word = '';
-    } else if (/[\w$]/.test(c)) {
-      const a = i;
-      while (i < n && /[\w$]/.test(src[i])) i += 1;
-      keep(a, i); prev = 'a'; word = src.slice(a, i);
-    } else if (/\s/.test(c)) {
-      keep(i, i + 1); i += 1;
-    } else if (c === '{') {
-      stack.push('{'); keep(i, i + 1); i += 1; prev = '{'; word = '';
-    } else if (c === '}') {
-      i += 1;
-      out.push('}');
-      if (stack.pop() === '${') template();
-      else { prev = '}'; word = ''; }
-    } else {
-      keep(i, i + 1); i += 1; prev = c; word = '';
-    }
-  }
-  return out.join('');
-}
-
 test('app.js：boot() 一开始呼叫一次 installTapRelay()（import 自 ./view-fx.js）', () => {
   const app = stripComments(read('js/app.js'));
   assert.match(app, /^import \{ installTapRelay \} from '\.\/view-fx\.js';$/m);
