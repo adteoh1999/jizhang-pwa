@@ -2326,7 +2326,7 @@ button.inset-row:active { background: var(--press-bg); }
   letter-spacing: -0.01em;
 }
 .me-card-text { flex: 1 1 8em; min-width: 0; }
-.me-card-email { font: 600 1.059rem/1.3 var(--font-family); overflow-wrap: anywhere; }
+.me-card-email { font: 600 1.059rem/1.3 var(--font-family); overflow-wrap: anywhere; }   /* 1.059rem ＝ 18／17，照样品（mock.css .mk-id-v）换算 */
 .me-card-sync { margin-top: 2px; font: var(--font-subhead); color: var(--card-ink-2); overflow-wrap: anywhere; }
 
 /* =====================================================================

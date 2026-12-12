@@ -134,7 +134,9 @@ function fakeDom() {
     walk(root);
     return out;
   };
+  let made = 0; // 建了几个元素（「动任何 DOM 之前就丢错」用）
   const mk = (tag) => {
+    made += 1;
     const el = new FakeNode();
     let cls = [];
     Object.assign(el, {
@@ -216,7 +218,7 @@ function fakeDom() {
     querySelector: (s) => body.querySelector(s),
     querySelectorAll: (s) => body.querySelectorAll(s),
   });
-  return { doc, mk };
+  return { doc, mk, created: () => made };
 }
 
 function fakeWindow() {
@@ -225,14 +227,24 @@ function fakeWindow() {
     addEventListener(type, fn) { on.push({ type, fn }); },
     removeEventListener(type, fn) { const i = on.findIndex((l) => l.type === type && l.fn === fn); if (i >= 0) on.splice(i, 1); },
     dispatchEvent(e) { for (const l of [...on]) if (l.type === e.type) l.fn(e); return true; },
+    count: (type) => on.filter((l) => l.type === type).length,
   };
 }
 
-function fakeStore({ owner, tg }) {
+// owner：站主快取（24 小时内问过 → enter() 不问服务器）；tg：Telegram 状态快取（没有 checkedAt → enter() 会问服务器）。
+// session 也放进 meta（getValidSession、loadSession 读的），token 一小时后才到期（不会去换新）
+function fakeStore({ owner, tg, session }) {
   const meta = new Map();
   if (owner !== null) meta.set(OWNER_FLAG_KEY, { userId: 'u-A', value: owner, checkedAt: Date.now() });
   if (tg) meta.set(TG_STATUS_KEY, { userId: 'u-A', ...tg });
-  return { getMeta: async (k) => meta.get(k) ?? null, keywords: () => [], subscribe: () => () => {} };
+  if (session) meta.set('session', { access_token: 'tok-A', refresh_token: 'ref-A', expires_at: Date.now() + 3600_000, ...session });
+  return {
+    meta,
+    getMeta: async (k) => meta.get(k) ?? null,
+    setMeta: async (k, v) => { meta.set(k, v); return v; },
+    keywords: () => [],
+    subscribe: () => () => {},
+  };
 }
 
 const DIAG = { lastRunAt: null, lastResult: null, lastAdopted: 0, failures: 0, runningSince: null };
@@ -255,14 +267,15 @@ const IDLE = { state: 'idle', txPending: 2, pending: 2, errors: 0, txErrors: 0 }
  * 照 app.js 搭两页（各自一个 .screen：大标题＋.screen-content），挂设置页，等快取读完再跑 fn。
  * owner：站主快取（null＝没有快取）；tg：Telegram 状态快取；telegram：Telegram 环境（null＝PWA）。
  */
-async function withPages(t, { owner = true, tg = { linked: true, label: '@zed' }, telegram = null, st = IDLE, session = S } = {}, fn) {
+async function withPages(t, { owner = true, tg = { linked: true, label: '@zed' }, telegram = null, st = IDLE, session = S, mount: autoMount = true } = {}, fn) {
   const keys = ['document', 'Node', 'window', 'localStorage'];
   const keep = Object.fromEntries(keys.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   const dom = fakeDom();
+  const win = fakeWindow();
   const storage = new Map();
   globalThis.document = dom.doc;
   globalThis.Node = FakeNode;
-  globalThis.window = fakeWindow();
+  globalThis.window = win;
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true, get: () => ({ getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, String(v)); } }),
   });
@@ -286,9 +299,15 @@ async function withPages(t, { owner = true, tg = { linked: true, label: '@zed' }
     const set = page('设置');
     const me = page('个人');
     const sync = fakeSync(st);
-    mountSettings(set.content, fakeStore({ owner, tg }), { session, sync, telegram, meRoot: me.content });
-    await flush();
-    await fn({ dom, root: set.content, meRoot: me.content, sync });
+    const store = fakeStore({ owner, tg, session });
+    // mount(extra)：照 app.js 挂（extra 盖掉个别选项）；mount: false 时交给测试自己挂
+    const mount = (extra = {}) => mountSettings(set.content, store, { session, sync, telegram, meRoot: me.content, ...extra });
+    let api = null;
+    if (autoMount) {
+      api = mount();
+      await flush();
+    }
+    await fn({ dom, win, store, root: set.content, meRoot: me.content, sync, api, mount });
     assert.deepEqual(warns, [], '挂载、重建都没有出错');
   } finally {
     warnSpy.mock.restore();
@@ -413,6 +432,57 @@ test('设置页：区的顺序＝外观、自动记账、分类、数据、关�
   });
 });
 
+// 审核 Minor 5：Telegram 状态变了会重建账号、Telegram、登出三区——连续两次（快取读到一次、enter() 问服务器一次）
+// 都要排对位置、不重复、不留旧区；fetch 换成假的（只认 tg-link，回「未连接」），绝不连网
+test('护栏：Telegram 状态连续重建两次（快取 → 服务器）：个人页区标题不变、不重复、不留旧区；已连接 → 未连接时 Telegram 区的列跟着变少', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(String(url));
+    if (String(url).includes('tg-link')) return { status: 200, json: async () => ({ linked: false }) };
+    throw new Error(`测试没准备这个网址：${url}`);
+  });
+  await withPages(t, {}, async ({ meRoot, api, store }) => {
+    // 第一次重建（挂上后读到快取：已连接 @zed）
+    const first = sections(meRoot);
+    assert.deepEqual(first.map(headerOf), ['账号', 'Telegram', '管理', '', '']);
+    assert.deepEqual(labels(first[1]), ['Telegram', '在 Telegram 记账', '解除 Telegram 连接']);
+    const helpBtn = first[1].querySelectorAll('.inset-row')[1];
+    const syncRows = first[0].querySelectorAll('.sync-row');
+    const signOutBtn = one(first[3], 'button');
+    // 第二次重建：enter() 问服务器 → 未连接
+    await api.enter();
+    await flush();
+    assert.deepEqual(calls.filter((u) => u.includes('tg-link')).length, 1, '前提：真的问了一次 tg-link（假的）');
+    assert.equal(store.meta.get(TG_STATUS_KEY).linked, false, '前提：快取已更新成未连接');
+    const second = sections(meRoot);
+    assert.deepEqual(second.map(headerOf), ['账号', 'Telegram', '管理', '', ''], '区标题清单不变、不重复');
+    assert.equal(meRoot.children.length, 6, '身份卡＋5 区，不多不少');
+    assert.deepEqual(labels(second[1]), ['Telegram', '在 Telegram 记账'], '没有解除连接那列');
+    assert.equal(one(second[1], '.inset-row-detail').textContent, '未连接');
+    // 旧的账号、Telegram、登出区都拿掉了；管理区、删除账号区不重建（同一个元素）
+    for (const i of [0, 1, 3]) assert.equal(first[i].isConnected, false, `旧的第 ${i} 区不留`);
+    assert.equal(second[2], first[2], '管理区是同一个');
+    assert.equal(second[4], first[4], '删除账号区是同一个');
+    // 列元素重复用（焦点、忙碌状态才留得住）
+    assert.equal(second[1].querySelectorAll('.inset-row')[1], helpBtn, '「在 Telegram 记账」是同一颗');
+    assert.deepEqual(second[0].querySelectorAll('.sync-row'), syncRows, '同步列是同两个');
+    assert.equal(one(second[3], 'button'), signOutBtn, '登出钮是同一颗');
+  });
+});
+
+// 审核 Important 1：登出、删除账号入口只在个人页；内容区找不到时要大声出错，不能静静画出空的个人页
+test('没给 meRoot → 丢错，设置页也不画', async (t) => {
+  await withPages(t, { mount: false }, ({ dom, win, root, mount }) => {
+    for (const meRoot of [undefined, null]) {
+      const made = dom.created();
+      assert.throws(() => mount({ meRoot }), /meRoot/, `meRoot ${meRoot}：丢错`);
+      assert.equal(dom.created(), made, `meRoot ${meRoot}：动任何 DOM 之前就丢错（一个元素都没建）`);
+      assert.equal(root.children.length, 0, `meRoot ${meRoot}：设置页也不画`);
+      assert.equal(win.count('jizhang:theme-changed'), 0, `meRoot ${meRoot}：没挂任何监听`);
+    }
+  });
+});
+
 // ---------------- 接线（读原始码） ----------------
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 // 去掉注释（块注释、行注释；行注释前面是冒号的不算，免得吃掉网址）
@@ -439,6 +509,7 @@ test('邀请码页关页的 restoreFocus 找个人页的大标题（不是设置
 });
 
 // ---------------- 样式 ----------------
+// css 是 helpers/css-tokens.js 读进来、已去掉 /* */ 注释的整份 app.css
 const rules = () => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(',').map((s) => s.trim()), body: m[2] }));
 const ruleOf = (sel) => {
   const found = rules().filter((r) => r.sels.length === 1 && r.sels[0] === sel);
@@ -446,7 +517,7 @@ const ruleOf = (sel) => {
   return found[0].body;
 };
 
-test('身份卡样式：跟柠檬卡同一套（共用规则与增加对比度那两条都含 .me-card）；头像深底柠檬字；字只用 --card-*；长邮箱可在任何地方换行', () => {
+test('身份卡样式：跟柠檬卡同一套（共用规则与增加对比度那两条都含 .me-card）；头像深底柠檬字；长邮箱可在任何地方换行', () => {
   const LEMON = ['.home-card', '.stats-summary', '.wl-card'];
   const shared = rules().filter((r) => LEMON.every((s) => r.sels.includes(s)));
   assert.equal(shared.length, 3, `三张柠檬卡一起写的规则：共用一条＋增加对比度两条（现在 ${shared.length} 条）`);
@@ -458,8 +529,24 @@ test('身份卡样式：跟柠檬卡同一套（共用规则与增加对比度�
   assert.match(ruleOf('.me-card-text'), /min-width: 0;/);
   assert.match(ruleOf('.me-card-email'), /overflow-wrap: anywhere;/);
   assert.match(ruleOf('.me-card-sync'), /color: var\(--card-ink-2\);/);
-  // 柠檬卡浅深都是柠檬：卡上的规则不准用页面的字色（深色模式会变浅色字）
-  const bad = /var\(--(ink|ink-2|ink-3|label|secondary-label|income|hairline)\)/;
-  const offenders = rules().filter((r) => r.sels.some((s) => /\.me-(card|avatar)/.test(s)) && bad.test(r.body)).map((r) => r.sels.join(', '));
+});
+
+// 审核 Minor 4：柠檬卡浅深都是柠檬，卡上的规则用页面的字色、细线、轨道色，深色模式会变成浅色字／浅色线。
+// 禁用清单逐字同 green-card.test.js:112（那条的 family 不含身份卡）
+test('护栏：身份卡反向扫描——卡上的规则不准用页面的字色、细线、轨道色（禁用清单同 green-card.test.js:112，含 --track）', () => {
+  const bad = /var\(--(ink|ink-2|ink-3|income|hairline|track|label|secondary-label)\)/;
+  const mine = rules().filter((r) => r.sels.some((s) => /\.me-(card|avatar)\b/.test(s)));
+  assert.ok(mine.length >= 8, `身份卡的规则只找到 ${mine.length} 条（共用柠檬 1＋增加对比度 2＋版面 5）`);
+  const offenders = mine.filter((r) => bad.test(r.body)).map((r) => `${r.sels.join(', ')} → ${r.body.match(bad)[0]}`);
   assert.deepEqual(offenders, []);
+});
+
+// 审核 Minor 4：green-card.test.js:103 的「没有反光边」只认三张旧卡；身份卡也不准有（样品 v3 没有，用户 2026-12-02 决定 a 拿掉）
+test('护栏：身份卡没有 ::before 反光边（同 green-card.test.js:103：卡名后面接任何修饰再接 ::before 都算）', () => {
+  const EDGE_RE = /\.me-card(?![\w-])[^\s,>+~]*::before/;
+  // 量法自测：会抓的、不该抓的各一个
+  assert.ok(EDGE_RE.test('.me-card:not(.x)::before') && EDGE_RE.test('.me-card::before'), '要抓得到');
+  assert.ok(!EDGE_RE.test('.me-card-text::before') && !EDGE_RE.test('.me-card .me-avatar::before'), '别的元素的 ::before 不算');
+  const hits = rules().filter((r) => r.sels.some((s) => EDGE_RE.test(s)));
+  assert.deepEqual(hits.map((r) => r.sels.join(', ')), []);
 });

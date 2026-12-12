@@ -532,8 +532,9 @@ const fakeAppStore = () => ({ keywords: () => [], subscribe: () => () => {} });
 test('设置页：第一区只有「外观」一列，右边小字＝appearanceLabel；选了以后小字跟着换', async (t) => {
   await withEnv(t, { storage: {} }, ({ dom, store }) => {
     const root = dom.mk('div');
-    dom.doc.body.append(root);
-    mountSettings(root, fakeAppStore());
+    const meRoot = dom.mk('div'); // 第 6 件 Task 5：个人页内容区必填（这条只看设置页）
+    dom.doc.body.append(root, meRoot);
+    mountSettings(root, fakeAppStore(), { meRoot });
     const first = root.children.find((c) => c instanceof FakeNode);
     assert.equal(first.tagName, 'SECTION');
     assert.equal(first.querySelectorAll('.settings-header').length, 0, '第一区没有标题');
@@ -559,8 +560,9 @@ test('设置页：第一区只有「外观」一列，右边小字＝appearanceL
   // Telegram：读 jz_appearance_tg，「跟随 Telegram」；收到 jizhang:theme-changed 就重读
   await withEnv(t, { storage: { jz_appearance: 'dark' } }, ({ dom, win, store }) => {
     const root = dom.mk('div');
-    dom.doc.body.append(root);
-    mountSettings(root, fakeAppStore(), { telegram: { platform: 'ios', version: '9.1' } });
+    const meRoot = dom.mk('div');
+    dom.doc.body.append(root, meRoot);
+    mountSettings(root, fakeAppStore(), { telegram: { platform: 'ios', version: '9.1' }, meRoot });
     const first = root.children.find((c) => c instanceof FakeNode);
     const detail = one(first, '.inset-row-detail');
     assert.equal(detail.textContent, '跟随 Telegram');

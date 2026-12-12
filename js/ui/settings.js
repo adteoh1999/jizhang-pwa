@@ -200,12 +200,13 @@ export function envText({ telegram = null, standalone = false } = {}) {
 }
 
 /**
- * root：设置页的内容区；opts.meRoot：个人页的内容区（app.js 一定给；身份卡、账号、Telegram、管理、登出、删除账号画在这里，
- * 不会回头画进设置页。没给就不画个人页那几区）。
+ * root：设置页的内容区；opts.meRoot：个人页的内容区，**必填**（身份卡、账号、Telegram、管理、登出、删除账号画在这里；
+ * 登出、删除账号入口只在这里）。没给就在动任何 DOM 之前丢错，不会静静画出空的个人页（第 6 件 Task 5 审核 Important 1）。
  * opts.session：目前登录的 session（没有就不显示身份卡、账号区）。
  * opts.sync：同步引擎（status / subscribe / stop）；opts.onStartSync()：同步列按「开始」（认领，回 promise）。
  */
-export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot = null } = {}) {
+export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot } = {}) {
+  if (!meRoot) throw new Error('mountSettings：缺 meRoot（个人页的内容区）');
   const fetchFn = (url, init) => fetch(url, init);
   const platform = telegram ? 'telegram' : 'pwa';
   let tgState = null; // 个人页 Telegram 区的状态（快取或刚问到的）
@@ -494,7 +495,6 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   let accountEls = { top: [], signout: null };
   // 重建这几区：以管理区为准（管理区一直在个人页里，藏起来也在）——账号、Telegram 在它前面，登出在它后面
   function renderAccount() {
-    if (!meRoot) return;
     const next = accountSection();
     for (const el of [...accountEls.top, accountEls.signout]) if (el) el.remove();
     adminSection.before(...next.top);
@@ -661,14 +661,12 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     fileInput,
   );
   // 个人页（设计 §4.2）：身份卡、账号、Telegram、管理（只有管理的人）、登出、删除账号（最下面）
-  if (meRoot) {
-    meRoot.replaceChildren(
-      ...[idCard].filter(Boolean),
-      ...accountEls.top,
-      adminSection,
-      ...[accountEls.signout].filter(Boolean),
-      ...[dangerSection()].filter(Boolean),
-    );
-  }
+  meRoot.replaceChildren(
+    ...[idCard].filter(Boolean),
+    ...accountEls.top,
+    adminSection,
+    ...[accountEls.signout].filter(Boolean),
+    ...[dangerSection()].filter(Boolean),
+  );
   return { enter };
 }
