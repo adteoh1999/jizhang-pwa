@@ -5,11 +5,11 @@
 //   设置页在这里清掉三列的登记（tgAdminRows），再开时重新产生、重新登记。
 // 骨架照 appearance-page：nav-page 推入、返回键、Esc／返回手势关、焦点留在页内、关掉后焦点回到打开它的那一列
 // （那一列不在了、或所在的区被藏起来〔服务器说不是管理的人〕，就叫 restoreFocus；同 invites-page 的判断）。
-// 顶栏先照现有写法（Task 7 统一换 pageBar）。import 时不碰 document／window（只在函数里用）。
+// 顶栏用共用的 pageBar（Task 7）：Telegram 里没有 App 的返回键，焦点放标题。import 时不碰 document／window（只在函数里用）。
 import { h } from './dom.js';
-import { icon } from './icons.js';
 import { pushLayer } from './nav.js';
 import { trapFocus } from './dialogs.js';
+import { pageBar, focusPageStart } from './page-bar.js';
 
 export const TG_BOT_PAGE_TEXT = Object.freeze({
   title: 'Telegram bot',
@@ -27,20 +27,14 @@ export function openTgBotPage({ rows = [], restoreFocus, onClosed } = {}) {
   const opener = document.activeElement;
   const uid = `tgbot-${++seq}`;
 
-  const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
-    h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
-    h('span', null, T.back));
-  const bar = h('header', { class: 'nav-page-bar' },
-    backBtn,
-    h('h2', { class: 'nav-page-title', id: `${uid}-title` }, T.title),
-    h('span', { 'aria-hidden': 'true' }));
+  const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
 
   const body = h('div', { class: 'nav-page-body' },
     h('section', { class: 'settings-section' },
       h('div', { class: 'inset-group' }, rows)));
   const el = h('div', {
     class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`,
-  }, bar, body);
+  }, top.bar, body);
   trapFocus(el, el);
 
   let closed = false;
@@ -62,7 +56,7 @@ export function openTgBotPage({ rows = [], restoreFocus, onClosed } = {}) {
   function close() { handle.close(); }
 
   document.body.append(el);
-  backBtn.focus({ preventScroll: true });
+  focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) el.classList.add('is-visible'); }));
   return { close };
 }

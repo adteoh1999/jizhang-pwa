@@ -7,11 +7,12 @@
 // - 打开期间监听 jizhang:theme-changed 与手机深浅色（prefers-color-scheme）的 change：每次都重读设定与画面、整组重画（幂等；
 //   Telegram 里颜色有变时会连收两次，不数次数）。关页时解除。
 // 骨架照 info-page：nav-page 推入、返回键、Esc／返回手势关、焦点留在页内、关掉后焦点回到打开它的那一列（那一列不在了就叫 restoreFocus）。
-// 顶栏先照现有写法（Task 7 统一换 pageBar）。import 时不碰 document／window（只在函数里用）。
+// 顶栏用共用的 pageBar（Task 7）：Telegram 里没有 App 的返回键，焦点放标题。import 时不碰 document／window（只在函数里用）。
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { pushLayer } from './nav.js';
 import { trapFocus } from './dialogs.js';
+import { pageBar, focusPageStart } from './page-bar.js';
 import { readAppearance, setAppearance, shownTheme, appearanceLabel } from '../appearance.js';
 
 export const APPEARANCE_PAGE_TEXT = Object.freeze({
@@ -50,13 +51,7 @@ export function openAppearancePage({ platform, onPick = (pref) => setAppearance(
   const opener = document.activeElement;
   const uid = `appearance-${++seq}`;
 
-  const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
-    h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
-    h('span', null, T.back));
-  const bar = h('header', { class: 'nav-page-bar' },
-    backBtn,
-    h('h2', { class: 'nav-page-title', id: `${uid}-title` }, T.title),
-    h('span', { 'aria-hidden': 'true' }));
+  const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
 
   const thumbs = THEMES.map((theme) => h('button', {
     type: 'button', class: 'appearance-thumb', 'aria-hidden': 'true', tabindex: '-1', on: { click: () => onPick(theme) },
@@ -91,7 +86,7 @@ export function openAppearancePage({ platform, onPick = (pref) => setAppearance(
       h('p', { class: 'settings-footer', id: `${uid}-note` }, platform === 'telegram' ? T.footer.telegram : T.footer.pwa)));
   const el = h('div', {
     class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`,
-  }, bar, body);
+  }, top.bar, body);
   trapFocus(el, el);
 
   // 重画：设定 → 打勾；画面实际的深浅 → 圈框。只读现况、不记前一次，收到几次都一样
@@ -138,7 +133,7 @@ export function openAppearancePage({ platform, onPick = (pref) => setAppearance(
 
   render();
   document.body.append(el);
-  backBtn.focus({ preventScroll: true });
+  focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) el.classList.add('is-visible'); }));
   return { close };
 }

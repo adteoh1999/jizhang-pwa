@@ -2,9 +2,9 @@
 // 不提 Claude／Anthropic（只说「AI 服务商」）、不用「站主」（说「管理的人」）。改字要先问用户。
 // 骨架照 keywords-page：nav-page 推入、返回键、Esc／返回手势关闭、焦点留在页内、关掉后焦点回到打开它的那一列。
 import { h } from './dom.js';
-import { icon } from './icons.js';
 import { pushLayer } from './nav.js';
 import { trapFocus } from './dialogs.js';
+import { pageBar, focusPageStart } from './page-bar.js';
 
 export const INFO_PAGES = Object.freeze({
   privacy: Object.freeze({
@@ -13,7 +13,7 @@ export const INFO_PAGES = Object.freeze({
       '账先存在手机里，登录后会同步，换手机或在 Telegram 打开都是同一本账。',
       '管理的人在后台看得到你的账和邮箱。',
       '用 bot 记账时，截图和文字会交给 AI 服务商认金额和分类，一般最多留 30 天，我们不存截图。App 里手动记的不会。',
-      '不想用了，在设置最下面删账号，服务器上的账会全部删掉。删之前可以先导出 CSV。',
+      '不想用了，在「个人」页最下面删账号，服务器上的账会全部删掉。删之前可以先导出 CSV。', // 第 6 件附录 A（删账号搬到个人页）
       '有问题直接问邀请你的人。',
     ]),
   }),
@@ -35,19 +35,16 @@ export const INFO_PAGES = Object.freeze({
 
 let seq = 0;
 
-/** 推入说明页。kind：'privacy' | 'telegram'。回 { close }。 */
+/**
+ * 推入说明页。kind：'privacy' | 'telegram'。from：返回键的字（打开它的那一页）。回 { close }。
+ * Telegram 里（pageBar）没有 App 的返回键、焦点放标题；隐私说明整页没有按得到的东西，Tab 不会跑出这一页（trapFocus）。
+ */
 export function openInfoPage(kind, { from = '设置' } = {}) {
   const page = INFO_PAGES[kind];
   const opener = document.activeElement;
   const uid = `info-${++seq}`;
 
-  const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
-    h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
-    h('span', null, from));
-  const bar = h('header', { class: 'nav-page-bar' },
-    backBtn,
-    h('h2', { class: 'nav-page-title', id: `${uid}-title` }, page.title),
-    h('span', { 'aria-hidden': 'true' }));
+  const top = pageBar({ backLabel: from, onBack: () => close(), title: page.title, titleId: `${uid}-title` });
 
   const content = page.paras
     ? [h('div', { class: 'info-card' }, page.paras.map((t) => h('p', { class: 'info-para' }, t)))]
@@ -61,7 +58,7 @@ export function openInfoPage(kind, { from = '设置' } = {}) {
   const body = h('div', { class: 'nav-page-body' }, content);
   const el = h('div', {
     class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`,
-  }, bar, body);
+  }, top.bar, body);
   trapFocus(el, el);
 
   let closed = false;
@@ -79,7 +76,7 @@ export function openInfoPage(kind, { from = '设置' } = {}) {
   function close() { handle.close(); }
 
   document.body.append(el);
-  backBtn.focus({ preventScroll: true });
+  focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) el.classList.add('is-visible'); }));
   return { close };
 }

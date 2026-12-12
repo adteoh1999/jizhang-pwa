@@ -8,6 +8,7 @@ import { openSheet } from './sheet.js';
 import { messageDialog, choiceDialog, confirmDialog, busyOverlay, trapFocus } from './dialogs.js';
 import { optionSegmented, confirmDiscard } from './components.js';
 import { announce } from './announce.js';
+import { pageBar, focusPageStart } from './page-bar.js';
 import { callInvites, DENIED_ERROR } from '../admin-api.js';
 import { getValidSession } from '../auth.js';
 import { OWNER_FLAG_KEY } from '../owner-check.js';
@@ -18,7 +19,7 @@ import {
 
 export const INVITE_TEXT = Object.freeze({
   title: '邀请码',
-  back: '设置',
+  back: '个人', // 第 6 件附录 A：入口搬到个人页管理区
   loading: '正在载入…',
   offline: '需要网络才能管理邀请码',
   retry: '暂时连不上，请稍后再试',
@@ -27,7 +28,7 @@ export const INVITE_TEXT = Object.freeze({
   noReplyTitle: '没收到回应',
   generating: '正在生成…',
   denied: '没有权限',
-  relogin: '登录已过期，请先在设置页「同步」那一列重新登录。',
+  relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。', // 第 6 件附录 A（同步列搬到个人页）
   switched: '账号已更换，请重新整理。',
   generic: '暂时无法完成，请稍后再试',
   retryButton: '重试',
@@ -337,11 +338,9 @@ export function openInvitesPage(store, {
   let closed = false;
   let loading = false;
 
-  const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
-    h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
-    h('span', null, T.back));
-  const bar = h('header', { class: 'nav-page-bar' },
-    backBtn, h('h2', { class: 'nav-page-title', id: `${uid}-title` }, T.title), h('span', { 'aria-hidden': 'true' }));
+  // 顶栏：Telegram 里没有 App 的返回键（pageBar）；焦点的最后后备是返回键，没有就是标题（focusPageStart 已给它 tabindex -1）
+  const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
+  const startEl = top.backBtn || top.titleEl;
 
   // 状态（载入中／离线／没有权限…）：role=status，文字变了读屏会念
   const statusText = h('p', { class: 'invites-status-text', tabindex: '-1' }); // 重试按钮被藏起来时焦点的下一站
@@ -396,7 +395,7 @@ export function openInvitesPage(store, {
     else showStatus(T.empty);
     if (code) focusRow(code);
     else if (hadFocus && !list.contains(document.activeElement)) addMain.focus({ preventScroll: true });
-    keepFocus(page, hadPage, [addMain, backBtn]);
+    keepFocus(page, hadPage, [addMain, startEl]);
   }
 
   async function reload() {
@@ -406,7 +405,7 @@ export function openInvitesPage(store, {
     if (list.hidden) {
       const had = page.contains(document.activeElement); // 例如刚按「重试」：按钮会被藏起来
       showStatus(T.loading);
-      keepFocus(page, had, [statusBtn, statusText, backBtn]);
+      keepFocus(page, had, [statusBtn, statusText, startEl]);
     }
     let r;
     try {
@@ -424,7 +423,7 @@ export function openInvitesPage(store, {
     if (r.reason === 'offline' || r.reason === 'timeout' || r.reason === 'error') showStatus(r.message, { label: T.retryButton, onClick: () => reload() });
     else if (r.reason === 'switched') showStatus(r.message, { label: T.reloadButton, onClick: () => location.reload() });
     else showStatus(r.message);
-    keepFocus(page, had, [statusBtn, statusText, backBtn]);
+    keepFocus(page, had, [statusBtn, statusText, startEl]);
   }
 
   function openNewInvite() {
@@ -432,12 +431,12 @@ export function openInvitesPage(store, {
       onCreated: () => reload(),
       onDenied: () => { onOwnerChanged(); return reload(); },
       // 超时说明关掉后：列表若载入失败（「新增邀请码」被藏），焦点交给「重试」（复核 B）
-      afterExplain: () => { if (!closed) keepFocus(page, true, [statusBtn, statusText, backBtn]); },
+      afterExplain: () => { if (!closed) keepFocus(page, true, [statusBtn, statusText, startEl]); },
     });
   }
 
   const body = h('div', { class: 'nav-page-body' }, status, list, footer);
-  const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, bar, body);
+  const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, top.bar, body);
   trapFocus(page, page);
 
   const handle = pushLayer({
@@ -456,7 +455,7 @@ export function openInvitesPage(store, {
   function close() { handle.close(); }
 
   document.body.append(page);
-  backBtn.focus({ preventScroll: true });
+  focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) page.classList.add('is-visible'); }));
   reload();
   return { close };
@@ -472,11 +471,11 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
   let closed = false;
   let toggling = false;
 
-  const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
-    h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
-    h('span', null, T.detailBack));
-  const title = h('h2', { class: 'nav-page-title invite-code', id: `${uid}-title` });
-  const bar = h('header', { class: 'nav-page-bar' }, backBtn, title, h('span', { 'aria-hidden': 'true' }));
+  // 顶栏：Telegram 里没有 App 的返回键（pageBar）；标题的字由 renderInfo 填（码用等宽字：invite-code）
+  const top = pageBar({ backLabel: T.detailBack, onBack: () => close(), titleId: `${uid}-title` });
+  const title = top.titleEl;
+  title.classList.add('invite-code');
+  const startEl = top.backBtn || title; // 焦点的最后后备：返回键，没有就是标题（focusPageStart 已给它 tabindex -1）
 
   const infoRow = (label) => {
     const detail = h('span', { class: 'inset-row-detail' });
@@ -553,7 +552,7 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
       usersStatus.textContent = T.loading;
       usersBox.hidden = false;
       usersRetry.hidden = true;
-      keepFocus(page, had, [usersRetry, usersStatus, toggleBtn, backBtn]);
+      keepFocus(page, had, [usersRetry, usersStatus, toggleBtn, startEl]);
     }
     let r;
     try {
@@ -570,7 +569,7 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
       usersStatus.textContent = r.message;
       usersBox.hidden = false;
       usersRetry.hidden = !(r.reason === 'offline' || r.reason === 'timeout' || r.reason === 'error');
-      keepFocus(page, had, [usersRetry, usersStatus, toggleBtn, backBtn]);
+      keepFocus(page, had, [usersRetry, usersStatus, toggleBtn, startEl]);
       return;
     }
     const hadPage = page.contains(document.activeElement); // 焦点在状态文字（刚按「重试」）：成功后它会被藏起来（复核 A）
@@ -586,7 +585,7 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
       const again = usersList.querySelector(`[data-use="${hadFocus.dataset.use}"]`);
       if (again) { again.tabIndex = -1; again.focus({ preventScroll: true }); }
     }
-    keepFocus(page, hadPage, [usersStatus, toggleBtn, backBtn]);
+    keepFocus(page, hadPage, [usersStatus, toggleBtn, startEl]);
   }
 
   async function onRemove(u) {
@@ -602,7 +601,7 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
     h('section', { class: 'settings-section', 'aria-labelledby': `${uid}-users` },
       h('h2', { class: 'settings-header', id: `${uid}-users` }, T.usersHeader),
       usersBox, usersList, usersFooter));
-  const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, bar, body);
+  const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, top.bar, body);
   trapFocus(page, page);
 
   const handle = pushLayer({
@@ -620,7 +619,7 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
 
   renderInfo();
   document.body.append(page);
-  backBtn.focus({ preventScroll: true });
+  focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) page.classList.add('is-visible'); }));
   loadUsers();
 }

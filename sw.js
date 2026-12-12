@@ -51,6 +51,7 @@ const ASSETS = [
   './js/ui/info-page.js',
   './js/ui/appearance-page.js',
   './js/ui/tg-bot-page.js',
+  './js/ui/page-bar.js',
   './js/ui/month-switch.js',
   './js/ui/components.js',
   './js/ui/delete-account.js',

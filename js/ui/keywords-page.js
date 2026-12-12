@@ -7,6 +7,7 @@ import { pushLayer } from './nav.js';
 import { openSheet } from './sheet.js';
 import { actionSheet, messageDialog, trapFocus } from './dialogs.js';
 import { kindSegmented, confirmDiscard } from './components.js';
+import { pageBar, focusPageStart } from './page-bar.js';
 import { ValidationError, KEYWORD_LIMIT, KEYWORD_MAX, normalizeKeyword } from '../model.js';
 
 let seq = 0;
@@ -270,14 +271,8 @@ export function openKeywordsPage(store) {
   const opener = document.activeElement;
   const uid = `kwpage-${++seq}`;
 
-  // ---------- 导航列 ----------
-  const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
-    h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
-    h('span', null, '设置'));
-  const bar = h('header', { class: 'nav-page-bar' },
-    backBtn,
-    h('h2', { class: 'nav-page-title', id: `${uid}-title` }, '关键词'),
-    h('span', { 'aria-hidden': 'true' }));
+  // ---------- 导航列（Telegram 里没有 App 的返回键：pageBar） ----------
+  const top = pageBar({ backLabel: '设置', onBack: () => close(), title: '关键词', titleId: `${uid}-title` });
 
   // ---------- 新增（独立一组，在最上面） ----------
   const addMain = h('button', {
@@ -299,7 +294,7 @@ export function openKeywordsPage(store) {
   const rows = new Map(); // keyword → { li, main, sig }
 
   // 编辑 sheet 关闭后：焦点不在页里（开启者那列被删掉或改名换掉）→ 存了就放到新的那一列；
-  // 否则「新增关键词」；满 200 时它停用 → 返回键（审核 M-11）
+  // 否则「新增关键词」；满 200 时它停用 → 返回键（审核 M-11；Telegram 里没有返回键 → 标题，focusPageStart）
   let lastSaved = null;
   function noteSaved(rec) { lastSaved = rec ? rec.keyword : null; }
   function afterEditorClosed() {
@@ -308,7 +303,9 @@ export function openKeywordsPage(store) {
     if (closed || page.contains(document.activeElement)) return;
     const row = saved ? rows.get(saved) : null;
     const where = focusAfterEdit({ savedRowExists: !!row, addDisabled: addMain.disabled });
-    (where === 'row' ? row.main : where === 'add' ? addMain : backBtn).focus({ preventScroll: true });
+    if (where === 'row') row.main.focus({ preventScroll: true });
+    else if (where === 'add') addMain.focus({ preventScroll: true });
+    else focusPageStart(top);
   }
 
   function renderList() {
@@ -357,14 +354,17 @@ export function openKeywordsPage(store) {
     const same = wanted.length === list.children.length && wanted.every((el, i) => list.children[i] === el);
     if (!same) list.replaceChildren(...wanted);
     if (hadFocus && document.activeElement !== hadFocus) {
-      (list.contains(hadFocus) ? hadFocus : addMain.disabled ? backBtn : addMain).focus({ preventScroll: true });
+      // 原本那列还在 → 放回去；不在了 →「新增关键词」；满 200 时它停用 → 返回键（Telegram 里没有 → 标题）
+      if (list.contains(hadFocus)) hadFocus.focus({ preventScroll: true });
+      else if (addMain.disabled) focusPageStart(top);
+      else addMain.focus({ preventScroll: true });
     }
   }
 
   const body = h('div', { class: 'nav-page-body' }, addGroup, limitNote, list, empty, footer);
   const page = h('div', {
     class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`,
-  }, bar, body);
+  }, top.bar, body);
   trapFocus(page, page);
 
   // ---------- 入栈 ----------
@@ -386,7 +386,7 @@ export function openKeywordsPage(store) {
 
   renderList();
   document.body.append(page);
-  backBtn.focus({ preventScroll: true });
+  focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) page.classList.add('is-visible'); }));
   return { close };
 }

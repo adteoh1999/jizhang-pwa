@@ -506,7 +506,8 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   }
 
   // 3f：只建一次、重建账号区时重复使用（从 Telegram 回来会重建，关说明页时焦点才回得来）
-  const tgHelpBtn = buttonRow('在 Telegram 记账', () => openInfoPage('telegram'), { chevron: true });
+  // 这一列在个人页（第 6 件 Task 5）：说明页的返回是「个人」（附录 A）
+  const tgHelpBtn = buttonRow('在 Telegram 记账', () => openInfoPage('telegram', { from: '个人' }), { chevron: true });
 
   // 个人页的账号、Telegram、登出三区（第 6 件 Task 5，设计 §4.2）：照 meGroups 分组。回 { top：账号、Telegram 两区（排在管理区前面），
   // signout：登出区（排在管理区后面、删除账号前面；没有就 null）}，空的区不画。

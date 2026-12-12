@@ -13,7 +13,7 @@ test('隐私说明：标题与 5 段逐字', () => {
     '账先存在手机里，登录后会同步，换手机或在 Telegram 打开都是同一本账。',
     '管理的人在后台看得到你的账和邮箱。',
     '用 bot 记账时，截图和文字会交给 AI 服务商认金额和分类，一般最多留 30 天，我们不存截图。App 里手动记的不会。',
-    '不想用了，在设置最下面删账号，服务器上的账会全部删掉。删之前可以先导出 CSV。',
+    '不想用了，在「个人」页最下面删账号，服务器上的账会全部删掉。删之前可以先导出 CSV。',
     '有问题直接问邀请你的人。',
   ]);
 });
@@ -63,7 +63,7 @@ test('设置页接线：tg-help 按钮只建一次、在登出兜底之前；关
   const helpBranch = body.indexOf("if (r.kind === 'tg-help') return tgHelpBtn;");
   const signout = body.indexOf("if (r.kind === 'signout')");
   assert.ok(helpBranch >= 0 && signout > helpBranch, 'tg-help 分支在 signout 之前');
-  assert.match(src, /openInfoPage\('telegram'\)/);
+  assert.match(src, /openInfoPage\('telegram', \{ from: '个人' \}\)/);
   assert.match(src, /buttonRow\('隐私说明', \(\) => openInfoPage\('privacy'\), \{ chevron: true \}\)/);
 });
 

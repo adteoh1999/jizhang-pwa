@@ -13,17 +13,31 @@ export const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href]
  * 只算 Tab 按得到的：FOCUSABLE 的 button／input／a 不管 tabindex，tabindex -1 的另外排掉（第 6 件 Task 3 审核 Important 1：
  * 外观页的缩图与没选中的列都是 -1，不排掉的话最后一个永远是「深色」那列，没选深色时 Tab 会跑出这一页）。
  * 用 getAttribute 比字串（不用 el.tabIndex）。
+ * 第 6 件 Task 7：Telegram 里子页面没有 App 的返回键，打开时焦点在标题（tabindex -1，不算在里面）：
+ * - 一个都没有（例如隐私说明）：Tab、Shift+Tab 都拦下，焦点留在原地，不跑出这一层；
+ * - 焦点在第一个之前（标题）按 Shift+Tab、在最后一个之后按 Tab：一样绕回来（不支援 compareDocumentPosition 的环境照旧）。
  */
 export function trapFocus(overlay, panel) {
   overlay.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
     const items = [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.closest('[inert]') && el.getAttribute('tabindex') !== '-1');
-    if (items.length === 0) return;
+    if (items.length === 0) { e.preventDefault(); return; }
     const first = items[0];
     const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    const a = document.activeElement;
+    const inside = !!a && panel.contains(a);
+    if (e.shiftKey && (a === first || (inside && precedes(a, first)))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (a === last || (inside && precedes(last, a)))) { e.preventDefault(); first.focus(); }
   });
+}
+
+// x 在文件里排在 y 前面（y 在 x 后面，或 x 包着 y）。4＝DOCUMENT_POSITION_FOLLOWING。不支援就当不知道（false）
+function precedes(x, y) {
+  try {
+    return x !== y && (x.compareDocumentPosition(y) & 4) !== 0;
+  } catch {
+    return false;
+  }
 }
 
 // 建立遮罩 + 面板，入栈；回传 { overlay, close }。onClosed 在关闭时（任何途径）呼叫一次。

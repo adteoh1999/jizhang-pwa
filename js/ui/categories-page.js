@@ -13,6 +13,7 @@ import { pushLayer } from './nav.js';
 import { openSheet } from './sheet.js';
 import { actionSheet, messageDialog, trapFocus } from './dialogs.js';
 import { kindSegmented, confirmDiscard } from './components.js';
+import { pageBar, focusPageStart } from './page-bar.js';
 import { ValidationError, CATEGORY_NAME_MAX } from '../model.js';
 
 let seq = 0;
@@ -216,16 +217,10 @@ export function openCategoriesPage(store, {
   const uid = `catpage-${++seq}`;
   let curKind = kind === 'income' ? 'income' : 'expense';
 
-  // ---------- 导航列 ----------
-  const backBtn = h('button', {
-    type: 'button', class: 'nav-back', on: { click: () => close() },
-  },
-  h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
-  h('span', null, from === 'entry' ? '返回' : '设置'));
-  const bar = h('header', { class: 'nav-page-bar' },
-    backBtn,
-    h('h2', { class: 'nav-page-title', id: `${uid}-title` }, '分类'),
-    h('span', { 'aria-hidden': 'true' }));
+  // ---------- 导航列（Telegram 里没有 App 的返回键：pageBar） ----------
+  const top = pageBar({
+    backLabel: from === 'entry' ? '返回' : '设置', onBack: () => close(), title: '分类', titleId: `${uid}-title`,
+  });
 
   // ---------- 支出 / 收入 ----------
   const seg = kindSegmented({
@@ -315,7 +310,7 @@ export function openCategoriesPage(store, {
     h('p', { class: 'settings-footer' }, '点一下分类可以改名、换图示或删除。'));
   const page = h('div', {
     class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`,
-  }, bar, body);
+  }, top.bar, body);
   trapFocus(page, page);
 
   // ---------- 入栈 ----------
@@ -341,7 +336,7 @@ export function openCategoriesPage(store, {
 
   renderList();
   document.body.append(page);
-  backBtn.focus({ preventScroll: true });
+  focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) page.classList.add('is-visible'); }));
   return { close };
 }

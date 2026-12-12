@@ -9,6 +9,7 @@ import { pushLayer } from './nav.js';
 import { confirmDialog, messageDialog, busyOverlay, trapFocus } from './dialogs.js';
 import { announce } from './announce.js';
 import { openInfoPage } from './info-page.js';
+import { pageBar, focusPageStart } from './page-bar.js';
 import { callAutoKey } from '../auto-api.js';
 import { getValidSession } from '../auth.js';
 import { readOwnerFlag } from '../owner-check.js';
@@ -63,7 +64,7 @@ export const TNG_COPY = Object.freeze({
   keyFailTitle: '没能产生密钥',
   failTitle: '没能完成',
   net: '暂时连不上，请稍后再试',
-  relogin: '登录已过期，请先在设置页「同步」那一列重新登录。',
+  relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。', // 第 6 件附录 A（同步列搬到个人页）
   switched: '账号已更换，请重新整理。',
 });
 const T = TNG_COPY;
@@ -421,13 +422,10 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
   // 状态、密钥、竞速保护都在控制器里（有 repo 测试）；这里只管画面
   const ctl = createTngController({ store, fetchFn, userId }, { announce, onChange: () => render() });
 
-  const backBtn = h('button', { type: 'button', class: 'nav-back', on: { click: () => close() } },
-    h('span', { class: 'nav-back-chevron', 'aria-hidden': 'true' }, icon('chevron-left', 22)),
-    h('span', null, T.back));
-  const bar = h('header', { class: 'nav-page-bar' },
-    backBtn, h('h2', { class: 'nav-page-title', id: `${uid}-title` }, T.title), h('span', { 'aria-hidden': 'true' }));
+  // 顶栏：Telegram 里没有 App 的返回键（pageBar）
+  const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
   const body = h('div', { class: 'nav-page-body tng-body' });
-  const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, bar, body);
+  const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, top.bar, body);
   trapFocus(page, page);
 
   const actButton = (id, cls, extra = {}) => h('button', {
@@ -649,7 +647,7 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
 
   render();
   document.body.append(page);
-  backBtn.focus({ preventScroll: true });
+  focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) page.classList.add('is-visible'); }));
 
   // 先读本机的站主快取与 Telegram 状态（快），再问服务器
