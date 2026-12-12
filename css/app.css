@@ -59,6 +59,10 @@
   --card-ink-dec: rgba(40, 40, 40, 0.72);         /* 金额小数（审核 R5：原 .55 对比不够） */
   --card-btn-fg: #E7FE54;                         /* 柠檬卡上深色按钮的字（卡包大卡「我还了」，底 --card-ink）；不用 --btn-fg：深色主题的按钮是柠檬底，压在柠檬卡上看不见 */
   --card-line: rgba(40, 40, 40, 0.14);            /* 统计摘要卡格间分隔线（柠檬卡上用深灰，样品 v3 .sum-item） */
+  /* 个人页身份卡的状态胶囊（第 6 件 Task 5c，照样图 mock.css .mk-chip）：胶囊底、「已同步」「Telegram 已连接」的绿点；
+     红点用 --over-text、灰点用 --card-ink-2（都是现有的柠檬卡 token）。三种点压胶囊底（最暗一站）都 ≥ 3（tests/me-page） */
+  --card-chip: rgba(40, 40, 40, 0.08);
+  --card-ok: #2E8B4A;
   /* 柠檬卡投影：浅色橄榄色、深色中性黑（设计 §4.2）；上缘一道白亮边 */
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 4px rgba(60, 72, 0, 0.12), 0 30px 50px -28px rgba(70, 84, 0, 0.55);
   /* 首页卡后面叠的两张（设计 §5.1，照样品 v3）：青、米，都有投影 */
@@ -150,6 +154,7 @@
     --login-error: #FF6B6F;
     --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
     --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54;
+    --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
     --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
     --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
@@ -191,6 +196,7 @@
   --login-error: #FF6B6F;
   --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
   --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54;
+  --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
   --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
   --row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 1px rgba(241, 243, 230, 0.05);
@@ -1795,7 +1801,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   /* 个人页身份卡（第 6 件 Task 5 停点 1 修正；写进这块、不另开窄屏区块，home-format.test.js:65 锁 3 块）：320 宽左右内距 22→18（同上面统计摘要卡窄屏的 18）、
      头像与文字间距 14→12，文字栏 172→182，demo@example.com（18px 半粗约 176px）一行放得下；字级、头像都不缩。
      基础规则写在设置页那段（这块后面），所以多一层 .screen 压过，不靠文件顺序。23px 字级时文字栏基准 8em＝184 放不进 182 → 照旧整栏换到头像下面 */
-  .screen .me-card { padding: 20px 18px; gap: 12px; }
+  /* Task 5c：下内距 18 照样图（下面有胶囊），跟基础规则一样 */
+  .screen .me-card { padding: 20px 18px 18px; gap: 12px; }
 }
 
 .stats-summary + .segmented { margin: 16px 0 0; }
@@ -2335,14 +2342,15 @@ button.inset-row:active { background: var(--press-bg); }
    都吃上面柠檬卡那几条共用规则（.me-card 加在选择器清单里），这里只排版。头像深底柠檬字（--card-ink／--card-btn-fg，三块同值：
    浅深都是柠檬卡）。右边文字栏可缩（min-width: 0），很长、没有空格的邮箱在任何地方换行；文字栏放不下 8 个字宽
    （320 宽＋大字级）时整栏换到头像下面，不会被挤成一两个字一行。头像字固定 px（装饰、读屏不念），不跟字级放大撑出圆圈。
-   320 宽缩左右内距与间距（让 demo@example.com 一行放得下）写在统计摘要卡那块 359 区块 */
+   320 宽缩左右内距与间距（让 demo@example.com 一行放得下）写在统计摘要卡那块 359 区块。
+   Task 5c（停点 1）：下内距 18 照样图（.mk-idcard padding 20 22 18）；下方一排状态胶囊见下面 .me-chips */
 .me-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 14px;
   margin-top: 4px;
-  padding: 20px 22px;
+  padding: 20px 22px 18px;
   border-radius: 30px;
 }
 .me-avatar {
@@ -2361,7 +2369,17 @@ button.inset-row:active { background: var(--press-bg); }
 /* 1.059rem ＝ 18／17，照样品（mock.css .mk-id-v）换算。邮箱放不下一行时：任何字之间都能断（break-all）、各行宽度平均（balance），
    不会只剩一两个字母单独一行（停点 1 修正）；浏览器不认 balance 时退回现在的断法（尽量填满、最后一行可能很短） */
 .me-card-email { font: 600 1.059rem/1.3 var(--font-family); overflow-wrap: anywhere; word-break: break-all; text-wrap: balance; }
-.me-card-sync { margin-top: 2px; font: var(--font-subhead); color: var(--card-ink-2); overflow-wrap: anywhere; }
+/* 「登录邮箱」小字与状态胶囊（第 6 件 Task 5c，停点 1 用户答复；数值照 mock.css .mk-id-k／.mk-chips／.mk-chip）。
+   胶囊排占满卡片一行（flex-basis 100%），离上面一行＝卡片行距 12＋6＝样图 18。胶囊只显示状态、不能按：没有按压、悬停、cursor。
+   样图 height 30 写成 min-height 30＋上下 4（一般字级一样 30 高；大字级、长字时撑开换行，不溢出）；最宽到卡片内宽，字任何地方都能断。
+   圆点读屏不念（aria-hidden），靠字表达状态：已同步、Telegram 已连接＝绿 --card-ok；要注意的（登录过期等）＝红 --over-text；其余＝灰 --card-ink-2 */
+.me-card-label { font: var(--font-footnote); color: var(--card-ink-2); }
+.me-chips { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.me-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 4px 12px; border-radius: 15px; background: var(--card-chip); font: 600 0.7647rem/1 var(--font-family); }
+.me-chip-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--card-ink-2); }
+.me-chip[data-tone="ok"] .me-chip-dot { background: var(--card-ok); }
+.me-chip[data-tone="alert"] .me-chip-dot { background: var(--over-text); }
+.me-chip-text { min-width: 0; overflow-wrap: anywhere; }
 
 /* =====================================================================
    17. Categories page 分类管理子画面 — js/ui/categories-page.js

@@ -1,6 +1,6 @@
 // 设置页与个人页（iOS inset grouped 列表；第 6 件 Task 5 拆成两页，设计 §4.2、§4.3）：
 //   设置页：外观（Task 3：最上面一区，推入外观子页面）、自动记账（Task 10：TNG，试用期只给站主）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）。
-//   个人页：身份卡（邮箱、同步状态）、账号（同步列）、Telegram（3b-10：Telegram 列、解除连接；3f：在 Telegram 记账）、
+//   个人页：身份卡（登录邮箱、同步与 Telegram 状态胶囊）、账号（同步列）、Telegram（3b-10：Telegram 列、解除连接；3f：在 Telegram 记账）、
 //   管理（2f-3：只有站主看得到；邀请朋友、Telegram bot）、登出（2d）、删除账号（2f，最下面）。
 // Telegram 模式没有「登出」，改成「解除连接」（spec §8.6、R2）。导出在 export-csv.js（提醒对话框也用）。
 import { h } from './dom.js';
@@ -49,25 +49,58 @@ export function syncLabel(st, { showSyncing = false } = {}) {
 }
 
 /**
+ * 个人页身份卡「同步胶囊」的字（纯函数，第 6 件 Task 5c；用户 12-12 停点 1：只写状态、不写动作的字，要动作还是按同步列）。
+ * 回 {text, tone}；tone：'ok' 已同步（绿点）｜'alert' 登录过期、账号已更换、属于另一个账号、没同步成功（红点）｜'wait' 其余（灰点）。
+ * 优先顺序、showSyncing、「N 笔」只数账目都同 syncLabel（syncLabel 不动）。
+ */
+export function syncStatus(st, { showSyncing = false } = {}) {
+  const n = st.txPending;
+  if (st.state === 'signed-out') return { text: '登录过期了', tone: 'alert' };
+  if (st.state === 'stale') return { text: '账号已更换', tone: 'alert' };
+  if (st.state === 'other-owner') return { text: '账本属于另一个账号', tone: 'alert' };
+  if (st.state === 'unclaimed') return { text: '还没开始同步', tone: 'wait' };
+  if (st.state === 'stopped') return { text: '同步已停止', tone: 'wait' };
+  if (st.errors > 0) return { text: st.txErrors > 0 ? `有 ${st.txErrors} 笔没同步成功` : '有资料没同步成功', tone: 'alert' };
+  if (st.state === 'offline') return { text: n > 0 ? `离线 · 待上传 ${n} 笔` : '离线', tone: 'wait' };
+  if (st.state === 'error') return { text: n > 0 ? `暂时连不上 · 待上传 ${n} 笔` : '暂时连不上', tone: 'wait' };
+  if (st.state === 'syncing' && showSyncing) return { text: '同步中…', tone: 'wait' };
+  if (n > 0) return { text: `待上传 ${n} 笔`, tone: 'wait' };
+  return st.pending > 0 ? { text: '待上传', tone: 'wait' } : { text: '已同步', tone: 'ok' };
+}
+
+/**
  * 同步列文字的计时：同步中未满 1 秒保留上一个文字（避免「稍后重试」闪动），满 1 秒才「同步中…」；离开同步中就清计时。
  * onSlow：满 1 秒时叫（画面重画）。
+ * status(st)（Task 5c）：身份卡同步胶囊的字（syncStatus），跟 label 共用同一个计时与「满 1 秒」旗标，同一轮重画两边一起换。
  */
 export function createSyncLabeler({ setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id), onSlow = () => {} } = {}) {
   let timer = null;
   let show = false;
   let last = null;
+  let lastStatus = null;
   const stop = () => { if (timer !== null) { clearTimer(timer); timer = null; } };
+  const startTimer = () => { if (timer === null) timer = setTimer(() => { timer = null; show = true; onSlow(); }, 1000); };
+  const leave = () => { stop(); show = false; };
   return {
     label(st) {
       if (st.state === 'syncing') {
         if (show) return syncLabel(st, { showSyncing: true });
-        if (timer === null) timer = setTimer(() => { timer = null; show = true; onSlow(); }, 1000);
+        startTimer();
         return last || syncLabel(st);
       }
-      stop();
-      show = false;
+      leave();
       last = syncLabel(st);
       return last;
+    },
+    status(st) {
+      if (st.state === 'syncing') {
+        if (show) return syncStatus(st, { showSyncing: true });
+        startTimer();
+        return lastStatus || syncStatus(st);
+      }
+      leave();
+      lastStatus = syncStatus(st);
+      return lastStatus;
     },
     dispose: stop,
   };
@@ -341,8 +374,23 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   const syncBtn = h('button', { type: 'button', class: 'inset-row sync-row', hidden: true, on: { click: () => onSyncAction() } },
     h('span', { class: 'inset-row-label' }, '同步'), syncBtnDetail,
     h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
-  // 个人页身份卡第二行（设计 §4.2）：跟同步列显示的字完全一样（renderSync 用同一个结果写进去，不自己拼字）
-  const idSync = h('p', { class: 'me-card-sync' });
+  // 个人页身份卡下方的状态胶囊（第 6 件 Task 5c，停点 1；样图 mock.js .mk-chips）：只显示状态、不能按（不是按钮、不挂监听），
+  // 不设 aria-live（同步列已经会念）；要动作还是按同步列。圆点读屏不念，靠字表达状态。
+  // 同步胶囊：renderSync 写 syncStatus 的字（跟同步列同一个计时）。Telegram 胶囊：跟「解除 Telegram 连接」那列同一份资料（tgState），
+  // 已连接才显示，没连接、还没读到都藏起来（renderChips；tgState 变了 renderAccount 会叫）。
+  const chip = (kind, tone, text) => {
+    const label = h('span', { class: 'me-chip-text' }, text);
+    return { label, el: h('span', { class: 'me-chip', 'data-chip': kind, 'data-tone': tone }, h('span', { class: 'me-chip-dot', 'aria-hidden': 'true' }), label) };
+  };
+  const syncChip = chip('sync', 'wait', '');
+  const tgChip = chip('tg', 'ok', 'Telegram 已连接');
+  syncChip.el.hidden = !sync;
+  const chips = h('div', { class: 'me-chips' }, syncChip.el, tgChip.el);
+  function renderChips() {
+    tgChip.el.hidden = !(tgState && tgState.linked);
+    chips.hidden = syncChip.el.hidden && tgChip.el.hidden;
+  }
+  renderChips();
   let syncAction = null;
   const labeler = createSyncLabeler({ onSlow: () => renderSync() });
   // 诊断行：个人页账号区下方的小字（不朗读、不可点）；显示时每 5 秒更新「进行中」
@@ -363,10 +411,13 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   function renderSync() {
     if (!sync) return;
     renderDiag();
-    const { text, action } = labeler.label(sync.status());
+    const st = sync.status();
+    const { text, action } = labeler.label(st);
     syncInfoDetail.textContent = text; // 不自动朗读（状态变化不打断读屏）
     syncBtnDetail.textContent = text;
-    idSync.textContent = text;
+    const now = labeler.status(st);   // 身份卡同步胶囊：只写状态（Task 5c）
+    syncChip.label.textContent = now.text;
+    syncChip.el.setAttribute('data-tone', now.tone);
     syncAction = action;
     syncInfo.hidden = !!action;
     syncBtn.hidden = !action;
@@ -500,6 +551,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     adminSection.before(...next.top);
     if (next.signout) adminSection.after(next.signout);
     accountEls = next;
+    renderChips(); // Telegram 胶囊跟解除连接那列同一份资料（tgState）
   }
 
   // ---------- 删除账号（最下面、红字；HIG：在 App 里提供清楚的删除入口）----------
@@ -615,14 +667,15 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     h('span', { class: 'inset-row-detail' }, envText({ telegram, standalone })));
   accountEls = accountSection();
 
-  // ---------- 个人页身份卡（第 6 件 Task 5，设计 §4.2）：柠檬卡；左边圆形头像（邮箱第一个字，读屏不念），
-  // 右边第一行邮箱、第二行同步状态（idSync，跟同步列同一个字）。下面不再有「邮箱」那一列 ----------
+  // ---------- 个人页身份卡（第 6 件 Task 5，设计 §4.2；Task 5c 照样图加小字与胶囊）：柠檬卡；左边圆形头像（邮箱第一个字，读屏不念），
+  // 右边上「登录邮箱」小字、下邮箱；卡片下方一排状态胶囊（chips：同步、Telegram）。下面不再有「邮箱」那一列。卡片不能按 ----------
   const idParts = identityParts(session);
   const idCard = session ? h('div', { class: 'me-card' },
     h('span', { class: 'me-avatar', 'aria-hidden': 'true' }, idParts.initial),
     h('div', { class: 'me-card-text' },
-      h('p', { class: 'me-card-email' }, idParts.email),
-      sync ? idSync : null)) : null;
+      h('p', { class: 'me-card-label' }, '登录邮箱'),
+      h('p', { class: 'me-card-email' }, idParts.email)),
+    chips) : null;
 
   // ---------- 关键词（3e）：右边显示个数，记账／同步后跟着变 ----------
   const keywordsDetail = h('span', { class: 'inset-row-detail' });
