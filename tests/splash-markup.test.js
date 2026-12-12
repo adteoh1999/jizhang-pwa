@@ -366,12 +366,13 @@ test("内嵌 script：navigation type 'reload' → <html> 有 no-splash、theme-
   for (const nav of ['navigate', 'back_forward']) {
     assert.ok(!classes(runInline(fakeWin({ nav }))).includes('no-splash'), nav);
   }
-  // 读不到这次是怎么打开的：照样画开场（没有 no-splash），状态栏也不改（不确定是不是重新整理，宁可不变柠檬）
+  // 读不到这次是怎么打开的（没有 performance、没有 getEntriesByType、丢错、空清单）：当一般打开（主控裁定 10-1）——
+  // 照样画开场（没有 no-splash），状态栏也跟开场一样变柠檬（浅色时）
   for (const perf of ['none', 'nofn', 'throw', 'empty']) {
     const w = fakeWin({ perf });
     assert.doesNotThrow(() => runInline(w), perf);
-    assert.deepEqual(classes(w), [], perf);
-    assert.deepEqual(contents(w), [LIGHT, DARK], `${perf}：meta 不动`);
+    assert.deepEqual(classes(w), ['splash-bar'], `${perf}：有 splash-bar、没有 no-splash`);
+    assert.deepEqual(contents(w), ['#ECFF6E', '#ECFF6E'], `${perf}：两个 theme-color 都是柠檬`);
   }
   const broken = fakeWin({ nav: 'reload' });
   broken.document = null;

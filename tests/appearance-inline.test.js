@@ -49,6 +49,8 @@ function fakeWin({ hash = '', session = {}, sessionThrows = false, local, bridge
   const win = {
     location: { hash, pathname: '/', search: '' },
     sessionStorage: fakeStorage(session, { throws: sessionThrows }),
+    // 这档只测「第一帧套外观」：当成重新整理，内嵌 script 的开场那段（Task 10）就不会把 meta 改成柠檬（主控裁定 10-1）
+    performance: { getEntriesByType: (t) => (t === 'navigation' ? [{ type: 'reload' }] : []) },
     scripts, htmlAttrs, metas,
     document: {
       documentElement: {
