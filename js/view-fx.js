@@ -59,6 +59,15 @@ function settle(me, root) {
   if (running?.kind !== me.kind) root.classList.remove(CLASS[me.kind]);
 }
 
+// 收尾时取消这次自己建的动画（裁定 9-4）：fill 'forwards' 的动画结束后还一直生效，下一次转场新建同名伪元素时又套上去
+// （例如旧画面 opacity 停在 0，下次切换就看不到旧画面）。只在 finished 之后叫（伪元素已经不在，取消不会闪）；
+// 一个丢错不影响其他、绝不丢错；取消过的拿出清单，不会取消两次。
+function cancelAll(anims) {
+  for (const a of anims.splice(0)) {
+    try { a.cancel(); } catch { /* 取消失败：忽略 */ }
+  }
+}
+
 // 拿掉画面上所有光晕（新旧快照里不能各有一个都叫 theme-glow，旧快照里也不能有）
 function dropGlows(doc) {
   for (const g of doc.querySelectorAll('.theme-glow')) g.remove();
@@ -123,20 +132,22 @@ export function switchAppearance(platform, pref, deps = {}) {
     const me = { vt, kind: 'theme' };
     running = me;
     swallow(vt.updateCallbackDone);
+    const anims = []; // 这次建的动画：收尾时 cancelAll
+    const play = (keyframes, options) => { anims.push(root.animate(keyframes, options)); };
     vt.ready.then(() => {
       if (reduced) {
-        root.animate({ opacity: [1, 0] }, { duration: THEME_FX.fadeMs, fill: 'forwards', pseudoElement: OLD_ROOT });
-        root.animate({ opacity: [0, 1] }, { duration: THEME_FX.fadeMs, fill: 'forwards', pseudoElement: NEW_ROOT });
+        play({ opacity: [1, 0] }, { duration: THEME_FX.fadeMs, fill: 'forwards', pseudoElement: OLD_ROOT });
+        play({ opacity: [0, 1] }, { duration: THEME_FX.fadeMs, fill: 'forwards', pseudoElement: NEW_ROOT });
         return;
       }
       const at = `at ${x}px ${y}px`;
-      root.animate({ clipPath: [`circle(0px ${at})`, `circle(${r}px ${at})`] },
+      play({ clipPath: [`circle(0px ${at})`, `circle(${r}px ${at})`] },
         { duration: THEME_FX.coverMs, easing: EASE_OUT_QUAD, fill: 'forwards', pseudoElement: NEW_ROOT });
-      root.animate({ filter: [`blur(${THEME_FX.blurPx}px)`, 'blur(0px)'] },
+      play({ filter: [`blur(${THEME_FX.blurPx}px)`, 'blur(0px)'] },
         { duration: THEME_FX.blurMs, easing: 'ease-out', fill: 'forwards', pseudoElement: NEW_ROOT });
-      root.animate({ transform: ['scale(0)', `scale(${r / GLOW_HALF})`] },
+      play({ transform: ['scale(0)', `scale(${r / GLOW_HALF})`] },
         { duration: THEME_FX.coverMs, easing: EASE_OUT_QUAD, fill: 'forwards', pseudoElement: NEW_GLOW });
-      root.animate({ opacity: [1, 1, 0], offset: [0, 0.55, 1] },
+      play({ opacity: [1, 1, 0], offset: [0, 0.55, 1] },
         { duration: THEME_FX.blurMs - 40, fill: 'forwards', pseudoElement: NEW_GLOW });
       // 同一时间把光晕元素自己也藏起来：动画结束、快照拿掉的那一刻不会闪出一个圈
       const mine = glow;
@@ -145,6 +156,7 @@ export function switchAppearance(platform, pref, deps = {}) {
     return new Promise((resolve) => {
       const end = () => {
         try {
+          cancelAll(anims);
           settle(me, root);
           if (glow) glow.remove();
           apply(); // 保险：回呼一定会跑（规格），这里只是确保设定一定套上
@@ -191,14 +203,19 @@ export function vtExit({ update } = {}) {
   const me = { vt, kind: 'splash' };
   running = me;
   swallow(vt.updateCallbackDone);
+  const anims = []; // 这次建的动画：收尾时 cancelAll
+  const play = (keyframes, options) => { anims.push(root.animate(keyframes, options)); };
   vt.ready.then(() => {
-    root.animate({ opacity: [1, 0] }, { duration: SPLASH_FX.fadeMs, easing: 'ease', fill: 'forwards', pseudoElement: OLD_ROOT });
-    root.animate({ opacity: [0, 1] }, { duration: SPLASH_FX.fadeMs, easing: 'ease', fill: 'forwards', pseudoElement: NEW_ROOT });
-    root.animate({ filter: [`blur(${SPLASH_FX.blurPx}px)`, 'blur(0px)'] },
+    play({ opacity: [1, 0] }, { duration: SPLASH_FX.fadeMs, easing: 'ease', fill: 'forwards', pseudoElement: OLD_ROOT });
+    play({ opacity: [0, 1] }, { duration: SPLASH_FX.fadeMs, easing: 'ease', fill: 'forwards', pseudoElement: NEW_ROOT });
+    play({ filter: [`blur(${SPLASH_FX.blurPx}px)`, 'blur(0px)'] },
       { duration: SPLASH_FX.blurMs, easing: SPLASH_EASE, fill: 'forwards', pseudoElement: NEW_ROOT });
   }).catch(noop);
   const end = () => {
-    try { settle(me, root); } catch { /* 收尾出错：忽略 */ }
+    try {
+      cancelAll(anims);
+      settle(me, root);
+    } catch { /* 收尾出错：忽略 */ }
   };
   return vt.finished.then(end, end).then(result);
 }

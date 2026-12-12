@@ -4,7 +4,7 @@
 // 假 document：startViewTransition 记下回呼，ready／finished／updateCallbackDone 由测试控制，照浏览器的规矩：
 //   - 回呼要等测试叫 run()（浏览器拍好旧画面才叫）；回呼丢错 → 三个 promise 都 reject 同一个错；
 //   - skipTransition()：回呼还没跑就先跑，ready reject；finished 跟着回呼的结果（skipSettles: false 时等测试自己结束）。
-// 假 documentElement.animate 记下 keyframes 与 options（含 pseudoElement）。
+// 假 documentElement.animate 记下 keyframes 与 options（含 pseudoElement）；回传的动画物件记下被 cancel 几次（doc.handles）。
 // localStorage 换成假的（getter，finally 还原）：不碰 Node 自己的 localStorage（会印 ExperimentalWarning）。
 // 每条测试都收 unhandledRejection：有就红。
 import { test } from 'node:test';
@@ -136,14 +136,20 @@ function fakeTransition(cb, { skipSettles = true } = {}) {
   return t;
 }
 
-function fakeDoc({ vt = true, startThrows = false, skipSettles = true } = {}) {
-  const doc = { listeners: [], anims: [], vts: [], points: [], starts: 0, pointAt: null };
+function fakeDoc({ vt = true, startThrows = false, skipSettles = true, cancelThrows = false } = {}) {
+  const doc = { listeners: [], anims: [], handles: [], vts: [], points: [], starts: 0, pointAt: null };
   const html = new El(doc, 'html');
   const body = new El(doc, 'body');
   html.append(body);
   html.animate = (keyframes, options) => {
     doc.anims.push({ keyframes, options });
-    return { cancel() {}, finished: Promise.resolve() };
+    // 回传的动画物件记下被 cancel 几次（doc.handles，顺序同 doc.anims）；cancelThrows：cancel 记一次再丢错
+    const h = {
+      pseudo: options.pseudoElement, cancels: 0, finished: Promise.resolve(),
+      cancel() { h.cancels += 1; if (cancelThrows) throw new Error('cancel 丢错'); },
+    };
+    doc.handles.push(h);
+    return h;
   };
   Object.assign(doc, {
     documentElement: html,
@@ -225,7 +231,7 @@ const NAV = { depth: () => 0, canPop: () => false, popLayer() {}, onDepthChange:
 /**
  * 换上假 document、window、matchMedia、MouseEvent、localStorage 跑 fn；收 unhandledRejection；
  * 结束把还在播的 transition 跳过（view-fx.js 的「正在跑」才会清掉）、拆掉 tg-chrome、还原全域。
- * opts：vt、startThrows、skipSettles（假 document）；dark、reduced（假 window）；storage（初值）；timers（假 setTimeout）。
+ * opts：vt、startThrows、skipSettles、cancelThrows（假 document）；dark、reduced（假 window）；storage（初值）；timers（假 setTimeout）。
  */
 async function withEnv(t, opts, fn) {
   const keys = ['document', 'window', 'matchMedia', 'MouseEvent', 'localStorage'];
@@ -805,6 +811,238 @@ test('vtExit：update 丢错（照浏览器：回呼丢错时 ready、finished �
     const p = fx.vtExit({ update: () => { calls += 1; throw boom; } });
     await assert.rejects(p, (e) => e === boom);
     assert.equal(calls, 1);
+    assert.equal(html.classList.contains('vt-splash'), false);
+  });
+});
+
+// ---------------- 收尾取消动画（裁定 9-4） ----------------
+// fill: 'forwards' 的动画结束后还一直生效，下一次转场新建同名伪元素时又套上去（Task 9 v4 实测：先跑 vtExit 或用减少动态切过一次，
+// 下次切换 old(root) opacity 是 0、圆外看不到旧画面）。收尾时要把这次自己建的动画逐个 cancel()；太早取消（ready 后马上）动画就不播。
+const cancelCounts = (doc) => doc.handles.map((h) => h.cancels);
+const live = (doc) => doc.handles.filter((h) => h.cancels === 0);
+
+test('收尾取消：switchAppearance 一般 → ready 后 4 个动画都还在（没提早取消）；finished 后每个刚好 cancel 一次', async (t) => {
+  await withEnv(t, {}, async ({ doc }) => {
+    const p = fx.switchAppearance('pwa', 'dark');
+    const vt = doc.vts[0];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    await tick();
+    assert.equal(doc.handles.length, 4, '前提：建了 4 个动画');
+    assert.deepEqual(cancelCounts(doc), [0, 0, 0, 0], '播的时候不能取消');
+    vt.finish();
+    await p;
+    assert.deepEqual(cancelCounts(doc), [1, 1, 1, 1]);
+  });
+});
+
+test('收尾取消：switchAppearance 减少动态 → 2 个淡入淡出 ready 后还在；finished 后每个刚好 cancel 一次', async (t) => {
+  await withEnv(t, { reduced: true }, async ({ doc }) => {
+    const p = fx.switchAppearance('pwa', 'dark');
+    const vt = doc.vts[0];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    await tick();
+    assert.deepEqual(doc.handles.map((h) => h.pseudo), [OLD_ROOT, NEW_ROOT], '前提：建了 2 个动画');
+    assert.deepEqual(cancelCounts(doc), [0, 0], '播的时候不能取消');
+    vt.finish();
+    await p;
+    assert.deepEqual(cancelCounts(doc), [1, 1]);
+  });
+});
+
+test('收尾取消：switchAppearance finished reject、播到一半被跳过 → 自己的动画都 cancel；被跳过的那个收尾不取消第二个正在播的动画', async (t) => {
+  await withEnv(t, { skipSettles: false }, async ({ doc }) => {
+    const p = fx.switchAppearance('pwa', 'dark');
+    doc.vts[0].run();
+    doc.vts[0].becomeReady();
+    await tick();
+    assert.deepEqual(cancelCounts(doc), [0, 0, 0, 0], '前提：播的时候还在');
+    doc.vts[0].failFinish(new Error('finished reject'));
+    await p;
+    assert.deepEqual(cancelCounts(doc), [1, 1, 1, 1]);
+  });
+  await withEnv(t, {}, async ({ doc }) => {
+    const p1 = fx.switchAppearance('pwa', 'dark');
+    const a = doc.vts[0];
+    a.run();
+    a.becomeReady();
+    await tick();
+    const first = doc.handles.slice();
+    assert.equal(first.length, 4, '前提：第一个建了 4 个动画');
+    const p2 = fx.switchAppearance('pwa', 'light');
+    await tick();
+    assert.deepEqual(first.map((h) => h.cancels), [1, 1, 1, 1], '第一个被跳过，收尾时取消自己的');
+    const b = doc.vts[1];
+    b.run();
+    b.becomeReady();
+    await tick();
+    await tick();
+    const second = doc.handles.slice(4);
+    assert.equal(second.length, 4, '前提：第二个建了 4 个动画');
+    assert.deepEqual(second.map((h) => h.cancels), [0, 0, 0, 0], '第二个还在播：不能被第一个的收尾取消');
+    b.finish();
+    await Promise.all([p1, p2]);
+    assert.deepEqual(second.map((h) => h.cancels), [1, 1, 1, 1]);
+  });
+  // 被跳过的那个比较晚才结束（第二个的动画已经建好）：它的收尾只取消自己的
+  await withEnv(t, { skipSettles: false }, async ({ doc }) => {
+    const p1 = fx.switchAppearance('pwa', 'dark');
+    const a = doc.vts[0];
+    a.run();
+    a.becomeReady();
+    await tick();
+    const first = doc.handles.slice();
+    assert.equal(first.length, 4, '前提：第一个建了 4 个动画');
+    const p2 = fx.switchAppearance('pwa', 'light');
+    assert.equal(a.skips, 1, '前提：第一个被跳过');
+    const b = doc.vts[1];
+    b.run();
+    b.becomeReady();
+    await tick();
+    await tick();
+    const second = doc.handles.slice(4);
+    assert.equal(second.length, 4, '前提：第二个建了 4 个动画');
+    a.finish();
+    await p1;
+    assert.deepEqual(first.map((h) => h.cancels), [1, 1, 1, 1], '第一个收尾时取消自己的');
+    assert.deepEqual(second.map((h) => h.cancels), [0, 0, 0, 0], '第二个还在播：不能被第一个的收尾取消');
+    b.finish();
+    await p2;
+    assert.deepEqual(second.map((h) => h.cancels), [1, 1, 1, 1]);
+  });
+});
+
+test('收尾取消：switchAppearance 每条路收尾后都没有还生效的动画（颜色一样、不支援、减少动态、一般、被跳过、回呼丢错、startViewTransition 本身丢错）', async (t) => {
+  const paths = [
+    { name: '颜色一样', opts: { storage: { jz_appearance: 'light' } }, pick: 'light', made: 0 },
+    { name: '不支援', opts: { vt: false }, pick: 'dark', made: 0 },
+    { name: '减少动态', opts: { reduced: true }, pick: 'dark', made: 2, drive: (vt) => { vt.run(); vt.becomeReady(); vt.finish(); } },
+    { name: '一般', opts: {}, pick: 'dark', made: 4, drive: (vt) => { vt.run(); vt.becomeReady(); vt.finish(); } },
+    { name: '被跳过', opts: {}, pick: 'dark', made: 0, drive: (vt) => { vt.skipTransition(); } },
+    {
+      name: '回呼丢错', opts: {}, pick: 'dark', made: 0,
+      before: (doc) => { doc.body.append = () => { throw new Error('append 丢错'); }; },
+      drive: (vt) => { vt.run(); },
+    },
+    { name: 'startViewTransition 本身丢错', opts: { startThrows: true }, pick: 'dark', made: 0 },
+  ];
+  for (const path of paths) {
+    await withEnv(t, path.opts, async ({ doc }) => {
+      path.before?.(doc);
+      const p = fx.switchAppearance('pwa', path.pick);
+      if (path.drive) path.drive(doc.vts[0]);
+      assert.equal(await p, undefined, `${path.name}：resolve`);
+      await tick();
+      assert.equal(doc.handles.length, path.made, `${path.name}：前提：建了 ${path.made} 个动画`);
+      assert.deepEqual(live(doc), [], `${path.name}：收尾后没有还生效的动画`);
+    });
+  }
+});
+
+test('收尾取消：vtExit → ready 后 3 个动画都还在；finished 成功、finished reject、播到一半被跳过，收尾后每个刚好 cancel 一次', async (t) => {
+  await withEnv(t, {}, async ({ doc }) => {
+    const p = fx.vtExit({ update: () => {} });
+    const vt = doc.vts[0];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    await tick();
+    assert.deepEqual(doc.handles.map((h) => h.pseudo), [OLD_ROOT, NEW_ROOT, NEW_ROOT], '前提：建了 3 个动画');
+    assert.deepEqual(cancelCounts(doc), [0, 0, 0], '播的时候不能取消');
+    vt.finish();
+    assert.equal(await p, undefined);
+    assert.deepEqual(cancelCounts(doc), [1, 1, 1]);
+  });
+  await withEnv(t, { skipSettles: false }, async ({ doc }) => {
+    const p = fx.vtExit({ update: () => {} });
+    const vt = doc.vts[0];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    assert.deepEqual(cancelCounts(doc), [0, 0, 0], '前提：播的时候还在');
+    vt.failFinish(new Error('finished reject'));
+    assert.equal(await p, undefined, 'update 没丢错：照样 resolve');
+    assert.deepEqual(cancelCounts(doc), [1, 1, 1]);
+  });
+  await withEnv(t, {}, async ({ doc }) => {
+    const p = fx.vtExit({ update: () => {} });
+    const vt = doc.vts[0];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    assert.deepEqual(cancelCounts(doc), [0, 0, 0], '前提：播的时候还在');
+    vt.skipTransition();
+    assert.equal(await p, undefined);
+    assert.deepEqual(cancelCounts(doc), [1, 1, 1]);
+  });
+});
+
+test('收尾取消：先跑一次 vtExit（或用减少动态切过一次），再切换 → 第二次 ready 时只剩这次自己的动画（没有 old(root) 的遗留，旧画面不会停在 opacity 0）；全部结束后没有遗留', async (t) => {
+  await withEnv(t, {}, async ({ doc }) => {
+    const p0 = fx.vtExit({ update: () => {} });
+    doc.vts[0].run();
+    doc.vts[0].becomeReady();
+    await tick();
+    doc.vts[0].finish();
+    await p0;
+    const p = fx.switchAppearance('pwa', 'dark');
+    const vt = doc.vts[1];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    await tick();
+    assert.deepEqual(live(doc).map((h) => h.pseudo), [NEW_ROOT, NEW_ROOT, NEW_GLOW, NEW_GLOW], '只剩这次切换自己的 4 个');
+    vt.finish();
+    await p;
+    assert.deepEqual(live(doc), []);
+  });
+  await withEnv(t, { reduced: true }, async ({ doc, win }) => {
+    const p0 = fx.switchAppearance('pwa', 'dark');
+    doc.vts[0].run();
+    doc.vts[0].becomeReady();
+    await tick();
+    doc.vts[0].finish();
+    await p0;
+    assert.equal(doc.handles.length, 2, '前提：减少动态建了 2 个');
+    win.state.reduced = false;
+    const p = fx.switchAppearance('pwa', 'light');
+    const vt = doc.vts[1];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    await tick();
+    assert.deepEqual(live(doc).map((h) => h.pseudo), [NEW_ROOT, NEW_ROOT, NEW_GLOW, NEW_GLOW], '只剩这次切换自己的 4 个');
+    vt.finish();
+    await p;
+    assert.deepEqual(live(doc), []);
+  });
+});
+
+test('收尾取消：cancel() 丢错 → 其他照样取消；switchAppearance、vtExit 照样 resolve，class、光晕照样清掉，没有 unhandledRejection', async (t) => {
+  await withEnv(t, { cancelThrows: true }, async ({ doc, html }) => {
+    const p = fx.switchAppearance('pwa', 'dark');
+    const vt = doc.vts[0];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    vt.finish();
+    assert.equal(await p, undefined);
+    assert.deepEqual(cancelCounts(doc), [1, 1, 1, 1], '一个丢错不影响其他');
+    assert.equal(html.classList.contains('vt-theme'), false);
+    assert.equal(glows(doc).length, 0);
+  });
+  await withEnv(t, { cancelThrows: true }, async ({ doc, html }) => {
+    const p = fx.vtExit({ update: () => {} });
+    const vt = doc.vts[0];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    vt.finish();
+    assert.equal(await p, undefined);
+    assert.deepEqual(cancelCounts(doc), [1, 1, 1], '一个丢错不影响其他');
     assert.equal(html.classList.contains('vt-splash'), false);
   });
 });
