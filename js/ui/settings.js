@@ -1,7 +1,8 @@
-// 设置页（iOS inset grouped 列表）：外观（第 6 件 Task 3：最上面一区，推入外观子页面）、账号（2d：邮箱、登出；3b-10：Telegram 列、解除连接）、
-// 管理（2f-3：只有站主看得到的邀请码管理；3b-10：设定 Telegram bot；Task 10：TNG 自动记账，试用期只给站主）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）、
-// 删除账号（2f，最下面）。Telegram 模式没有「登出」，改成「解除连接」（spec §8.6、R2）。
-// 导出在 export-csv.js（提醒对话框也用）。
+// 设置页与个人页（iOS inset grouped 列表；第 6 件 Task 5 拆成两页，设计 §4.2、§4.3）：
+//   设置页：外观（Task 3：最上面一区，推入外观子页面）、自动记账（Task 10：TNG，试用期只给站主）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）。
+//   个人页：身份卡（邮箱、同步状态）、账号（同步列）、Telegram（3b-10：Telegram 列、解除连接；3f：在 Telegram 记账）、
+//   管理（2f-3：只有站主看得到；邀请朋友、Telegram bot）、登出（2d）、删除账号（2f，最下面）。
+// Telegram 模式没有「登出」，改成「解除连接」（spec §8.6、R2）。导出在 export-csv.js（提醒对话框也用）。
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { confirmDialog, messageDialog } from './dialogs.js';
@@ -148,14 +149,35 @@ export function accountRows(session, { platform = 'pwa', tg = null } = {}) {
   return rows;
 }
 
+/** 个人页身份卡（第 6 件 Task 5，设计 §4.2，纯函数）：头像放邮箱第一个字（大写）；没有邮箱 → initial 空字串（头像不放字）。 */
+export function identityParts(session) {
+  const email = session && typeof session.email === 'string' ? session.email : '';
+  const first = [...email][0];
+  return { initial: first ? first.toUpperCase() : '', email };
+}
+
+const ME_TG_KINDS = ['tg', 'tg-help', 'tg-unlink'];
 /**
- * 「管理」区的列（纯函数）：只有站主有（快取只决定显不显示，权限由服务器判断）。
+ * 个人页分组（第 6 件 Task 5，设计 §4.2，纯函数）：输入是 accountRows 的结果，列物件原样交出。
+ * 邮箱不进任何组（画在身份卡上）；sync → 账号区；tg、tg-help、tg-unlink → Telegram 区（照原顺序）；signout → 登出区（没有就 null）。
+ */
+export function meGroups(rows) {
+  return {
+    account: rows.filter((r) => r.kind === 'sync'),
+    telegram: rows.filter((r) => ME_TG_KINDS.includes(r.kind)),
+    signout: rows.find((r) => r.kind === 'signout') || null,
+  };
+}
+
+/**
+ * 管理用的列（纯函数）：只有站主有（快取只决定显不显示，权限由服务器判断）。
  * Task 10：「TNG 自动记账」试用期只给站主，固定放最前面（推入子画面的两列在上、bot 动作列在下）。
+ * 第 6 件 Task 5：照旧回 5 列，由画的地方分流（TNG → 设置页自动记账区；邀请朋友 → 个人页管理区；三列 bot → Telegram bot 子页面）。
  */
 export function adminRows(isOwner) {
   return isOwner ? [
     { kind: 'tng-auto', label: 'TNG 自动记账' },
-    { kind: 'invites', label: '邀请码管理' }, { kind: 'tg-setup', label: '设定 Telegram bot' },
+    { kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定 Telegram bot' },
     { kind: 'tg-status', label: '检查 Telegram bot' }, { kind: 'tg-pause', label: '暂停 Telegram bot' },
   ] : [];
 }
@@ -178,13 +200,15 @@ export function envText({ telegram = null, standalone = false } = {}) {
 }
 
 /**
- * opts.session：目前登录的 session（没有就不显示账号区）。
- * opts.sync：同步引擎（status / subscribe / stop）；opts.onStartSync()：设置页按「开始」（认领，回 promise）。
+ * root：设置页的内容区；opts.meRoot：个人页的内容区（app.js 一定给；身份卡、账号、Telegram、管理、登出、删除账号画在这里，
+ * 不会回头画进设置页。没给就不画个人页那几区）。
+ * opts.session：目前登录的 session（没有就不显示身份卡、账号区）。
+ * opts.sync：同步引擎（status / subscribe / stop）；opts.onStartSync()：同步列按「开始」（认领，回 promise）。
  */
-export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null } = {}) {
+export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot = null } = {}) {
   const fetchFn = (url, init) => fetch(url, init);
   const platform = telegram ? 'telegram' : 'pwa';
-  let tgState = null; // 设置页的 Telegram 状态（快取或刚问到的）
+  let tgState = null; // 个人页 Telegram 区的状态（快取或刚问到的）
   let seq = 0;
   // title 空字串：不放标题（iOS 设置里单独一列的红字区就是这样），也不设 aria-labelledby
   const section = (title, rows, footer) => {
@@ -194,11 +218,12 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
       h('div', { class: 'inset-group' }, rows),
       footer ? h('p', { class: 'settings-footer' }, footer) : null);
   };
-  // chevron：推入子画面 / 可点动作的尾随箭头；action：ink 色动作列
-  const buttonRow = (label, onClick, { chevron = false, action = false } = {}) => h('button', {
+  // chevron：推入子画面 / 可点动作的尾随箭头；action：ink 色动作列；detail：右边小字（个人页「邀请朋友」的「邀请码」）
+  const buttonRow = (label, onClick, { chevron = false, action = false, detail = '' } = {}) => h('button', {
     type: 'button', class: `inset-row${action ? ' is-action' : ''}`, on: { click: onClick },
   },
   h('span', { class: 'inset-row-label' }, label),
+  detail ? h('span', { class: 'inset-row-detail' }, detail) : null,
   chevron ? h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)) : null);
 
   // ---------- 导出 ----------
@@ -315,9 +340,11 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   const syncBtn = h('button', { type: 'button', class: 'inset-row sync-row', hidden: true, on: { click: () => onSyncAction() } },
     h('span', { class: 'inset-row-label' }, '同步'), syncBtnDetail,
     h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
+  // 个人页身份卡第二行（设计 §4.2）：跟同步列显示的字完全一样（renderSync 用同一个结果写进去，不自己拼字）
+  const idSync = h('p', { class: 'me-card-sync' });
   let syncAction = null;
   const labeler = createSyncLabeler({ onSlow: () => renderSync() });
-  // 诊断行：设置页账号区下方的小字（不朗读、不可点）；显示时每 5 秒更新「进行中」
+  // 诊断行：个人页账号区下方的小字（不朗读、不可点）；显示时每 5 秒更新「进行中」
   const syncDiag = h('span', { class: 'sync-diag' });
   const renderDiag = () => {
     if (!sync) return;
@@ -338,6 +365,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     const { text, action } = labeler.label(sync.status());
     syncInfoDetail.textContent = text; // 不自动朗读（状态变化不打断读屏）
     syncBtnDetail.textContent = text;
+    idSync.textContent = text;
     syncAction = action;
     syncInfo.hidden = !!action;
     syncBtn.hidden = !action;
@@ -427,13 +455,17 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   // 3f：只建一次、重建账号区时重复使用（从 Telegram 回来会重建，关说明页时焦点才回得来）
   const tgHelpBtn = buttonRow('在 Telegram 记账', () => openInfoPage('telegram'), { chevron: true });
 
+  // 个人页的账号、Telegram、登出三区（第 6 件 Task 5，设计 §4.2）：照 meGroups 分组。回 { top：账号、Telegram 两区（排在管理区前面），
+  // signout：登出区（排在管理区后面、删除账号前面；没有就 null）}，空的区不画。
+  // 邮箱不画成列（在身份卡上）。列元素能重复用的都重复用（从 Telegram 回来会重建，焦点、忙碌状态才留得住）
   const accountSection = () => {
-    const rows = accountRows(session, { platform, tg: tgState }).map((r) => {
-      if (r.kind === 'email' || r.kind === 'tg') {
+    const g = meGroups(accountRows(session, { platform, tg: tgState }));
+    const rowEl = (r) => {
+      if (r.kind === 'tg') {
         // 名字是对方在 Telegram 填的：一律当文字
         return h('div', { class: 'inset-row has-long-detail' },
           h('span', { class: 'inset-row-label' }, r.label),
-          h('span', { class: `inset-row-detail${r.kind === 'email' ? ' account-email' : ''}` }, r.detail));
+          h('span', { class: 'inset-row-detail' }, r.detail));
       }
       if (r.kind === 'sync') return sync ? [syncInfo, syncBtn] : null;
       if (r.kind === 'tg-unlink') {
@@ -446,15 +478,28 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
         return signOutBtn;
       }
       return null;
-    }).flat().filter(Boolean);
-    return rows.length ? section('账号', rows, sync ? syncDiag : null) : null;
+    };
+    const els = (rows) => rows.map(rowEl).flat().filter(Boolean);
+    const account = els(g.account);
+    const tg = els(g.telegram);
+    const out = els(g.signout ? [g.signout] : []);
+    return {
+      top: [
+        account.length ? section('账号', account, sync ? syncDiag : null) : null,
+        tg.length ? section('Telegram', tg) : null,
+      ].filter(Boolean),
+      signout: out.length ? section('', out) : null, // 登出：单独一区、没有标题
+    };
   };
-  let accountEl = null;
+  let accountEls = { top: [], signout: null };
+  // 重建这几区：以管理区为准（管理区一直在个人页里，藏起来也在）——账号、Telegram 在它前面，登出在它后面
   function renderAccount() {
-    if (!accountEl) return;
+    if (!meRoot) return;
     const next = accountSection();
-    accountEl.replaceWith(next);
-    accountEl = next;
+    for (const el of [...accountEls.top, accountEls.signout]) if (el) el.remove();
+    adminSection.before(...next.top);
+    if (next.signout) adminSection.after(next.signout);
+    accountEls = next;
   }
 
   // ---------- 删除账号（最下面、红字；HIG：在 App 里提供清楚的删除入口）----------
@@ -482,7 +527,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     return rows.length ? section('', rows) : null;
   };
 
-  // ---------- 管理（只有站主）：先藏起来，读到快取才显示；enter()（启动、回前景、打开设置页）时需要才问服务器 ----------
+  // ---------- 管理（只有站主）：先藏起来，读到快取才显示；enter()（启动、回前景、打开设置页或个人页）时需要才问服务器 ----------
   // Telegram bot（3b-10 设定；3d 加检查、暂停）：流程在 tg-admin-actions.js（一次只做一件）。
   // 忙碌时三颗都设 aria-disabled（读屏念得出停用），文字只改被按的那颗（审核 S7）。
   const tgAdminRows = {};
@@ -517,22 +562,34 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
         return buttonRow(r.label, () => openInvitesPage(store, {
           userId: session.user_id,
           onOwnerChanged: () => { renderAdmin().catch(() => {}); },
-          // 那一列被藏起来了（服务器说没有权限）：关页时焦点放到设置页大标题
+          // 那一列被藏起来了（服务器说没有权限）：关页时焦点放到个人页大标题
           restoreFocus: () => {
-            const t = root.closest('.screen') && root.closest('.screen').querySelector('.large-title');
+            const t = meRoot.closest('.screen') && meRoot.closest('.screen').querySelector('.large-title');
             if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); }
           },
-        }), { chevron: true });
+        }), { chevron: true, detail: '邀请码' });
       case 'tng':
         return buttonRow(r.label, () => openTngPage(store, session, { telegram: !!telegram, fetchFn }), { chevron: true });
       default:
         return null;
     }
   };
-  const adminSection = section('管理', adminRows(true).map(adminRowEl).filter(Boolean));
+  // 第 6 件 Task 5（设计 §4.2、§4.3）：adminRows 的 5 列由这里分流——invites 画在个人页管理区、tng-auto 画在设置页自动记账区、
+  // 三列 tg-* 交给「Telegram bot」子页面（Task 6；那时才由 adminRowEl 产生、登记进 tgAdminRows）
+  const adminRowsTo = (target) => adminRows(true).filter((r) => adminRowTarget(r.kind) === target).map(adminRowEl).filter(Boolean);
+  const onTgBot = () => {}; // Task 6：按「Telegram bot」开子页面
+  const adminSection = section('管理', [
+    ...adminRowsTo('invites'),
+    buttonRow('Telegram bot', () => onTgBot(), { chevron: true }),
+  ], '只有管理的人看得到这一区。');
+  const autoSection = section('自动记账', adminRowsTo('tng'), '试用期间只有你看得到。');
   adminSection.hidden = true;
+  autoSection.hidden = true;
+  // 管理区（个人页）与自动记账区（设置页）一起藏／显示：先藏起来，读到快取才显示
   const renderAdmin = async () => {
-    adminSection.hidden = !(session && adminRows(await readOwnerFlag(store, session.user_id)).length);
+    const off = !(session && adminRows(await readOwnerFlag(store, session.user_id)).length);
+    adminSection.hidden = off;
+    autoSection.hidden = off;
   };
   const enter = () => {
     if (!session) return Promise.resolve();
@@ -556,7 +613,16 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   const envRow = h('div', { class: 'inset-row' },
     h('span', { class: 'inset-row-label' }, '环境'),
     h('span', { class: 'inset-row-detail' }, envText({ telegram, standalone })));
-  accountEl = accountSection();
+  accountEls = accountSection();
+
+  // ---------- 个人页身份卡（第 6 件 Task 5，设计 §4.2）：柠檬卡；左边圆形头像（邮箱第一个字，读屏不念），
+  // 右边第一行邮箱、第二行同步状态（idSync，跟同步列同一个字）。下面不再有「邮箱」那一列 ----------
+  const idParts = identityParts(session);
+  const idCard = session ? h('div', { class: 'me-card' },
+    h('span', { class: 'me-avatar', 'aria-hidden': 'true' }, idParts.initial),
+    h('div', { class: 'me-card-text' },
+      h('p', { class: 'me-card-email' }, idParts.email),
+      sync ? idSync : null)) : null;
 
   // ---------- 关键词（3e）：右边显示个数，记账／同步后跟着变 ----------
   const keywordsDetail = h('span', { class: 'inset-row-detail' });
@@ -579,10 +645,10 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     appearanceDetail,
     h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
 
+  // 设置页（设计 §4.3）：外观、自动记账（只有管理的人）、分类、数据、关于
   root.replaceChildren(
     section('', [appearanceRow]),
-    ...[accountEl].filter(Boolean),
-    adminSection,
+    autoSection,
     section('分类', [
       buttonRow('管理分类', () => openCategoriesPage(store, { from: 'settings' }), { chevron: true }),
       keywordsRow,
@@ -592,8 +658,17 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
       buttonRow('导入 CSV', () => fileInput.click(), { action: true, chevron: true }),
     ]),
     section('关于', [versionRow, envRow, buttonRow('隐私说明', () => openInfoPage('privacy'), { chevron: true })], '账本先存在这台设备，登录后会在背景同步到你的账号。'),
-    ...[dangerSection()].filter(Boolean),
     fileInput,
   );
+  // 个人页（设计 §4.2）：身份卡、账号、Telegram、管理（只有管理的人）、登出、删除账号（最下面）
+  if (meRoot) {
+    meRoot.replaceChildren(
+      ...[idCard].filter(Boolean),
+      ...accountEls.top,
+      adminSection,
+      ...[accountEls.signout].filter(Boolean),
+      ...[dangerSection()].filter(Boolean),
+    );
+  }
   return { enter };
 }

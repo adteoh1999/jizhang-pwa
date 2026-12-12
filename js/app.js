@@ -47,7 +47,7 @@ const TABS = [
   { id: 'stats', label: '统计', icon: 'tab-stats', title: '统计' },
   { id: 'cards', label: '卡包', icon: 'tab-cards', title: '卡包' }, // 第 4 件（设计 §6.4）
   { id: 'settings', label: '设置', icon: 'tab-settings', title: '设置' },
-  { id: 'me', label: '个人', icon: 'tab-me', title: '个人' }, // 第 6 件：胶囊旁边的圆钮（tabbar.js 的 sideTab）；内容在 Task 5
+  { id: 'me', label: '个人', icon: 'tab-me', title: '个人' }, // 第 6 件：胶囊旁边的圆钮（tabbar.js 的 sideTab）；内容由 mountSettings 画（meRoot）
 ];
 
 // 同步引擎在这些状态时，Realtime 不连线（登录过期、换了账号、账本不是这个账号的、还没开始同步、已停止）
@@ -171,8 +171,10 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   });
   sync.subscribe(() => realtime.check()); // sync.stop() 也会最后通知一次（登出、重新登录）
   window.addEventListener('jizhang:blocked', () => { realtime.stop(); sync.stop(); }, { once: true });
+  // 设置页与个人页（第 6 件 Task 5）由同一个 mountSettings 画：设置页画进 settings 分页，身份卡、账号等画进 meRoot
   const settings = mountSettings(screens.get('settings').querySelector('.screen-content'), store, {
     session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), telegram,
+    meRoot: screens.get('me').querySelector('.screen-content'),
   });
 
   const tabbar = mountTabBar(root, {
