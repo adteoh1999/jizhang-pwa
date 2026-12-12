@@ -95,9 +95,15 @@ export function showLedgerChangedNotice() {
   showBlockingNotice('这台设备的账本已清除或换了账号，', '请重新整理。');
 }
 
+// 阻挡画面已经出现过（Task 11 修正 11-1）。jizhang:blocked 派发中才挂上的监听，这一次不会被呼叫（DOM 规定）：
+// 开场还在等字出完时出现阻挡画面，splashLeave 会在派发中当下执行 mountShell，它那时才挂的监听收不到这次事件；
+// 更早出现也一样（例如 boot 在 await loadSession 时：那时 mountShell 根本还没挂监听）。mountShell 挂好监听后自己看这个旗标停掉同步与 Realtime。
+let blockingShown = false;
+
 // tail：句尾整组换行（窄的对话框里「理。」不会单独落到下一行）
 function showBlockingNotice(head, tail) {
   if (document.querySelector('[data-db-closed]')) return;
+  blockingShown = true; // 要在派发之前：派发中才画出来的首页（mountShell）靠它停掉同步
   window.dispatchEvent(new Event('jizhang:blocked')); // 停掉同步与 Realtime（这个画面只能重新整理）
   for (const el of document.body.children) el.inert = true;
   const btn = h('button', {
@@ -173,6 +179,8 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   });
   sync.subscribe(() => realtime.check()); // sync.stop() 也会最后通知一次（登出、重新登录）
   window.addEventListener('jizhang:blocked', () => { realtime.stop(); sync.stop(); }, { once: true });
+  // 阻挡画面已经出现（含派发中才画首页、监听收不到这次事件）→ 马上停；之后的 start() 遇到已经 stop 的不会再开
+  if (blockingShown) { realtime.stop(); sync.stop(); }
   // 设置页与个人页（第 6 件 Task 5）由同一个 mountSettings 画：设置页画进 settings 分页，身份卡、账号等画进 meRoot
   const settings = mountSettings(screens.get('settings').querySelector('.screen-content'), store, {
     session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), telegram,

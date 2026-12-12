@@ -431,6 +431,84 @@ test('exitFx 已经开始、回呼还没跑时来了 splashLeave → update 只�
   assert.equal(await stateOf(p), 'resolved');
 });
 
+// ---------------- 保险分支（修正回合 1，裁定 11-2） ----------------
+const FADE_SPARE_MS = 100; // js/splash.js 里同名常数（没 export）：淡出的 finished 不来时多等这么久
+// 淡出动画的 finished 永远不来（在背景、浏览器卡住）
+const stuckAnimate = (el) => {
+  el.animate = function animate(keyframes, options) {
+    const anim = { keyframes, options, finished: new Promise(() => {}), cancel() {} };
+    this.fades.push(anim);
+    return anim;
+  };
+};
+
+test('保险：淡出动画的 finished 永远不来 → 多 FADE_SPARE_MS（100ms）后开场移除、splashExitHome 的 promise resolve', async () => {
+  // splashLeave：0.2 秒＋100ms
+  const a = setup();
+  stuckAnimate(a.el);
+  splashLeave();
+  assert.equal(a.el.fades.length, 1);
+  await a.clock.advance(200 + FADE_SPARE_MS - 1);
+  assert.equal(a.el.removed, false, `${200 + FADE_SPARE_MS - 1}ms 还在`);
+  await a.clock.advance(1);
+  assert.equal(a.el.removed, true, `${200 + FADE_SPARE_MS}ms 移除`);
+  assert.equal(a.el.hidden, true);
+
+  // splashExitHome 不缩卡：ready 1100ms＋淡出 300ms＋100ms
+  const b = setup();
+  stuckAnimate(b.el);
+  const p = splashExitHome(b.update(), { morph: false, onError: b.onError });
+  await b.clock.advance(1100);
+  assert.equal(b.log.updates, 1);
+  await b.clock.advance(300 + FADE_SPARE_MS - 1);
+  assert.equal(b.el.removed, false);
+  assert.equal(await stateOf(p), 'pending', '开场还没移除：promise 还在等');
+  await b.clock.advance(1);
+  assert.equal(b.el.removed, true, '1100＋300＋100ms 移除');
+  assert.equal(await stateOf(p), 'resolved', 'boot 的 await 不会卡住');
+  assert.deepEqual(b.log.errors, []);
+});
+
+test('保险：exitFx 同步丢错 → update 照跑一次、onEnd 一次、开场马上移除、promise resolve；exitFx 自己的错不交给 onError（首页照样画好），update 丢的错照样交给 onError', async () => {
+  const throwing = (clock, log) => () => { log.exitCalls += 1; throw new Error('exitFx 坏了'); };
+  const s = setup({ exitFx: throwing });
+  const p = splashExitHome(s.update(), { morph: true, onError: s.onError });
+  await s.clock.advance(1100);
+  assert.equal(s.log.exitCalls, 1, '有试 exitFx');
+  assert.equal(s.log.updates, 1, 'update 照跑一次');
+  assert.equal(s.log.ends, 1, 'onEnd 一次');
+  assert.deepEqual(s.log.order, ['end', 'update'], '先开始退（onEnd），再画首页');
+  assert.deepEqual(s.log.errors, [], 'exitFx 的错不交给 onError');
+  assert.equal(s.el.removed, true, '开场马上移除（不淡出）');
+  assert.equal(s.el.fades.length, 0);
+  assert.equal(await stateOf(p), 'resolved');
+  await s.clock.advance(SPLASH_MAX_MS);
+  assert.equal(s.log.updates, 1, '之后也不会再跑');
+
+  const r = setup({ exitFx: throwing });
+  const boom = new Error('mountShell 坏了');
+  const p2 = splashExitHome(r.update(() => { throw boom; }), { morph: true, onError: r.onError });
+  await r.clock.advance(1100);
+  assert.deepEqual(r.log.errors, [boom], 'update 丢的错照样交给 onError');
+  assert.equal(r.el.removed, true);
+  assert.equal(await stateOf(p2), 'resolved');
+});
+
+test('保险：exitFx resolve 却没呼叫 update → update 照跑一次、onEnd 一次、开场移除、promise resolve', async () => {
+  const lazy = (clock, log) => () => { log.exitCalls += 1; return Promise.resolve(); };
+  const s = setup({ exitFx: lazy });
+  const p = splashExitHome(s.update(), { morph: true, onError: s.onError });
+  await s.clock.advance(1100);
+  assert.equal(s.log.exitCalls, 1);
+  assert.equal(s.log.updates, 1, 'update 照跑一次');
+  assert.equal(s.log.ends, 1);
+  assert.deepEqual(s.log.errors, []);
+  assert.equal(s.el.removed, true);
+  assert.equal(await stateOf(p), 'resolved');
+  await s.clock.advance(SPLASH_MAX_MS);
+  assert.equal(s.log.updates, 1, '之后也不会再跑');
+});
+
 test('onEnd：splashLeave、splashExitHome、10 秒保险，不管走哪条、走几次，都只呼叫一次', async () => {
   const runs = [
     ['splashLeave 两次 → splashExitHome → 10 秒', async (s) => {

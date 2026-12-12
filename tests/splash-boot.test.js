@@ -308,6 +308,39 @@ test("app.js：首页柠檬卡的 viewTransitionName = 'hero' 在 update 里、m
   }
 });
 
+// 修正回合 1（裁定 11-1）：等字出完时出现阻挡画面 → jizhang:blocked 派发中 splashLeave 当下执行 mountShell，
+// mountShell 在派发中才挂的 { once: true } 监听这一次不会被呼叫（DOM 规定），同步与 Realtime 停不掉。
+// 改法：showBlockingNotice 派发前设模组旗标 blockingShown；mountShell 挂好监听后看到旗标就马上停。
+// app.js 一 import 就会跑 boot，所以读原文（去注释）；tests/realtime.test.js:420–421 锁的两段写法原样留着。
+test('阻挡画面：showBlockingNotice 在派发 jizhang:blocked 之前先设 blockingShown（模组层旗标，只有这里设）', () => {
+  assert.match(app, /^let blockingShown = false;$/m, '模组层的旗标');
+  const fn = between(app, 'function showBlockingNotice(', '\n}\n');
+  const guard = fn.indexOf("if (document.querySelector('[data-db-closed]')) return;");
+  const set = fn.indexOf('blockingShown = true;');
+  const fire = fn.indexOf("window.dispatchEvent(new Event('jizhang:blocked'));");
+  assert.ok(guard > 0, '找得到「已经有阻挡画面就 return」');
+  assert.ok(set > 0, '找得到 blockingShown = true;');
+  assert.ok(fire > 0, '找得到派发 jizhang:blocked');
+  assert.ok(guard < set && set < fire, `顺序：已有就 return → 设旗标 → 派发（${guard}、${set}、${fire}）`);
+  assert.equal(app.split('blockingShown = true;').length - 1, 1, '只有 showBlockingNotice 设旗标');
+  assert.equal(app.split('blockingShown = false').length - 1, 1, '只有宣告那一次是 false（不会被清掉）');
+});
+
+test('阻挡画面：mountShell 挂好 jizhang:blocked 的 once 监听之后，下一句就是「blockingShown 为真 → realtime.stop(); sync.stop();」', () => {
+  const shell = between(app, 'function mountShell(', '\n}\n');
+  const line = "window.addEventListener('jizhang:blocked', () => { realtime.stop(); sync.stop(); }, { once: true });";
+  const i = shell.indexOf(line);
+  assert.ok(i > 0, '找得到原本的 once 监听（写法原样）');
+  assert.equal(shell.split(line).length - 1, 1);
+  assert.match(shell.slice(i + line.length), /^\s*if \(blockingShown\) \{ realtime\.stop\(\); sync\.stop\(\); \}/, '监听后面马上补一次');
+  // 停在 start 之前也有效：sync.start()／realtime.start() 遇到已经 stop 的都直接 return（sync.js、realtime.js 的 start）
+  const start = shell.indexOf('sync.start();');
+  assert.ok(start > i, '找得到 sync.start();，而且在监听之后');
+  for (const f of ['js/sync.js', 'js/realtime.js']) {
+    assert.match(stripComments(read(f)), /\bstart\(\) \{\s*if \(started \|\| stopped\) return;/, `${f}：start() 遇到已经 stop 的直接 return`);
+  }
+});
+
 test('sw.js 离线清单有 splash.js（一行一个、两格缩排）', () => {
   assert.match(read('sw.js'), /\n {2}'\.\/js\/splash\.js',\n/);
 });
