@@ -433,6 +433,37 @@ test('方向 C CSS：减少动态区块也关掉选中的字（选中规则优�
   assert.ok(at >= 0 && at < rmAt, '选中规则排在减少动态区块之前（同优先度靠顺序）');
 });
 
+// 停点 1（修正 3）：离开那格的图示也不能在底色走了以后还看得出选中色。逐帧量（tmp/task-4/frames）：
+// 胶囊格之间换，底色胶囊最快约 16 ms 就离开图示；原本 0.2s 的颜色过渡在 20 ms 时还剩 93% 选中色、实心图示 0.887
+const LEAVE_CAP = '.tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side)';
+const LEAVE_ANY = '.tabbar-item:not([aria-selected="true"])';
+const selList = (sel) => sel.split(',').map((s) => s.trim().replace(/\s+/g, ' '));
+test('方向 C CSS：胶囊格之间换分页，离开那格的颜色、实心／线条图示立刻换回没选中（只留让位的 transform 过渡）', () => {
+  assert.deepEqual(one(LEAVE_CAP), { transition: 'transform 0.25s var(--spring)' });
+  const want = [`${LEAVE_CAP} .tab-ic-line`, `${LEAVE_CAP} .tab-ic-solid`].join('|');
+  const ic = BASE.filter((r) => selList(r.sel).join('|') === want);
+  assert.equal(ic.length, 1, '离开那格的线条／实心图示一条规则');
+  assert.deepEqual(declsOf(ic[0].body), { transition: 'none' });
+});
+
+test('方向 C CSS：选「个人」、从「个人」回来（底色原地淡出 0.2s），离开那格的颜色 0.18s、比底色快一点', () => {
+  assert.equal(one(LEAVE_ANY).transition, 'color 0.18s ease, transform 0.25s var(--spring)');
+  assert.match(one('.tabbar-pill').transition, /(^|, )opacity 0\.2s ease(,|$)/, '底色胶囊淡出 0.2s');
+  assert.equal(one('.tabbar-side::before').transition, 'opacity 0.2s ease', '圆钮内圈淡出 0.2s');
+});
+
+test('方向 C CSS：减少动态区块也关掉离开那格的两条规则（优先度都比区块里的 .tabbar-item 高）', () => {
+  const marker = '@media (prefers-reduced-motion: reduce) {';
+  const rmAt = css.indexOf(marker, css.indexOf('\n.tabbar-pill {'));
+  for (const sel of [LEAVE_ANY, LEAVE_CAP]) {
+    const hits = allRules(blockAfter(css, marker, rmAt)).filter((x) => selList(x.sel).includes(sel));
+    assert.equal(hits.length, 1, `减少动态区块里有 ${sel}`);
+    assert.equal(declsOf(hits[0].body).transition, 'none');
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0 && at < rmAt, `${sel} 排在减少动态区块之前`);
+  }
+});
+
 test('方向 C CSS：359 区块里有格宽 44（选中 81、圆钮间距 8，样图 320 宽：胶囊 13.5–236.5、圆到 306.5）', () => {
   const { at, body } = narrow0();
   assert.ok(at > css.indexOf('\n.tabbar {'), '359 区块在导航基础规则之后（同优先度靠顺序）');

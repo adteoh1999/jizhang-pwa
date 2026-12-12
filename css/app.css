@@ -510,6 +510,15 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .tab-ic-solid { opacity: 0; }
 .tabbar-item[aria-selected="true"] .tab-ic-line { opacity: 0; }
 .tabbar-item[aria-selected="true"] .tab-ic-solid { opacity: 1; }
+/* 换分页时离开那格：底色走了就不能还看得出选中色（新选中那格照上面的 0.2s／0.18s 过渡）。
+   胶囊格之间换：底色胶囊最快约 16ms 就离开图示，颜色、实心／线条立刻换回没选中，只留让位的 transform。
+   选「个人」、从「个人」回来：底色是原地淡出（0.2s），颜色跟着淡但快一点（0.18s），底色淡到 5% 时颜色已经换完 95% 以上；
+   不立刻换，是因为浅色模式的没选中色跟深色底色几乎同色，立刻换的话图示会先消失、等底色淡掉才出现。
+   这两条的优先度都比减少动态区块里的 .tabbar-item 高，所以那块要把它们也列进去 */
+.tabbar-item:not([aria-selected="true"]) { transition: color 0.18s ease, transform 0.25s var(--spring); }
+.tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side) { transition: transform 0.25s var(--spring); }
+.tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side) .tab-ic-line,
+.tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side) .tab-ic-solid { transition: none; }
 
 /* 字：只有选中那格显示（没选中的 opacity 0，字照样在，读屏念按钮的 aria-label）；跟图示横排，
    画在按钮右边、盖住选中格多出来的那段（整段都按得到）。藏起来的字不接点按，不挡后面的格子。
@@ -534,7 +543,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 .tabbar-item[aria-selected="true"] .tabbar-label { opacity: 1; pointer-events: auto; transition: opacity 0.18s ease 0.09s; }
 @media (prefers-reduced-motion: reduce) {
-  .tabbar-pill, .tabbar-item, .tabbar-item svg, .tab-ic-line, .tab-ic-solid, .tabbar-label, .tabbar-item[aria-selected="true"] .tabbar-label, .tabbar-side::before { transition: none; }
+  .tabbar-pill, .tabbar-item, .tabbar-item svg, .tab-ic-line, .tab-ic-solid, .tabbar-label, .tabbar-item[aria-selected="true"] .tabbar-label, .tabbar-side::before,
+  .tabbar-item:not([aria-selected="true"]),
+  .tabbar:not([data-side-on]) .tabbar-item:not([aria-selected="true"]):not(.tabbar-side) { transition: none; }
 }
 
 /* 小红点（卡包有快到期的卡，设计 §6.4；tabbar.js setBadge 加／拿）：8×8 系统红圆点，贴在图示右上——
