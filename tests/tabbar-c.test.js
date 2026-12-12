@@ -304,6 +304,20 @@ const px = (v) => {
   assert.ok(m, `不是 px 值：${v}`);
   return Number(m[1]);
 };
+// 窄屏等比例（Task 5c，停点 1 主控裁定）：视窗 <301（整组 293 两边留不到 4px）时导航整组等比例缩，
+// 写法一律 min(原值px, calc((100vw - 18px) * 原值 / 283))；回传原值，并检查两个参数的原值一样、比例是同一个（18／283 由下面 359 那条从 CSS 算出来核对）
+const NARROW_LESS = 18;
+const NARROW_DEN = 283;
+const SCALED_RE = /^min\((\d+(?:\.\d+)?)px, calc\(\(100vw - (\d+)px\) \* (\d+(?:\.\d+)?) \/ (\d+)\)\)$/;
+const scaled = (v) => {
+  const m = SCALED_RE.exec(String(v));
+  assert.ok(m, `不是窄屏等比例的写法：${v}`);
+  assert.equal(m[1], m[3], `min() 两个参数的原值要一样：${v}`);
+  assert.deepEqual([Number(m[2]), Number(m[4])], [NARROW_LESS, NARROW_DEN], `跟导航同一个比例 (100vw − ${NARROW_LESS}px) / ${NARROW_DEN}：${v}`);
+  return Number(m[1]);
+};
+// 视窗 vw 时等比例写法算出来的值
+const scaledAt = (v, vw) => { const a = scaled(v); return Math.min(a, ((vw - NARROW_LESS) * a) / NARROW_DEN); };
 // 版面 token（例如 --tabbar-h）在顶层 :root 的值；档案里有两块 :root（颜色、版面），要刚好定义一次
 const rootVar = (name) => {
   const vals = BASE.filter((r) => r.sel === ':root').map((r) => declsOf(r.body)[name]).filter((v) => v !== undefined);
@@ -391,7 +405,7 @@ test('方向 C CSS：选「个人」时底色胶囊淡出、胶囊四格平均�
   assert.match(one('.tabbar-pill').transition, /opacity 0\.2s ease/);
 });
 
-test('方向 C CSS：没选中的 .tabbar-label 是 opacity: 0，选中的 opacity: 1、15px；359 区块里选中的字 14px', () => {
+test('方向 C CSS：没选中的 .tabbar-label 是 opacity: 0，选中的 opacity: 1、15px；359 区块里选中的字 14px（视窗 <301 跟导航同一个比例缩）', () => {
   const lab = one('.tabbar-label');
   assert.equal(lab.opacity, '0');
   assert.equal(lab['white-space'], 'nowrap');
@@ -406,7 +420,7 @@ test('方向 C CSS：没选中的 .tabbar-label 是 opacity: 0，选中的 opaci
   const { body } = narrow0();
   const nLab = allRules(body).filter((r) => r.sel === '.tabbar-label');
   assert.equal(nLab.length, 1, '359 区块里一条 .tabbar-label');
-  assert.equal(declsOf(nLab[0].body)['font-size'], '14px');
+  assert.equal(scaled(declsOf(nLab[0].body)['font-size']), 14, '原值 14px（320 宽照旧）');
   assert.ok(!allRules(body).some((r) => r.sel === '.tabbar-item[aria-selected="true"] .tabbar-label' && /font-size/.test(r.body)), '359 区块没有别的规则盖掉 14px');
 });
 
@@ -488,15 +502,16 @@ test('方向 C CSS：减少动态区块也关掉新选中那格的两条规则�
   }
 });
 
-test('方向 C CSS：359 区块里有格宽 44（选中 81、圆钮间距 8，样图 320 宽：胶囊 13.5–236.5、圆到 306.5）', () => {
+test('方向 C CSS：359 区块里有格宽 44（选中 81、圆钮间距 8、导航高 62，样图 320 宽：胶囊 13.5–236.5、圆到 306.5）；视窗 <301 四个值同一个比例缩、格子最小宽跟着缩', () => {
   const { at, body } = narrow0();
   assert.ok(at > css.indexOf('\n.tabbar {'), '359 区块在导航基础规则之后（同优先度靠顺序）');
   const bars = allRules(body).filter((r) => r.sel === '.tabbar');
   assert.equal(bars.length, 1);
   const d = declsOf(bars[0].body);
-  assert.equal(d['--tab-w'], '44px');
-  assert.equal(d['--tab-sel-w'], '81px');
-  assert.equal(d['--tab-side-gap'], '8px');
+  // 原值从 min() 第一个参数取（scaled 同时检查第二个参数是同一个原值、同一个比例）
+  const [w, sel, gap, h] = ['--tab-w', '--tab-sel-w', '--tab-side-gap', '--tabbar-h'].map((k) => scaled(d[k]));
+  assert.deepEqual([w, sel, gap], [44, 81, 8]);
+  assert.equal(h, px(rootVar('--tabbar-h')), '导航高的原值＝:root 的 --tabbar-h（圆钮直径跟着缩，保持正圆）');
   // 算一次 320 宽的位置：数值全从 CSS 取（border-box：.tabbar 的宽含左内距）
   const base = one('.tabbar');
   const cap = /^calc\(var\(--tab-sel-w\) \+ (\d+) \* var\(--tab-w\) \+ (\d+)px\)$/.exec(base['--tab-cap-w']);
@@ -504,10 +519,47 @@ test('方向 C CSS：359 区块里有格宽 44（选中 81、圆钮间距 8，�
   const [others, capPad] = [Number(cap[1]), Number(cap[2])];
   assert.equal(capPad, 2 * px(base['padding-left']), '胶囊左右内距＝.tabbar 左内距的两倍');
   assert.equal(base.width, 'calc(var(--tab-cap-w) + var(--tab-side-gap) + var(--tabbar-h))');
-  const capW = px(d['--tab-sel-w']) + others * px(d['--tab-w']) + capPad;
-  const total = capW + px(d['--tab-side-gap']) + px(rootVar('--tabbar-h'));
+  const capW = sel + others * w + capPad;
+  const total = capW + gap + h;
   const left = (320 - total) / 2;
   assert.deepEqual([left, left + capW, left + total], [13.5, 236.5, 306.5]);
+  // 比例：分母＝会缩的部分（选中格＋3 格＋间距＋圆钮）；减的 18＝不缩的胶囊左右内距＋两边各留 4 → 缩完整组宽＝视窗 − 8
+  assert.equal(NARROW_DEN, sel + others * w + gap + h, '分母＝选中＋3 格＋间距＋圆钮');
+  assert.equal(NARROW_LESS, capPad + 2 * 4, '减数＝胶囊左右内距＋两边各 4');
+  // 格宽缩到 44 以下时，最小点击区（.tabbar-item 的 min-width: var(--hit)）不能把格子撑开
+  const items = allRules(body).filter((r) => r.sel === '.tabbar-item');
+  assert.equal(items.length, 1, '359 区块里一条 .tabbar-item');
+  assert.equal(declsOf(items[0].body)['min-width'], 'min(var(--hit), var(--tab-w))');
+  assert.equal(one('.tabbar-item')['min-width'], 'var(--hit)', '基础规则照旧');
+});
+
+// 窄屏字框 left：图示 24 不缩（主控裁定），字框从图示右缘（格中线＋12）起，只有中间的空隙 5 跟着等比例缩
+const NARROW_LABEL_LEFT = /^calc\(var\(--tab-w\) \/ 2 \+ (\d+)px \+ (min\(.+\))\)$/;
+test('方向 C CSS：窄屏等比例（照 CSS 的数值算）——视窗 ≥301 照原值；300–214 宽两边 ≥4、字到底色胶囊右缘 ≥3、字不碰图示；200 宽圆钮不出画面', () => {
+  const { body } = narrow0();
+  const bar = declsOf(allRules(body).filter((r) => r.sel === '.tabbar')[0].body);
+  const lab = declsOf(allRules(body).filter((r) => r.sel === '.tabbar-label')[0].body);
+  const L = NARROW_LABEL_LEFT.exec(lab.left);
+  assert.ok(L, `窄屏字框 left 的写法变了：${lab.left}`);
+  const ICON = 24; // 图示 svg 宽（tabbar.js 画的、不缩）
+  assert.equal(Number(L[1]), ICON / 2, '字框从图示右缘起算');
+  const capPad = 2 * px(one('.tabbar')['padding-left']);
+  const layout = (vw) => {
+    const [w, sel, gap, h] = ['--tab-w', '--tab-sel-w', '--tab-side-gap', '--tabbar-h'].map((k) => scaledAt(bar[k], vw));
+    const font = scaledAt(lab['font-size'], vw);
+    const iconR = w / 2 + ICON / 2;           // 离选中格左缘
+    const textL = iconR + scaledAt(L[2], vw);  // 字框左缘＝字的左缘（字框没有内距）
+    // 两个中文字，每个字宽 1em（选中格的字都是两个字：首页、统计、卡包、设置）
+    return { margin: (vw - (capPad + sel + 3 * w + gap + h)) / 2, iconGap: textL - iconR, padR: sel - (textL + 2 * font), w, font };
+  };
+  for (const vw of [301, 320, 359]) assert.deepEqual([layout(vw).w, layout(vw).font], [44, 14], `${vw}：原值`);
+  for (const vw of [300, 292, 280, 260, 240, 214]) {
+    const o = layout(vw);
+    assert.ok(o.margin >= 4 - 1e-9, `${vw}：两边留 ${o.margin}`);
+    assert.ok(o.padR >= 3, `${vw}：字到底色胶囊右缘 ${o.padR}`);
+    assert.ok(o.iconGap > 0, `${vw}：字跟图示之间 ${o.iconGap}`);
+  }
+  assert.ok(layout(200).margin >= 0, '200 宽：圆钮不出画面');
 });
 
 test('护栏：方向 C CSS 版面值——字框 left／right、窄屏字框 left、圆钮 margin-left: auto、.tabbar 左内距 5', () => {
@@ -516,7 +568,7 @@ test('护栏：方向 C CSS 版面值——字框 left／right、窄屏字框 le
   assert.equal(lab.right, 'calc(var(--tab-w) - var(--tab-sel-w))', '字框伸到选中格右缘');
   const nLab = allRules(narrow0().body).filter((r) => r.sel === '.tabbar-label');
   assert.equal(nLab.length, 1, '359 区块里一条 .tabbar-label');
-  assert.equal(declsOf(nLab[0].body).left, 'calc(var(--tab-w) / 2 + 17px)', '窄屏间距 5');
+  assert.equal(declsOf(nLab[0].body).left, 'calc(var(--tab-w) / 2 + 12px + min(5px, calc((100vw - 18px) * 5 / 283)))', '窄屏：图示右缘（格中线＋12）再空 5，视窗 <301 只有空隙跟着等比例缩（图示不缩）');
   assert.equal(one('.tabbar-side')['margin-left'], 'auto', '圆钮贴 nav 右边');
   assert.equal(one('.tabbar')['padding-left'], '5px', '胶囊左内距');
 });

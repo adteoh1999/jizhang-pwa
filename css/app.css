@@ -1355,8 +1355,18 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   .home-balance.is-xlong .home-balance-dec { font-size: min(calc(1rem * 0.94), 15px); } /* ≈15 */
   /* 底部导航（第 6 件方向 C，设计 §4.1；写进这块、不另开窄屏区块）：一般格 44、选中格 81（左 10＋图示 24＋间距 5＋字 14px 两个字 28＋右 14），
      圆钮间距 8（样图 mock.css:47-51；320 宽：胶囊 13.5–236.5、圆到 306.5） */
-  .tabbar { --tab-w: 44px; --tab-sel-w: 81px; --tab-side-gap: 8px; }
-  .tabbar-label { left: calc(var(--tab-w) / 2 + 17px); font-size: 14px; }
+  /* 视窗再窄（<301：整组 293 两边留不到 4px，iPhone Safari 页面放大 150%／175% 约 260／214 宽）时整组等比例缩小（第 6 件停点 1，主控裁定）：
+     比例＝(视窗宽 − 胶囊左右内距 10 − 两边各 4) ÷ 283（283＝选中 81＋3 格 132＋间距 8＋圆钮 62），缩完整组宽＝视窗 − 8；
+     导航高跟着缩（圆钮保持正圆），选中格的字级、图示与字的空隙 5 也同比例缩（图示 24 不缩）；视窗 ≥301 时 min() 取原值，320 宽版面不变。
+     格宽缩到 44 以下时，最小点击区不能把格子撑开（视窗这么窄只在页面放大时出现，按 320pt iPhone 算实体仍约 46pt） */
+  .tabbar {
+    --tab-w: min(44px, calc((100vw - 18px) * 44 / 283));
+    --tab-sel-w: min(81px, calc((100vw - 18px) * 81 / 283));
+    --tab-side-gap: min(8px, calc((100vw - 18px) * 8 / 283));
+    --tabbar-h: min(62px, calc((100vw - 18px) * 62 / 283));
+  }
+  .tabbar-item { min-width: min(var(--hit), var(--tab-w)); }
+  .tabbar-label { left: calc(var(--tab-w) / 2 + 12px + min(5px, calc((100vw - 18px) * 5 / 283))); font-size: min(14px, calc((100vw - 18px) * 14 / 283)); }
 }
 
 /* 底部一排（改版 C 设计 §5.2）：左边收入、支出（标签＋金额各一行；超支时下面多一行红字），右边圆环，沉到卡片底部。
