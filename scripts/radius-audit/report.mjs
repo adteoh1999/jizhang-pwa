@@ -52,7 +52,7 @@ const cornersText = (set) => ['tl', 'tr', 'br', 'bl'].filter((k) => set.has(k)).
 const combosText = (set) => (set.size === 4 ? '四种组合一样' : [...set].join('、'));
 const whereText = (set) => { const a = [...set]; return a.length > 6 ? `${a.slice(0, 6).join('、')} 等 ${a.length} 处` : a.join('、'); };
 
-export function writeTable(dir, res, { meta, inv, SCENARIOS, NOT_SCREEN }) {
+export function writeTable(dir, res, { meta, inv, SCENARIOS, NOT_SCREEN, exceptions = [] }) {
   const all = [];
   for (const run of res.runs) for (const r of run.rows) all.push(slim(run, r));
   const errors = res.runs.filter((r) => r.error);
@@ -83,13 +83,14 @@ export function writeTable(dir, res, { meta, inv, SCENARIOS, NOT_SCREEN }) {
     L.push('| 元件 ← 父 | 角 | R | 描边 | 外圈 | 内间距 | d | 现在 r | 目标 | 写成 | B（来源） | 组合 | 画面 |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const grp of groupRows(rows)) {
       for (const v of grp.variants.values()) {
-        const tag = [v.visualParent ? '（父＝同层的底）' : '', v.viaCornerParent ? '（父＝角上的裁切祖先）' : '', v.ring ? `（${v.ring}）` : ''].join('');
+        const ex = matchException(v, exceptions);
+        const tag = [v.visualParent ? '（父＝同层的底）' : '', v.viaCornerParent ? '（父＝角上的裁切祖先）' : '', v.ring ? `（${v.ring}）` : '', ex && v.status !== 'focus' ? ` **例外：${ex.kind}**` : ''].join('');
         L.push(`| \`${grp.child}\` ← \`${grp.parent}\`${tag} | ${cornersText(v.corners)}${v.corners.size < 4 ? ' ⚠四角不同' : ''} | ${f2(v.R)} | ${v.stroke} | ${v.outer} | ${f2(v.pad)} | ${f2(v.d)} | ${f2(v.r)} | ${f2(v.target)} | ${v.write ?? '—'} | ${v.B ?? '—'}${v.Bsrc ? `（${v.Bsrc}）` : ''} | ${combosText(v.combos)} | ${whereText(v.where)} |`);
       }
     }
     L.push('');
   };
-  section('要改', (s) => s.status === 'fix' || s.status === 'fix-near', '「⚠四角不同」＝同一个元件只有部分角要改（停点 1 给用户看）。');
+  section('要改', (s) => s.status === 'fix' || s.status === 'fix-near', '「⚠四角不同」＝同一个元件只有部分角要改（停点 1 给用户看）。标「例外」的这次不改，理由见 scripts/radius-audit/exceptions.json。');
   section('疑似设计变体（d ≥ 2R 或 R＝0，而现在 r ≠ B；不自动改，停点 1 问用户）', (s) => s.status === 'variant');
   section('有变形（人工看）', (s) => s.status === 'transform');
   section('焦点框（这次不改，裁定 16）——跟规则差 ≥ 0.5px 的', (s) => s.status === 'focus' && s.target !== null && Math.abs(s.target - s.r) >= 0.5);

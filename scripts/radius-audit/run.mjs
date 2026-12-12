@@ -94,7 +94,8 @@ try {
     // 人看的表只在「全部画面、全部组合、没变异」时写进 docs/；部分或变异的写暂存资料夹
     const tableDir = full && !mutate ? DOCS : `${TMP}table-${mutate ? 'mutate' : 'partial'}/`;
     mkdirSync(tableDir, { recursive: true });
-    writeTable(tableDir, res, { meta, inv, SCENARIOS, NOT_SCREEN });
+    const excPath = join(HERE, 'exceptions.json');
+    writeTable(tableDir, res, { meta, inv, SCENARIOS, NOT_SCREEN, exceptions: existsSync(excPath) ? JSON.parse(readFileSync(excPath, 'utf8')) : [] });
     log(`表：${tableDir}表.md`);
     if (has('--baseline')) {
       if (only || combos.length !== COMBOS.length) throw new Error('--baseline 要量全部画面、全部组合');

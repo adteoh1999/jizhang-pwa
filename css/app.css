@@ -1964,6 +1964,12 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   border-radius: 20px;
   background: var(--aqua-row);
 }
+/* 嵌套圆角（第 6 件 Task 5b，用户规则）：最后一列的下两角离分类卡外缘 12（卡的下内间距），卡外圆角 30 → 30－12＝18（同圆心）；
+   上两角、其他列两边距离不一样，照旧 20 */
+.stats-drawer .stats-row:last-child {
+  border-bottom-left-radius: 18px;
+  border-bottom-right-radius: 18px;
+}
 .stats-row-text { flex: 1 1 calc(60rem / 17); min-width: 0; display: grid; gap: calc(3rem / 17); }
 /* 名称、金额 17/22，百分比 13/18（样品 .cat-name／.cat-amt／.cat-pct）：行高用 rem 写（同账单列 .home-row-name） */
 .stats-row-name {
