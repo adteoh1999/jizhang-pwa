@@ -72,14 +72,15 @@ export function appearanceLabel(pref, platform) {
   return platform === 'telegram' ? '跟随 Telegram' : '跟随手机';
 }
 
-// 两个 theme-color：选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；跟随 → 各回自己 media 的颜色
-function applyThemeColor(doc, forced) {
+// 两个 theme-color：选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；其他 → 各回自己 media 的颜色。
+// media 用 getAttribute 读：旧浏览器的 meta 元素可能没有 media 这个 DOM 属性（审核 Minor 1）。
+function applyThemeColor(doc, forced, follows) {
   const metas = doc.querySelectorAll('meta[name="theme-color"]');
   for (let i = 0; i < metas.length; i += 1) {
     const m = metas[i];
     attempt(() => {
-      const own = /dark/.test(String(m.media ?? '')) ? 'dark' : 'light';
-      m.setAttribute('content', TG_SKY_TOP[forced && THEME_COLOR_FOLLOWS_CHOICE ? forced : own]);
+      const own = /dark/.test(String(m.getAttribute('media') ?? '')) ? 'dark' : 'light';
+      m.setAttribute('content', TG_SKY_TOP[forced && follows ? forced : own]);
     });
   }
 }
@@ -88,9 +89,11 @@ function applyThemeColor(doc, forced) {
  * 把设定套到画面（不存）。PWA：light／dark → <html data-theme>；跟随（或怪值）→ 删掉 data-theme，交给 CSS 媒体查询。
  * Telegram：data-theme 与 Telegram 顶栏／底色由 tg-chrome 管（Task 2 接 setTgAppearance），这里只改 meta。
  * 最后发 jizhang:theme-changed。每一步各自包 try，前面出错后面照做。
+ * themeColorFollowsChoice：测试注入用（跑 THEME_COLOR_FOLLOWS_CHOICE 是 false 的那条路），平常不给。
  */
 export function applyAppearance(pref, {
   root = globalThis.document?.documentElement, doc = globalThis.document, platform = 'pwa', win = globalThis.window,
+  themeColorFollowsChoice = THEME_COLOR_FOLLOWS_CHOICE,
 } = {}) {
   const forced = forcedOf(pref);
   if (platform !== 'telegram') {
@@ -99,12 +102,16 @@ export function applyAppearance(pref, {
       else delete root.dataset.theme;
     });
   }
-  attempt(() => applyThemeColor(doc, forced));
+  attempt(() => applyThemeColor(doc, forced, themeColorFollowsChoice === true));
   attempt(() => win.dispatchEvent(new Event('jizhang:theme-changed')));
 }
 
-/** 存＋套（外观页按下时用）。存不了也照样套：这次开启有效。deps：{ storage, root, doc, win }。 */
+/**
+ * 存＋套（外观页按下时用）。存不了也照样套：这次开启有效。deps：{ storage, root, doc, win }。
+ * 不是 system／light／dark → 什么都不做：不写入，也不套用成「跟随」（审核 Minor 5）。
+ */
 export function setAppearance(platform, pref, { storage = defaultStorage(), ...deps } = {}) {
+  if (!isPref(pref)) return;
   writeAppearance(platform, pref, storage);
   applyAppearance(pref, { ...deps, platform });
 }

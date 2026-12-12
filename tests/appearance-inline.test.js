@@ -5,11 +5,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { light, mediaDark, attrDark } from './helpers/css-tokens.js';
+import { THEME_COLOR_FOLLOWS_CHOICE } from '../js/appearance.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const SDK = 'https://telegram.org/js/telegram-web-app.js?65';
 const LIGHT = light['--sky-top'];
 const DARK = attrDark['--sky-top'];
+// 选了浅／深时两个 meta 应该是什么：跟着 js/appearance.js 的状态栏退路常数走（true → 都是选的颜色；false → 不动）。
+// 内嵌 script 不能 import 这个常数：有人把常数改 false、忘了拿掉内嵌 script 改 theme-color 那行，这里会红（审核 Minor 2）。
+const chosen = (color) => (THEME_COLOR_FOLLOWS_CHOICE ? [color, color] : [LIGHT, DARK]);
 
 function inlineScript() {
   const m = [...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*type="module")[^>]*>([\s\S]*?)<\/script>/g)];
@@ -74,10 +78,10 @@ test("内嵌 script：jz_appearance＝dark → <html> data-theme 'dark'、两个
   assert.equal(DARK, mediaDark['--sky-top'], 'CSS 两块深色的 --sky-top 要一样');
   const d = runInline(fakeWin({ local: fakeStorage({ jz_appearance: 'dark' }) }));
   assert.deepEqual(d.htmlAttrs, { 'data-theme': 'dark' });
-  assert.deepEqual(contents(d), [DARK, DARK]);
+  assert.deepEqual(contents(d), chosen(DARK), '跟着 THEME_COLOR_FOLLOWS_CHOICE（默认 true＝两个都是深色值）');
   const l = runInline(fakeWin({ local: fakeStorage({ jz_appearance: 'light' }) }));
   assert.deepEqual(l.htmlAttrs, { 'data-theme': 'light' });
-  assert.deepEqual(contents(l), [LIGHT, LIGHT]);
+  assert.deepEqual(contents(l), chosen(LIGHT));
 });
 
 test('内嵌 script：hash 带 tgWebAppData → 读 jz_appearance_tg，不读 jz_appearance', () => {
@@ -85,7 +89,7 @@ test('内嵌 script：hash 带 tgWebAppData → 读 jz_appearance_tg，不读 jz
   const t = runInline(fakeWin({ hash: '#tgWebAppData=abc&tgWebAppVersion=8.0', local: s }));
   assert.deepEqual(s.asked, ['jz_appearance_tg']);
   assert.deepEqual(t.htmlAttrs, { 'data-theme': 'light' });
-  assert.deepEqual(contents(t), [LIGHT, LIGHT]);
+  assert.deepEqual(contents(t), chosen(LIGHT));
   // 对照：没有 hash → 读 jz_appearance
   const s2 = fakeStorage({ jz_appearance: 'dark', jz_appearance_tg: 'light' });
   const p = runInline(fakeWin({ hash: '#other=1', local: s2 }));
@@ -126,6 +130,22 @@ test('内嵌 script：localStorage 丢错／不存在 → 不设 data-theme、�
       assert.equal(w.scripts[0].src, SDK);
       assert.equal(typeof w.__tgSdk?.then, 'function', `${name} ${hash}：有 __tgSdk`);
     }
+  }
+});
+
+test('内嵌 script：localStorage 有 dark，但 document 只有 createElement 和 head（没有 documentElement、querySelectorAll）→ 不丢错、SDK 照样插进去（护栏）', () => {
+  for (const hash of ['', '#tgWebAppData=abc']) {
+    const s = fakeStorage({ jz_appearance: 'dark', jz_appearance_tg: 'dark' });
+    const w = fakeWin({ hash, local: s, bridge: true });
+    delete w.document.documentElement;
+    delete w.document.querySelectorAll;
+    assert.deepEqual(Object.keys(w.document).sort(), ['createElement', 'head'], hash);
+    assert.doesNotThrow(() => runInline(w), hash);
+    assert.equal(s.asked.length, 1, `${hash}：确实读到设定、走到了套用那步`);
+    assert.deepEqual(w.htmlAttrs, {}, hash);
+    assert.equal(w.scripts.length, 1, `${hash}：照样插 SDK`);
+    assert.equal(w.scripts[0].src, SDK);
+    assert.equal(typeof w.__tgSdk?.then, 'function', `${hash}：有 __tgSdk`);
   }
 });
 

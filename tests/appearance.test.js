@@ -41,6 +41,11 @@ function fakeDom() {
 }
 
 const contents = (metas) => metas.map((m) => m.attrs.content);
+const LIGHT = TG_SKY_TOP.light;
+const DARK = TG_SKY_TOP.dark;
+// 选了浅／深时两个 meta 应该是什么：跟着状态栏退路常数走（true → 都是选的颜色；false → 维持手机的颜色）。
+// 期待值不写死 true：常数改 false 时这档跟着改期待，内嵌 script 没跟着改的话 tests/appearance-inline 会红（审核 Minor 2）。
+const chosenMetas = (pref, follows = THEME_COLOR_FOLLOWS_CHOICE) => (follows ? [TG_SKY_TOP[pref], TG_SKY_TOP[pref]] : [LIGHT, DARK]);
 
 // ---------- 读写 ----------
 test("readAppearance：没存、怪值（'blue'、''）、storage.getItem 丢错 → 'system'", () => {
@@ -155,17 +160,17 @@ test('appearanceLabel：pwa system →「跟随手机」；telegram system →�
 
 // ---------- 套用 ----------
 test("applyAppearance：dark → data-theme='dark'，两个 theme-color 都等于 TG_SKY_TOP.dark；再 system → 没有 data-theme，两个 meta 各回 TG_SKY_TOP.light／.dark", () => {
-  assert.equal(THEME_COLOR_FOLLOWS_CHOICE, true, '设计 §5：默认 theme-color 跟选的颜色');
+  // 两个 meta 的期待跟着 THEME_COLOR_FOLLOWS_CHOICE 走（默认 true＝都等于 TG_SKY_TOP.dark）；false 那条路见「themeColorFollowsChoice 可注入」那条
   const d = fakeDom();
   applyAppearance('dark', d.deps);
   assert.equal(d.root.dataset.theme, 'dark');
-  assert.deepEqual(contents(d.metas), [TG_SKY_TOP.dark, TG_SKY_TOP.dark]);
+  assert.deepEqual(contents(d.metas), chosenMetas('dark'));
   applyAppearance('system', d.deps);
   assert.equal('theme' in d.root.dataset, false, '跟随：删掉 data-theme');
   assert.deepEqual(contents(d.metas), [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
   applyAppearance('light', d.deps);
   assert.equal(d.root.dataset.theme, 'light');
-  assert.deepEqual(contents(d.metas), [TG_SKY_TOP.light, TG_SKY_TOP.light]);
+  assert.deepEqual(contents(d.metas), chosenMetas('light'));
   applyAppearance('blue', d.deps);
   assert.equal('theme' in d.root.dataset, false, '怪值当「跟随」');
   assert.deepEqual(contents(d.metas), [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
@@ -185,7 +190,7 @@ test('applyAppearance：发出 jizhang:theme-changed；doc 没有 querySelectorA
 
   const f = fakeDom();
   assert.doesNotThrow(() => applyAppearance('dark', { root: null, doc: f.doc, win: f.win }));
-  assert.deepEqual(contents(f.metas), [TG_SKY_TOP.dark, TG_SKY_TOP.dark], 'root 坏掉，meta 照样改');
+  assert.deepEqual(contents(f.metas), chosenMetas('dark'), 'root 坏掉，meta 照样改');
   assert.deepEqual(f.events, ['jizhang:theme-changed']);
 
   assert.doesNotThrow(() => applyAppearance('dark', { root: null, doc: null, win: null }));
@@ -196,13 +201,43 @@ test('applyAppearance：发出 jizhang:theme-changed；doc 没有 querySelectorA
   assert.deepEqual(g.events, ['jizhang:theme-changed']);
 });
 
+test('applyAppearance：themeColorFollowsChoice 可注入（状态栏退路）：false → data-theme 照设、两个 meta 维持手机的颜色；true → 都是选的颜色', () => {
+  for (const follows of [false, true]) {
+    const d = fakeDom();
+    for (const m of d.metas) m.attrs.content = '#000000'; // 先弄脏：确认每次都真的写回去
+    const deps = { ...d.deps, themeColorFollowsChoice: follows };
+    applyAppearance('dark', deps);
+    assert.equal(d.root.dataset.theme, 'dark', String(follows));
+    assert.deepEqual(contents(d.metas), chosenMetas('dark', follows), `dark ${follows}`);
+    applyAppearance('light', deps);
+    assert.equal(d.root.dataset.theme, 'light', String(follows));
+    assert.deepEqual(contents(d.metas), chosenMetas('light', follows), `light ${follows}`);
+    applyAppearance('system', deps);
+    assert.equal('theme' in d.root.dataset, false, String(follows));
+    assert.deepEqual(contents(d.metas), [LIGHT, DARK], `system ${follows}`);
+  }
+});
+
+test("applyAppearance：meta 没有 media 属性（旧浏览器）→ 照 getAttribute('media') 分浅深", () => {
+  const metaOf = (media) => {
+    const attrs = { name: 'theme-color', media, content: '#000000' };
+    return { attrs, setAttribute(k, v) { attrs[k] = String(v); }, getAttribute(k) { return k in attrs ? attrs[k] : null; } };
+  };
+  const metas = [metaOf('(prefers-color-scheme: light)'), metaOf('(prefers-color-scheme: dark)')];
+  assert.equal('media' in metas[1], false, '假 meta 只有 getAttribute');
+  const d = fakeDom();
+  const doc = { querySelectorAll: (sel) => (sel === 'meta[name="theme-color"]' ? metas : []) };
+  applyAppearance('system', { root: d.root, doc, win: d.win });
+  assert.deepEqual(contents(metas), [LIGHT, DARK]);
+});
+
 test('setAppearance：写进那个平台的键，再套到画面；存不了也照样套（这次开启有效）', () => {
   const d = fakeDom();
   const s = fakeStorage();
   setAppearance('pwa', 'dark', { storage: s, ...d.deps });
   assert.deepEqual([...s.map], [['jz_appearance', 'dark']]);
   assert.equal(d.root.dataset.theme, 'dark');
-  assert.deepEqual(contents(d.metas), [TG_SKY_TOP.dark, TG_SKY_TOP.dark]);
+  assert.deepEqual(contents(d.metas), chosenMetas('dark'));
   assert.deepEqual(d.events, ['jizhang:theme-changed']);
 
   const e = fakeDom();
@@ -214,6 +249,20 @@ test('setAppearance：写进那个平台的键，再套到画面；存不了也�
   assert.doesNotThrow(() => setAppearance('telegram', 'dark', { storage: t, ...g.deps }));
   assert.deepEqual([...t.map], [['jz_appearance_tg', 'dark']], 'Telegram 写自己的键');
   assert.deepEqual(g.events, ['jizhang:theme-changed']);
+});
+
+test('setAppearance：不是 system／light／dark 的值 → 什么都不做（不写入、data-theme 与 meta 不变、不发事件）', () => {
+  for (const v of ['blue', '', 'DARK', null, undefined, 1, {}]) {
+    const d = fakeDom();
+    d.root.dataset.theme = 'dark';
+    for (const m of d.metas) m.attrs.content = DARK;
+    const s = fakeStorage({ jz_appearance: 'dark' });
+    assert.doesNotThrow(() => setAppearance('pwa', v, { storage: s, ...d.deps }), String(v));
+    assert.equal(d.root.dataset.theme, 'dark', String(v));
+    assert.deepEqual(contents(d.metas), [DARK, DARK], String(v));
+    assert.deepEqual(d.events, [], String(v));
+    assert.deepEqual([...s.map], [['jz_appearance', 'dark']], String(v));
+  }
 });
 
 // ---------- 读画面 ----------
