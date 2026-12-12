@@ -4,7 +4,7 @@
 // import 时不碰 document／window（Node 测试会 import 这一串）：只在函数里用，默认参数用 globalThis.document?.… 的写法。
 // 只准 import tg-chrome.js；tg-chrome.js 不准 import 这里（避免互相 import）。这里的函数都不丢错。
 // 第一帧由 index.html 内嵌 script 先套一次（它不能 import，键名与颜色是抄过去的，tests/appearance-inline 检查）。
-import { TG_SKY_TOP } from './tg-chrome.js';
+import { TG_SKY_TOP, setTgAppearance, tgScheme } from './tg-chrome.js';
 
 export const APPEARANCE_KEYS = { pwa: 'jz_appearance', telegram: 'jz_appearance_tg' };
 
@@ -49,9 +49,9 @@ export function systemPrefersDark(win = globalThis.window) {
   try { return win.matchMedia('(prefers-color-scheme: dark)')?.matches === true; } catch { return false; }
 }
 
-/** 「跟随」时跟的那一边是不是深色：PWA 看手机；Telegram 要看 Telegram 的深浅。 */
+/** 「跟随」时跟的那一边是不是深色：PWA 看手机；Telegram 看 Telegram 的深浅（不看手机；tg-chrome 没装 → false）。 */
 export function followDark(platform) {
-  // Task 2 在这里加：platform 是 'telegram' → tgScheme() === 'dark'（tg-chrome 现在还没有 tgScheme，这次先一律看手机）
+  if (platform === 'telegram') return tgScheme() === 'dark';
   return systemPrefersDark();
 }
 
@@ -87,16 +87,18 @@ function applyThemeColor(doc, forced, follows) {
 
 /**
  * 把设定套到画面（不存）。PWA：light／dark → <html data-theme>；跟随（或怪值）→ 删掉 data-theme，交给 CSS 媒体查询。
- * Telegram：data-theme 与 Telegram 顶栏／底色由 tg-chrome 管（Task 2 接 setTgAppearance），这里只改 meta。
- * 最后发 jizhang:theme-changed。每一步各自包 try，前面出错后面照做。
- * themeColorFollowsChoice：测试注入用（跑 THEME_COLOR_FOLLOWS_CHOICE 是 false 的那条路），平常不给。
+ * Telegram：交给 tg-chrome 的 setTgAppearance（data-theme 与 Telegram 顶栏／底色由它设；还没装就先记着），这里不直接碰 data-theme。
+ * 两个 meta 两边一样改。最后发 jizhang:theme-changed。每一步各自包 try，前面出错后面照做。
+ * themeColorFollowsChoice：测试注入用（跑 THEME_COLOR_FOLLOWS_CHOICE 是 false 的那条路），App 程式不准传。
  */
 export function applyAppearance(pref, {
   root = globalThis.document?.documentElement, doc = globalThis.document, platform = 'pwa', win = globalThis.window,
   themeColorFollowsChoice = THEME_COLOR_FOLLOWS_CHOICE,
 } = {}) {
   const forced = forcedOf(pref);
-  if (platform !== 'telegram') {
+  if (platform === 'telegram') {
+    attempt(() => setTgAppearance(pref));
+  } else {
     attempt(() => {
       if (forced) root.dataset.theme = forced;
       else delete root.dataset.theme;

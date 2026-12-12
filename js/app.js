@@ -23,6 +23,8 @@ import { mountLogin, askReset } from './ui/login.js';
 import { loadSession, bootTarget, getValidSession, replaceSessionIfSameUser, wipeLocalLocked, logoutServer } from './auth.js';
 import { detectTelegram, closeMiniApp } from './telegram.js';
 import { installTgChrome, setPageBack } from './tg-chrome.js';
+import { setTgAppearance } from './tg-chrome.js';
+import { readAppearance, applyAppearance } from './appearance.js';
 import { tgLogin, tgLink } from './tg-api.js';
 import { runTgBoot, runTgCheck, checkDue, TG_TEXT } from './tg-boot.js';
 import { runTgGone, TG_GONE_EXPORT_FAIL } from './ui/tg-gone.js';
@@ -383,10 +385,16 @@ async function boot() {
       throw new Error('（模拟）IndexedDB 已停用');
     }
     // 开库与判断平台同时进行（判断平台最多等 SDK 8 秒；一般浏览器马上回 pwa）。
-    // Telegram：SDK 一载完就套主题、接返回键（3c-2），不等资料库，第一个画面就是 Telegram 的深浅色
+    // Telegram：SDK 一载完就套主题、接返回键（3c-2），不等资料库，第一个画面就是对的深浅色（外观设定；「跟随」时照 Telegram）
     // 开库超过 1 秒（例如别的分页占着、正在升级）→ 显示「正在准备资料…」，不让画面一直空白
+    // 外观（第 6 件）：Telegram 装上前先把设定交给 tg-chrome（装上时第一次就照设定）；
+    // PWA 再套一次自己的设定（内嵌 script 用网址猜平台，可能猜错；不播动效）
     const [db, tg] = await Promise.all([whenSlow(openDatabase(), 1000, () => renderLoading(root, '正在准备资料…')), detectTelegram().then((t) => {
-      if (t.mode === 'telegram') installTgChrome(t.webApp, { nav: { depth, canPop, popLayer, onDepthChange } });
+      if (t.mode === 'telegram') {
+        setTgAppearance(readAppearance('telegram'));
+        installTgChrome(t.webApp, { nav: { depth, canPop, popLayer, onDepthChange } });
+      }
+      if (t.mode === 'pwa') applyAppearance(readAppearance('pwa'));
       return t;
     })]);
     const store = createStore({ db });

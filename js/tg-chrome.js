@@ -1,4 +1,5 @@
 // Telegram Mini App 的外观与手感（3c-2）：主题跟 Telegram、顶栏／底色、禁竖向滑动、全屏安全区、返回键、震动。
+// 第 6 件起主题照 App 的外观设定（setTgAppearance）：light／dark 用设定，「跟随」才照 Telegram。不 import appearance.js。
 // 模块级单例：只有 installTgChrome() 装上之后才做事；PWA 不装 → 所有导出都不做事（零影响）。
 // 不 import 任何 ui/*：浮层栈（nav.js）由 app.js 注入，避免循环依赖。
 // 官方资料（core.telegram.org/bots/webapps，2026-11-26 查证）：setBackgroundColor／BackButton／HapticFeedback 6.1+；
@@ -23,6 +24,9 @@ const attempt = (fn) => { try { fn(); } catch { /* 这个版本或平台不支�
 
 let st = null; // 装上之后的状态
 let pageBack = null; // 登录页（邮箱／验证码）给的返回；没装也记着，装上后照样生效
+// App 的外观设定（第 6 件 Task 2）：'system' | 'light' | 'dark'。由 app.js 读好传进来（这里不 import appearance.js）；
+// 没装也记着，装上时用。
+let appearancePref = 'system';
 
 function backWanted() {
   if (!st || st.blocked) return false;
@@ -65,14 +69,19 @@ function read(key) {
   try { return st.wa[key]; } catch { return undefined; }
 }
 
+// 设定是 light／dark 就用设定；「跟随」才照 Telegram 的 colorScheme（设计 §5）
 function applyTheme() {
-  const scheme = themeOf(read('colorScheme'));
+  const forced = appearancePref === 'light' || appearancePref === 'dark' ? appearancePref : null;
+  const scheme = forced ?? themeOf(read('colorScheme'));
   if (scheme === st.scheme) return; // 颜色只跟深浅有关：没变就跳过
   st.scheme = scheme;
   st.root.dataset.theme = scheme;
   const color = TG_SKY_TOP[scheme];
   if (st.caps.bg) attempt(() => st.wa.setBackgroundColor(color));
   if (st.caps.header) attempt(() => st.wa.setHeaderColor(color));
+  // 颜色真的变了：设完以后通知（外观页重画圈框等）
+  const { win } = st;
+  if (win && typeof win.dispatchEvent === 'function') attempt(() => win.dispatchEvent(new Event('jizhang:theme-changed')));
 }
 
 // 只在全屏时躲开系统＋Telegram 的按钮（非全屏时画面在 Telegram 顶栏下面，3b 真机已验，不动）
@@ -100,7 +109,7 @@ export function installTgChrome(webApp, {
   if (st || !webApp || typeof webApp !== 'object' || !root || !nav) return false;
   const at = (v) => { try { return typeof webApp.isVersionAtLeast === 'function' && webApp.isVersionAtLeast(v) === true; } catch { return false; } };
   st = {
-    wa: webApp, root, nav, defer, blocked: false, scheme: null, insets: {}, backShown: null, hidePending: false, offs: [],
+    wa: webApp, root, win, nav, defer, blocked: false, scheme: null, insets: {}, backShown: null, hidePending: false, offs: [],
     caps: { bg: at('6.1'), back: at('6.1'), haptic: at('6.1'), header: at('7.0'), swipe: at('7.7'), inset: at('8.0') },
   };
   const on = (name, fn) => attempt(() => webApp.onEvent(name, () => { if (st && st.wa === webApp) attempt(fn); }));
@@ -143,6 +152,23 @@ function wireUp(webApp, win, on) {
  */
 export const tgActive = () => st !== null;
 
+/**
+ * App 的外观设定（app.js 用 readAppearance('telegram') 读好、外观页按下时由 appearance.js 传进来）。
+ * 不是 light／dark 一律当 'system'（跟随 Telegram）。还没装就先记着，装上时用；已经装了就马上重套（颜色没变就跳过）。
+ */
+export function setTgAppearance(pref) {
+  appearancePref = pref === 'light' || pref === 'dark' ? pref : 'system';
+  if (st) attempt(applyTheme);
+}
+
+/** Telegram 自己现在的深浅（不管 App 的设定；「跟随 Telegram」与动效判断用）。没装 → null。 */
+export function tgScheme() {
+  return st ? themeOf(read('colorScheme')) : null;
+}
+
+/** Telegram 的返回键能不能用：装上了而且版本 6.1 以上（子页面因此不放 App 自己的返回）。 */
+export const tgBackAvailable = () => st !== null && st.caps.back === true;
+
 /** 登录页（邮箱／验证码步骤）给 Telegram 返回键用的处理函数。 */
 export function setPageBack(fn) {
   pageBack = typeof fn === 'function' ? fn : null;
@@ -178,4 +204,5 @@ export function _resetTgChrome() {
   if (st) for (const off of st.offs) attempt(off);
   st = null;
   pageBack = null;
+  appearancePref = 'system';
 }
