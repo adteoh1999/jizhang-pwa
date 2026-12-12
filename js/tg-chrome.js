@@ -69,10 +69,9 @@ function read(key) {
   try { return st.wa[key]; } catch { return undefined; }
 }
 
-// 设定是 light／dark 就用设定；「跟随」才照 Telegram 的 colorScheme（设计 §5）
+// 设定是 light／dark 就用设定；「跟随」才照 Telegram 的 colorScheme（设计 §5）。appearancePref 已在 setTgAppearance 归一。
 function applyTheme() {
-  const forced = appearancePref === 'light' || appearancePref === 'dark' ? appearancePref : null;
-  const scheme = forced ?? themeOf(read('colorScheme'));
+  const scheme = appearancePref === 'system' ? themeOf(read('colorScheme')) : appearancePref;
   if (scheme === st.scheme) return; // 颜色只跟深浅有关：没变就跳过
   st.scheme = scheme;
   st.root.dataset.theme = scheme;

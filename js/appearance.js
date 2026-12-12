@@ -88,7 +88,8 @@ function applyThemeColor(doc, forced, follows) {
 /**
  * 把设定套到画面（不存）。PWA：light／dark → <html data-theme>；跟随（或怪值）→ 删掉 data-theme，交给 CSS 媒体查询。
  * Telegram：交给 tg-chrome 的 setTgAppearance（data-theme 与 Telegram 顶栏／底色由它设；还没装就先记着），这里不直接碰 data-theme。
- * 两个 meta 两边一样改。最后发 jizhang:theme-changed。每一步各自包 try，前面出错后面照做。
+ * 两个 meta 两边一样改，而且最先改。最后发 jizhang:theme-changed（Telegram 里颜色有变时，tg-chrome 会先发一次，共两次）。
+ * 每一步各自包 try，前面出错后面照做。
  * themeColorFollowsChoice：测试注入用（跑 THEME_COLOR_FOLLOWS_CHOICE 是 false 的那条路），App 程式不准传。
  */
 export function applyAppearance(pref, {
@@ -96,6 +97,8 @@ export function applyAppearance(pref, {
   themeColorFollowsChoice = THEME_COLOR_FOLLOWS_CHOICE,
 } = {}) {
   const forced = forcedOf(pref);
+  // meta 先写：Telegram 路的 setTgAppearance 颜色有变时会同步发一次 jizhang:theme-changed，那时 meta 要已经是新值（审核 Minor 2）
+  attempt(() => applyThemeColor(doc, forced, themeColorFollowsChoice === true));
   if (platform === 'telegram') {
     attempt(() => setTgAppearance(pref));
   } else {
@@ -104,7 +107,6 @@ export function applyAppearance(pref, {
       else delete root.dataset.theme;
     });
   }
-  attempt(() => applyThemeColor(doc, forced, themeColorFollowsChoice === true));
   attempt(() => win.dispatchEvent(new Event('jizhang:theme-changed')));
 }
 

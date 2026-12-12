@@ -304,6 +304,50 @@ test('_resetTgChrome 后设定回 system', () => {
   assert.equal(b.root.dataset.theme, 'light', '装着时设的 dark 也清掉');
 });
 
+// ---------- 审核修正第 1 回合 ----------
+test('护栏：装上时颜色从无到有也算「真的变了」→ 发 1 次 jizhang:theme-changed，设完以后才发', () => {
+  for (const [pref, scheme, want] of [['system', 'dark', 'dark'], ['light', 'dark', 'light'], ['dark', 'light', 'dark']]) {
+    _resetTgChrome();
+    setTgAppearance(pref);
+    const f = fakeWa({ colorScheme: scheme });
+    const root = fakeRoot();
+    const win = new EventTarget();
+    const seen = [];
+    win.addEventListener('jizhang:theme-changed', () => {
+      seen.push({ theme: root.dataset.theme, header: names(f.calls, 'header').at(-1)?.[1], bg: names(f.calls, 'bg').at(-1)?.[1] });
+    });
+    installTgChrome(f.wa, { root, win, nav: NAV, defer: () => {} });
+    assert.deepEqual(seen, [{ theme: want, header: TG_SKY_TOP[want], bg: TG_SKY_TOP[want] }], `${pref}／Telegram ${scheme}`);
+  }
+});
+
+test('Telegram 里按外观（同一个 win）：颜色有变 → 收到 2 次 jizhang:theme-changed，两次当下两个 meta 都已是新值；颜色没变 → 只有 applyAppearance 那 1 次', () => {
+  const f = fakeWa({ colorScheme: 'light' });
+  const root = fakeRoot();
+  const win = new EventTarget();
+  installTgChrome(f.wa, { root, win, nav: NAV, defer: () => {} });
+  const page = fakePage();
+  page.metas[0].attrs.content = LIGHT; // 跟随时的样子（同 index.html）
+  page.metas[1].attrs.content = DARK;
+  const seen = [];
+  win.addEventListener('jizhang:theme-changed', () => { seen.push({ metas: contents(page.metas), theme: root.dataset.theme }); });
+  // themeColorFollowsChoice 写明 true：两个 meta 一定会跟着选的颜色变，「旧值／新值」才分得出来（不随状态栏退路常数变）
+  const deps = { root: page.root, doc: page.deps.doc, win, platform: 'telegram', themeColorFollowsChoice: true };
+
+  applyAppearance('dark', deps); // 浅 → 深：tg-chrome 发一次、applyAppearance 再发一次
+  assert.deepEqual(seen, [{ metas: [DARK, DARK], theme: 'dark' }, { metas: [DARK, DARK], theme: 'dark' }], 'dark：第一次事件时 meta 已是新值');
+  seen.length = 0;
+  applyAppearance('system', deps); // 深 → 跟随 Telegram（浅）
+  assert.deepEqual(seen, [{ metas: [LIGHT, DARK], theme: 'light' }, { metas: [LIGHT, DARK], theme: 'light' }], 'system：第一次事件时 meta 已是新值');
+
+  seen.length = 0;
+  applyAppearance('light', deps); // 画面已经是浅色（设定跟 Telegram 一样）：tg-chrome 跳过
+  assert.deepEqual(seen, [{ metas: [LIGHT, LIGHT], theme: 'light' }], 'light：颜色没变，只有 applyAppearance 那 1 次');
+  seen.length = 0;
+  applyAppearance('system', deps);
+  assert.deepEqual(seen, [{ metas: [LIGHT, DARK], theme: 'light' }], 'system：颜色没变，只有 1 次');
+});
+
 test('护栏：tg-chrome.js 不 import appearance.js（import 方向只准 appearance.js → tg-chrome.js）', () => {
   // 不先去注释：tg-chrome.js 第 4 行的行注释里有「ui/」接星号，去区块注释的正则会把它当开头、一路吞到后面的结尾记号，
   // 连中间的 import 行一起吞掉（变异检查发现）。import 叙述写在行首（可有空白），注释行不会以 import 开头。
