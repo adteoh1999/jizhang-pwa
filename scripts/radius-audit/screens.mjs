@@ -124,6 +124,8 @@ export const SCENARIOS = [
       { id: 'pick-light', apply: async (S) => { await S.click('.nav-page .appearance-option', '浅色', 1400); } },
       { id: 'pick-dark', apply: async (S) => { await S.click('.nav-page .appearance-option', '深色', 1400); } },
     ] },
+  // 第 6 件 Task 6：Telegram bot 子页面（管理的人、从个人页管理区按「Telegram bot」打开；三列只用 CSS 强制按住，不会真的按）
+  { id: 'tg-bot', covers: ['js/ui/tg-bot-page.js#openTgBotPage', 'js/ui/tg-bot-page.js#openTgBotPage（dialog）'], open: meRow('Telegram bot') },
   { id: 'dialog-unlink', covers: [], open: meRow('解除 Telegram 连接') },
   { id: 'dialog-signout', covers: [], open: meRow('登出') },
   { id: 'dialog-delete-account', covers: [], open: meRow('删除账号和全部数据') },

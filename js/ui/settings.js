@@ -26,6 +26,7 @@ import { runSignOut, SIGNOUT_TEXT } from './sign-out.js';
 import { openInfoPage } from './info-page.js';
 import { openTngPage } from './tng-page.js';
 import { openAppearancePage } from './appearance-page.js';
+import { openTgBotPage } from './tg-bot-page.js';
 import { readAppearance, appearanceLabel } from '../appearance.js';
 import { cardLabel } from '../cards.js';
 
@@ -582,7 +583,10 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   // ---------- 管理（只有站主）：先藏起来，读到快取才显示；enter()（启动、回前景、打开设置页或个人页）时需要才问服务器 ----------
   // Telegram bot（3b-10 设定；3d 加检查、暂停）：流程在 tg-admin-actions.js（一次只做一件）。
   // 忙碌时三颗都设 aria-disabled（读屏念得出停用），文字只改被按的那颗（审核 S7）。
+  // 第 6 件 Task 6：三列画在 Telegram bot 子页面，每次开页才产生、登记，关页清掉登记；tgBusy 记住现在忙的那一颗
+  // （没在忙＝null），忙碌中关页再开，新的列照它画。
   const tgAdminRows = {};
+  let tgBusy = null;
   const tgAdmin = createTgAdminActions({
     getSession: () => getValidSession(store, fetchFn),
     api: {
@@ -594,6 +598,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     message: messageDialog,
     toast: showToast,
     onBusy: (kind, busy) => {
+      tgBusy = busy ? kind : null;
       for (const [k, row] of Object.entries(tgAdminRows)) {
         if (busy) row.btn.setAttribute('aria-disabled', 'true');
         else row.btn.removeAttribute('aria-disabled');
@@ -605,8 +610,12 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   const adminRowEl = (r) => {
     switch (adminRowTarget(r.kind)) {
       case 'tg': {
-        const label = h('span', { class: 'inset-row-label' }, r.label);
-        const btn = h('button', { type: 'button', class: 'inset-row is-action', on: { click: () => { tgAdmin.click(r.kind); } } }, label);
+        // 产生时照目前的忙碌状态画（同 onBusy：三颗都停用、只有忙的那颗改字）
+        const label = h('span', { class: 'inset-row-label' }, tgBusy === r.kind ? TG_ADMIN_TEXT.busy[r.kind] : r.label);
+        const btn = h('button', {
+          type: 'button', class: 'inset-row is-action', 'aria-disabled': tgBusy ? 'true' : null,
+          on: { click: () => { tgAdmin.click(r.kind); } },
+        }, label);
         tgAdminRows[r.kind] = { btn, label, idle: r.label };
         return btn;
       }
@@ -627,9 +636,23 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     }
   };
   // 第 6 件 Task 5（设计 §4.2、§4.3）：adminRows 的 5 列由这里分流——invites 画在个人页管理区、tng-auto 画在设置页自动记账区、
-  // 三列 tg-* 交给「Telegram bot」子页面（Task 6；那时才由 adminRowEl 产生、登记进 tgAdminRows）
+  // 三列 tg-* 交给「Telegram bot」子页面（Task 6：开页时才由 adminRowEl 产生、登记进 tgAdminRows）
   const adminRowsTo = (target) => adminRows(true).filter((r) => adminRowTarget(r.kind) === target).map(adminRowEl).filter(Boolean);
-  const onTgBot = () => {}; // Task 6：按「Telegram bot」开子页面
+  // 第 6 件 Task 6（设计 §4.5）：按「Telegram bot」开子页面。关页（任何途径）只清掉这一页的三列的登记，
+  // 之后 onBusy 不再碰它们；「Telegram bot」那列被藏起来（服务器说不是管理的人）时，关页焦点放到个人页大标题
+  const onTgBot = () => {
+    const rows = adminRowsTo('tg');
+    openTgBotPage({
+      rows,
+      restoreFocus: () => {
+        const t = meRoot.closest('.screen') && meRoot.closest('.screen').querySelector('.large-title');
+        if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); }
+      },
+      onClosed: () => {
+        for (const [k, row] of Object.entries(tgAdminRows)) if (rows.includes(row.btn)) delete tgAdminRows[k];
+      },
+    });
+  };
   const adminSection = section('管理', [
     ...adminRowsTo('invites'),
     buttonRow('Telegram bot', () => onTgBot(), { chevron: true }),
