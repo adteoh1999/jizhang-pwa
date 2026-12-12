@@ -24,8 +24,9 @@ import { loadSession, bootTarget, getValidSession, replaceSessionIfSameUser, wip
 import { detectTelegram, closeMiniApp } from './telegram.js';
 import { installTgChrome, setPageBack } from './tg-chrome.js';
 import { setTgAppearance } from './tg-chrome.js';
-import { readAppearance, applyAppearance } from './appearance.js';
+import { readAppearance, applyAppearance, endSplashBar } from './appearance.js';
 import { installTapRelay } from './view-fx.js';
+import { startSplash, splashExitHome } from './splash.js';
 import { tgLogin, tgLink } from './tg-api.js';
 import { runTgBoot, runTgCheck, checkDue, TG_TEXT } from './tg-boot.js';
 import { runTgGone, TG_GONE_EXPORT_FAIL } from './ui/tg-gone.js';
@@ -286,18 +287,22 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   }
 }
 
-/** 登录成功后进 App（PWA 与 Telegram 共用）：挂好画面、焦点移到目前分页的大标题（深链进来时是卡包）。 */
+/**
+ * 登录成功后进 App（PWA 与 Telegram 共用）：挂好画面、焦点移到目前分页的大标题（深链进来时是卡包）。
+ * 开场还在（Telegram 启动直接进 App）→ 等字出完才退场，首页卡由开场卡缩过来；深链进卡包不缩（第 6 件 Task 11）。
+ */
 function enterApp(root, store, s, opts) {
   window.scrollTo(0, 0); // 键盘曾让页面滚动过：首页从顶端开始
-  try {
+  const morph = initialTab(location.search) === 'home';
+  splashExitHome(() => {
     mountShell(root, store, s, opts);
-  } catch (err) {
-    console.error(err);
-    renderDbError(root, err); // 不要留白屏：显示「重新整理」
-    return;
-  }
-  const title = root.querySelector('.screen:not([hidden]) .large-title');
-  if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+    if (morph) { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = 'hero'; }
+    const title = root.querySelector('.screen:not([hidden]) .large-title');
+    if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+  }, {
+    morph,
+    onError: (err) => { console.error(err); renderDbError(root, err); }, // 不要留白屏：显示「重新整理」
+  }).finally(() => { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = ''; });
 }
 
 /** Telegram Mini App 启动（3b-9）。 */
@@ -376,6 +381,8 @@ async function registerServiceWorker() {
 
 async function boot() {
   installTapRelay(); // 动画中点到画面：先结束动画，切换深浅色时再补送给手指下的按钮（设计 §6、§12 第 14 项）
+  // 开场（第 6 件 Task 11）：开始等字出完；浮层打开、阻挡画面、10 秒到就先退。开始退的那一刻状态栏从柠檬换回来
+  startSplash({ onDepthChange, onEnd: () => endSplashBar() });
   const root = document.getElementById('app');
   document.body.prepend(h('div', { class: 'sky', 'aria-hidden': 'true' }));
   initAnnouncer(); // 读屏朗读区：先放好，之后才念得出来
@@ -428,7 +435,15 @@ async function boot() {
         onSignedIn: (s) => enterApp(root, store, s),
       });
     } else {
-      mountShell(root, store, session);
+      // 等字出完才退场（首页卡由开场卡缩过来；深链进卡包不缩）。这条照旧不移焦点
+      const morph = initialTab(location.search) === 'home';
+      await splashExitHome(() => {
+        mountShell(root, store, session);
+        if (morph) { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = 'hero'; }
+      }, {
+        morph,
+        onError: (err) => { console.warn('boot failed:', err); renderDbError(root, err); },
+      }).finally(() => { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = ''; });
     }
   } catch (err) {
     console.warn('boot failed:', err);

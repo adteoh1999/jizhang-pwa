@@ -33,6 +33,7 @@ const ASSETS = [
   './js/stats.js',
   './js/view-month.js',
   './js/view-fx.js',
+  './js/splash.js',
   './js/store.js',
   './js/sync.js',
   './js/telegram.js',
