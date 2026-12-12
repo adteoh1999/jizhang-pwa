@@ -46,6 +46,7 @@ export const NOT_SCREEN = {
   'js/ui/card-sheet.js#showError': '卡片面板的错误状态（.has-error）：在 card-new 的 error 状态量',
   'js/ui/settings.js#renderSync': '设置页同步列：在 me 量',
   'js/ui/settings.js#renderAccount': '个人页账号区：在 me 量',
+  'js/ui/settings.js#renderChips': '个人页身份卡的状态胶囊：在 me 量',
   'js/ui/cards-page.js#openCardArgs': '纯函数（组参数），不是画面',
   'js/ui/cards-page.js#mountHero': '卡包大卡：在 cards 量',
   'js/ui/ring.js#mountRing': '圆环：在 home、stats 量',

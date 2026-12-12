@@ -1,6 +1,6 @@
 // 卡包页的壳（第 4 件 A1 Task 12；设计 §6.4、§8、附录 A「分页与页面」）：
 // js/ui/cards-page.js 的 initialTab（深链 ?tab=cards）、mountCards（页首眼睛与「＋」、空白提示、大卡与清单的空容器、导航岛小红点）；
-// app.js 的接线（TABS 4 格、onBadge 一定带读屏字、切进卡包叫 enter、enterApp 焦点抓目前分页的标题）读原始码锁；CSS 读 css/app.css 原文。
+// app.js 的接线（TABS 5 格、onBadge 一定带读屏字、切进卡包叫 enter、enterApp 焦点抓目前分页的标题）读原始码锁；CSS 读 css/app.css 原文。
 // DOM 用最小的假 DOM（照 tabbar-badge.test.js：只假 cards-page.js、dom.js、icons.js 用得到的）。
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
