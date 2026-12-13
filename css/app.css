@@ -756,6 +756,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .sheet-group > * + * { box-shadow: inset 0 0.5px 0 var(--separator); }
 .sheet-button.is-destructive { color: var(--red-text); }
 .sheet-group .sheet-button:active { background: var(--fill); }
+/* 红色「删除」按下：底用较淡的 --ink-tint，红字对比不比换暖色前淡（浅 ≥3.99、深 ≥3.53；第一批 6c，tests/sheet-press-contrast.test.js） */
+.sheet-group .sheet-button.is-destructive:active { background: var(--ink-tint); }
 .sheet-cancel {
   flex: none;
   border-radius: 22px;
