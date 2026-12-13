@@ -105,3 +105,18 @@ test('程式里不再有「已删除」提示条；app.js 的注释跟着改成�
   hasNot(app, /「已删除 · 撤销」/, 'app.js 注释还写「已删除 · 撤销」');
   has(app, /「删掉了 午餐 RM 18\.50 · 撤销」/, 'app.js 注释要改成「删掉了 午餐 RM 18.50 · 撤销」');
 });
+
+// ---------- 第一批 Task 6a（整理清单二-6，用户 12-13 答 C1）：截出来的前 12 个字尾巴是空白时，「…」前面不留空白 ----------
+test('截名字：第 12 个字是空格时「…」前面不留空格', () => {
+  assert.equal(text({ note: '一二三四五六七八九十一 abc', amount_minor: 100 }, null), '删掉了 一二三四五六七八九十一… RM 1.00');
+});
+
+test('截名字：截出来的尾巴有好几个空白（第 10–12 个字都是空白，含 tab、全角空格）也全部去掉', () => {
+  assert.equal(text({ note: '一二三四五六七八九   abc', amount_minor: 100 }, null), '删掉了 一二三四五六七八九… RM 1.00');
+  assert.equal(text({ note: '一二三四五六七八九 \t abc', amount_minor: 100 }, null), '删掉了 一二三四五六七八九… RM 1.00');
+  const ideo = String.fromCodePoint(0x3000); // 全角空格（不直接写进原始码，免得看不见）
+  assert.equal(text({ note: `一二三四五六七八九${ideo}${ideo}${ideo}abc`, amount_minor: 100 }, null), '删掉了 一二三四五六七八九… RM 1.00');
+  // 分类名太长、第 12 个字是空格也一样（'Fake Teh Ah ' 刚好 12 个字）
+  assert.equal(Array.from('Fake Teh Ah ').length, 12);
+  assert.equal(text({ note: '', amount_minor: 100 }, { id: 'c3', name: 'Fake Teh Ah Bcd', kind: 'expense' }), '删掉了 Fake Teh Ah… RM 1.00');
+});
