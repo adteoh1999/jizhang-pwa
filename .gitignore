@@ -16,3 +16,6 @@ supabase/.env.local
 supabase/.env.*.local
 supabase/.env.keys
 .supabase/
+
+# 开发流程的工作区（简报、报告；圆角检查工具 scripts/radius-audit 的 Chrome 设定档、截图暂存），只留在本机，不进 git
+.superpowers/
