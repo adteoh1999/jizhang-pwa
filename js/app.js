@@ -259,12 +259,16 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   if (active === 'cards') cards.enter(); // 深链：一开始就在卡包
 
   // 有浮层时，底下的画面不可操作（VoiceOver 也不会读到）
-  onDepthChange((d) => {
+  const syncLayer = (d) => {
     const off = d > 0 || !!document.querySelector('[data-db-closed]'); // 阻挡画面在时保持不可操作
     shell.inert = off;
     tabbar.element.inert = off;
     document.documentElement.classList.toggle('has-layer', d > 0);
-  });
+  };
+  onDepthChange((d) => syncLayer(d));
+  // 挂好之后自己先套一次现在的深度：mountShell 是在派发中才挂上去的话（例如首页等字出完时有对话框打开，
+  // splashLeave 当下跑 mountShell），nav.js 的 notify 先复制了监听清单，这一次收不到（整条分支最后审核 M-1）
+  syncLayer(depth());
 
   if (!telegram) maybeShowInstallHint(hintSlot, store).catch((e) => console.error(e)); // Telegram 里没有「加到主屏幕」
 

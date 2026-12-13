@@ -375,6 +375,32 @@ test('阻挡画面：mountShell 挂好 jizhang:blocked 的 once 监听之后，�
   }
 });
 
+// 整条分支最后审核 M-1：mountShell 如果是在 nav.js 派发中才挂上浮层监听（例如首页在等字出完时有对话框打开 → splashLeave
+// 当下跑 mountShell），notify 先复制了监听清单，这一次收不到：底下的 shell、导航没有 inert，<html> 没有 has-layer。
+// 所以监听写成具名函数，挂好之后马上用 depth() 自己套一次。app.js 不能在 Node 跑：读原文（上面的 app 已去掉 // 与 /* */ 注释）。
+// onDepthChange((d) => 照旧留着：tests/tg-chrome-wiring.test.js、tests/cards-page.test.js 拿它当分页 onSelect 范围的终点。
+test('mountShell：浮层监听是具名函数（inert、has-layer 照旧），onDepthChange((d) => 它(d)) 挂好之后下一句马上用 depth() 自己套一次', () => {
+  const shell = between(app, 'function mountShell(', '\n}\n');
+  assert.equal(shell.split('onDepthChange(').length - 1, 1, 'mountShell 只挂一个浮层监听');
+  const sub = /onDepthChange\(\(d\) => (\w+)\(d\)\);/.exec(shell);
+  assert.ok(sub, '找得到 onDepthChange((d) => 具名函数(d));');
+  const name = sub[1];
+  const head = `const ${name} = (d) => {`;
+  const a = shell.indexOf(head);
+  assert.ok(a >= 0, `找得到 ${head}`);
+  const b = shell.indexOf('\n  };\n', a);
+  assert.ok(b > a, `找得到 ${name} 的结尾`);
+  assert.ok(sub.index > b, `先定义 ${name} 再挂`);
+  const body = shell.slice(a + head.length, b);
+  assert.match(body, /const off = d > 0 \|\| !!document\.querySelector\('\[data-db-closed\]'\);/, '阻挡画面在时照样不可操作');
+  assert.match(body, /shell\.inert = off;/);
+  assert.match(body, /tabbar\.element\.inert = off;/);
+  assert.match(body, /document\.documentElement\.classList\.toggle\('has-layer', d > 0\);/);
+  const after = shell.slice(sub.index + sub[0].length);
+  assert.match(after, new RegExp(`^\\s*${name}\\(depth\\(\\)\\);`), '挂好之后下一句马上用 depth() 套一次');
+  assert.match(app, /^import \{[^}]*\bdepth\b[^}]*\} from '\.\/ui\/nav\.js';$/m, 'depth import 自 ./ui/nav.js');
+});
+
 test('sw.js 离线清单有 splash.js（一行一个、两格缩排）', () => {
   assert.match(read('sw.js'), /\n {2}'\.\/js\/splash\.js',\n/);
 });
