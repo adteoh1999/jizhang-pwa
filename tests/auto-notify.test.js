@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { loadBoth, fakeFetch, jsonRes, envOf } from './helpers/edge-fn.js';
-import { tngNormalize } from '../supabase/functions/_shared/tng-parse.ts';
+import { tngNormalize, tngParse } from '../supabase/functions/_shared/tng-parse.ts';
+import { wpParse, wpDedupeText, wpSampleText } from '../supabase/functions/_shared/wallet-parse.ts';
 
 // 全是假的测试资料（假店名、假人名、假 uuid、假 telegram id、假密钥）
 const BASE = 'https://p.supabase.co';
@@ -106,6 +107,32 @@ const ASK_KEYS = ['eventId', 'kind', 'pending', 'reason', 'similar', 'tg', 'user
 
 const note = (t, extra = {}) => ({ v: 1, k: AKEY, src: SRC, t, at: AT, ...extra });
 const TEST_BODY = { v: 1, k: AKEY, test: true };
+
+// ---- Apple Pay（第一批 Task 3，设计 §5.3、§5.4）：钱包通知；全是假卡名、假店名 ----
+const AP_CARD = 'FAKEBANK';
+const AP_SHOP = 'FAKE SHELL';
+const AP_FIELDS = { ti: AP_CARD, st: AP_SHOP, t: 'MYR 43.15' };   // 卡名、店名、金额三行 → 直接记
+const AP_NOTE = 'FAKE SHELL · FAKEBANK';                          // 备注＝「店名 · 卡名」（用户答 A4）
+const AP_UNSURE = { ti: AP_CARD, t: 'MYR 43.15\nFAKE SHELL' };    // 金额行不在最后 → 排法对不上（先问），猜得到店名
+const AP_NONE = { ti: AP_CARD, t: '卡片已可以使用' };              // 没有像钱的数字（卡片加好了）
+const AP_OTPISH = 'MYR 43.15 OTP 123456';                         // 有金额、又像验证码
+// 退款／外币／看不懂 → 提醒（job 多带的项目）
+const AP_NOTICES = [
+  ['refund', { ti: AP_CARD, st: AP_SHOP, t: '-MYR 43.15' }, { rmMinor: 4315, msg: 'applepay_refund' }],
+  ['foreign', { ti: AP_CARD, st: AP_SHOP, t: 'SGD 10.00' }, { rmMinor: null, msg: 'applepay_foreign', amountText: 'SGD 10.00' }],
+  ['unclear', { ti: AP_CARD, st: AP_SHOP, t: '43.15 MYR' }, { rmMinor: null, msg: 'applepay_unclear' }],
+];
+const AP_CAT_ID = 'auto_applepay';
+const AP_CAT_NAME = 'Apple Pay 自动';
+const AP_CAT_ICON = 'shopping';
+// 日志不能有：假卡名、假店名、马币字样、金额
+const AP_NEVER = [AP_CARD, AP_SHOP, 'SHELL', 'MYR', '43.15'];
+const noteW = (fields, extra = {}) => ({ v: 1, k: AKEY, src: 'Wallet', at: AT, ...fields, ...extra });
+const apHash = (fields, atSec) => sha256(`${atSec ?? ''}\n${wpDedupeText(fields)}`);
+// svc_auto_category：照问的代号、名字回传（已经建好、没删）
+const echoCat = (u, i, b) => jsonRes(200, { id: b.p_id, name: b.p_name, kind: 'expense', sort: 7, deleted: false, created: false });
+const apRoutes = (o = {}) => routes({ cat: echoCat, ...o });
+const apRpcNames = (f) => f.callsTo('/rest/v1/').map((c) => c.url.split('/rpc/')[1]);
 
 async function quiet(fn) {
   const logs = [];
@@ -214,6 +241,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   const rpcCalls = (f) => f.callsTo('/rest/v1/');
   const bodiesOf = (f, name) => f.callsTo(`/rpc/${name}`).map((c) => c.body);
   const eventKinds = (f) => bodiesOf(f, 'svc_auto_event').map((b) => b.p_kind);
+  // 刚好叫了一次 svc_auto_record，回它的参数（没叫到就是断言失败，不是读 undefined）
+  const rec1 = (f) => {
+    const bs = bodiesOf(f, 'svc_auto_record');
+    assert.equal(bs.length, 1, '要刚好叫一次 svc_auto_record');
+    return bs[0];
+  };
   const assertOk = (r, what) => {
     assert.equal(r.status, 200, what);
     assert.equal(r.text, '{"ok":true}', what);
@@ -536,12 +569,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  test(`${label}：来源 'Wallet' → begin p_src null、event 'unsupported'（src_raw＝原字串）、不记不比对不交背景`, async () => {
+  test(`${label}：来源 'FakeBank' → begin p_src null、event 'unsupported'（src_raw＝原字串）、不记不比对不交背景`, async () => {
     const f = routes();
-    const r = await run(note(PAY2, { src: 'Wallet' }), f);
-    assertOk(r, 'Wallet');
+    const r = await run(note(PAY2, { src: 'FakeBank' }), f);
+    assertOk(r, 'FakeBank');
     assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_src, null);
-    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: null, p_kind: 'unsupported', p_src_raw: 'Wallet' }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: null, p_kind: 'unsupported', p_src_raw: 'FakeBank' }]);
     assert.deepEqual(rpcCalls(f).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_begin', 'svc_auto_event']);
     assert.equal(f.callsTo('svc_auto_category').length, 0, '来源不认得不建分类');
     assert.equal(r.jobs.length, 0);
@@ -556,12 +589,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
 
   test(`${label}：来源不认得、试用期样本 → 存 result 'unsupported'（p_src null、src_raw 原字串）；像验证码的不存`, async () => {
     const f = routes({ begin: beginWith({ keep_samples: true }) });
-    await run(note(PAY2, { src: 'Wallet' }), f);
+    await run(note(PAY2, { src: 'FakeBank' }), f);
     assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
-      p_user: UID, p_src: null, p_text: PAY2, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'unsupported', p_src_raw: 'Wallet',
+      p_user: UID, p_src: null, p_text: PAY2, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'unsupported', p_src_raw: 'FakeBank',
     }]);
     const f2 = routes({ begin: beginWith({ keep_samples: true }) });
-    await run(note(OTP, { src: 'Wallet' }), f2);
+    await run(note(OTP, { src: 'FakeBank' }), f2);
     assert.equal(f2.callsTo('svc_auto_sample').length, 0);
     assert.deepEqual(eventKinds(f2), ['unsupported']);
   });
@@ -1374,7 +1407,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [note(UNK_RM_ONLY), {}],
       [note(UNK_MONEY), { claim: () => jsonRes(200, { status: 'dup' }) }],
       [note(''), {}],
-      [note(PAY2, { src: 'Wallet' }), {}],
+      [note(PAY2, { src: 'FakeBank' }), {}],
       [note(PAY2), { begin: beginWith({ limited: true, warn: true }) }],
       [note(PAY2), { begin: beginWith({ paused: 'user' }) }],
       [note(PAY2), { begin: beginWith({ tg: null }) }],
@@ -1389,7 +1422,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(r.body, OK);
       allLogs.push(...r.logs);
     }
-    assertCleanLogs(allLogs, '全部通知路径', [PAY2, XFER, REMIT, 'KOPI', 'AH ', 'PERSON', '汇款', '123456', 'Wallet', AT, CAT_NAME]);
+    assertCleanLogs(allLogs, '全部通知路径', [PAY2, XFER, REMIT, 'KOPI', 'AH ', 'PERSON', '汇款', '123456', 'FakeBank', AT, CAT_NAME]);
   });
 
   test(`${label}：意外错误（最外层）→ 通知 200 {ok:true}、测试 503 固定句子；日志不带原文`, async () => {
@@ -1519,7 +1552,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [note(UNK_NONE), { begin: beginWith({ keep_samples: true }) }, []],
       [note(UNK_MONEY), { begin: beginWith({ ai_ok: true }) }, []],
       [note(DROP), { begin: beginWith({ keep_samples: true }) }, []],
-      [note(PAY2, { src: 'Wallet' }), { begin: beginWith({ keep_samples: true }) }, []],
+      [note(PAY2, { src: 'FakeBank' }), { begin: beginWith({ keep_samples: true }) }, []],
       [TEST_BODY, {}, []],
       // record／claim 出错（例如锁超时）→ 接着写的 'error' event 只等 1500 毫秒
       [note(PAY2), { record: fail }, ['error']],
@@ -1547,5 +1580,343 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
     // 付款的 4 个情况（PAY2 ×4，含新分类出错那个）都真的叫到新分类：want 里的 4000 不是空摆着
     assert.equal(sawAutoCat, 4);
+  });
+
+  // ======================= Apple Pay（第一批 Task 3：同步段；背景讯息是 Task 4） =======================
+
+  test(`${label}：Apple Pay：来源「钱包」「Wallet」各跑一次完整付款 → begin applepay、建 auto_applepay（Apple Pay 自动、shopping）、record（auto、支出、4315、备注「店名 · 卡名」、hash、48 小时、大额 100000、applepay）、不 claim、交背景「已记」；两个来源结果一样`, async () => {
+    assert.equal(wpDedupeText(AP_FIELDS), 'FAKEBANK\nFAKE SHELL\nMYR 43.15');   // hash 用的就是这三行
+    const outs = [];
+    for (const src of ['钱包', 'Wallet']) {
+      const f = apRoutes();
+      const r = await run(noteW(AP_FIELDS, { src }), f);
+      assertOk(r, src);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_begin'), [{ p_key_hash: sha256(AKEY), p_test: false, p_src: 'applepay' }], src);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_category'), [{ p_user: UID, p_id: AP_CAT_ID, p_name: AP_CAT_NAME, p_icon: AP_CAT_ICON }], src);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+        p_user: UID, p_telegram_id: TG, p_src: 'applepay', p_hash: sha256(`${AT_SEC}\n${wpDedupeText(AP_FIELDS)}`), p_window_sec: 172800,
+        p_mode: 'auto', p_kind: 'expense', p_amount_minor: 4315, p_category_id: AP_CAT_ID, p_occurred_on: '2026-12-01',
+        p_note: AP_NOTE, p_big_minor: 100000,
+      }], src);
+      assert.deepEqual(bodiesOf(f, 'svc_bot_categories'), [{ p_telegram_id: TG }], src);
+      for (const n of ['svc_auto_claim', 'svc_auto_event', 'svc_auto_sample', 'svc_bot_keywords']) assert.equal(f.callsTo(n).length, 0, `${src} ${n}`);
+      assert.deepEqual(r.jobs.map((j) => j.job), [{
+        kind: 'recorded', user: UID, tg: TG, eventId: 41,
+        tx: { id: TXID, kind: 'expense', amount_minor: 4315, category_id: AP_CAT_ID, occurred_on: '2026-12-01', note: AP_NOTE, deleted: false },
+        merchant: AP_NOTE,
+      }], src);
+      const { ctx } = r.jobs[0];
+      assert.equal(ctx.src, 'applepay', src);
+      assert.deepEqual(ctx.cats.filter((c) => c.id === AP_CAT_ID), [{ id: AP_CAT_ID, kind: 'expense', name: AP_CAT_NAME, sort: 7 }], src);
+      assertCleanLogs(r.logs, src, AP_NEVER);
+      outs.push({ record: bodiesOf(f, 'svc_auto_record'), jobs: r.jobs.map((j) => j.job) });
+    }
+    assert.deepEqual(outs[0], outs[1], '「钱包」「Wallet」结果要一样');
+  });
+
+  test(`${label}：Apple Pay：付款 record 先问（大额／相似）→ job asked 照 rpc 的 reason、pending、similar，who＝备注「店名 · 卡名」`, async () => {
+    const f = apRoutes({ record: asked('big') });
+    const r = await run(noteW(AP_FIELDS), f);
+    assertOk(r, 'big');
+    assert.deepEqual(r.jobs.map((j) => j.job), [{
+      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'big',
+      pending: { id: PID, kind: 'expense', amount_minor: 4315, category_id: AP_CAT_ID, occurred_on: '2026-12-01', note: AP_NOTE },
+      similar: null, who: AP_NOTE,
+    }]);
+    const f2 = apRoutes({ record: asked('similar', OLD_TX) });
+    const r2 = await run(noteW(AP_FIELDS), f2);
+    const j2 = r2.jobs[0].job;
+    assert.equal(j2.reason, 'similar');
+    assert.deepEqual(j2.similar, OLD_TX);
+    assert.deepEqual(keysOf(j2), ASK_KEYS);
+    assert.equal(r2.jobs[0].ctx.src, 'applepay');
+  });
+
+  test(`${label}：Apple Pay：排法对不上（unsure）→ record mode 'ask'（支出、4315、备注只放猜的店名、不放卡名、auto_applepay、applepay）、不 claim；job asked reason 'unsure'`, async () => {
+    for (const [fields, shop] of [[AP_UNSURE, AP_SHOP], [{ ti: AP_CARD, t: 'FAKE SHELL MYR 43.15' }, '']]) {
+      assert.deepEqual(wpParse(fields), { type: 'unsure', amountMinor: 4315, merchant: shop });   // 对照：拆法确实是 unsure
+      const f = apRoutes({ record: asked('big') });
+      const r = await run(noteW(fields), f);
+      assertOk(r, 'unsure');
+      assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+        p_user: UID, p_telegram_id: TG, p_src: 'applepay', p_hash: apHash(fields, AT_SEC), p_window_sec: 172800,
+        p_mode: 'ask', p_kind: 'expense', p_amount_minor: 4315, p_category_id: AP_CAT_ID, p_occurred_on: '2026-12-01',
+        p_note: shop, p_big_minor: 100000,
+      }], shop);
+      assert.equal(f.callsTo('svc_auto_claim').length, 0);
+      assert.deepEqual(r.jobs.map((j) => j.job), [{
+        kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'unsure',
+        pending: { id: PID, kind: 'expense', amount_minor: 4315, category_id: AP_CAT_ID, occurred_on: '2026-12-01', note: shop },
+        similar: null, who: shop,
+      }], shop);
+      assertCleanLogs(r.logs, 'unsure', AP_NEVER);
+    }
+    // 防御：'ask' 模式 SQL 一律先问；万一回 recorded → 照「已记」交背景（不无声消失）
+    const r2 = await run(noteW(AP_UNSURE), apRoutes());
+    assert.deepEqual(r2.jobs.map((j) => [j.job.kind, j.job.merchant]), [['recorded', AP_SHOP]]);
+  });
+
+  // 「店名 · 卡名」的边界（审核 r3 I9）：店名、卡名各自先过 tngSafeNote；卡名空的不加「 · 」；店名空的当 unsure；
+  // 接起来再过一次 tngSafeNote（≤ 500、不切开表情符号）
+  test(`${label}：Apple Pay：备注边界——卡名、店名各 499 字（第 498、499 个是表情符号）→ 备注 ≤ 500、没有落单的代理字元`, async () => {
+    const emo = String.fromCodePoint(0x1f600);
+    const cases = [
+      ['K'.repeat(497) + emo + emo, 'S'.repeat(497) + emo + emo],
+      ['K'.repeat(497) + emo + 'K', 'S'.repeat(497) + emo + 'S'],
+      ['K'.repeat(498) + emo, 'S'.repeat(498) + emo],
+    ];
+    for (const [ti, st] of cases) {
+      assert.equal([...ti].length, 499);
+      assert.equal([...st].length, 499);
+      const fields = { ti, st, t: 'MYR 43.15' };
+      assert.equal(wpParse(fields).type, 'pay');   // 对照：走的是直接记那条
+      const f = apRoutes();
+      const r = await run(noteW(fields), f);
+      assertOk(r, '长名字');
+      const b = rec1(f);
+      assert.equal(b.p_mode, 'auto');
+      assert.ok(b.p_note.length > 0 && b.p_note.length <= 500, String(b.p_note.length));
+      assert.equal(b.p_note.isWellFormed(), true);
+      assert.ok(b.p_note.startsWith('SSS'), '店名在前');
+    }
+  });
+
+  test(`${label}：Apple Pay：卡名去完网址变空的（ti 'www.'）→ 备注就是店名、没有「 · 」；店名去完变空的（st 'www.'）→ 当 unsure（mode 'ask'、备注空的、reason 'unsure'、样本 'unsure'）`, async () => {
+    const noCard = { ti: 'www.', st: AP_SHOP, t: 'MYR 43.15' };
+    assert.equal(wpParse(noCard).type, 'pay');
+    const f = apRoutes();
+    await run(noteW(noCard), f);
+    const b = rec1(f);
+    assert.equal(b.p_mode, 'auto');
+    assert.equal(b.p_note, AP_SHOP);
+    assert.ok(!b.p_note.includes('·'), b.p_note);
+    const noShop = { ti: AP_CARD, st: 'www.', t: 'MYR 43.15' };
+    assert.equal(wpParse(noShop).type, 'pay');   // 拆法本身说直接记：是 Edge 过完 tngSafeNote 才改成先问
+    const f2 = apRoutes({ record: asked('big'), begin: beginWith({ keep_samples: true }) });
+    const r2 = await run(noteW(noShop), f2);
+    const b2 = rec1(f2);
+    assert.deepEqual([b2.p_mode, b2.p_note, b2.p_amount_minor, b2.p_category_id], ['ask', '', 4315, AP_CAT_ID]);
+    assert.deepEqual(r2.jobs.map((j) => [j.job.kind, j.job.reason, j.job.who]), [['asked', 'unsure', '']]);
+    assert.equal(bodiesOf(f2, 'svc_auto_sample')[0].p_result, 'unsure');
+  });
+
+  test(`${label}：Apple Pay：退款／外币／看不懂 → 先 claim（hash、48 小时）、new 才交背景 notice（带 msg；外币带 amountText）；不记、不建分类、不读分类、不叫 AI（同意 AI 也一样）`, async () => {
+    for (const [type, fields, extra] of AP_NOTICES) {
+      assert.equal(wpParse(fields).type, type);
+      const f = apRoutes({ begin: beginWith({ ai_ok: true }) });
+      const r = await run(noteW(fields), f);
+      assertOk(r, type);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: apHash(fields, AT_SEC), p_window_sec: 172800 }], type);
+      assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, ...extra }], type);
+      assert.equal(r.jobs[0].ctx.src, 'applepay', type);
+      assert.deepEqual(r.jobs[0].ctx.cats, [], type);
+      for (const n of ['svc_auto_record', 'svc_auto_category', 'svc_bot_categories', 'svc_auto_event', 'svc_auto_sample']) {
+        assert.equal(f.callsTo(n).length, 0, `${type} ${n}`);
+      }
+      assertCleanLogs(r.logs, type, [...AP_NEVER, 'SGD', '10.00']);
+    }
+  });
+
+  test(`${label}：Apple Pay：退款／外币／看不懂 claim 回 dup → 不交背景、不存样本（同一则重送不会提醒两次）；gone → 照 why 写 event（applepay）；claim 出错 → 'error'`, async () => {
+    for (const [type, fields] of AP_NOTICES) {
+      const f = apRoutes({ begin: beginWith({ keep_samples: true }), claim: () => jsonRes(200, { status: 'dup' }) });
+      const r = await run(noteW(fields), f);
+      assertOk(r, type);
+      assert.equal(f.callsTo('svc_auto_claim').length, 1, type);
+      assert.equal(r.jobs.length, 0, type);
+      assert.equal(f.callsTo('svc_auto_sample').length, 0, type);
+      assert.equal(f.callsTo('svc_auto_event').length, 0, type);
+    }
+    for (const [claim, kinds] of [
+      [() => jsonRes(200, { status: 'gone', why: 'no_tg' }), ['no_tg']],
+      [() => jsonRes(200, { status: 'gone', why: 'paused' }), ['paused']],
+      [() => jsonRes(200, { status: 'gone', why: 'no_key' }), []],
+      [() => jsonRes(500, { code: '55P03' }), ['error']],
+    ]) {
+      const f = apRoutes({ claim, begin: beginWith({ keep_samples: true }) });
+      const r = await run(noteW(AP_NOTICES[0][1]), f);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_event'), kinds.map((k) => ({ p_user: UID, p_src: 'applepay', p_kind: k, p_src_raw: null })));
+      assert.equal(r.jobs.length, 0);
+      assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    }
+  });
+
+  test(`${label}：Apple Pay：没有像钱的数字（卡片加好了）→ 只写 event 'unknown'（applepay）、不 claim、不记、不交背景、不存样本`, async () => {
+    assert.equal(wpParse(AP_NONE).type, 'none');
+    const f = apRoutes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    const r = await run(noteW(AP_NONE), f);
+    assertOk(r, 'none');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'unknown', p_src_raw: null }]);
+    assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event']);
+    assert.equal(r.jobs.length, 0);
+  });
+
+  test(`${label}：来源不认得但带了 ti／st（FakeBank）→ 照旧 'unsupported'；样本存「标题／副标题／正文」三段（result 'unsupported'）；拆出来没有像钱的数字、像验证码的不存；ti／st 不是字串当没带（照旧只存 t）`, async () => {
+    const f = routes({ begin: beginWith({ keep_samples: true }) });
+    const r = await run(noteW(AP_FIELDS, { src: 'FakeBank' }), f);
+    assertOk(r, 'FakeBank＋ti／st');
+    assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_src, null);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: null, p_kind: 'unsupported', p_src_raw: 'FakeBank' }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+      p_user: UID, p_src: null, p_text: wpSampleText(AP_FIELDS), p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'unsupported', p_src_raw: 'FakeBank',
+    }]);
+    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_text, '标题：FAKEBANK\n副标题：FAKE SHELL\n正文：MYR 43.15');
+    assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event', 'svc_auto_sample']);
+    assert.equal(r.jobs.length, 0);
+    assertCleanLogs(r.logs, 'FakeBank＋ti／st', AP_NEVER);
+    // 只带 ti（没有副标题）也算带了
+    const f2 = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(noteW({ ti: AP_CARD, t: 'FAKE SHELL\nMYR 43.15' }, { src: 'FakeBank' }), f2);
+    assert.equal(bodiesOf(f2, 'svc_auto_sample')[0].p_text, '标题：FAKEBANK\n副标题：\n正文：FAKE SHELL\nMYR 43.15');
+    // 拆出来是 none（没有像钱的数字）→ 不存（用户答 A9：只留有金额的）
+    const f3 = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(noteW(AP_NONE, { src: 'FakeBank' }), f3);
+    assert.deepEqual(eventKinds(f3), ['unsupported']);
+    assert.equal(f3.callsTo('svc_auto_sample').length, 0);
+    // 正文像验证码 → 不存（拆出来有金额也一样）
+    assert.equal(wpParse({ ti: AP_CARD, st: AP_SHOP, t: AP_OTPISH }).type, 'unsure');
+    const f4 = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(noteW({ ti: AP_CARD, st: AP_SHOP, t: AP_OTPISH }, { src: 'FakeBank' }), f4);
+    assert.deepEqual(eventKinds(f4), ['unsupported']);
+    assert.equal(f4.callsTo('svc_auto_sample').length, 0);
+    // ti／st 不是字串 → 当没带：样本照旧只存 t
+    const f5 = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(note(PAY2, { src: 'FakeBank', ti: 5, st: null }), f5);
+    assert.equal(bodiesOf(f5, 'svc_auto_sample')[0].p_text, PAY2);
+  });
+
+  test(`${label}：Apple Pay：正文像验证码 → 照样处理（这则是 unsure → 先问），但不存样本`, async () => {
+    const fields = { ti: AP_CARD, st: AP_SHOP, t: AP_OTPISH };
+    assert.equal(tngParse(AP_OTPISH).type, 'otp');   // 对照：同一套验证码规则认得出
+    assert.equal(wpParse(fields).type, 'unsure');
+    const f = apRoutes({ begin: beginWith({ keep_samples: true }), record: asked('big') });
+    const r = await run(noteW(fields), f);
+    assertOk(r, 'otp');
+    assert.equal(rec1(f).p_mode, 'ask');
+    assert.equal(r.jobs.length, 1);
+    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assertCleanLogs(r.logs, 'otp', [...AP_NEVER, '123456']);
+  });
+
+  test(`${label}：Apple Pay：ti／st 不是字串 → 当没带（照正文拆）；ti、st、t 任何一个超过 500 字或 t 是空的 → event 'unknown'、不记；刚好 500 字照常`, async () => {
+    const f = apRoutes();
+    const r = await run(noteW({ ti: 5, st: { a: 1 }, t: 'FAKEBANK\nFAKE SHELL\nMYR 43.15' }), f);
+    assertOk(r, 'ti／st 不是字串');
+    const b = rec1(f);
+    assert.deepEqual([b.p_mode, b.p_note, b.p_amount_minor], ['auto', AP_NOTE, 4315]);
+    for (const fields of [
+      { ti: 'K'.repeat(501), st: AP_SHOP, t: 'MYR 43.15' },
+      { ti: AP_CARD, st: '甲'.repeat(501), t: 'MYR 43.15' },
+      { ti: AP_CARD, st: AP_SHOP, t: '' },
+      { ti: AP_CARD, st: AP_SHOP, t: '甲'.repeat(501) },
+    ]) {
+      const f2 = apRoutes({ begin: beginWith({ keep_samples: true }) });
+      const r2 = await run(noteW(fields), f2);
+      assertOk(r2, '太长');
+      assert.deepEqual(bodiesOf(f2, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'unknown', p_src_raw: null }]);
+      assert.deepEqual(apRpcNames(f2), ['svc_auto_begin', 'svc_auto_event']);
+      assert.equal(r2.jobs.length, 0);
+    }
+    const f3 = apRoutes();
+    await run(noteW({ ti: 'K'.repeat(500), st: 'S'.repeat(500), t: 'MYR 43.15' }), f3);
+    const b3 = rec1(f3);
+    assert.equal(b3.p_mode, 'auto');
+    assert.equal(b3.p_note, 'S'.repeat(500));
+  });
+
+  test(`${label}：Apple Pay：试用期样本（applepay、三段原文、src 原字串）——pay／unsure／refund／foreign／unclear 照结果存、在 record／claim 之后；none、dup 不存；没 keep_samples 不存`, async () => {
+    assert.equal(wpSampleText(AP_FIELDS), '标题：FAKEBANK\n副标题：FAKE SHELL\n正文：MYR 43.15');
+    const cases = [[AP_FIELDS, 'pay'], [AP_UNSURE, 'unsure'], ...AP_NOTICES.map(([type, fields]) => [fields, type])];
+    for (const [fields, result] of cases) {
+      const f = apRoutes({ begin: beginWith({ keep_samples: true }) });
+      await run(noteW(fields, { src: '钱包' }), f);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+        p_user: UID, p_src: 'applepay', p_text: wpSampleText(fields), p_at: new Date(AT_SEC * 1000).toISOString(), p_result: result, p_src_raw: '钱包',
+      }], result);
+      const names = apRpcNames(f);
+      const before = result === 'pay' || result === 'unsure' ? 'svc_auto_record' : 'svc_auto_claim';
+      assert.ok(names.indexOf(before) >= 0 && names.indexOf('svc_auto_sample') > names.indexOf(before), names.join());
+      const f2 = apRoutes();
+      await run(noteW(fields), f2);
+      assert.equal(f2.callsTo('svc_auto_sample').length, 0, `${result} 没 keep_samples`);
+    }
+    const f3 = apRoutes({ begin: beginWith({ keep_samples: true }) });
+    await run(noteW(AP_NONE), f3);
+    assert.equal(f3.callsTo('svc_auto_sample').length, 0, 'none 不存');
+    const f4 = apRoutes({ begin: beginWith({ keep_samples: true }), record: () => jsonRes(200, { status: 'dup' }) });
+    await run(noteW(AP_FIELDS), f4);
+    assert.equal(f4.callsTo('svc_auto_sample').length, 0, 'dup 不存');
+  });
+
+  test(`${label}：Apple Pay：暂停中、没连 Telegram → 跟 TNG 一样的 event（applepay）；超过次数 → begin applepay、warn 时交 limit_warn（ctx.src applepay）；读分类回 null → 'no_tg'；record 出错 → 'error'`, async () => {
+    for (const [o, kind] of [[{ paused: 'user' }, 'paused'], [{ paused: 'tg_blocked' }, 'paused'], [{ tg: null }, 'no_tg']]) {
+      const f = apRoutes({ begin: beginWith({ ...o, keep_samples: true }) });
+      const r = await run(noteW(AP_FIELDS), f);
+      assertOk(r, kind);
+      assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_src, 'applepay');
+      assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: kind, p_src_raw: null }]);
+      assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event']);
+      assert.equal(r.jobs.length, 0);
+    }
+    const f2 = apRoutes({ begin: beginWith({ limited: true, warn: true }) });
+    const r2 = await run(noteW(AP_FIELDS), f2);
+    assertOk(r2, 'limited');
+    assert.deepEqual(bodiesOf(f2, 'svc_auto_begin'), [{ p_key_hash: sha256(AKEY), p_test: false, p_src: 'applepay' }]);
+    assert.equal(apRpcNames(f2).length, 1);
+    assert.deepEqual(r2.jobs.map((j) => j.job), [{ kind: 'limit_warn', tg: TG }]);
+    assert.equal(r2.jobs[0].ctx.src, 'applepay');
+    const f3 = apRoutes({ cats: () => jsonRes(200, null) });
+    const r3 = await run(noteW(AP_FIELDS), f3);
+    assert.deepEqual(bodiesOf(f3, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'no_tg', p_src_raw: null }]);
+    assert.equal(f3.callsTo('svc_auto_record').length, 0);
+    assert.equal(r3.jobs.length, 0);
+    const f4 = apRoutes({ record: () => jsonRes(500, { code: '55P03' }) });
+    const r4 = await run(noteW(AP_FIELDS), f4);
+    assert.deepEqual(bodiesOf(f4, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'error', p_src_raw: null }]);
+    assert.equal(r4.jobs.length, 0);
+  });
+
+  test(`${label}：Apple Pay：所有路径一律 200 {ok:true}；日志不含原文、假卡名、假店名、MYR、金额`, async () => {
+    const scenarios = [
+      [noteW(AP_FIELDS), {}],
+      [noteW(AP_FIELDS, { src: '钱包' }), { begin: beginWith({ keep_samples: true }) }],
+      [noteW(AP_FIELDS), { record: asked('big') }],
+      [noteW(AP_FIELDS), { record: asked('similar', OLD_TX) }],
+      [noteW(AP_FIELDS), { record: () => jsonRes(500, { code: '55P03' }) }],
+      [noteW(AP_FIELDS), { record: () => jsonRes(200, { status: 'gone', why: 'weird' }) }],
+      [noteW(AP_FIELDS), { cats: () => jsonRes(500, {}) }],
+      [noteW(AP_FIELDS), { cat: () => jsonRes(500, {}) }],
+      [noteW(AP_FIELDS), { cat: () => jsonRes(200, { id: AP_CAT_ID, name: '', kind: 'expense', sort: 1, deleted: false }) }],
+      [noteW(AP_FIELDS), { begin: beginWith({ keep_samples: true }), sample: () => jsonRes(500, {}) }],
+      [noteW(AP_UNSURE), {}],
+      ...AP_NOTICES.map(([, fields]) => [noteW(fields), {}]),
+      [noteW(AP_NOTICES[0][1]), { claim: () => jsonRes(500, {}) }],
+      [noteW(AP_NONE), {}],
+      [noteW({ ...AP_FIELDS, t: AP_OTPISH }), { begin: beginWith({ keep_samples: true }) }],
+      [noteW(AP_FIELDS, { src: 'FakeBank' }), { begin: beginWith({ keep_samples: true }), sample: () => jsonRes(500, {}) }],
+      [noteW(AP_FIELDS), { begin: beginWith({ paused: 'user' }) }],
+      [noteW(AP_FIELDS), { begin: beginWith({ limited: true, warn: true }) }],
+      [noteW(AP_FIELDS), { begin: () => jsonRes(500, { code: '55P03' }) }],
+    ];
+    const allLogs = [];
+    for (const [body, o] of scenarios) {
+      const r = await run(body, apRoutes(o));
+      assertOk(r, JSON.stringify(body.t) + ' ' + Object.keys(o).join());
+      allLogs.push(...r.logs);
+    }
+    assert.ok(allLogs.length >= 6, '出错的路径要真的写了日志才算查过：' + allLogs.length);
+    assertCleanLogs(allLogs, 'Apple Pay 全部路径', [...AP_NEVER, AP_NOTE, 'SGD', '10.00', '123456', '钱包', 'Wallet', '卡片', AT]);
+  });
+
+  test(`${label}：TNG 来源带了 ti／st → 照 TNG 走、ti／st 不看（record 跟不带时一模一样）`, async () => {
+    const f = routes();
+    await run(note(PAY2), f);
+    const f2 = routes();
+    const r2 = await run(note(PAY2, { ti: AP_CARD, st: AP_SHOP }), f2);
+    assert.equal(bodiesOf(f2, 'svc_auto_begin')[0].p_src, 'tng');
+    assert.deepEqual(bodiesOf(f2, 'svc_auto_record'), bodiesOf(f, 'svc_auto_record'));
+    assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_note, 'FAKE KOPI SDN BHD');
+    assert.deepEqual(bodiesOf(f2, 'svc_auto_category'), [{ p_user: UID, p_id: CAT_ID, p_name: CAT_NAME, p_icon: CAT_ICON }]);
+    assert.equal(r2.jobs[0].ctx.src, 'tng');
   });
 }

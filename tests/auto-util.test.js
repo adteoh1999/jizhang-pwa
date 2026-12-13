@@ -257,5 +257,33 @@ test('autoSrc：只有零宽字元（或夹空白）→ missing', () => {
 });
 
 test('autoSrc：其他 App → other', () => {
-  for (const s of ['Wallet', 'FakeBank', 'Touch', 'Go', 'Messages']) assert.equal(autoSrc(s), 'other', s);
+  for (const s of ['FakeBank', 'Touch', 'Go', 'Messages']) assert.equal(autoSrc(s), 'other', s);
+});
+
+// 第一批 Task 3（设计 §5.3）：钱包 App（Apple Pay 付款通知）→ applepay。
+// 去掉零宽字元、头尾空白后「整个等于」钱包名称（不分大小写）才算；TNG 的名称里有「eWallet」，一定先认成 TNG。
+// 零宽字元用码位组（不在原始码放看不见的字元）
+const ZW = (cp) => String.fromCodePoint(cp);
+test('autoSrc：钱包 App 的名称（整个等于，不分大小写，头尾空白、零宽字元拿掉）→ applepay', () => {
+  for (const s of ['Wallet', '钱包', '錢包', 'Apple Wallet', ' wallet ', 'WALLET', 'apple wallet', 'APPLE WALLET', '\t钱包\n']) {
+    assert.equal(autoSrc(s), 'applepay', JSON.stringify(s));
+  }
+  // 零宽字元包着、夹在中间（U+200B、U+200C、U+200D、U+2060、U+FEFF）
+  for (const z of [0x200b, 0x200c, 0x200d, 0x2060, 0xfeff]) {
+    assert.equal(autoSrc(ZW(z) + 'Wallet' + ZW(z)), 'applepay', z.toString(16));
+    assert.equal(autoSrc('Wal' + ZW(z) + 'let'), 'applepay', z.toString(16));
+    assert.equal(autoSrc(ZW(z) + '钱包'), 'applepay', z.toString(16));
+  }
+});
+
+test('autoSrc：TNG 的名称里有「eWallet」→ 照旧 tng，绝不是 applepay（Review Focus 1）', () => {
+  for (const s of ['TNG eWallet', "Touch 'n Go eWallet", 'Touch ' + ZW(0x2018) + 'n Go eWallet', 'TNG Wallet', 'tng wallet']) {
+    assert.equal(autoSrc(s), 'tng', s);
+  }
+});
+
+test('autoSrc：只是「包含」wallet、或多一个字 → other（不是 applepay）', () => {
+  for (const s of ['Fake Wallet App', 'Wallets', 'FakeBank', 'eWallet', 'My Wallet', 'Wallet App', '钱包App', '我的钱包']) {
+    assert.equal(autoSrc(s), 'other', s);
+  }
 });

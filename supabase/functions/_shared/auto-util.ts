@@ -14,6 +14,8 @@ const AUTO_AT_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d{1
 const AUTO_SRC_TOUCH = /touch\s*['\u2018\u2019\u02BC`\u00B4]?\s*n\s*go/i;
 // 零宽字元（U+200B–U+200D、U+2060、U+FEFF）：先拿掉再判断，只有零宽字元的名称当作没带
 const AUTO_SRC_INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
+// 钱包 App（Apple Pay 付款通知）的名称，小写：英文、简体、繁体、「Apple Wallet」（用户 iPhone 是中文，很可能送「钱包」）
+const AUTO_SRC_WALLET: readonly string[] = ['wallet', '钱包', '錢包', 'apple wallet'];
 
 function autoB64url(bytes: Uint8Array): string {
   let s = '';
@@ -75,11 +77,14 @@ export async function autoDedupeHash(normText: string, atSec: number | null): Pr
   return autoSha256Hex(`${atSec ?? ''}\n${normText}`);
 }
 
-// 通知来自哪个 App：不是字串／空的／只有空白或零宽字元 → missing；含 tng（不分大小写）或 Touch 'n Go → tng；其他 → other
-export function autoSrc(app: unknown): 'tng' | 'missing' | 'other' {
+// 通知来自哪个 App：不是字串／空的／只有空白或零宽字元 → missing；含 tng（不分大小写）或 Touch 'n Go → tng；
+// 去掉零宽字元、头尾空白后「整个等于」钱包 App 的名称（不分大小写）→ applepay（第一批 Task 3，设计 §5.3；
+// TNG 的 App 名称里有「eWallet」，所以只认整个等于、而且排在 TNG 之后）；其他 → other
+export function autoSrc(app: unknown): 'tng' | 'applepay' | 'missing' | 'other' {
   if (typeof app !== 'string') return 'missing';
   const name = app.replace(AUTO_SRC_INVISIBLE, '');
   if (name.trim() === '') return 'missing';
   if (/tng/i.test(name) || AUTO_SRC_TOUCH.test(name)) return 'tng';
+  if (AUTO_SRC_WALLET.includes(name.trim().toLowerCase())) return 'applepay';
   return 'other';
 }
