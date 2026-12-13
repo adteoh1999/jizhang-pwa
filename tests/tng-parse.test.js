@@ -740,6 +740,23 @@ for (const [t, amount, merchant, why] of QR_PAY) {
   });
 }
 
+// 审核 Task 1 Important-1：全形空格、换行、零宽字元（用户要「空格都要认」；字元用 fromCodePoint 组）
+const QR_IDEO_SPACE = String.fromCodePoint(0x3000);
+const QR_ZWSP = String.fromCodePoint(0x200b);
+const QR_WS = [
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。\n商家参考编号 tdw00000000001', '句号后是换行'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。\r\n商家参考编号 tdw00000000001', '句号后是 CRLF 换行'],
+  [QR.replaceAll(' ', QR_IDEO_SPACE), '空格全部换成全形空格'],
+  [`FAKE${QR_ZWSP}CHA: RM24.30 已从您的 TNG${QR_ZWSP} eWallet 中扣除。${QR_ZWSP}商家参考编号 tdw00000000001`, '句中夹零宽空格'],
+];
+
+for (const [t, why] of QR_WS) {
+  test(`扫码扣款 → 付款（空白字元）：${why}`, () => {
+    assert.ok(t !== QR, '测试句要跟 QR 不同');
+    assert.deepEqual(tngParse(t), pay(2430, 'FAKECHA'), why);
+  });
+}
+
 test('扫码扣款：商家不含「商家参考编号」也不含编号', () => {
   const r = tngParse(QR);
   assert.equal(r.type, 'pay');
@@ -760,6 +777,7 @@ const QR_BACK = [
   ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。', unknown(2430, false), '句尾没有「商家参考编号＋编号」'],
   ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号', unknown(2430, false), '有「商家参考编号」、没有编号'],
   ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001 FAKE', unknown(2430, false), '编号后面还有别的字'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw-0000000001', unknown(2430, false), '编号含连字号（只认英数；Task 1b 查到原文再定）'],
   ['FAKECHA: RM0.00 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(null, false), '金额 0'],
   ['FAKECHA: rm24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '小写 rm（整句规则只认大写 RM）'],
   ['您好 FAKE: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家含「您」'],

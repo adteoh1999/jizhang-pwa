@@ -145,7 +145,7 @@ function tngRemitNameOk(name: string): boolean {
 
 // 整句规则：转账先比（转账只会先问，比误当付款自动记安全）；第一个对上句型的就决定；
 // 金额不合格（0、超过上限）、商家／名字是空的、商家在前但商家里有 RM 金额、汇款的名字不合格 → null（交给后面的规则）；
-// 扫码扣款对不上（同上，名字照汇款检查）→ 不回 null、接着比汇款（结果一样：扣款句结尾一定有「已从您的」，
+// 扫码扣款对不上（同上，名字照汇款检查）→ 不回 null、接着比汇款（结果一样：扣款句里一定有「已从您的」，
 // 就算也对上汇款句型，汇款的名字会包到句尾、被「您」挡下）
 function tngWholeSentence(t: string): TngResult | null {
   let m = t.match(TNG_TRANSFER_IN);
