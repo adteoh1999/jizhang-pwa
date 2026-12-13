@@ -1,0 +1,517 @@
+// 第一批 Task 5：设置 ›「Apple Pay 自动记账」子页（设计 §5.7、§5.2、附录 B；只有管理的人看得到）。
+// 纯函数（applePayView、applePayIntro、APPLEPAY_COPY）直接测；画面（openApplePayPage）跑在最小的假 DOM 上
+//（照 tests/me-page.test.js、tests/tg-no-back.test.js），用真的 dom.js、nav.js、page-bar.js、tng-page.js。
+// 绝不连网：页面的 fetchFn 用假的；全域 fetch 换成会丢错的假函数，最后检查一次都没被叫。
+// 画面文字都是草稿（附录 B 第 1、3、4 句逐字；其他是主控裁定的句子），用户定稿后跟着改这里。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { depth, popLayer } from '../js/ui/nav.js';
+import { TNG_COPY, TNG_BUTTONS, tngView } from '../js/ui/tng-page.js';
+import { OWNER_FLAG_KEY } from '../js/owner-check.js';
+import { SUPABASE_URL } from '../js/config.js';
+
+// 还没写 applepay-page.js 之前：整档照样载得进来，各条红在「功能缺失」（不是 import 失败）
+const mod = await import('../js/ui/applepay-page.js').catch(() => ({}));
+const need = (name) => {
+  assert.ok(mod[name] !== undefined, `js/ui/applepay-page.js 要 export ${name}`);
+  return mod[name];
+};
+const applePayView = (...a) => need('applePayView')(...a);
+const applePayIntro = (...a) => need('applePayIntro')(...a);
+const openApplePayPage = (...a) => need('openApplePayPage')(...a);
+
+const T = TNG_COPY;
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+// 去掉注释（/* */ 与行首或空白后的 //）：注释里提到的字不算
+const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+
+// 设计附录 B（草稿）：第 1、3、4 句放说明段（逐字）；第 2 句不放（这页没有暂停、作废按钮，主控裁定）
+const B1 = '用 Apple Pay 付完钱，钱包会跳一则通知，快捷指令把它传给记账服务器，账就自己记好，bot 也会跟你说一声。RM1,000 以上、同一天已经有一样金额的、或看不太懂的，会先问你。';
+const B2 = '跟 TNG 自动记账用同一把密钥：在这里或 TNG 页暂停、作废，两边会一起停。';
+const B3 = '试用这段时间，你的付款通知原文会先留 14 天，拿来改进辨认，之后就删掉。';
+const B4 = '用 Apple Watch 付款的话，手机不会跳通知，这笔要自己记。';
+// 状态段（主控裁定的句子）
+const NOKEY = '先到「TNG 自动记账」开启，两边用同一把密钥。';
+const RESUME = '要在 TNG 页恢复。';
+const ON = '密钥跟 TNG 共用：在 TNG 页暂停、作废，这边会一起停。';
+const TO_TNG = '到 TNG 自动记账';
+const STEPS = [
+  '① 在「快捷指令」App 长按「TNG 记账」→「复制」，把复制出来的那个改名「Apple Pay 记账」。',
+  '② 打开「Apple Pay 记账」→ 右上「编辑」，把第一格「的通知时」里的 App 从「TNG eWallet」改成「钱包」，再拿掉「信息 包含 RM」那个条件。',
+  '③ 在「如果」里的「获取 URL 内容」加两个字段：ti＝通知的「标题」、st＝通知的「副标题」（找不到「副标题」就只加 ti）。',
+  '④ 最上面「文本」那格的密钥不用改，两边用同一把。',
+  '⑤ 第一格「的通知时」旁边的 > 里看「自动化」有没有打开（复制出来的可能是关的）；再到 ⓘ ›「隐私」打开「锁定时允许运行」。',
+];
+
+// ---------------- 文字 ----------------
+test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字）、状态句、按钮、步骤（草稿，用户定稿后跟着改）', () => {
+  const A = need('APPLEPAY_COPY');
+  assert.ok(Object.isFrozen(A) && Object.isFrozen(A.steps), '冻结');
+  assert.equal(A.title, 'Apple Pay 自动记账');
+  assert.equal(A.back, '设置');
+  assert.equal(A.intro, B1);
+  assert.equal(A.trial, B3);
+  assert.equal(A.watch, B4);
+  assert.equal(A.nokey, NOKEY);
+  assert.equal(A.resumeAtTng, RESUME);
+  assert.equal(A.on, ON);
+  assert.equal(A.toTng, TO_TNG);
+  assert.equal(A.tngBack, '返回', '从这页跳去的 TNG 页，返回键写「返回」（「Apple Pay 自动记账」在 320 宽＋最大字级放不下）');
+  assert.equal(A.stepsTitle, '快捷指令怎么设');
+  assert.deepEqual([...A.steps], STEPS);
+});
+
+test('APPLEPAY_COPY：附录 B 第 2 句（「在这里或 TNG 页暂停」）不在任何字串里；步骤不写密钥本身、不写真卡号', () => {
+  const A = need('APPLEPAY_COPY');
+  const all = Object.values(A).flatMap((v) => (Array.isArray(v) ? v : [v])).filter((v) => typeof v === 'string');
+  assert.ok(all.length >= 10, `前提：有扫到字串（${all.length}）`);
+  for (const s of all) {
+    assert.notEqual(s, B2);
+    assert.ok(!s.includes('在这里或 TNG 页暂停'), s);
+    assert.doesNotMatch(s, /jza_/, '不写密钥');
+    assert.doesNotMatch(s, /\d{4}/, '没有 4 位以上的数字（卡号、编号）');
+  }
+});
+
+test('applePayIntro：管理的人 → 附录 B 第 1、3、4 句（试用期那句在中间）；不是 → 第 1、4 句（没有试用期那句）', () => {
+  assert.deepEqual(applePayIntro(true), [B1, B3, B4]);
+  assert.deepEqual(applePayIntro(false), [B1, B4]);
+  assert.deepEqual(applePayIntro(), [B1, B4], '预设不是管理的人');
+});
+
+// ---------------- 状态（applePayView） ----------------
+test('applePayView：没有密钥（off）→ nokey、要跳 TNG 页、「先到「TNG 自动记账」开启」那句', () => {
+  assert.deepEqual(applePayView({ state: 'off' }), { state: 'nokey', lines: [NOKEY], toTng: true });
+});
+
+test('applePayView：暂停中 → paused、要跳 TNG 页；原因句跟 TNG 页同一个原因的句子一样，再加「要在 TNG 页恢复。」', () => {
+  for (const paused of ['user', 'tg_blocked', 'something_new']) {
+    const st = { state: 'paused', paused, tg: true, tested_at: '2026-12-01T00:00:00Z', seen_at: '2026-12-02T00:00:00Z' };
+    const v = applePayView(st);
+    assert.deepEqual(v, { state: 'paused', lines: [tngView(st).lines[0], RESUME], toTng: true }, paused);
+  }
+  assert.equal(applePayView({ state: 'paused', paused: 'user' }).lines[0], T.paused);
+  assert.equal(applePayView({ state: 'paused', paused: 'tg_blocked' }).lines[0], T.pausedBlocked);
+});
+
+test('applePayView：没连 Telegram（tg）→ 当成暂停（paused、要跳 TNG 页），原因照 TNG 页那句；连好会自己恢复，所以不加「要在 TNG 页恢复。」', () => {
+  assert.deepEqual(applePayView({ state: 'tg', tg: false }), { state: 'paused', lines: [T.noTg], toTng: true });
+});
+
+test('applePayView：有密钥、没暂停（setup／waiting／on）→ on、不跳 TNG 页、「密钥跟 TNG 共用」那句；不显示 TNG 的今天数字', () => {
+  for (const state of ['setup', 'waiting', 'on']) {
+    const st = { state, tg: true, today: { received: 3, recorded: 2, asked: 0, dropped: 1, unsupported: 2, unnotified: 1 } };
+    assert.deepEqual(applePayView(st), { state: 'on', lines: [ON], toTng: false }, state);
+  }
+});
+
+test('applePayView：读不到 → 照 TNG 页（error、服务器给的句子或「暂时连不上」）；载入中 → loading「正在载入…」；都不跳 TNG 页', () => {
+  assert.deepEqual(applePayView({ state: 'error', message: T.relogin }), { state: 'error', lines: [T.relogin], toTng: false });
+  assert.deepEqual(applePayView({ state: 'error' }), { state: 'error', lines: [T.net], toTng: false });
+  assert.deepEqual(applePayView({ state: 'weird' }), { state: 'error', lines: [T.net], toTng: false }, '不认得的 state 当读不到');
+  assert.deepEqual(applePayView(null), { state: 'loading', lines: [T.loading], toTng: false });
+  for (const st of [{ state: 'error', message: '某句' }, { state: 'weird' }, null]) {
+    assert.deepEqual(applePayView(st).lines, tngView(st).lines, '跟 TNG 页同一个结果');
+  }
+});
+
+test('applepay-page.js：TNG 页的原因句、读不到的句子不另抄一份（从 TNG_COPY／tngView 取）', () => {
+  const src = code(read('../js/ui/applepay-page.js'));
+  for (const s of [T.paused, T.pausedBlocked, T.noTg, T.net, T.loading, T.relogin, TNG_BUTTONS.retry]) {
+    assert.ok(!src.includes(s), `不准抄「${s}」`);
+  }
+  assert.match(src, /from '\.\/tng-page\.js'/, '从 tng-page.js 拿');
+});
+
+// ---------------- 不改服务器、不存东西 ----------------
+test('applepay-page.js：只问状态（loadStatus），不叫开启、重新产生、暂停、继续、作废、AI；不碰储存、网址', () => {
+  const src = code(read('../js/ui/applepay-page.js'));
+  assert.match(src, /loadStatus\(/, '用现有 loadStatus 问状态');
+  for (const bad of ['keyAction', 'simpleAction', 'setAi', 'createTngController', "'create'", "'reset'", "'pause'", "'resume'", "'revoke'", "'ai-consent'",
+    'localStorage', 'sessionStorage', 'indexedDB', 'setMeta', 'location', 'setInterval']) {
+    assert.ok(!src.includes(bad), `不准有 ${bad}`);
+  }
+});
+
+test('sw.js ASSETS 有 applepay-page.js', () => {
+  const sw = read('../sw.js');
+  const start = sw.indexOf('const ASSETS = [');
+  const end = sw.indexOf('];', start);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(sw.slice(start, end).includes("'./js/ui/applepay-page.js'"));
+});
+
+// ---------------- 假 DOM（照 tests/me-page.test.js） ----------------
+class FakeNode {}
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+function splitTop(s, ch) {
+  const out = [];
+  let depthB = 0;
+  let quote = null;
+  let cur = '';
+  for (const c of s) {
+    if (quote) { if (c === quote) quote = null; cur += c; continue; }
+    if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+    if (c === '[') depthB += 1;
+    if (c === ']') depthB -= 1;
+    if (c === ch && depthB === 0) { out.push(cur); cur = ''; continue; }
+    cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+function parseCompound(str) {
+  const out = { tag: null, id: null, classes: [], attrs: [] };
+  let i = 0;
+  const t = /^(\*|[a-zA-Z][\w-]*)/.exec(str);
+  if (t) { out.tag = t[1] === '*' ? null : t[1].toUpperCase(); i = t[0].length; }
+  while (i < str.length) {
+    const rest = str.slice(i);
+    let m;
+    if ((m = /^\.([\w-]+)/.exec(rest))) out.classes.push(m[1]);
+    else if ((m = /^#([\w-]+)/.exec(rest))) out.id = m[1];
+    else if ((m = /^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]/.exec(rest))) out.attrs.push({ name: m[1], value: m[2] ?? m[3] ?? m[4] });
+    else throw new Error(`假 DOM 不认得的选择器：${str}`);
+    i += m[0].length;
+  }
+  return out;
+}
+function parseComplex(sel) {
+  const tokens = splitTop(sel.replace(/\s*>\s*/g, ' > ').trim(), ' ').filter((x) => x !== '');
+  const parts = [];
+  let comb = null;
+  for (const tok of tokens) {
+    if (tok === '>') { comb = '>'; continue; }
+    parts.push({ comb: parts.length === 0 ? null : (comb || ' '), compound: parseCompound(tok) });
+    comb = null;
+  }
+  if (parts.length === 0) throw new Error(`空的选择器：${sel}`);
+  return parts;
+}
+function matchCompound(el, c) {
+  if (c.tag && el.tagName !== c.tag) return false;
+  if (c.id && el.getAttribute('id') !== c.id) return false;
+  for (const k of c.classes) if (!el.classList.contains(k)) return false;
+  for (const a of c.attrs) {
+    if (!el.hasAttribute(a.name)) return false;
+    if (a.value !== undefined && el.getAttribute(a.name) !== a.value) return false;
+  }
+  return true;
+}
+function matchFrom(el, parts, idx) {
+  if (!matchCompound(el, parts[idx].compound)) return false;
+  if (idx === 0) return true;
+  if (parts[idx].comb === '>') return el.parent instanceof FakeNode && matchFrom(el.parent, parts, idx - 1);
+  for (let p = el.parent; p instanceof FakeNode; p = p.parent) if (matchFrom(p, parts, idx - 1)) return true;
+  return false;
+}
+const matches = (el, sel) => splitTop(sel, ',').map(parseComplex).some((parts) => matchFrom(el, parts, parts.length - 1));
+
+function fakeDom() {
+  const doc = {};
+  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : String(n));
+  const adopt = (parent, c, at) => {
+    if (c instanceof FakeNode) {
+      if (c.parent) {
+        const old = c.parent.children.indexOf(c);
+        c.parent.children.splice(old, 1);
+        if (c.parent === parent && old < at) at -= 1;
+      }
+      c.parent = parent;
+    } else c = String(c);
+    parent.children.splice(at, 0, c);
+  };
+  const all = (root) => {
+    const out = [];
+    const walk = (n) => { for (const c of n.children) if (c instanceof FakeNode) { out.push(c); walk(c); } };
+    walk(root);
+    return out;
+  };
+  const mk = (tag) => {
+    const el = new FakeNode();
+    let cls = [];
+    Object.assign(el, {
+      tagName: tag.toUpperCase(), attrs: {}, children: [], parent: null, listeners: [], inert: false,
+      dataset: {}, focusCalls: 0,
+      style: { setProperty(k, v) { this[k] = String(v); }, removeProperty(k) { delete this[k]; } },
+      setAttribute(k, v) { el.attrs[k] = String(v); },
+      getAttribute(k) { return has(el.attrs, k) ? el.attrs[k] : null; },
+      hasAttribute(k) { return has(el.attrs, k); },
+      removeAttribute(k) { delete el.attrs[k]; },
+      append(...cs) { for (const c of cs) adopt(el, c, el.children.length); },
+      appendChild(c) { el.append(c); return c; },
+      prepend(...cs) { cs.forEach((c, i) => adopt(el, c, i)); },
+      replaceChildren(...cs) {
+        for (const c of el.children) if (c instanceof FakeNode) c.parent = null;
+        el.children = [];
+        el.append(...cs);
+      },
+      remove() {
+        if (el.parent) el.parent.children = el.parent.children.filter((c) => c !== el);
+        el.parent = null;
+      },
+      contains(n) {
+        for (let p = n; p; p = p.parent) if (p === el) return true;
+        return false;
+      },
+      classList: {
+        add: (...ns) => { for (const n of ns) if (!cls.includes(n)) cls.push(n); },
+        remove: (...ns) => { cls = cls.filter((c) => !ns.includes(c)); },
+        toggle: (n, on = !cls.includes(n)) => { if (on) el.classList.add(n); else el.classList.remove(n); return on; },
+        contains: (n) => cls.includes(n),
+      },
+      addEventListener(type, fn) { el.listeners.push({ type, fn }); },
+      removeEventListener(type, fn) { el.listeners = el.listeners.filter((l) => !(l.type === type && l.fn === fn)); },
+      querySelectorAll(sel) { return all(el).filter((n) => matches(n, sel)); },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] ?? null; },
+      closest(sel) {
+        for (let n = el; n instanceof FakeNode; n = n.parent) if (matches(n, sel)) return n;
+        return null;
+      },
+      focus() { el.focusCalls += 1; if (el.isConnected) doc.activeElement = el; },
+      blur() { if (doc.activeElement === el) doc.activeElement = doc.body; },
+    });
+    Object.defineProperty(el, 'className', { get: () => cls.join(' '), set: (v) => { cls = String(v).split(/\s+/).filter(Boolean); } });
+    Object.defineProperty(el, 'hidden', {
+      get: () => el.hasAttribute('hidden'),
+      set: (v) => { if (v) el.attrs.hidden = ''; else delete el.attrs.hidden; },
+    });
+    Object.defineProperty(el, 'textContent', { get: () => textOf(el), set: (v) => { el.replaceChildren(String(v)); } });
+    Object.defineProperty(el, 'isConnected', {
+      get: () => { let n = el; while (n.parent) n = n.parent; return n === doc.body; },
+    });
+    return el;
+  };
+  const body = mk('body');
+  Object.assign(doc, {
+    body, activeElement: body, hidden: false,
+    createElement: (t) => mk(t),
+    createElementNS: (ns, t) => mk(t),
+    addEventListener() {}, removeEventListener() {},
+    contains: (n) => body.contains(n),
+    querySelector: (s) => body.querySelector(s),
+    querySelectorAll: (s) => body.querySelectorAll(s),
+  });
+  return { doc, mk };
+}
+
+function fire(target, type) {
+  const ev = { type, target, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } };
+  for (let n = target; n instanceof FakeNode && !ev.stopped; n = n.parent) {
+    for (const l of [...n.listeners]) if (l.type === type) { ev.currentTarget = n; l.fn(ev); }
+  }
+  return ev;
+}
+const one = (root, sel) => {
+  const found = root.querySelectorAll(sel);
+  assert.equal(found.length, 1, `${sel} 要刚好一个（现在 ${found.length} 个）`);
+  return found[0];
+};
+const flush = () => new Promise((r) => setImmediate(r));
+async function until(cond, what) {
+  for (let i = 0; i < 80 && !cond(); i += 1) await flush();
+  assert.ok(cond(), `等不到：${what}`);
+}
+
+// ---------------- 假资料 ----------------
+const S = { user_id: 'u-A', email: 'me@x.com' };
+function fakeStore({ owner = true } = {}) {
+  const meta = new Map();
+  meta.set(OWNER_FLAG_KEY, { userId: 'u-A', value: owner, checkedAt: Date.now() });
+  meta.set('session', { access_token: 'tok-A', refresh_token: 'ref-A', expires_at: Date.now() + 3600_000, ...S });
+  return {
+    meta,
+    getMeta: async (k) => meta.get(k) ?? null,
+    setMeta: async (k, v) => { meta.set(k, v); return v; },
+  };
+}
+const URL_AK = `${SUPABASE_URL}/functions/v1/auto-key`;
+// 假后端：auto-key 照 replies 依序回（用完就一直回最后一个）；每个是 {status, body}；记下网址与动作
+function fakeNet(replies) {
+  const calls = [];
+  const queue = [...replies];
+  const fetchFn = async (url, init) => {
+    const body = init && init.body ? JSON.parse(init.body) : null;
+    calls.push({ url: String(url), action: body && body.action });
+    if (String(url) !== URL_AK) throw new Error(`测试没准备这个网址：${url}`);
+    const r = queue.length > 1 ? queue.shift() : queue[0];
+    return { status: r.status, json: async () => r.body };
+  };
+  return { calls, fetchFn, push: (r) => queue.push(r), set: (r) => { queue.length = 0; queue.push(r); } };
+}
+const ok = (body) => ({ status: 200, body });
+
+/** 换上假 DOM、假 window、假 requestAnimationFrame，跑 fn；结束关掉所有层、还原全域。 */
+async function withEnv(t, fn) {
+  const keys = ['document', 'Node', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'];
+  const keep = Object.fromEntries(keys.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  const dom = fakeDom();
+  globalThis.document = dom.doc;
+  globalThis.Node = FakeNode;
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const stray = [];
+  const fetchSpy = t.mock.method(globalThis, 'fetch', (url) => { stray.push(String(url)); throw new Error(`测试不准连网：${url}`); });
+  try {
+    assert.equal(depth(), 0, '前提：没有浮层');
+    const pages = () => dom.doc.body.querySelectorAll('.nav-page');
+    const top = () => { const p = pages(); assert.ok(p.length > 0, '有子页面'); return p.at(-1); };
+    await fn({ dom, doc: dom.doc, pages, top });
+    assert.deepEqual(stray, [], '没有用全域 fetch 连网');
+  } finally {
+    for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
+    fetchSpy.mock.restore();
+    t.mock.timers.reset();
+    for (const k of keys) {
+      if (keep[k]) Object.defineProperty(globalThis, k, keep[k]);
+      else delete globalThis[k];
+    }
+  }
+}
+
+// 页面上三张卡：说明（第 1 区）、状态（第 2 区，.tng-card）、步骤（第 3 区）
+const sectionsOf = (pg) => one(pg, '.nav-page-body').children.filter((c) => c instanceof FakeNode && c.tagName === 'SECTION');
+const parasOf = (el) => el.querySelectorAll('.info-para').map((p) => p.textContent);
+const statusLines = (pg) => parasOf(one(pg, '.tng-card'));
+const akStatusCalls = (net) => net.calls.filter((c) => c.url === URL_AK && c.action === 'status').length;
+
+// ---------------- 画面 ----------------
+test('openApplePayPage：顶栏「‹ 设置」＋标题；由上到下＝说明（管理的人三句）、状态、快捷指令步骤（区标题＋五步）；开页只问一次 status、不轮询', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const net = fakeNet([ok({ state: 'off' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    assert.equal(depth(), 1, '推入一层');
+    const pg = top();
+    assert.equal(pg.getAttribute('role'), 'dialog');
+    assert.equal(one(pg, '.nav-page-title').textContent, 'Apple Pay 自动记账');
+    assert.equal(pg.getAttribute('aria-labelledby'), one(pg, '.nav-page-title').getAttribute('id'));
+    assert.equal(one(pg, '.nav-back').textContent, '设置');
+    await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
+    const secs = sectionsOf(pg);
+    assert.equal(secs.length, 3, '三区');
+    assert.deepEqual(parasOf(secs[0]), [B1, B3, B4], '说明：附录 B 第 1、3、4 句');
+    assert.ok(secs[1].contains(one(pg, '.tng-card')), '第 2 区是状态卡');
+    assert.equal(one(secs[2], '.settings-header').textContent, '快捷指令怎么设');
+    assert.equal(secs[2].getAttribute('aria-labelledby'), one(secs[2], '.settings-header').getAttribute('id'), '步骤区以区标题命名');
+    assert.deepEqual(parasOf(secs[2]), STEPS);
+    assert.equal(akStatusCalls(net), 1, '开页问一次 status');
+    // 不轮询：过 10 分钟还是只问过一次；也没问过别的动作
+    t.mock.timers.tick(10 * 60 * 1000);
+    for (let i = 0; i < 10; i += 1) await flush();
+    assert.equal(akStatusCalls(net), 1, '不轮询');
+    assert.deepEqual(net.calls.map((c) => c.action), ['status'], '只问状态，不改服务器');
+  });
+});
+
+test('openApplePayPage：不是管理的人（快取说不是）→ 说明只有第 1、4 句（没有试用期那句）', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const net = fakeNet([ok({ state: 'off' })]);
+    openApplePayPage(fakeStore({ owner: false }), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
+    assert.deepEqual(parasOf(sectionsOf(pg)[0]), [B1, B4]);
+  });
+});
+
+test('openApplePayPage：没有密钥 → 状态句＋［到 TNG 自动记账］大按钮；按了推入 TNG 页（fetchFn、telegram 照传，返回键写「返回」）；从 TNG 页回来再问一次状态、照新状态重画', async (t) => {
+  await withEnv(t, async ({ top, pages }) => {
+    const net = fakeNet([ok({ state: 'off' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
+    assert.deepEqual(statusLines(pg), [NOKEY]);
+    const btn = one(pg, '[data-act="to-tng"]');
+    assert.equal(btn.tagName, 'BUTTON');
+    assert.equal(btn.getAttribute('type'), 'button');
+    assert.equal(btn.textContent, TO_TNG);
+    assert.ok(btn.classList.contains('info-action'), '跟 TNG 页的主要动作同一种大按钮');
+    assert.equal(pg.querySelectorAll('[data-act="retry"]').length, 0);
+    fire(btn, 'click');
+    assert.equal(depth(), 2, '推入 TNG 页');
+    const tng = top();
+    assert.notEqual(tng, pg);
+    assert.equal(one(tng, '.nav-page-title').textContent, T.title);
+    assert.equal(one(tng, '.nav-back').textContent, '返回', 'TNG 页的返回键写「返回」（回到这一页，不是设置）');
+    await until(() => akStatusCalls(net) === 2, 'TNG 页用同一个 fetchFn 问 status');
+    assert.ok(!net.calls.some((c) => c.url.includes('tg-link')), 'telegram 照传（Telegram 里 TNG 页不问 tg-link）');
+    for (let i = 0; i < 10; i += 1) await flush();
+    // 在 TNG 页开了密钥：回到这页要看到新状态
+    net.set(ok({ state: 'on', tg: true, tested_at: '2026-12-13T01:00:00Z', seen_at: '2026-12-13T01:00:00Z' }));
+    popLayer();
+    assert.equal(depth(), 1, '回到 Apple Pay 页');
+    assert.equal(pages().length >= 1, true);
+    await until(() => statusLines(pg)[0] === ON, '回来后再问一次、照新状态重画');
+    assert.equal(akStatusCalls(net), 3, '回来只多问一次');
+    assert.equal(pg.querySelectorAll('[data-act="to-tng"]').length, 0, '有密钥没暂停：没有按钮');
+    // 之后不再问（不轮询；监听已拿掉）
+    t.mock.timers.tick(10 * 60 * 1000);
+    for (let i = 0; i < 10; i += 1) await flush();
+    assert.equal(akStatusCalls(net), 3);
+  });
+});
+
+test('openApplePayPage：暂停中（bot 被封锁）→ TNG 页那句原因＋「要在 TNG 页恢复。」＋同一个按钮', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const net = fakeNet([ok({ state: 'paused', paused: 'tg_blocked', tg: true })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === T.pausedBlocked, '状态载入');
+    assert.deepEqual(statusLines(pg), [T.pausedBlocked, RESUME]);
+    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
+  });
+});
+
+test('openApplePayPage：有密钥、没暂停 → 「密钥跟 TNG 共用」那句，没有按钮', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const net = fakeNet([ok({ state: 'waiting', tg: true, tested_at: '2026-12-13T01:00:00Z' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === ON, '状态载入');
+    assert.deepEqual(statusLines(pg), [ON]);
+    assert.equal(pg.querySelectorAll('button[data-act]').length, 0, '没有按钮');
+  });
+});
+
+test('openApplePayPage：读不到 → 「暂时连不上」＋［重试］（同 TNG 页）；按［重试］再问一次，问到就照新状态画', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const net = fakeNet([{ status: 503, body: null }, ok({ state: 'off' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === T.net, '读不到');
+    const retry = one(pg, '[data-act="retry"]');
+    assert.equal(retry.textContent, TNG_BUTTONS.retry);
+    assert.ok(retry.classList.contains('info-action'));
+    assert.equal(pg.querySelectorAll('[data-act="to-tng"]').length, 0);
+    retry.focus();
+    fire(retry, 'click');
+    assert.equal(retry.getAttribute('aria-disabled'), 'true', '问的时候先停用');
+    await until(() => statusLines(pg)[0] === NOKEY, '重试后问到');
+    assert.equal(akStatusCalls(net), 2);
+    assert.equal(pg.querySelectorAll('[data-act="retry"]').length, 0);
+    assert.equal(globalThis.document.activeElement, one(pg, '.tng-card'), '原本的按钮不在了：焦点放到状态卡（同 TNG 页）');
+  });
+});
+
+test('openApplePayPage：关页后晚到的回应不重画、不再问', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    let release;
+    const gateP = new Promise((r) => { release = r; });
+    const net = fakeNet([ok({ state: 'off' })]);
+    const slow = async (url, init) => { await gateP; return net.fetchFn(url, init); };
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: slow });
+    const pg = top();
+    await flush();
+    popLayer();
+    assert.equal(depth(), 0);
+    release();
+    for (let i = 0; i < 20; i += 1) await flush();
+    assert.deepEqual(statusLines(pg), [T.loading], '关页后不重画');
+    t.mock.timers.tick(10 * 60 * 1000);
+    for (let i = 0; i < 10; i += 1) await flush();
+    assert.equal(akStatusCalls(net), 1, '关页后不再问');
+  });
+});

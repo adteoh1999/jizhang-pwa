@@ -97,8 +97,8 @@ test('TNG_COPY：状态句逐字（用户 2026-12-02 定稿）', () => {
   assert.equal(T.copyFail, '拷贝不了，长按密钥自己拷贝。');
   assert.equal(T.net, '暂时连不上，请稍后再试');
   assert.equal(T.never, '还没有');
-  assert.equal(T.today(3, 2, 0, 1), '今天收到 3 则、记了 2 笔、先问 0 则、略过 1 则');
-  assert.equal(T.today(9, 4, 3, 2), '今天收到 9 则、记了 4 笔、先问 3 则、略过 2 则');
+  assert.equal(T.today(3, 2, 0, 1), '今天收到 3 则（含 Apple Pay）、记了 2 笔、先问 0 则、略过 1 则');
+  assert.equal(T.today(9, 4, 3, 2), '今天收到 9 则（含 Apple Pay）、记了 4 笔、先问 3 则、略过 2 则');
   assert.equal(T.unsupported(2), '有 2 则通知认不出是不是 TNG 的，没处理。');
   assert.equal(T.unnotified(4), '有 4 笔记好了，但 bot 没通知到你，可以到账单看。');
   assert.deepEqual([...T.steps], [
@@ -216,7 +216,7 @@ test('tngView on：最近收到／最近一次自动记、今天数字、AI 开�
   const st = { ...ST_ON, seen_at: new Date(2026, 11, 2, 20, 15).toISOString(), recorded_at: new Date(2026, 11, 1, 8, 0).toISOString() };
   assert.deepEqual(tngView(st, { now, key: KEY }), {
     state: 'on',
-    lines: ['最近收到通知：今天 20:15', '最近一次自动记：昨天 08:00', '今天收到 3 则、记了 2 笔、先问 0 则、略过 1 则', T.reminder],
+    lines: ['最近收到通知：今天 20:15', '最近一次自动记：昨天 08:00', '今天收到 3 则（含 Apple Pay）、记了 2 笔、先问 0 则、略过 1 则', T.reminder],
     buttons: ['ai', 'pause', 'regen', 'revoke'],
     ai: false,
   });
@@ -229,21 +229,21 @@ test('tngView on：最近收到／最近一次自动记、今天数字、AI 开�
 test('tngView on：今天那行四个数字各自对上 SQL 的 received／recorded／asked／dropped（整体审核 I-1）', () => {
   const now = new Date(2026, 11, 2, 21, 0);
   const st = { ...ST_ON, today: { received: 9, recorded: 4, asked: 3, dropped: 2, unsupported: 0, unnotified: 0 } };
-  assert.equal(tngView(st, { now }).lines[2], '今天收到 9 则、记了 4 笔、先问 3 则、略过 2 则');
+  assert.equal(tngView(st, { now }).lines[2], '今天收到 9 则（含 Apple Pay）、记了 4 笔、先问 3 则、略过 2 则');
 });
 
 test('tngView on：unsupported／unnotified > 0 才多一行；数字不对当 0', () => {
   const now = new Date(2026, 11, 2, 21, 0);
   const st = { ...ST_ON, today: { received: 5, recorded: 2, asked: 1, dropped: 1, unsupported: 2, unnotified: 1 } };
   assert.deepEqual(tngView(st, { now }).lines.slice(2), [
-    '今天收到 5 则、记了 2 笔、先问 1 则、略过 1 则',
+    '今天收到 5 则（含 Apple Pay）、记了 2 笔、先问 1 则、略过 1 则',
     '有 2 则通知认不出是不是 TNG 的，没处理。',
     '有 1 笔记好了，但 bot 没通知到你，可以到账单看。',
     T.reminder,
   ]);
   const bad = { ...ST_ON, today: { received: -1, recorded: '2', asked: 'x', dropped: null, unsupported: 'x', unnotified: 1.5 } };
-  assert.deepEqual(tngView(bad, { now }).lines.slice(2), ['今天收到 0 则、记了 0 笔、先问 0 则、略过 0 则', T.reminder]);
-  assert.deepEqual(tngView({ ...ST_ON, today: null }, { now }).lines.slice(2), ['今天收到 0 则、记了 0 笔、先问 0 则、略过 0 则', T.reminder]);
+  assert.deepEqual(tngView(bad, { now }).lines.slice(2), ['今天收到 0 则（含 Apple Pay）、记了 0 笔、先问 0 则、略过 0 则', T.reminder]);
+  assert.deepEqual(tngView({ ...ST_ON, today: null }, { now }).lines.slice(2), ['今天收到 0 则（含 Apple Pay）、记了 0 笔、先问 0 则、略过 0 则', T.reminder]);
 });
 
 test('tngView：「来源不认识」那句在 setup（有或没有密钥）、waiting 也显示（整体审核 I-2：第一次接通失败也看得到原因）', () => {

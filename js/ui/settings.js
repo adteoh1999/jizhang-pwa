@@ -1,5 +1,5 @@
 // 设置页与个人页（iOS inset grouped 列表；第 6 件 Task 5 拆成两页，设计 §4.2、§4.3）：
-//   设置页：外观（Task 3：最上面一区，推入外观子页面）、自动记账（Task 10：TNG，试用期只给站主）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）。
+//   设置页：外观（Task 3：最上面一区，推入外观子页面）、自动记账（Task 10：TNG；第一批 Task 5：Apple Pay；试用期只给站主）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）。
 //   个人页：身份卡（登录邮箱、同步与 Telegram 状态胶囊）、账号（同步列）、Telegram（3b-10：Telegram 列、解除连接；3f：在 Telegram 记账）、
 //   管理（2f-3：只有站主看得到；邀请朋友、Telegram bot）、登出（2d）、删除账号（2f，最下面）。
 // Telegram 模式没有「登出」，改成「解除连接」（spec §8.6、R2）。导出在 export-csv.js（提醒对话框也用）。
@@ -25,6 +25,7 @@ import { openInvitesPage } from './invites-page.js';
 import { runSignOut, SIGNOUT_TEXT } from './sign-out.js';
 import { openInfoPage } from './info-page.js';
 import { openTngPage } from './tng-page.js';
+import { openApplePayPage } from './applepay-page.js';
 import { openAppearancePage } from './appearance-page.js';
 import { openTgBotPage } from './tg-bot-page.js';
 import { readAppearance, appearanceLabel } from '../appearance.js';
@@ -206,13 +207,24 @@ export function meGroups(rows) {
 /**
  * 管理用的列（纯函数）：只有站主有（快取只决定显不显示，权限由服务器判断）。
  * Task 10：「TNG 自动记账」试用期只给站主，固定放最前面（推入子画面的两列在上、bot 动作列在下）。
- * 第 6 件 Task 5：照旧回 5 列，由画的地方分流（TNG → 设置页自动记账区；邀请朋友 → 个人页管理区；三列 bot → Telegram bot 子页面）。
+ * 第 6 件 Task 5：照旧回 5 列，由画的地方分流（TNG → 设置页自动记账区，但那一区的列改由 autoRows 产生，第一批 Task 5；邀请朋友 → 个人页管理区；三列 bot → Telegram bot 子页面）。
  */
 export function adminRows(isOwner) {
   return isOwner ? [
     { kind: 'tng-auto', label: 'TNG 自动记账' },
     { kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定' },
     { kind: 'tg-status', label: '检查' }, { kind: 'tg-pause', label: '暂停' },
+  ] : [];
+}
+
+/**
+ * 设置页「自动记账」区的列（纯函数，第一批 Task 5，设计 §5.7）：只有站主有（同 adminRows：快取只决定显不显示）。
+ * TNG 在上、Apple Pay 在下；两列都推入子页面。adminRows 照旧 5 列不动（tests/me-page.test.js、owner-check.test.js 锁住）。
+ */
+export function autoRows(isOwner) {
+  return isOwner ? [
+    { kind: 'tng-auto', label: 'TNG 自动记账' },
+    { kind: 'applepay-auto', label: 'Apple Pay 自动记账' },
   ] : [];
 }
 
@@ -636,8 +648,9 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
         return null;
     }
   };
-  // 第 6 件 Task 5（设计 §4.2、§4.3）：adminRows 的 5 列由这里分流——invites 画在个人页管理区、tng-auto 画在设置页自动记账区、
-  // 三列 tg-* 交给「Telegram bot」子页面（Task 6：开页时才由 adminRowEl 产生、登记进 tgAdminRows）
+  // 第 6 件 Task 5（设计 §4.2、§4.3）：adminRows 的 5 列由这里分流——invites 画在个人页管理区、
+  // 三列 tg-* 交给「Telegram bot」子页面（Task 6：开页时才由 adminRowEl 产生、登记进 tgAdminRows）；
+  // 设置页自动记账区的列改由 autoRows 产生（第一批 Task 5，见下面 autoRowEl；TNG 那列照旧由这里的 'tng' 画）
   const adminRowsTo = (target) => adminRows(true).filter((r) => adminRowTarget(r.kind) === target).map(adminRowEl).filter(Boolean);
   // 第 6 件 Task 6（设计 §4.5）：按「Telegram bot」开子页面。关页（任何途径）只清掉这一页的三列的登记，
   // 之后 onBusy 不再碰它们；「Telegram bot」那列被藏起来（服务器说不是管理的人）时，关页焦点放到个人页大标题
@@ -658,14 +671,19 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     ...adminRowsTo('invites'),
     buttonRow('Telegram bot', () => onTgBot(), { chevron: true }),
   ], '只有管理的人看得到这一区。');
-  const autoSection = section('自动记账', adminRowsTo('tng'), '试用期间只有你看得到。');
+  // 第一批 Task 5（设计 §5.7）：自动记账区＝autoRows 的列（TNG 在上、Apple Pay 在下），都推入子页面：
+  // Apple Pay → Apple Pay 页（参数同 TNG 页）；TNG 照旧交给 adminRowEl（'tng'）
+  const autoRowEl = (r) => (r.kind === 'applepay-auto'
+    ? buttonRow(r.label, () => openApplePayPage(store, session, { telegram: !!telegram, fetchFn }), { chevron: true })
+    : adminRowEl(r));
+  const autoSection = section('自动记账', autoRows(true).map(autoRowEl).filter(Boolean), '试用期间只有你看得到。');
   adminSection.hidden = true;
   autoSection.hidden = true;
   // 管理区（个人页）与自动记账区（设置页）一起藏／显示：先藏起来，读到快取才显示
   const renderAdmin = async () => {
-    const off = !(session && adminRows(await readOwnerFlag(store, session.user_id)).length);
-    adminSection.hidden = off;
-    autoSection.hidden = off;
+    const owner = session ? await readOwnerFlag(store, session.user_id) : false;
+    adminSection.hidden = !adminRows(owner).length;
+    autoSection.hidden = !autoRows(owner).length;
   };
   const enter = () => {
     if (!session) return Promise.resolve();

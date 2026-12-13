@@ -1,0 +1,211 @@
+// 第一批 Task 5：设置 ›「Apple Pay 自动记账」子页（设计 §5.7；试用期只有管理的人看得到，入口在设置页「自动记账」区）。
+// 跟 TNG 自动记账共用同一把密钥：这页只在开页时问一次状态（auto-key 的 status；不改服务器、不轮询），
+// 没有开启、暂停、作废按钮——要做这些都到 TNG 页（按钮跳过去；从 TNG 页回来再问一次，画面才跟得上）。
+// 状态判断与「读不到」的做法直接用 TNG 页的 tngView（原因句同一个来源，不另抄）。
+// 画面文字都是草稿（说明＝设计附录 B 第 1、3、4 句；其他是主控 12-13 裁定的句子），等用户定稿，集中放在 APPLEPAY_COPY。
+// 版面照 TNG 页：说明、状态、步骤都放米白浮起卡（.info-card），主要动作用深色胶囊（.info-action），不另加 CSS。
+import { h } from './dom.js';
+import { pushLayer, depth, onDepthChange } from './nav.js';
+import { trapFocus } from './dialogs.js';
+import { announce } from './announce.js';
+import { pageBar, focusPageStart } from './page-bar.js';
+import { readOwnerFlag } from '../owner-check.js';
+import { TNG_BUTTONS, tngView, loadStatus, createLatestGate, openTngPage } from './tng-page.js';
+
+export const APPLEPAY_COPY = Object.freeze({
+  title: 'Apple Pay 自动记账',
+  back: '设置',
+  // 说明段：附录 B 第 1、3、4 句逐字。第 2 句（「在这里或 TNG 页暂停、作废」）不放：这页没有暂停、作废按钮，改成状态段那几句
+  intro: '用 Apple Pay 付完钱，钱包会跳一则通知，快捷指令把它传给记账服务器，账就自己记好，bot 也会跟你说一声。RM1,000 以上、同一天已经有一样金额的、或看不太懂的，会先问你。',
+  trial: '试用这段时间，你的付款通知原文会先留 14 天，拿来改进辨认，之后就删掉。', // 只给管理的人（同 TNG 页的 trial）
+  watch: '用 Apple Watch 付款的话，手机不会跳通知，这笔要自己记。',
+  // 状态段（主控裁定）：暂停的原因句不在这里，直接用 TNG 页的（tngView）
+  nokey: '先到「TNG 自动记账」开启，两边用同一把密钥。',
+  resumeAtTng: '要在 TNG 页恢复。',
+  on: '密钥跟 TNG 共用：在 TNG 页暂停、作废，这边会一起停。',
+  toTng: '到 TNG 自动记账',
+  // 从这页跳去的 TNG 页，返回键的字（同分类页从记一笔叠上来写「返回」）：写这页的标题「Apple Pay 自动记账」在 320 宽＋最大字级会把 TNG 页的标题挤出画面
+  tngBack: '返回',
+  // 快捷指令步骤（照设计 §5.2；做母版时照真画面改）。格式照 TNG 页的三步：①②… 一句一段
+  stepsTitle: '快捷指令怎么设',
+  steps: Object.freeze([
+    '① 在「快捷指令」App 长按「TNG 记账」→「复制」，把复制出来的那个改名「Apple Pay 记账」。',
+    '② 打开「Apple Pay 记账」→ 右上「编辑」，把第一格「的通知时」里的 App 从「TNG eWallet」改成「钱包」，再拿掉「信息 包含 RM」那个条件。',
+    '③ 在「如果」里的「获取 URL 内容」加两个字段：ti＝通知的「标题」、st＝通知的「副标题」（找不到「副标题」就只加 ti）。',
+    '④ 最上面「文本」那格的密钥不用改，两边用同一把。',
+    '⑤ 第一格「的通知时」旁边的 > 里看「自动化」有没有打开（复制出来的可能是关的）；再到 ⓘ ›「隐私」打开「锁定时允许运行」。',
+  ]),
+});
+const A = APPLEPAY_COPY;
+
+/** 说明段的句子（纯函数）：管理的人多一句试用期（同 TNG 页只给站主看 trial）。 */
+export function applePayIntro(owner = false) {
+  return owner ? [A.intro, A.trial, A.watch] : [A.intro, A.watch];
+}
+
+/**
+ * 状态段要显示什么（纯函数）→ { state: 'loading' | 'error' | 'nokey' | 'paused' | 'on', lines, toTng }。
+ * st：auto-key status 的回传（null＝载入中；{state:'error', message}＝问不到），交给 tngView 判断（同一个来源）：
+ *   载入中、读不到 → 照 TNG 页的句子（读不到时画面另外放［重试］）；
+ *   off（没有密钥）→ nokey＋要跳 TNG 页；
+ *   paused（user／tg_blocked…）→ TNG 页同一个原因的句子＋「要在 TNG 页恢复。」＋要跳 TNG 页；
+ *   tg（没连 Telegram）→ 也当暂停：TNG 页那句（连好会自己恢复，所以不加「要在 TNG 页恢复。」）＋要跳 TNG 页；
+ *   setup／waiting／on（有密钥、没暂停）→ on：只说密钥共用，不显示 TNG 的今天数字（Apple Pay 的笔数这次不做，设计 §5.7）。
+ * toTng：要不要放［到 TNG 自动记账］按钮。
+ */
+export function applePayView(st) {
+  const tv = tngView(st);
+  switch (tv.state) {
+    case 'loading':
+    case 'error':
+      return { state: tv.state, lines: [...tv.lines], toTng: false };
+    case 'off':
+      return { state: 'nokey', lines: [A.nokey], toTng: true };
+    case 'paused':
+      return { state: 'paused', lines: [tv.lines[0], A.resumeAtTng], toTng: true };
+    case 'tg':
+      return { state: 'paused', lines: [...tv.lines], toTng: true };
+    default:
+      return { state: 'on', lines: [A.on], toTng: false };
+  }
+}
+
+let seq = 0;
+
+/**
+ * openApplePayPage(store, session, { telegram?, fetchFn? }) → { close }：从设置页推入，返回键「‹ 设置」（参数照 openTngPage）。
+ * 开页读一次本机的站主快取（决定试用期那句）、问一次状态；［到 TNG 自动记账］推入 TNG 页（参数照传），
+ * TNG 页关掉、回到这页时安静地再问一次（问不到就保留原画面，同 TNG 页从快捷指令 App 回来）。
+ */
+export function openApplePayPage(store, session, { telegram = false, fetchFn = (url, init) => fetch(url, init) } = {}) {
+  const opener = document.activeElement;
+  const uid = `applepay-${++seq}`;
+  const userId = session ? session.user_id : null;
+  const deps = { store, fetchFn, userId };
+  const gate = createLatestGate(); // 只用最后一次问到的状态
+  let closed = false;
+  let owner = false;
+  let st = null;
+  let busy = false;
+  let view = applePayView(null);
+  let lastSig = '';
+  let offBack = null; // 等 TNG 页关掉的监听
+
+  const top = pageBar({ backLabel: A.back, onBack: () => close(), title: A.title, titleId: `${uid}-title` });
+  const body = h('div', { class: 'nav-page-body tng-body' });
+  const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, top.bar, body);
+  trapFocus(page, page);
+
+  const para = (t) => h('p', { class: 'info-para' }, t);
+  const actButton = (act, label, onClick) => h('button', {
+    type: 'button', class: 'info-action tng-primary pressable', 'data-act': act, on: { click: onClick },
+  }, label);
+
+  function render() {
+    if (closed) return;
+    const next = applePayView(st);
+    const sig = JSON.stringify([next, owner]);
+    if (sig === lastSig) return;
+    const prevState = view.state;
+    lastSig = sig;
+    view = next;
+    const a = document.activeElement;
+    const hadFocus = body.contains(a);
+    const act = hadFocus && a.getAttribute ? a.getAttribute('data-act') : null;
+
+    const card = h('div', { class: 'info-card tng-card', tabindex: '-1' }, view.lines.map(para));
+    let button = null;
+    if (view.toTng) button = actButton('to-tng', A.toTng, onToTng);
+    else if (view.state === 'error') button = actButton('retry', TNG_BUTTONS.retry, onRetry);
+    const stepsId = `${uid}-steps`;
+    body.replaceChildren(
+      h('section', { class: 'settings-section' }, h('div', { class: 'info-card' }, applePayIntro(owner).map(para))),
+      h('section', { class: 'settings-section' }, card, button),
+      h('section', { class: 'settings-section', 'aria-labelledby': stepsId },
+        h('h2', { class: 'settings-header', id: stepsId }, A.stepsTitle),
+        h('div', { class: 'info-card' }, A.steps.map(para))),
+    );
+    if (busy) markBusy(true);
+    // 焦点：原本那颗按钮还在就放回去；不在了（例如按了［重试］）→ 放到状态卡，读屏从状态念（同 TNG 页）
+    if (hadFocus) {
+      const again = act ? body.querySelector(`[data-act="${act}"]`) : null;
+      (again || card).focus({ preventScroll: true });
+    }
+    // 状态变了：念第一句，不打断（第一次载入不念；同 TNG 页）
+    if (prevState !== 'loading' && prevState !== view.state && !hadFocus) announce(view.lines[0]);
+  }
+
+  function markBusy(on) {
+    for (const b of body.querySelectorAll('[data-act]')) {
+      if (on) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+    }
+  }
+
+  // 问状态（同 TNG 页控制器的 refresh）：quiet 问不到时保留原画面（原本就是错误页才换成新的错误）
+  async function refresh({ quiet = false } = {}) {
+    if (closed) return;
+    const my = gate.begin();
+    const s = await loadStatus(deps);
+    if (closed || !gate.isLatest(my)) return;
+    if (s.ok) st = s.st;
+    else if (!quiet || !st || st.state === 'error') st = { state: 'error', message: s.message };
+    render();
+  }
+
+  async function onRetry() {
+    if (busy || closed) return;
+    busy = true;
+    markBusy(true);
+    try {
+      await refresh();
+    } finally {
+      busy = false;
+      if (!closed) markBusy(false);
+    }
+  }
+
+  function onToTng() {
+    if (busy || closed) return;
+    const base = depth();
+    openTngPage(store, session, { telegram, fetchFn, from: A.tngBack });
+    if (offBack) offBack();
+    offBack = onDepthChange((d) => {
+      if (d > base) return; // TNG 页（或它上面的对话框）还开着
+      offBack();
+      offBack = null;
+      refresh({ quiet: true });
+    });
+  }
+
+  const handle = pushLayer({
+    element: page,
+    onClose: () => {
+      closed = true;
+      gate.invalidate();
+      if (offBack) { offBack(); offBack = null; }
+      page.classList.remove('is-visible');
+      const remove = () => page.remove();
+      page.addEventListener('transitionend', (e) => { if (e.target === page) remove(); });
+      setTimeout(remove, 450); // 后备
+      if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus({ preventScroll: true });
+    },
+  });
+  function close() { handle.close(); }
+
+  render();
+  document.body.append(page);
+  focusPageStart(top);
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) page.classList.add('is-visible'); }));
+
+  // 先读本机的站主快取（快），再问服务器
+  (async () => {
+    try {
+      owner = await readOwnerFlag(store, userId);
+    } catch {
+      owner = false;
+    }
+    await refresh();
+  })().catch((e) => console.warn(`[applepay] 载入出错：${e && e.name ? e.name : '未知'}`));
+
+  return { close };
+}

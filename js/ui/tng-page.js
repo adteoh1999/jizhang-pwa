@@ -41,8 +41,9 @@ export const TNG_COPY = Object.freeze({
   pausedBlocked: '你把 bot 封锁了，到 Telegram 解除封锁，再回来按［继续］。',
   seen: (when) => `最近收到通知：${when}`,
   recorded: (when) => `最近一次自动记：${when}`,
-  // 四个数字对上 SQL 的 received／recorded／asked／dropped（整体审核 I-1：先问的也要看得到，加起来才对得上）
-  today: (received, recorded, asked, dropped) => `今天收到 ${received} 则、记了 ${recorded} 笔、先问 ${asked} 则、略过 ${dropped} 则`,
+  // 四个数字对上 SQL 的 received／recorded／asked／dropped（整体审核 I-1：先问的也要看得到，加起来才对得上）。
+  // 第一批 Task 5：svc_auto_key_status 不分来源，Apple Pay（钱包）的通知也算进去 → 写明「含 Apple Pay」（用户 12-13 要求，句子待定稿）
+  today: (received, recorded, asked, dropped) => `今天收到 ${received} 则（含 Apple Pay）、记了 ${recorded} 笔、先问 ${asked} 则、略过 ${dropped} 则`,
   unsupported: (n) => `有 ${n} 则通知认不出是不是 TNG 的，没处理。`,
   unnotified: (n) => `有 ${n} 笔记好了，但 bot 没通知到你，可以到账单看。`,
   never: '还没有',
@@ -404,10 +405,11 @@ export function createTngController(deps, { announce = () => {}, onChange = () =
 let seq = 0;
 
 /**
- * openTngPage(store, session, { telegram?, fetchFn? }) → { close }：从设置页推入，返回键「‹ 设置」。
+ * openTngPage(store, session, { telegram?, fetchFn?, from? }) → { close }：从设置页推入，返回键「‹ 设置」。
  * telegram：在 Telegram Mini App 里（一定连着 Telegram）。
+ * from：返回键的字（打开它的那一页；同 openInfoPage）。第一批 Task 5：从 Apple Pay 页跳过来时写「返回」。
  */
-export function openTngPage(store, session, { telegram = false, fetchFn = (url, init) => fetch(url, init) } = {}) {
+export function openTngPage(store, session, { telegram = false, fetchFn = (url, init) => fetch(url, init), from = T.back } = {}) {
   const opener = document.activeElement;
   const uid = `tngpage-${++seq}`;
   const userId = session ? session.user_id : null;
@@ -423,7 +425,7 @@ export function openTngPage(store, session, { telegram = false, fetchFn = (url, 
   const ctl = createTngController({ store, fetchFn, userId }, { announce, onChange: () => render() });
 
   // 顶栏：Telegram 里没有 App 的返回键（pageBar）
-  const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
+  const top = pageBar({ backLabel: from, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
   const body = h('div', { class: 'nav-page-body tng-body' });
   const page = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, top.bar, body);
   trapFocus(page, page);
