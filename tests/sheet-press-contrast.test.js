@@ -34,7 +34,8 @@ const PRE_FILL = { light: 'rgba(120, 120, 128, 0.2)', dark: 'rgba(120, 120, 128,
 const SEEN_PRESS = 1.15;
 
 // ---------- 读 css（helpers/css-tokens.js 的 css 已去掉 /* */ 注释） ----------
-const STATEMENT_AT = /^(?:\s*@(?:charset|import|namespace|layer)\b[^;{}]*;)+\s*$/; // 不带大括号、以分号结束的 @ 规则
+// 不带大括号、以分号结束的 @ 规则。不放行 @import：它会把别的档的规则带进来、这里读不到，遇到就失败（复审 m1）
+const STATEMENT_AT = /^(?:\s*@(?:charset|namespace|layer)\b[^;{}]*;)+\s*$/;
 // @ 区块白名单：@media、@supports 里面是一般规则 → 递回读；确定不含一般规则的（关键帧、字型、自订属性）→ 跳过；
 // 其他不认识的 @ 区块（@scope、@starting-style、@container、@layer 区块…）里面可能有会套到选单钮的规则 → 直接失败。
 const GROUP_AT = /^@(?:media|supports)\b/;
@@ -203,6 +204,12 @@ const BEHIND = [
   ['卡片上的灰圆 --fill（新增分类的圆，叠在 --drawer 上）', ['--drawer', '--fill']],
   ['灰圆里的「＋」--ink-2（叠在卡片上的灰圆上）', ['--drawer', '--fill', '--ink-2']],
 ];
+test('BEHIND 一定有纯黑、纯白两个极端底各一列（下面推论的两个前提断言挂在这两列上，少了会安静消失；复审 m5）', () => {
+  for (const c of [BLACK, WHITE]) {
+    const n = BEHIND.filter(([, behind]) => behind.length === 1 && behind[0] === c).length;
+    assert.equal(n, 1, `BEHIND 里只有 ${c} 一层的列要刚好 1 列，现在 ${n} 列`);
+  }
+});
 for (const t of ['light', 'dark']) {
   for (const [what, behind] of BEHIND) {
     test(`${t} 选单后面是${what}：红色钮按下不比同叠法的换暖色前淡；按下看得出来`, () => {

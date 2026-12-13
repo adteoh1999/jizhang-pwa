@@ -82,6 +82,9 @@ test('fillRow：金额格的读屏结构——看得到的字那格 aria-hidden�
   // 逐字锁整行、绑住 a.text／a.sr：图标格的 aria-hidden、名字格「TNG 自动记账，」的 .sr-only 不会误中
   has(fr, /const amtVis = h\('span', \{ 'aria-hidden': 'true' \}, a\.text\);/, '金额看得到的字那格要 aria-hidden（读屏只念旁边的读屏字）');
   has(fr, /const amtSr = h\('span', \{ class: 'sr-only' \}, a\.sr\);/, '金额读屏字那格要 .sr-only');
+  // rec.amt 怎么接这两格也逐字锁：vis／sr 接反的话，眼睛一切换「已隐藏」写进看得到的那格、金额字写进读屏格（复审 m2）
+  has(fr, /rec\.amt = \{ el: h\('span', \{ class: a\.cls \}, amtVis, amtSr\), vis: amtVis, sr: amtSr \};/,
+    'rec.amt 的 vis 接看得到的字那格（amtVis）、sr 接读屏字那格（amtSr）');
 });
 
 test('setHidden：在 paintCard(false) 之外多叫 paintAmounts()；这段不重画列表（没有 replaceChildren／syncChildren／requestRender／render(）', () => {
