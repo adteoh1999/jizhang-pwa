@@ -149,6 +149,13 @@ const AN_AI_CATS: { id: string; name: string; kind: 'expense' | 'income' }[] = [
 const anMsgNotice = (amt: string) => `有一则 ${amt} 的 TNG 通知我看不懂，没记到，截图传给我就好。`;
 const AN_MSG_NOTICE_MORE = '接下来再有看不懂的，我先不一则一则说了。';
 const AN_MSG_LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
+// Apple Pay 的 bot 句子（第一批 Task 4；设计附录 A，用户 12-13 答 A7「照草稿」，逐字；退款、外币结尾统一「要的话自己记一下」）。
+// 已记照 botRecordedText（结尾 AN_AP_TAIL，anSendRecorded）；先问的句子在 anBgAsked（TNG 的句型，「TNG」换成「Apple Pay」）。
+// 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则同样加 AN_MSG_NOTICE_MORE
+const anApMsgRefund = (amt: string) => `有一则 ${amt} 的 Apple Pay 退款通知，我没记，要的话自己记一下。`;
+const anApMsgForeign = (amt: string) => `有一则 ${amt} 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。`;
+const AN_AP_MSG_UNCLEAR = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
+const AN_AP_MSG_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
 const AN_RESERVE_WHY = ['src', 'user', 'site'];   // 日志只记这几个认得的原因
 
 const anLog = (step: string, detail: string) => console.error(`[auto-notify] ${step}: ${detail}`);
@@ -666,8 +673,9 @@ export async function anBackground(job: AnJob, ctx: AnCtx): Promise<void> {
     if (job.kind === 'recorded') await anBgRecorded(job, ctx);
     else if (job.kind === 'asked') await anBgAsked(job, ctx);
     else if (job.kind === 'ai_unknown') await anBgUnknown(job, ctx);
-    else if (job.kind === 'notice') await anBgNotice(ctx, job.rmMinor);
-    else if (job.kind === 'limit_warn') await anSend(ctx, AN_MSG_LIMIT_WARN);   // 只发讯息、不写 event
+    else if (job.kind === 'notice') await anBgNotice(ctx, job);
+    // 只发讯息、不写 event；句子照来源（Apple Pay 那句是第一批 Task 4 加的，其他来源照旧 TNG 那句）
+    else if (job.kind === 'limit_warn') await anSend(ctx, anIsAp(ctx) ? AN_AP_MSG_LIMIT_WARN : AN_MSG_LIMIT_WARN);
   } catch {
     anLog('背景', '失败');
   }
@@ -693,6 +701,10 @@ async function anBgEvent(ctx: AnCtx, kind: string, ms = AN_RPC_MS): Promise<numb
 // 账其实记在 'other'／'other_income'，讯息要写「其他」「其他收入」）；内建也没有才「未分类」
 const anCatName = (cats: BotCat[], id: string) =>
   cats.find((c) => c.id === id)?.name ?? BOT_DEFAULT_CATEGORIES.find((c) => c.id === id)?.name ?? '未分类';
+
+// 背景讯息照来源选字（第一批 Task 4）：ctx.src 是 'applepay' → Apple Pay 的句子；其他一律照 TNG（旧行为不变）。
+// 提醒（notice）例外：看 job 有没有 msg（有 msg 就是 Apple Pay 的提醒，见 anNoticeText）
+const anIsAp = (ctx: AnCtx) => ctx.src === 'applepay';
 
 // 问句开头的日期（用户 2026-12-02）：那笔的日期（YYYY-MM-DD）等于 today →「今天」，否则「M月D日」（月日不补零）
 function anDayLabel(day: string, today: string): string {
@@ -723,10 +735,13 @@ async function anBgRecorded(job: Extract<AnJob, { kind: 'recorded' }>, ctx: AnCt
 }
 
 // 结尾「 · TNG 自动」（用户 2026-12-03 Q7）：记进 TNG 专用分类（用 id 判断）而且它现在的名字（trim 后）还是 AN_CAT_NAME
-// → 不加（分类名已经说了）；其他一律加（记到「其他」、后备分类、用户改了名、找不到名字「未分类」）
+// → 不加（分类名已经说了）；其他一律加（记到「其他」、后备分类、用户改了名、找不到名字「未分类」）。
+// Apple Pay（ctx.src 'applepay'，第一批 Task 4、设计 §5.4 第 9 点）照同一条规则，换成 auto_applepay／「Apple Pay 自动」／AN_AP_TAIL
 async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number): Promise<void> {
   const categoryName = anCatName(ctx.cats, tx.category_id);
-  const tail = tx.category_id === AN_CAT_ID && categoryName.trim() === AN_CAT_NAME ? '' : AN_TAIL;
+  const ap = anIsAp(ctx);
+  const def = ap ? AN_AP_AUTO : AN_TNG_AUTO;
+  const tail = tx.category_id === def.id && categoryName.trim() === def.name ? '' : ap ? AN_AP_TAIL : AN_TAIL;
   const text = botRecordedText({
     kind: tx.kind, amountMinor: tx.amount_minor, categoryName, note: tx.note,
     occurredOn: tx.occurred_on, today: ctx.today,
@@ -734,13 +749,15 @@ async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number): Promise<vo
   await anNotified(ctx, eventId, await anSend(ctx, text, botRecordedKeyboard(tx.id)));
 }
 
-// ---- 先问（大额、相似、转账）----
+// ---- 先问（大额、相似、转账；Apple Pay 的排法对不上）----
+// 来源名照 ctx.src（第一批 Task 4，设计附录 A）：Apple Pay →「Apple Pay」，其他照旧「TNG」（TNG 的句子不变）
 async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Promise<void> {
   const p = job.pending;
   const amt = botFormatRM(p.amount_minor);
   // 商家／名字显示前再清一次（@名字、/指令、网址字元），同「AI 认出」那条（整体审核 M-6）；存的备注不变
   const who = anParen(botCleanMerchant(job.who));
   const day = anDayLabel(p.occurred_on, ctx.today);   // 问句带日期、放最前面（用户 2026-12-02）
+  const srcName = anIsAp(ctx) ? 'Apple Pay' : 'TNG';
   let text: string;
   let markup: BotMarkup;
   if (job.reason === 'income') {
@@ -750,10 +767,14 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
     // 分类名＝那笔旧账的分类；没有旧账（只有还没按的问句）→ 空字串（同 telegram-bot）
     // 后半句的「今天／M月D日已经有…的账」照旧账的日期写（anSimilarText）
     const catName = job.similar ? anCatName(ctx.cats, job.similar.category_id) : '';
-    text = `${day} TNG 付款 ${amt}${who}。` + anSimilarText(job.similar, catName, ctx.today);
+    text = `${day} ${srcName} 付款 ${amt}${who}。` + anSimilarText(job.similar, catName, ctx.today);
     markup = botAskKeyboard(p.id, 'similar');
+  } else if (job.reason === 'unsure') {
+    // Apple Pay 排法对不上（一律先问）：照「AI 认出」问句的句型（日期和「有一则」之间没有空格）；按钮［要记］［不用］
+    text = `${day}有一则 ${srcName} 通知，看起来是付款 ${amt}${who}，要记吗？`;
+    markup = botAskKeyboard(p.id, 'big');
   } else {
-    text = `${day} TNG 付款 ${amt}${who}，金额比较大，要记吗？`;
+    text = `${day} ${srcName} 付款 ${amt}${who}，金额比较大，要记吗？`;
     markup = botAskKeyboard(p.id, 'big');
   }
   await anNotified(ctx, job.eventId, await anSend(ctx, text, markup));
@@ -765,7 +786,7 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
 // AI 判成付款后用户按［不用］也会留下空分类（同同步段，无害）。最坏：AI 8 秒＋建分类 4 秒＋记账 4 秒＋发讯息。
 async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnCtx): Promise<void> {
   const draft = await anRecognize(ctx, job.text);
-  if (draft === null) return await anBgNotice(ctx, job.rmMinor);
+  if (draft === null) return await anBgNotice(ctx, { rmMinor: job.rmMinor });
   let categoryId: string;
   if (draft.kind === 'expense') {
     const auto = await anAutoCat((name, args) => anBgRpc(ctx, name, args), ctx.user, AN_TNG_AUTO);
@@ -788,7 +809,7 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
     anLog('record', anErr(e));
     await anBgEvent(ctx, 'error', AN_ERR_EVENT_MS);
     // 不知道有没有记进去：改发「认不出」提醒（照 notice 的次数规则），跟钱有关的通知不能无声消失
-    return await anBgNotice(ctx, job.rmMinor);
+    return await anBgNotice(ctx, { rmMinor: job.rmMinor });
   }
   if (out.status === 'dup') return;
   if (out.status === 'gone') {
@@ -810,12 +831,29 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
 }
 
 // ---- 认不出的提醒：先记 event 拿到 24 小时内第几则；第 1–3 则发、第 3 则加一句、之后不发 ----
-// event 写不进去（不知道第几则）→ 照发、不加句（宁可多说一则，不让没记的钱无声消失）
-async function anBgNotice(ctx: AnCtx, rmMinor: number): Promise<void> {
+// event 写不进去（不知道第几则）→ 照发、不加句（宁可多说一则，不让没记的钱无声消失）。
+// TNG 认不出与 Apple Pay 的退款／外币／看不懂共用这里（同一种 event，次数一起算；第一批 Task 4）
+// 提醒的内容：TNG 的只有金额、不带 msg（同步段只在认出金额时才交）；Apple Pay 的带 msg（退款带金额；
+// 外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
+type AnNoticeIn = { rmMinor: number; msg?: undefined } | { rmMinor: number | null; msg: AnNoticeMsg; amountText?: string };
+
+async function anBgNotice(ctx: AnCtx, note: AnNoticeIn): Promise<void> {
   const n = await anBgEvent(ctx, 'notice');
   if (n !== null && n > AN_NOTICE_MAX) return;
   const more = n === AN_NOTICE_MAX ? AN_MSG_NOTICE_MORE : '';
-  await anSend(ctx, anMsgNotice(botFormatRM(rmMinor)) + more);
+  await anSend(ctx, anNoticeText(note) + more);
+}
+
+// 提醒的句子：没有 msg → TNG（照旧）；有 msg → Apple Pay（设计附录 A），不看 ctx.src。
+// 防御（同步段不会交出这种形状）：退款金额不是正整数、外币没有 amountText、msg 认不得 → 改发「看不懂」那句
+//（Apple Pay 的提醒绝不写「RM 0.00」、绝不写「TNG」，Task 3 审核 I-2）
+function anNoticeText(note: AnNoticeIn): string {
+  if (note.msg === undefined) return anMsgNotice(botFormatRM(note.rmMinor));
+  if (note.msg === 'applepay_refund' && note.rmMinor !== null && Number.isSafeInteger(note.rmMinor) && note.rmMinor > 0) {
+    return anApMsgRefund(botFormatRM(note.rmMinor));
+  }
+  if (note.msg === 'applepay_foreign' && typeof note.amountText === 'string' && note.amountText !== '') return anApMsgForeign(note.amountText);
+  return AN_AP_MSG_UNCLEAR;
 }
 
 // ---- AI ----

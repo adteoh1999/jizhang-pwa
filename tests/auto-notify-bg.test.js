@@ -998,4 +998,199 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.ok(allLogs.length >= scenarios.length, '每种出错都要有日志');
     assertCleanLogs(allLogs, '全部');
   });
+
+  // ======================= Apple Pay（第一批 Task 4：背景讯息照来源，设计附录 A 逐字） =======================
+  // ctx.src 'applepay' → Apple Pay 的句子；TNG 的句子、notice 形状（没有 msg）、超限那句都不变（上面的测试照旧）。
+  // 全是假店名、假卡名：备注「FAKE SHELL · FAKEBANK」＝店名 · 卡名（用户答 A4）
+  const AP = { src: 'applepay' };
+  const AP_NOTE = 'FAKE SHELL · FAKEBANK';
+  const AP_CAT_NAME = 'Apple Pay 自动';
+  const AP_TAIL = ' · Apple Pay 自动';
+  const apCat = (name) => ({ id: 'auto_applepay', kind: 'expense', name, sort: 7 });
+  const AP_PEND = { ...PEND, category_id: 'auto_applepay', note: AP_NOTE };          // 1,200.00（大额）
+  const AP_PEND_S = { ...AP_PEND, amount_minor: 4315 };                              // 43.15
+  const AP_TX = { ...TX, amount_minor: 4315, category_id: 'auto_applepay', note: AP_NOTE };
+  // 提醒：照 Task 3 同步段交出来的形状（退款带金额；外币、看不懂 rmMinor 是 null，外币另带 amountText）
+  const apRefund = (o = {}) => noticeJob({ rmMinor: 4315, msg: 'applepay_refund', ...o });
+  const apForeign = (o = {}) => noticeJob({ rmMinor: null, msg: 'applepay_foreign', amountText: 'SGD 10.00', ...o });
+  const apUnclear = (o = {}) => noticeJob({ rmMinor: null, msg: 'applepay_unclear', ...o });
+  const AP_REFUND_Q = '有一则 RM 43.15 的 Apple Pay 退款通知，我没记，要的话自己记一下。';
+  const AP_FOREIGN_Q = '有一则 SGD 10.00 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。';
+  const AP_UNCLEAR_Q = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
+  const AP_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
+
+  test(`${label}：Apple Pay：大额问句逐字「今天 Apple Pay 付款 RM 1,200.00（店名 · 卡名），金额比较大，要记吗？」＋［要记］［不用］；不是今天带「M月D日」；店名空的不带括号；notified true`, async () => {
+    let f = routes();
+    await go(askJob({ pending: AP_PEND, who: AP_NOTE }), f, AP);
+    assert.deepEqual(sent(f), [{
+      chat_id: TG, text: '今天 Apple Pay 付款 RM 1,200.00（FAKE SHELL · FAKEBANK），金额比较大，要记吗？',
+      link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记'),
+    }]);
+    assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
+    assert.equal(aiCalls(f).length, 0);
+    assert.equal(eventKinds(f).length, 0);
+    f = routes();
+    await go(askJob({ pending: { ...AP_PEND, occurred_on: D1 }, who: AP_NOTE }), f, { ...AP, today: D2 });
+    assert.deepEqual(texts(f), ['12月1日 Apple Pay 付款 RM 1,200.00（FAKE SHELL · FAKEBANK），金额比较大，要记吗？']);
+    f = routes();
+    await go(askJob({ pending: AP_PEND, who: '' }), f, AP);
+    assert.deepEqual(texts(f), ['今天 Apple Pay 付款 RM 1,200.00，金额比较大，要记吗？']);
+  });
+
+  test(`${label}：Apple Pay：相似问句「今天 Apple Pay 付款 RM 43.15（店名 · 卡名）。」＋相似那半句照旧（anSimilarText）＋［还要记］［不用］`, async () => {
+    let f = routes();
+    await go(askJob({ reason: 'similar', pending: AP_PEND_S, similar: { ...OLD_TX, amount_minor: 4315 }, who: AP_NOTE }), f, AP);
+    assert.deepEqual(texts(f), ['今天 Apple Pay 付款 RM 43.15（FAKE SHELL · FAKEBANK）。今天已经有一笔差不多的账：餐饮 RM 43.15（手动）。还要记这一笔吗？']);
+    assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '还要记'));
+    assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
+    f = routes();
+    await go(askJob({ reason: 'similar', pending: AP_PEND_S, similar: null, who: AP_NOTE }), f, AP);
+    assert.deepEqual(texts(f), ['今天 Apple Pay 付款 RM 43.15（FAKE SHELL · FAKEBANK）。已经有一笔差不多的账。还要记这一笔吗？']);
+    f = routes();
+    await go(askJob({ reason: 'similar', pending: { ...AP_PEND_S, occurred_on: D1 }, similar: { ...OLD_TX, amount_minor: 4315, occurred_on: D1 }, who: AP_NOTE }), f, { ...AP, today: D2 });
+    assert.deepEqual(texts(f), ['12月1日 Apple Pay 付款 RM 43.15（FAKE SHELL · FAKEBANK）。12月1日已经有一笔差不多的账：餐饮 RM 43.15（手动）。还要记这一笔吗？']);
+  });
+
+  test(`${label}：Apple Pay：排法对不上（unsure）问句逐字「今天有一则 Apple Pay 通知，看起来是付款 RM 43.15（店名），要记吗？」＋［要记］［不用］；店名空的不带括号；不是今天带「M月D日」`, async () => {
+    const pend = { ...AP_PEND_S, note: 'FAKE SHELL' };
+    let f = routes();
+    await go(askJob({ reason: 'unsure', pending: pend, who: 'FAKE SHELL' }), f, AP);
+    assert.deepEqual(sent(f), [{
+      chat_id: TG, text: '今天有一则 Apple Pay 通知，看起来是付款 RM 43.15（FAKE SHELL），要记吗？',
+      link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记'),
+    }]);
+    assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
+    f = routes();
+    await go(askJob({ reason: 'unsure', pending: { ...pend, note: '' }, who: '' }), f, AP);
+    assert.deepEqual(texts(f), ['今天有一则 Apple Pay 通知，看起来是付款 RM 43.15，要记吗？']);
+    f = routes();
+    await go(askJob({ reason: 'unsure', pending: { ...pend, occurred_on: D1 }, who: 'FAKE SHELL' }), f, { ...AP, today: D2 });
+    assert.deepEqual(texts(f), ['12月1日有一则 Apple Pay 通知，看起来是付款 RM 43.15（FAKE SHELL），要记吗？']);
+  });
+
+  test(`${label}：Apple Pay：已记进「Apple Pay 自动」（auto_applepay、名字没改过，前后多空白也算）→「✅ 已记：Apple Pay 自动 RM 43.15（店名 · 卡名）」不加结尾＋［改分类］［撤销］；不是今天照带日期`, async () => {
+    let f = routes();
+    await go(recJob({ tx: AP_TX, merchant: AP_NOTE }), f, { ...AP, cats: [...CATS, apCat(AP_CAT_NAME)] });
+    assert.deepEqual(sent(f), [{
+      chat_id: TG, text: '✅ 已记：Apple Pay 自动 RM 43.15（FAKE SHELL · FAKEBANK）',
+      link_preview_options: { is_disabled: true }, reply_markup: kbRecorded(TXID),
+    }]);
+    assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: true }]);
+    f = routes();
+    await go(recJob({ tx: AP_TX }), f, { ...AP, cats: [...CATS, apCat(` ${AP_CAT_NAME} `)] });
+    assert.deepEqual(texts(f), [`✅ 已记： ${AP_CAT_NAME}  RM 43.15（FAKE SHELL · FAKEBANK）`]);
+    f = routes();
+    await go(recJob({ tx: { ...AP_TX, occurred_on: YDAY } }), f, { ...AP, cats: [...CATS, apCat(AP_CAT_NAME)] });
+    assert.deepEqual(texts(f), ['✅ 已记：Apple Pay 自动 RM 43.15（FAKE SHELL · FAKEBANK） · 11月30日']);
+  });
+
+  test(`${label}：Apple Pay：已记的结尾「 · Apple Pay 自动」——改了名、记到「其他」、找不到名字（未分类）、别的分类刚好同名、记进 TNG 专用分类都加；TNG 来源照旧加「 · TNG 自动」`, async () => {
+    const once = async (tx, o) => { const f = routes(); await go(recJob({ tx }), f, o); return texts(f); };
+    assert.deepEqual(await once(AP_TX, { ...AP, cats: [...CATS, apCat('假改过的名字')] }),
+      ['✅ 已记：假改过的名字 RM 43.15（FAKE SHELL · FAKEBANK）' + AP_TAIL]);
+    assert.deepEqual(await once({ ...AP_TX, category_id: 'other' }, { ...AP, cats: [...CATS, apCat(AP_CAT_NAME)] }),
+      ['✅ 已记：其他 RM 43.15（FAKE SHELL · FAKEBANK）' + AP_TAIL]);
+    assert.deepEqual(await once(AP_TX, { ...AP, cats: CATS }),
+      ['✅ 已记：未分类 RM 43.15（FAKE SHELL · FAKEBANK）' + AP_TAIL]);
+    assert.deepEqual(await once({ ...AP_TX, category_id: 'c_fake1' }, { ...AP, cats: [...CATS, { id: 'c_fake1', kind: 'expense', name: AP_CAT_NAME, sort: 8 }] }),
+      [`✅ 已记：${AP_CAT_NAME} RM 43.15（FAKE SHELL · FAKEBANK）` + AP_TAIL]);
+    // 来源是 Apple Pay、账却记在 TNG 专用分类（名字没改过）：结尾照 Apple Pay 的规则（不是 auto_applepay → 加）
+    assert.deepEqual(await once({ ...AP_TX, category_id: 'auto_tng' }, { ...AP, cats: [...CATS, AUTO_CAT()] }),
+      [`✅ 已记：${AN_CAT_NAME} RM 43.15（FAKE SHELL · FAKEBANK）` + AP_TAIL]);
+    // 反过来：TNG 来源记在「Apple Pay 自动」→ 照旧加 TNG 的结尾（TNG 规则不变）
+    assert.deepEqual(await once(AP_TX, { cats: [...CATS, apCat(AP_CAT_NAME)] }),
+      ['✅ 已记：Apple Pay 自动 RM 43.15（FAKE SHELL · FAKEBANK）' + TAIL]);
+  });
+
+  test(`${label}：Apple Pay：提醒逐字——退款「有一则 RM 43.15 的 Apple Pay 退款通知…」、外币「有一则 SGD 10.00 的 Apple Pay 付款不是马币…」、看不懂「有一则 Apple Pay 通知我看不懂…」；纯文字没有按钮、event 'notice'（applepay）、不叫 notified`, async () => {
+    for (const [job, want] of [[apRefund(), AP_REFUND_Q], [apForeign(), AP_FOREIGN_Q], [apUnclear(), AP_UNCLEAR_Q]]) {
+      const f = routes();
+      await go(job, f, AP);
+      assert.deepEqual(sent(f), [{ chat_id: TG, text: want, link_preview_options: { is_disabled: true } }], job.msg);
+      assert.deepEqual(bodies(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'notice', p_src_raw: null }], job.msg);
+      assert.equal(bodies(f, 'svc_auto_notified').length, 0, job.msg);
+      assert.equal(aiCalls(f).length, 0, job.msg);
+    }
+    // 退款金额照 job.rmMinor（千分位）；外币照原本的外币字样（不换算、不写 RM）
+    let f = routes();
+    await go(apRefund({ rmMinor: 123456 }), f, AP);
+    assert.deepEqual(texts(f), ['有一则 RM 1,234.56 的 Apple Pay 退款通知，我没记，要的话自己记一下。']);
+    f = routes();
+    await go(apForeign({ amountText: 'USD 1,234.50' }), f, AP);
+    assert.deepEqual(texts(f), ['有一则 USD 1,234.50 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。']);
+  });
+
+  test(`${label}：Apple Pay：提醒跟 TNG 共用每天 3 则（同一种 event 'notice'）——第 1、2 则照发、第 3 则加「接下来再有看不懂的…」、第 4 则起不发；event 写不进去 → 照发、不加句`, async () => {
+    for (const [job, base] of [[apRefund(), AP_REFUND_Q], [apForeign(), AP_FOREIGN_Q], [apUnclear(), AP_UNCLEAR_Q]]) {
+      for (const [n, want] of [[1, [base]], [2, [base]], [3, [base + MORE]], [4, []], [9, []]]) {
+        const f = routes({ svc_auto_event: () => jsonRes(200, n) });
+        await go(job, f, AP);
+        const what = `${job.msg} 第 ${n} 则`;
+        assert.deepEqual(eventKinds(f), ['notice'], what);
+        assert.deepEqual(texts(f), want, what);
+      }
+      const f = routes({ svc_auto_event: () => jsonRes(500, {}) });
+      await go(job, f, AP);
+      assert.deepEqual(texts(f), [base], `${job.msg} event 写不进去`);
+    }
+  });
+
+  test(`${label}：Apple Pay：超限提醒（ctx.src 'applepay'）→「Apple Pay 自动记账突然收到很多通知…」、不写 event、不叫 notified；TNG 与其他来源照旧 TNG 那句`, async () => {
+    let f = routes();
+    await go(warnJob(), f, AP);
+    assert.deepEqual(sent(f), [{ chat_id: TG, text: AP_LIMIT_WARN, link_preview_options: { is_disabled: true } }]);
+    assert.equal(eventKinds(f).length, 0);
+    assert.equal(bodies(f, 'svc_auto_notified').length, 0);
+    for (const src of ['tng', 'tngx']) {
+      f = routes();
+      await go(warnJob(), f, { src });
+      assert.deepEqual(texts(f), [LIMIT_WARN], src);
+    }
+  });
+
+  // Task 3 审核 I-2：Apple Pay 的提醒 rmMinor 可能是 null；经 anBackground 发出的字绝不出现「TNG」、绝不出现「RM 0.00」。
+  // 防御（同步段不会交出这种形状）：退款没有金额／金额是 0、外币没有 amountText、msg 认不得 → 改发「看不懂」那句
+  test(`${label}：Apple Pay（审核 I-2）：退款／外币／看不懂（rmMinor null 也一样）发出的字不含「TNG」、不含「RM 0.00」；退款没金额、外币没 amountText、msg 认不得 → 发「看不懂」那句`, async () => {
+    const jobs = [
+      [apRefund(), AP_REFUND_Q], [apForeign(), AP_FOREIGN_Q], [apUnclear(), AP_UNCLEAR_Q],
+      [apRefund({ rmMinor: null }), AP_UNCLEAR_Q], [apRefund({ rmMinor: 0 }), AP_UNCLEAR_Q],
+      [apForeign({ amountText: undefined }), AP_UNCLEAR_Q], [apForeign({ amountText: '' }), AP_UNCLEAR_Q],
+      [apUnclear({ msg: 'applepay_weird' }), AP_UNCLEAR_Q],
+    ];
+    for (const [job, want] of jobs) {
+      for (const o of [AP, {}]) {   // ctx.src 是什么都一样：有 msg 就是 Apple Pay 的提醒
+        const f = routes();
+        await go(job, f, o);
+        const what = JSON.stringify(job) + JSON.stringify(o);
+        assert.deepEqual(texts(f), [want], what);
+        assert.ok(!texts(f)[0].includes('TNG'), `${what}：不能有 TNG`);
+        assert.ok(!texts(f)[0].includes('RM 0.00'), `${what}：不能有 RM 0.00`);
+      }
+    }
+    // 对照：TNG 的提醒（没有 msg）照旧有「TNG」与金额（确认上面的检查不是空过）
+    const f = routes();
+    await go(noticeJob(), f);
+    assert.deepEqual(texts(f), ['有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。']);
+    assert.ok(texts(f)[0].includes('TNG'));
+  });
+
+  test(`${label}：Apple Pay：出错不往外丢；日志不含店名、卡名、金额、外币字样（各种出错路径一起收）`, async () => {
+    const allLogs = [];
+    const scenarios = [
+      [askJob({ pending: AP_PEND, who: AP_NOTE }), { send: tgErr(403) }],
+      [askJob({ reason: 'unsure', pending: AP_PEND_S, who: 'FAKE SHELL' }), { svc_auto_notified: () => { throw new Error('FAKE SHELL'); } }],
+      [recJob({ tx: AP_TX, merchant: AP_NOTE }), { send: tgErr(502) }],
+      [apRefund(), { send: tgErr(502), svc_auto_event: () => jsonRes(500, {}) }],
+      [apForeign(), { svc_auto_event: () => { throw new Error('SGD 10.00'); } }],
+      [apUnclear(), { send: tgErr(403), svc_auto_tg_blocked: () => jsonRes(500, {}) }],
+      [warnJob(), { send: tgErr(500) }],
+    ];
+    for (const [job, o] of scenarios) {
+      const r = await go(job, routes(o), AP);   // go 会确认回 undefined、没 throw、日志不含 FAKE 等
+      allLogs.push(...r.logs);
+    }
+    assert.ok(allLogs.length >= scenarios.length, '每种出错都要有日志');
+    const all = allLogs.join('\n');
+    for (const s of ['SHELL', 'FAKEBANK', '43.15', '1,200', 'SGD', '10.00', 'Apple Pay', '·']) assert.ok(!all.includes(s), `日志不能含 ${s}`);
+  });
 }
