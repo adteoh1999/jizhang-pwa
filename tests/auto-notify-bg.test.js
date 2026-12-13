@@ -1174,6 +1174,32 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.ok(texts(f)[0].includes('TNG'));
   });
 
+  // Task 4 审核修正（审核 M-7，补测试）：防御退路——退款金额是小数、负数；msg 是认不得的字串 → 一律「看不懂」那句，
+  // 不出现「RM」、不出现「TNG」（同步段不会交出这些形状，只是保险）
+  test(`${label}：Apple Pay（审核修正 M-7）：退款 rmMinor 是小数（43.5）或负数、msg 是认不得的字串 → 发「看不懂」那句，不含「RM」、不含「TNG」`, async () => {
+    const jobs = [
+      apRefund({ rmMinor: 43.5 }), apRefund({ rmMinor: -4315 }), apRefund({ rmMinor: -1 }),
+      apRefund({ msg: 'applepay_weird' }), apRefund({ msg: 'APPLEPAY_REFUND' }), apRefund({ msg: 'refund' }),
+      apRefund({ msg: 'applepay_refund ' }), apRefund({ msg: 'tng' }),
+      apForeign({ msg: 'applepay_foreign2' }), apUnclear({ msg: 'applepay_unclear_x' }),
+    ];
+    for (const job of jobs) {
+      for (const o of [AP, {}]) {
+        const f = routes();
+        await go(job, f, o);
+        const what = JSON.stringify(job) + JSON.stringify(o);
+        assert.deepEqual(texts(f), [AP_UNCLEAR_Q], what);
+        assert.ok(!texts(f)[0].includes('RM'), `${what}：不能有 RM`);
+        assert.ok(!texts(f)[0].includes('TNG'), `${what}：不能有 TNG`);
+      }
+    }
+    // 对照：正常的退款金额（正整数）照发退款那句（有 RM），确认上面不是一律发「看不懂」
+    const f = routes();
+    await go(apRefund({ rmMinor: 4315 }), f, AP);
+    assert.deepEqual(texts(f), [AP_REFUND_Q]);
+    assert.ok(texts(f)[0].includes('RM'));
+  });
+
   test(`${label}：Apple Pay：出错不往外丢；日志不含店名、卡名、金额、外币字样（各种出错路径一起收）`, async () => {
     const allLogs = [];
     const scenarios = [

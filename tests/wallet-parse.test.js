@@ -375,6 +375,17 @@ test('Task 3 审核修正：取消字眼大写、在卡名行、黏在别的字�
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE AVOID SHOP', t: 'MYR 43.15' }), pay(4315, 'FAKE AVOID SHOP', 'FAKEBANK'));
 });
 
+// Task 4 审核修正（审核 M-3，主控定）：取消字眼改成词根 cancel、batal（包含就算），涵盖 cancellation、pembatalan
+test('Task 4 审核修正：cancellation（词根 cancel）→ 本来会直接记的降成先问；大写、在卡名行也算', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL cancellation', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL cancellation'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK CANCELLATION', st: 'FAKE SHELL', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL'));
+});
+
+test('Task 4 审核修正：pembatalan（词根 batal）→ 本来会直接记的降成先问；大写、在卡名行也算', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL pembatalan', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL pembatalan'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK PEMBATALAN', st: 'FAKE SHELL', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL'));
+});
+
 test('修正4 像钱的数字：用点分隔的日期不算（31.12.2026、13.12.26 → none）', () => {
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE PASS', t: 'Valid until 31.12.2026' }), NONE);
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE PASS', t: '13.12.26' }), NONE);

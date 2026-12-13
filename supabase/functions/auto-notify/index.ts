@@ -175,7 +175,8 @@ const anCut = (s: string, n: number) => [...s].slice(0, n).join('');
 const anHasTitle = (f: WpFields) => typeof f.ti === 'string' || typeof f.st === 'string';
 // ti、st 的长度：不是字串当没带（合格）；是字串就要 ≤ 500 字（同 t，按字元算）
 const anFieldOk = (v: unknown) => typeof v !== 'string' || [...v].length <= AN_TEXT_MAX;
-// 带了标题／副标题时像不像验证码（Apple Pay：像的只写 event 'otp'；不认得的来源：像的不存样本）：三格接起来看（验证码字样、数字可能分在不同格，审核 M-3），
+// 带了标题／副标题时像不像验证码（Apple Pay：像的不记、不存样本，有马币金额改发「看不懂」提醒、没有只写 event 'otp'；
+// 不认得的来源：像的不存样本）：三格接起来看（验证码字样、数字可能分在不同格，审核 M-3），
 // 正文单独也看一次（同以前：接起来后前面多了字，TNG 整句的排法可能就对不上）
 const anOtpish = (f: WpFields) => tngParse(wpDedupeText(f)).type === 'otp' || tngParse(f.t).type === 'otp';
 
@@ -425,7 +426,8 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
 //   （pay、unsure 都记进「Apple Pay 自动」分类、不 claim：record 自己去重）
 //   refund／foreign／unclear → 先 claim 去重，new 才交背景发提醒（notice 带 msg；外币另带 amountText）
 //   none（卡片加好了、票券…）→ 只写 event 'unknown'：不发讯息、不存样本
-//   （拆之前：三段像验证码 → 只写 event 'otp'，同 TNG；第一批 Task 4 Step 0）
+//   三段像验证码（anOtpish）→ 一律不记、不存样本（第一批 Task 4 Step 0）：拆不出马币金额 → 只写 event 'otp'（同 TNG）；
+//     拆得出（pay／unsure／refund）→ 先 claim、交背景「看不懂」提醒（审核修正 I-1：验证码规则会误中真付款）
 // 去重 hash：所有行正规化后用换行接起来（wpDedupeText）＋通知时间；有秒 48 小时、没秒 30 秒（同 TNG）。
 // 样本：有 keep_samples、三格接起来不像验证码（anOtpish，同 TNG 的规则）、不是 none 才存「标题／副标题／正文」三段（wpSampleText）。
 // 暂停、没连 Telegram、超限在 anNotify 开头已经挡过（event 的来源是 'applepay'）
@@ -434,19 +436,23 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
   // t ≤ 500 字、可以是空的（卡名、店名、金额可能全在标题、副标题，审核 I-1）；ti、st 是字串的话也各 ≤ 500 字（设计 §14）；
   // 三格合起来至少要有一行（都是空的、只有空白 → 'unknown'）
   if (!anFieldOk(f.t) || !anFieldOk(f.ti) || !anFieldOk(f.st) || wpLines(f).length === 0) return await anEvent(s, 'unknown');
-  // 像验证码（三段任何一段，anOtpish）→ 照 TNG 只写 event 'otp'：不记、不 claim、不存样本、不交背景
-  //（第一批 Task 4 Step 0，主控 12-13 裁定：以前会照样记，备注还带着验证码）
-  if (anOtpish(f)) return await anEvent(s, 'otp');
   const parsed = wpParse(f);
+  // 像验证码（三段任何一段，anOtpish）：一律不记、不存样本（第一批 Task 4 Step 0，主控 12-13 裁定：以前会照样记，备注还带着验证码）。
+  // 拆不出马币金额 → 照 TNG 只写 event 'otp'（不 claim、不交背景）；拆得出（pay／unsure／refund）→ 下面先 claim、
+  // 改发「看不懂」提醒（审核修正 I-1，主控选做法 A：验证码规则会误中真付款，例如店名有 KOD／TAC／OTP 又接 4–8 位数字，
+  // 不能默默丢掉；提醒不带金额、店名、卡名，讯息里不会出现验证码数字）
+  const otpish = anOtpish(f);
+  const hasRm = parsed.type === 'pay' || parsed.type === 'unsure' || parsed.type === 'refund';
+  if (otpish && !hasRm) return await anEvent(s, 'otp');
   if (parsed.type === 'none') return await anEvent(s, 'unknown');
   const window = atSec === null ? AN_WINDOW_NO_AT : AN_WINDOW_AT;
   const hash = await autoDedupeHash(wpDedupeText(f), atSec);
   const day = botToday(atSec ?? now);    // 账的日期：通知的马来西亚当天
   const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息）
-  // 像验证码的上面已经挡掉；这里再看一次当双保险（样本是原文，绝不能存到验证码）
-  const sampleText = who.keep_samples && !anOtpish(f) ? wpSampleText(f) : null;
+  // 像验证码的不存样本（样本是原文，绝不能存到验证码）
+  const sampleText = who.keep_samples && !otpish ? wpSampleText(f) : null;
 
-  if (parsed.type === 'pay' || parsed.type === 'unsure') {
+  if (!otpish && (parsed.type === 'pay' || parsed.type === 'unsure')) {
     // 备注（用户答 A4、审核 r3 I9）：店名、卡名各自先过 tngSafeNote；卡名是空的只放店名（不加「 · 」），
     // 不然「店名 · 卡名」整个再过一次 tngSafeNote（截到 500、不切开表情符号）
     const merchant = tngSafeNote(parsed.merchant);
@@ -459,16 +465,20 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
     });
   }
 
-  // 退款／外币／看不懂：先登记去重（claim），new 才往下（快捷指令重送不会提醒两次，审核 I-5）
+  // 退款／外币／看不懂（含像验证码但拆得出马币金额的）：先登记去重（claim），new 才往下（快捷指令重送不会提醒两次，审核 I-5）
   const claim = await anClaim(s, tg, hash, window);
   if (claim === null || claim === 'dup') return;            // 出错已写 'error'；dup 由 claim 写 event
   if (claim !== 'new') return await anGone(s, claim.why);
   if (sampleText !== null) await anSample(s, sampleText, atSec, parsed.type);
-  const job: AnJob = parsed.type === 'refund'
-    ? { kind: 'notice', user: who.user, tg, rmMinor: parsed.amountMinor, msg: 'applepay_refund' }
-    : parsed.type === 'foreign'
-      ? { kind: 'notice', user: who.user, tg, rmMinor: null, msg: 'applepay_foreign', amountText: parsed.amountText }
-      : { kind: 'notice', user: who.user, tg, rmMinor: null, msg: 'applepay_unclear' };
+  // 像验证码的一律发「看不懂」（不发退款那句、不带金额）
+  let job: AnJob;
+  if (!otpish && parsed.type === 'refund') {
+    job = { kind: 'notice', user: who.user, tg, rmMinor: parsed.amountMinor, msg: 'applepay_refund' };
+  } else if (!otpish && parsed.type === 'foreign') {
+    job = { kind: 'notice', user: who.user, tg, rmMinor: null, msg: 'applepay_foreign', amountText: parsed.amountText };
+  } else {
+    job = { kind: 'notice', user: who.user, tg, rmMinor: null, msg: 'applepay_unclear' };
+  }
   anHandOff(s, job, anCtxOf(s, tg, [], today));
 }
 
