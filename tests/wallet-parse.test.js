@@ -127,7 +127,8 @@ test('unsure：两行整行金额 → 先问，金额用第一行整行金额', 
 });
 
 test('unsure：有马币金额就照马币，外币行不管（三行以上照样先问）', () => {
-  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP SG', t: 'SGD 10.00\nMYR 33.00' }), unsure(3300, ''));
+  // 审核修正 2：猜店名跳过不像名字的行（外币金额行），剩下刚好一行「FAKE SHOP SG」
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP SG', t: 'SGD 10.00\nMYR 33.00' }), unsure(3300, 'FAKE SHOP SG'));
 });
 
 test('行内金额：RM 前面接英文字母的不算（FIRM 5）', () => {
@@ -316,4 +317,71 @@ test('wpNormalize：跟 tngNormalize 逐个码位比都一样', () => {
     if (wpNormalize(s) !== tngNormalize(s)) diff.push(c.toString(16));
   }
   assert.deepEqual(diff, []);
+});
+
+// ---------- 审核修正（Task 2 审核：fable-reviewer 有条件通过，主控 12-13 晚定的 6 项） ----------
+test('修正1 pay 条件：卡名、店名、金额后面再多一行 → 先问（不是 3 行）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 43.15\nFAKE EXTRA' }), unsure(4315, ''));
+});
+
+test('修正1 pay 条件：3 行但第 3 行是行内金额（不是整行金额）→ 先问', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'Paid MYR 43.15 at FAKE' }), unsure(4315, 'FAKE SHELL'));
+});
+
+test('修正2 第 1、2 行不像名字（整行是外币金额、整行没有字母）→ 先问；猜店名也跳过这种行', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKE SHOP SG', t: 'SGD 10.00\nMYR 33.00' }), unsure(3300, ''));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: '12345', t: 'MYR 43.15' }), unsure(4315, ''));
+  assert.deepEqual(wpParse({ ti: '1234', st: 'FAKE SHELL', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL'));
+});
+
+test('修正2 对照：店名有数字也有字母、店名有 RM 字样，照样直接记', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE 7 ELEVEN 123', t: 'MYR 43.15' }), pay(4315, 'FAKE 7 ELEVEN 123', 'FAKEBANK'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE ECO SHOP RM2.60', t: 'MYR 15.60' }), pay(1560, 'FAKE ECO SHOP RM2.60', 'FAKEBANK'));
+});
+
+// 被拒／失败字眼（主控定的字表，逐字一条）
+const DECLINE_WORDS = [
+  'decline', 'declined', 'rejected', 'denied', 'failed', 'unsuccessful', 'ditolak', 'gagal', 'tidak berjaya',
+  '拒绝', '拒絕', '被拒', '失败', '失敗', '未成功', '不成功',
+];
+
+test('修正3 被拒／失败字眼 → 本来会直接记的降成先问（逐字一条）', () => {
+  for (const w of DECLINE_WORDS) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: `FAKE SHELL ${w}`, t: 'MYR 43.15' }), unsure(4315, `FAKE SHELL ${w}`), w);
+  }
+});
+
+test('修正3 被拒字眼：大写在卡名行、黏在别的字里也算；同时有退款字眼 → 退款；没有 → 直接记', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK DECLINED', st: 'FAKE SHELL', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL TXNDECLINED', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL TXNDECLINED'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL Refund declined', t: 'MYR 43.15' }), refund(4315));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 43.15' }), pay(4315, 'FAKE SHELL', 'FAKEBANK'));
+});
+
+test('修正4 像钱的数字：用点分隔的日期不算（31.12.2026、13.12.26 → none）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE PASS', t: 'Valid until 31.12.2026' }), NONE);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE PASS', t: '13.12.26' }), NONE);
+});
+
+test('修正4 对照：句尾句号、千分位、黏着币别的照样算像钱（→ unclear）', () => {
+  for (const t of ['paid 43.15.', '1,234.50', 'charged USD5.00 today']) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t }), UNCLEAR, t);
+  }
+});
+
+test('修正5 逗号当小数点也算像钱（MYR 43,15、MYR 1.234,50 → unclear）', () => {
+  for (const t of ['MYR 43,15', 'MYR 1.234,50']) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t }), UNCLEAR, t);
+  }
+});
+
+test('修正5 对照：千分位整数不算（Points 1,000、UOB 1,234 → none）；1,234.50 照样 unclear', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE PASS', t: 'Points 1,000' }), NONE);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'UOB 1,234' }), NONE);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: '1,234.50' }), UNCLEAR);
+});
+
+test('修正6 退款金额取第一个带负号的合格金额；没有负号（靠字眼）才取第一个金额', () => {
+  assert.deepEqual(wpParse({ t: 'FAKE SHOP\nMYR 10.00\n-MYR 4.00' }), refund(400));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL Refund', t: 'MYR 10.00\nMYR 4.00' }), refund(1000));
 });
