@@ -117,6 +117,8 @@ export const SCENARIOS = [
   { id: 'invite-detail', covers: ['js/ui/invites-page.js#openInviteDetail', 'js/ui/invites-page.js#openInviteDetail（dialog）'], open: async (S) => { await meRow('邀请朋友')(S); await S.click('.nav-page .invite-row', undefined, 1200); } },
   { id: 'tng', covers: ['js/ui/tng-page.js#openTngPage', 'js/ui/tng-page.js#openTngPage（dialog）'], open: settingsRow('TNG 自动记账'),
     states: [{ id: 'switch-on', apply: async (S) => { await S.click('.nav-page .tng-switch-row', undefined, 900); } }] },
+  // 第一批 Task 5：Apple Pay 自动记账子页（管理的人、从设置页「自动记账」区打开）。假后端 auto-key 回 on，画的是「密钥跟 TNG 共用」那种（没有按钮）
+  { id: 'applepay', covers: ['js/ui/applepay-page.js#openApplePayPage', 'js/ui/applepay-page.js#openApplePayPage（dialog）'], open: settingsRow('Apple Pay 自动记账') },
   { id: 'info-privacy', covers: ['js/ui/info-page.js#openInfoPage', 'js/ui/info-page.js#openInfoPage（dialog）'], open: settingsRow('隐私说明') },
   { id: 'info-telegram', covers: [], open: meRow('在 Telegram 记账') },
   { id: 'appearance', covers: ['js/ui/appearance-page.js#openAppearancePage', 'js/ui/appearance-page.js#openAppearancePage（dialog）'], open: settingsRow('外观'),
