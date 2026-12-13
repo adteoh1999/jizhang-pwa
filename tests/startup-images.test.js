@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeTopRows } from './helpers/png.js';
@@ -153,19 +154,20 @@ test('每个 href 的档案存在，PNG 宽高（读 IHDR）＝ w×dpr、h×dpr'
 // （任一行相邻两列每个通道差 ≤ 4；用户量到的缝是 #ECFF6F → #F6FFA6，差 55）。
 const TOP_PT = 200;
 const near = (p, q, tol) => p.every((v, k) => Math.abs(v - q[k]) <= tol);
-test('开头图最上面没有缝：最上面一列整列是 #ECFF6E（±2）；最上面 200 点里相邻两列每个通道差 ≤ 4', async () => {
+test('开头图最上面没有缝：最上面一列整列是 #ECFF6E（±2）；最上面 200 点（淡出拉长时到淡完再往下 16 点）里相邻两列每个通道差 ≤ 4', async () => {
   const list = await sizes();
+  const pt = Math.max(TOP_PT, fadeFromCss().fadeEnd + 16);   // 复审 N-9：淡出以后拉过 200 点，扫描也要盖到整段
   for (const s of list) {
     const f = fileOf(s);
     assert.ok(existsSync(join(root, f)), `${f} 不存在`);
-    const img = decodeTopRows(readFileSync(join(root, f)), TOP_PT * s.dpr + 1, f);
+    const img = decodeTopRows(readFileSync(join(root, f)), pt * s.dpr + 1, f);
     assert.equal(img.w, s.w * s.dpr, `${f} 的宽`);
     for (let x = 0; x < img.w; x += 1) {
       const p = img.px(x, 0);
       assert.ok(near(p, [0xEC, 0xFF, 0x6E], 2), `${f} 最上面一列 x=${x} 是 rgb(${p.join(', ')})，不是平柠檬 #ECFF6E`);
     }
     for (let x = 0; x < img.w; x += 3) {
-      for (let y = 0; y < TOP_PT * s.dpr; y += 1) {
+      for (let y = 0; y < pt * s.dpr; y += 1) {
         const a = img.px(x, y);
         const b = img.px(x, y + 1);
         assert.ok(near(a, b, 4), `${f} 在 x=${x}、y=${y}→${y + 1} 突然从 rgb(${a.join(', ')}) 跳到 rgb(${b.join(', ')})`);
@@ -187,13 +189,15 @@ function fadeFromCss() {
   const flat = stops.filter(([a]) => a === 1);
   const mid = stops.find(([a]) => a === 0.5);
   const end = stops.find(([a]) => a === 0);
-  assert.ok(flat.length && mid && end, `淡出层要有不透明、0.5、完全透明三种停点：${JSON.stringify(stops)}`);
+  assert.ok(flat.length && mid && end, `淡出层要有不透明、0.5、完全透明三种停点：${JSON.stringify(stops)}（这是测试的假设，换淡出曲线要一起改测试）`);
   return { flatEnd: flat[flat.length - 1][1], mid: mid[1], fadeEnd: end[1] };
 }
 const blueRminusL = (img, s, pt) => img.px(img.w - 1 - 6 * s.dpr, pt * s.dpr)[2] - img.px(6 * s.dpr, pt * s.dpr)[2];
 
 // 右减左（同一列、右边往内 6 点减左边往内 6 点的蓝色）＝白光透出来多少，上下的底色变化大致抵消。
 // 12-13 量到：不透明那段是 0；淡到一半（124 点）约 18–24；淡完（184 点）约 22–40；一半÷淡完 0.59–0.82。
+// 挡得到：不透明那段拉长、淡到一半那点往上移（没重拍开头图）。挡不到（复审 S-2）：只改淡完那点、只改 0.84／0.16、
+// 改白光强度或 170deg 的颜色——这些不会红，所以改了开场颜色一律重跑 node scripts/build-startup-images.mjs。
 test('开头图跟 css 的顶端淡出层对得上：不透明那段结束前 4 点整列是 #ECFF6E（±2）；淡到一半那点的白光至少有淡完那点的 0.4 倍', async () => {
   const F = fadeFromCss();
   const list = await sizes();
@@ -240,6 +244,46 @@ test('开头图工具 describeDiff：一样的图说「像素都一样」；解�
   const msg = await describeDiff(png, bad, s, ['浅色第一张', '浅色第二张']);
   assert.match(msg, /解不开/);
   assert.match(msg, /浅色第二张/, `要说是哪一张解不开：${msg}`);
+  assert.doesNotMatch(msg, /\n/, `回一句话、不换行（复审 S-4）：${JSON.stringify(msg)}`);
+});
+
+// 复审 S-3：工具拍开头图前量「网页第一个画面」顶端的 webTopProblem 要有不开 Chrome 的测试。
+// 做一张小 PNG（png.js 不验 CRC，CRC 写 0）：rows(y) 给第 y 列的颜色。
+function tinyPng(w, h, rowColor) {
+  const raw = Buffer.alloc(h * (1 + w * 3));
+  for (let y = 0; y < h; y += 1) {
+    const c = rowColor(y);
+    for (let x = 0; x < w; x += 1) c.forEach((v, k) => { raw[y * (1 + w * 3) + 1 + x * 3 + k] = v; });
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+test('开头图工具 webTopProblem：平的回 null；最上面一列不是柠檬、或第 2 列突然变亮（单数高漏光那种）要回一句话', async () => {
+  const { webTopProblem } = await import(pathToFileURL(TOOL).href);
+  assert.equal(typeof webTopProblem, 'function', '工具要导出 webTopProblem');
+  const s = { w: 6, h: 210, dpr: 1 };
+  const LEMON = [0xEC, 0xFF, 0x6E];
+  assert.equal(await webTopProblem(tinyPng(6, 210, () => LEMON), s), null);
+  // 真的开头图（最上面是平的）也要回 null
+  const real = { w: 390, h: 844, dpr: 3 };
+  assert.equal(await webTopProblem(readFileSync(join(root, fileOf(real))), real), null);
+  // 12-13 量到的漏光：第 2 列从 #ECFF6E 变 #EEFF7E（差 16）
+  const leak = await webTopProblem(tinyPng(6, 210, (y) => (y === 1 ? [0xEE, 0xFF, 0x7E] : LEMON)), s);
+  assert.match(leak ?? '', /y=0→1/, `要抓到第 1→2 列：${leak}`);
+  const top = await webTopProblem(tinyPng(6, 210, () => [0xF6, 0xFF, 0xA6]), s);
+  assert.match(top ?? '', /最上面一列/, `最上面不是柠檬要抓到：${top}`);
+  // 门槛跟上面「开头图最上面没有缝」那条一样：差 4 不算、差 5 算
+  assert.equal(await webTopProblem(tinyPng(6, 210, (y) => (y >= 100 ? [0xEC, 0xFF, 0x72] : LEMON)), s), null, '差 4 不算缝');
+  assert.match(await webTopProblem(tinyPng(6, 210, (y) => (y >= 100 ? [0xEC, 0xFF, 0x73] : LEMON)), s) ?? '', /y=99→100/, '差 5 算缝');
 });
 
 test('STARTUP_SIZES 跟设计 §7.3 的表一样（逐项；核对后删掉的要在设计 r3 同步删）', async () => {

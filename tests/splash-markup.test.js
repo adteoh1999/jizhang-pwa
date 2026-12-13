@@ -342,24 +342,26 @@ test('CSS：开场规则用到的每个 var(--x) 不会跟深浅变：所有 :ro
     for (const k of Object.keys(decls(r.body))) if (k.startsWith('--')) own.add(k);
   }
   for (const n of ['--card-ink', '--card-ink-2', '--splash-lemon', '--splash-letters', '--k']) assert.ok(used.has(n), `开场有用到 ${n}：${[...used].join(' ')}`);
-  const roots = ALL.filter((r) => !r.body.includes('{') && r.sel.split(',').every((s) => s.trim().startsWith(':root')));
-  assert.ok(roots.length >= 5, `找得到 :root 区块（${roots.length}）`);
+  const isRoot = (r) => r.sel.split(',').every((s) => s.trim().startsWith(':root'));
+  assert.ok(ALL.filter((r) => !r.body.includes('{') && isRoot(r)).length >= 5, '找得到 :root 区块');
   for (const name of used) {
-    const defs = roots.map((r) => [r, decls(r.body)[name]]).filter(([, v]) => v !== undefined);
-    if (defs.length === 0) {
-      assert.ok(own.has(name), `${name} 不在 :root，也不是开场规则自己定义的`);
-      continue;
-    }
+    if (own.has(name)) continue;   // 开场规则自己定义的（--k、--splash-lemon、--splash-letters），值在开场规则里
+    // fix6 复审 N-5：整份 css 里所有定义这个名字的规则（不只 :root 开头的；例如 [data-theme="dark"] { … } 也算）
+    const defs = ALL.filter((r) => !r.body.includes('{')).map((r) => [r, decls(r.body)[name]]).filter(([, v]) => v !== undefined);
+    assert.ok(defs.length > 0, `${name} 不在 :root，也不是开场规则自己定义的`);
     assert.ok(light[name] !== undefined, `${name} 浅色 :root 要有`);
     for (const [r, v] of defs) {
-      assert.equal(v, norm(light[name]), `${name} 在「${[...r.parents, r.sel].join(' › ')}」是 ${v}、浅色是 ${light[name]}：开场会跟深浅变`);
+      const where = [...r.parents, r.sel].join(' › ');
+      assert.ok(isRoot(r), `${name} 在「${where}」也有定义：开场用到的 token 只准定义在 :root 区块（不然可能跟深浅变）`);
+      assert.equal(v, norm(light[name]), `${name} 在「${where}」是 ${v}、浅色是 ${light[name]}：开场会跟深浅变`);
       // fix6 审核 S2：值里再套 var() 的话，三块字面一样、实际却可能跟深浅变
-      assert.ok(!v.includes('var('), `${name} 在「${[...r.parents, r.sel].join(' › ')}」的值不准再用 var()：${v}`);
+      assert.ok(!v.includes('var('), `${name} 在「${where}」的值不准再用 var()：${v}`);
     }
   }
-  // 会自己跟深浅变的颜色写法也不准用（fix6 审核 S2）
+  // 会自己跟深浅变的颜色写法也不准用（fix6 审核 S2；复审 N-6 加其他系统色与 inherit）
+  const SYS = /light-dark\(|\b(?:canvas|canvastext|currentcolor|buttonface|buttontext|buttonborder|graytext|accentcolor|accentcolortext|field|fieldtext|highlight|highlighttext|linktext|visitedtext|activetext|selecteditem|selecteditemtext|mark|marktext|inherit)\b/i;
   for (const r of rules) {
-    assert.doesNotMatch(r.body, /light-dark\(|\bcanvas(?:text)?\b|\bcurrentcolor\b/i, `「${r.sel}」不准用 light-dark()／Canvas／CanvasText／currentColor（会跟深浅变）`);
+    assert.doesNotMatch(r.body, SYS, `「${r.sel}」不准用 light-dark()、系统色（Canvas、CanvasText、GrayText…）、currentColor、inherit（会跟深浅变）`);
   }
 });
 
@@ -374,11 +376,18 @@ const SPLASH_RULES = [
   ['', ':root.vt-splash::view-transition-old(root), :root.vt-splash::view-transition-new(root)'],
   ['', ':root.vt-splash::view-transition-group(hero)'], ['', ':root.vt-splash::view-transition-old(splash-word)'],
 ];
-test('CSS：提到 splash 的规则只有允许清单里那些（外层只能是最外层或减少动态效果；深色区块、data-theme 都不准碰开场）', () => {
-  const got = ALL.filter((r) => /splash/i.test(r.sel)).map((r) => [r.parents.join(' › '), norm(r.sel)]);
+test('CSS：提到 splash 的规则只有允许清单里那些（外层只能是最外层或减少动态效果；深色区块、data-theme 都不准碰开场；开场规则里面不准再包一层）', () => {
+  const hits = ALL.filter((r) => /splash/i.test(r.sel));
+  const got = hits.map((r) => [norm(r.parents.join(' › ')), norm(r.sel)]);
   assert.deepEqual(got, SPLASH_RULES);
+  // 清单一样时这个迴圈一定过；它是防「有人把深色规则加进清单」（复审 N-3），不是多余的
   for (const [p, s] of got) {
     assert.doesNotMatch(`${p} ${s}`, /data-theme|prefers-color-scheme|prefers-contrast/, `「${p} ${s}」：开场不分深浅，不准挂在深浅／对比度条件下`);
+  }
+  // 复审 S-1：在开场规则里面再包一层（CSS 巢状：@media 深色 {…}、:root[data-theme="dark"] & {…}），里层选择器没有 splash 字样、清单挡不到
+  for (const r of hits) {
+    if (r.sel.startsWith('@keyframes')) continue;
+    assert.ok(!r.body.includes('{'), `「${r.sel}」里面不准再包规则（巢状）：开场规则要平的，深浅条件才藏不进去`);
   }
 });
 
@@ -392,7 +401,7 @@ test('CSS：开场柠檬 --splash-lemon（写在 .splash）依序三层：顶端
   assert.equal(topDecls('.splash-card').background, 'var(--splash-lemon)');
 });
 
-// 用户 12-13 选 B：最上面 64px 整片不透明的平柠檬（比所有 iPhone 状态栏都高：开头图是整个萤幕，最上面被状态栏盖住），
+// 用户 12-13 选 B：最上面 64px 整片不透明的平柠檬（比多数 iPhone 状态栏高，超出一点也落在淡出最平的那段；开头图是整个萤幕，假设最上面被状态栏盖住、真机看），
 // 再用 120px 照 smoothstep 淡到全透明，露出右上白光。真的画出来有没有缝，tests/startup-images 量开头图的像素。
 test('CSS：顶端淡出层每一格都是 #ECFF6E（rgba(236, 255, 110, a)）；0–64px 不透明、184px 全透明、中间 0.84／0.5／0.16（94／124／154px）', () => {
   const m = (lemonLayers()[0] ?? '').match(/^linear-gradient\(180deg, (.*)\)$/);

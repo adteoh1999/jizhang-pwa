@@ -170,8 +170,10 @@ export async function describeDiff(a, b, s, labels = ['第一张', '第二张'])
   const h = s.h * s.dpr;
   let A;
   let B;
-  try { A = decodeTopRows(a, h, labels[0]); } catch (e) { return `${labels[0]}解不开（${e.message}），只知道位元组不同`; }
-  try { B = decodeTopRows(b, h, labels[1]); } catch (e) { return `${labels[1]}解不开（${e.message}），只知道位元组不同`; }
+  // 只取讯息第一行：这版 Node 的 assert 讯息后面会接好几行 actual／expected 对照
+  const why = (e) => String(e && e.message).split('\n')[0];
+  try { A = decodeTopRows(a, h, labels[0]); } catch (e) { return `${labels[0]}解不开（${why(e)}），只知道位元组不同`; }
+  try { B = decodeTopRows(b, h, labels[1]); } catch (e) { return `${labels[1]}解不开（${why(e)}），只知道位元组不同`; }
   let n = 0;
   let max = 0;
   const box = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
@@ -194,7 +196,8 @@ export async function describeDiff(a, b, s, labels = ['第一张', '第二张'])
 // 12-13 截图量到：.splash-card 用 top: 50%＋translate(-50%) 时，797 高会落在半个点上、最上面第 2 列漏出白光（差 16）；
 // 开头图都是双数高，量不到，所以拍开头图之前先用这个大小拍一张，量最上面（同 tests/startup-images 的无缝条件）。
 const WEB_TOP = { w: 390, h: 797, dpr: 3 };
-async function webTopProblem(buf, s) {
+// 回 null＝没有缝；否则回一句话说哪里有缝（tests/startup-images 用小 PNG 测它）
+export async function webTopProblem(buf, s) {
   const { decodeTopRows } = await import('../tests/helpers/png.js');
   const rows = 200 * s.dpr;
   const img = decodeTopRows(buf, rows + 1, '网页第一个画面');
