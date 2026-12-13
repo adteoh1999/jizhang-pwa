@@ -1,0 +1,319 @@
+// 第一批 Task 2：Apple Pay（钱包 App）通知怎么拆（纯函数，设计 §5.4）。测试资料全部是假卡名、假店名。
+// 特殊字元一律用 String.fromCodePoint 组（原始码里不写跳脱字元，也不放看不见的字元）。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  wpNormalize, wpLines, wpParse, wpDedupeText, wpSampleText,
+} from '../supabase/functions/_shared/wallet-parse.ts';
+import { tngNormalize } from '../supabase/functions/_shared/tng-parse.ts';
+import { SHARED_IMPORT_FORBIDDEN } from '../scripts/build-functions.mjs';
+
+const cp = (...xs) => String.fromCodePoint(...xs);
+// ASCII 变全形（空格变全形空格）
+const fw = (s) => [...s].map((c) => (c === ' ' ? cp(0x3000) : cp(c.codePointAt(0) + 0xfee0))).join('');
+const NUL = cp(0x0000);
+const NBSP = cp(0x00a0);
+const NEL = cp(0x0085);
+const SHY = cp(0x00ad);      // 软连字号
+const ZWSP = cp(0x200b);     // 零宽空格
+const ZWJ = cp(0x200d);      // 零宽连接（表情符号组合要用，要保留）
+const LRM = cp(0x200e);
+const RLO = cp(0x202e);
+const WJ = cp(0x2060);
+const BOM = cp(0xfeff);
+const LS = cp(0x2028);       // 行分隔符
+const PS = cp(0x2029);       // 段分隔符
+const IDSP = cp(0x3000);     // 全形空格
+const FW_HYPHEN = cp(0xff0d); // 全形「－」
+const MINUS = cp(0x2212);    // 减号（不是连字号）
+const ELLIPSIS = cp(0x2026);
+const ACUTE = cp(0x0301);    // 组合尖音符
+const LONE_HI = cp(0xd800);  // 落单的高代理
+const LONE_LO = cp(0xdc00);  // 落单的低代理
+const SMILE = cp(0x1f600);
+const FAMILY = cp(0x1f468) + ZWJ + cp(0x1f469) + ZWJ + cp(0x1f467);
+
+const pay = (amountMinor, merchant, card) => ({ type: 'pay', amountMinor, merchant, card });
+const unsure = (amountMinor, merchant) => ({ type: 'unsure', amountMinor, merchant });
+const refund = (amountMinor) => ({ type: 'refund', amountMinor });
+const foreign = (amountText) => ({ type: 'foreign', amountText });
+const UNCLEAR = { type: 'unclear' };
+const NONE = { type: 'none' };
+
+const SRC_URL = new URL('../supabase/functions/_shared/wallet-parse.ts', import.meta.url);
+
+// ---------- 打包规则 ----------
+test('_shared/wallet-parse.ts 不 import 别的档（打包规则）', () => {
+  const src = readFileSync(SRC_URL, 'utf8');
+  assert.equal(SHARED_IMPORT_FORBIDDEN.test(src), false);
+});
+
+test('_shared/wallet-parse.ts 顶层名字一律 wp／Wp／WP_ 开头（打包后跟别的 _shared 档同一个档）', () => {
+  const src = readFileSync(SRC_URL, 'utf8');
+  const names = [...src.matchAll(/^(?:export\s+)?(?:async\s+)?(?:const|let|var|function|type|interface|class|enum)\s+([A-Za-z_$][\w$]*)/gm)]
+    .map((m) => m[1]);
+  for (const n of ['WpFields', 'WpResult', 'wpNormalize', 'wpLines', 'wpParse', 'wpDedupeText', 'wpSampleText']) {
+    assert.ok(names.includes(n), '应该抓到 ' + n + '：' + names.join(','));
+  }
+  assert.deepEqual(names.filter((n) => !/^(?:wp|Wp|WP_)/.test(n)), []);
+});
+
+// ---------- pay：卡名、店名、金额三行 ----------
+test('pay：标题＝卡名、副标题＝店名、正文＝金额', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 43.15' }), pay(4315, 'FAKE SHELL', 'FAKEBANK'));
+});
+
+test('pay：没有副标题、正文两行（店名、金额）也一样（换行不能被正规化吃掉）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE SHELL\nMYR 43.15' }), pay(4315, 'FAKE SHELL', 'FAKEBANK'));
+});
+
+test('pay：标题没送、正文自己三行也一样', () => {
+  assert.deepEqual(wpParse({ t: 'FAKEBANK\nFAKE SHELL\nMYR 43.15' }), pay(4315, 'FAKE SHELL', 'FAKEBANK'));
+});
+
+test('pay：店名带地点整行照留', () => {
+  assert.deepEqual(
+    wpParse({ ti: 'FAKEBANK', st: 'FAKE PADINI, 霹雳州怡保', t: 'MYR 43.15' }),
+    pay(4315, 'FAKE PADINI, 霹雳州怡保', 'FAKEBANK'),
+  );
+});
+
+test('pay：卡名、店名里的连字号不算负号', () => {
+  assert.deepEqual(
+    wpParse({ ti: 'FAKE-BANK', st: 'FAKE-SHELL - KL', t: 'MYR 43.15' }),
+    pay(4315, 'FAKE-SHELL - KL', 'FAKE-BANK'),
+  );
+});
+
+test('金额写法：MYR43.15、RM 43.15、RM43.15、myr 43.15、Rm 43.15、MYR 1,234.50、MYR 1234.5、MYR 43、全形都认', () => {
+  const cases = [
+    ['MYR43.15', 4315], ['RM 43.15', 4315], ['RM43.15', 4315], ['myr 43.15', 4315], ['Rm 43.15', 4315],
+    ['MYR 1,234.50', 123450], ['MYR 1234.5', 123450], ['MYR 43', 4300], [fw('MYR 43.15'), 4315],
+    ['MYR' + NBSP + '43.15', 4315], [' MYR 43.15 ', 4315],
+  ];
+  for (const [t, minor] of cases) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t }), pay(minor, 'FAKE SHELL', 'FAKEBANK'), JSON.stringify(t));
+  }
+});
+
+test('pay：店名里有 RM 字样，有整行金额时只认那一行（审核 I-2）', () => {
+  assert.deepEqual(
+    wpParse({ ti: 'FAKEBANK', st: 'FAKE ECO SHOP RM2.60', t: 'MYR 15.60' }),
+    pay(1560, 'FAKE ECO SHOP RM2.60', 'FAKEBANK'),
+  );
+});
+
+// ---------- unsure：有马币金额、但排法对不上 → 先问 ----------
+test('unsure：有金额但找不到店名（只有卡名、金额两行）→ 店名空的', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'MYR 43.15' }), unsure(4315, ''));
+});
+
+test('unsure：金额不是自己一行 → 用行内金额，那一行不当店名', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE SHELL MYR 43.15' }), unsure(4315, ''));
+});
+
+test('unsure：顺序不同（金额行不在最后）→ 先问，店名猜剩下那一行（审核 I-6）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'MYR 43.15\nFAKE SHELL' }), unsure(4315, 'FAKE SHELL'));
+});
+
+test('unsure：多出一行（4 行）→ 先问；剩下不只一行就不猜店名', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: '霹雳州怡保\nMYR 43.15' }), unsure(4315, ''));
+});
+
+test('unsure：两行整行金额 → 先问，金额用第一行整行金额', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 43.15\nMYR 5.00' }), unsure(4315, 'FAKE SHELL'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 5.00\nMYR 43.15' }), unsure(500, 'FAKE SHELL'));
+});
+
+test('unsure：有马币金额就照马币，外币行不管（三行以上照样先问）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP SG', t: 'SGD 10.00\nMYR 33.00' }), unsure(3300, ''));
+});
+
+test('行内金额：RM 前面接英文字母的不算（FIRM 5）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE FIRM 5 SHOP' }), NONE);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE FIRM 5.00 SHOP' }), UNCLEAR);
+});
+
+// ---------- refund：不记、发提醒 ----------
+test('refund：负号在 MYR／RM 前或金额前（-、全形－、减号）→ 退款', () => {
+  const cases = ['-MYR 43.15', 'MYR -43.15', 'MYR-43.15', '- RM 43.15', 'RM - 43.15', FW_HYPHEN + 'MYR 43.15',
+    MINUS + 'MYR 43.15', 'MYR ' + MINUS + '43.15'];
+  for (const t of cases) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t }), refund(4315), JSON.stringify(t));
+  }
+});
+
+test('refund：有 Refund／退款／Bayaran balik／reversal 字样（不分大小写）→ 退款', () => {
+  for (const w of ['Refund', 'REFUND', 'refunded', '退款', 'Bayaran balik', 'BAYARAN BALIK', 'bayaran  balik', 'reversal', 'Reversal']) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: `FAKE SHELL ${w}`, t: 'MYR 43.15' }), refund(4315), w);
+  }
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK 退款', st: 'FAKE SHELL', t: 'MYR 43.15' }), refund(4315));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'Refund\nMYR 43.15' }), refund(4315));
+});
+
+test('refund：行内金额也认（退款字样、负号）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'Refund MYR 43.15 from FAKE SHELL' }), refund(4315));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE SHELL -MYR 43.15' }), refund(4315));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE SHELL MYR -43.15' }), refund(4315));
+});
+
+test('行内：店名和金额之间用「 - 」隔开不算负号 → 先问（不是退款）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE SHELL - MYR 43.15' }), unsure(4315, ''));
+});
+
+// ---------- foreign：只有外币 → 不记、发提醒 ----------
+test('foreign：只有外币整行（三个大写字母＋两位小数）→ 外币', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP SG', t: 'SGD 10.00' }), foreign('SGD 10.00'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP US', t: 'USD5.00' }), foreign('USD5.00'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP SG', t: 'SGD 1,234.50' }), foreign('SGD 1,234.50'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP SG', t: fw('SGD 10.00') }), foreign('SGD 10.00'));
+});
+
+test('foreign：没有两位小数的不算（UOB 1234、SGD 10 → none）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'UOB 1234' }), NONE);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP SG', t: 'SGD 10' }), NONE);
+});
+
+// ---------- unclear：有像钱的数字、但认不出马币 → 发「看不懂」提醒 ----------
+test('unclear：没认出马币金额、但有两位小数的数字（43.15 MYR、行内 USD 5.00、小写 sgd）（审核 I-3）', () => {
+  for (const t of ['43.15 MYR', 'paid USD 5.00 today', 'sgd 10.00']) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t }), UNCLEAR, t);
+  }
+});
+
+// ---------- none：完全没有像钱的数字 → 默默略过 ----------
+test('none：完全没有像钱的数字（卡片加好了、票券）→ none', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: '卡片已可以使用' }), NONE);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE PASS', t: 'Your pass was updated' }), NONE);
+  assert.deepEqual(wpParse({ t: '' }), NONE);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: '   ' }), NONE);
+});
+
+// ---------- 金额上下限 ----------
+test('金额 0 或超过 9999999999 仙 → 当没有这个金额', () => {
+  const f = (t) => wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t });
+  assert.deepEqual(f('MYR 0.00'), UNCLEAR);             // 没有马币金额，但有两位小数的数字
+  assert.deepEqual(f('MYR 0'), NONE);
+  assert.deepEqual(f('MYR 100,000,000.00'), UNCLEAR);   // 10000000000 仙，超过上限
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE SHELL MYR 0.00' }), UNCLEAR);
+  assert.deepEqual(f('MYR 99,999,999.99'), pay(9999999999, 'FAKE SHELL', 'FAKEBANK'));   // 上限本身还算
+  // 不合格的整行金额那一行还是「金额行」：不会被当成店名直接记
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'MYR 0.00', t: 'MYR 43.15' }), unsure(4315, ''));
+});
+
+// ---------- wpLines ----------
+test('wpLines：标题、副标题、正文依序；各自按 \\r\\n、\\n、单独 \\r、U+2028、U+2029 拆，每行正规化、丢空行', () => {
+  assert.deepEqual(
+    wpLines({
+      ti: ' ' + fw('FAKEBANK') + ' ',
+      st: 'FAKE' + NBSP + NBSP + 'SHELL\r\n霹雳州',
+      t: 'A\rB' + LS + 'C' + PS + 'D\n\n' + IDSP + '\nE\r\n',
+    }),
+    ['FAKEBANK', 'FAKE SHELL', '霹雳州', 'A', 'B', 'C', 'D', 'E'],
+  );
+});
+
+test('拆行：正文用单独 \\r、U+2028、U+2029、\\r\\n 分隔也拆得开 → pay', () => {
+  for (const sep of ['\r', LS, PS, '\r\n', '\n']) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE SHELL' + sep + 'MYR 43.15' }), pay(4315, 'FAKE SHELL', 'FAKEBANK'), JSON.stringify(sep));
+  }
+});
+
+test('拆行：只有 \\n、\\r、U+2028、U+2029 会拆（逐个码位检查；\\v、\\f、U+0085 不拆）', () => {
+  const splitters = [];
+  for (let c = 0; c <= 0x10ffff && splitters.length <= 10; c++) {   // 收集超过 10 个就停（坏掉时不产生巨大的差异讯息）
+    if (wpLines({ t: 'A' + cp(c) + 'B' }).length !== 1) splitters.push(c.toString(16));
+  }
+  assert.deepEqual(splitters, ['a', 'd', '2028', '2029']);
+  assert.deepEqual(wpLines({ t: 'A\vB\fC' + NEL + 'D' }), ['A B CD']);
+});
+
+test('wpLines／wpParse：不是字串的栏位当没有；整个不是物件也不 throw', () => {
+  assert.deepEqual(wpLines({ ti: 42, st: null, t: 'MYR 43.15' }), ['MYR 43.15']);
+  assert.deepEqual(wpLines({ ti: ['FAKEBANK'], st: { a: 1 }, t: 'X' }), ['X']);
+  assert.deepEqual(wpLines({ t: 5 }), []);
+  assert.deepEqual(wpParse({ ti: 42, st: 'FAKE SHELL', t: 'MYR 43.15' }), unsure(4315, ''));
+  assert.deepEqual(wpLines(undefined), []);
+  assert.deepEqual(wpParse(null), NONE);
+});
+
+// ---------- wpDedupeText ----------
+test('wpDedupeText：wpLines 用换行接起来（去重 hash 用）', () => {
+  const f = { ti: ' FAKEBANK ', st: 'FAKE SHELL', t: 'MYR 43.15\r\n' };
+  assert.equal(wpDedupeText(f), 'FAKEBANK\nFAKE SHELL\nMYR 43.15');
+  assert.equal(wpDedupeText(f), wpLines(f).join('\n'));
+  assert.equal(wpDedupeText({ ti: 'FAKEBANK', t: 'FAKE SHELL\nMYR 43.15' }), 'FAKEBANK\nFAKE SHELL\nMYR 43.15');
+  assert.notEqual(wpDedupeText({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 43.16' }), wpDedupeText(f));
+  assert.equal(wpDedupeText({ t: '' }), '');
+});
+
+// ---------- wpSampleText ----------
+test('wpSampleText：三段「标题：／副标题：／正文：」，原文不正规化', () => {
+  assert.equal(wpSampleText({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 43.15' }), '标题：FAKEBANK\n副标题：FAKE SHELL\n正文：MYR 43.15');
+  const raw = { ti: ' ' + fw('FAKEBANK') + ZWSP, st: 'FAKE' + NBSP + 'SHELL\r\n霹雳州', t: 'MYR' + IDSP + '43.15' + LS + SMILE };
+  assert.equal(wpSampleText(raw), '标题：' + raw.ti + '\n副标题：' + raw.st + '\n正文：' + raw.t);
+});
+
+test('wpSampleText：没带、不是字串的栏位写空的', () => {
+  assert.equal(wpSampleText({ t: 'MYR 43.15' }), '标题：\n副标题：\n正文：MYR 43.15');
+  assert.equal(wpSampleText({ ti: 42, st: null, t: 'X' }), '标题：\n副标题：\n正文：X');
+  assert.equal(wpSampleText(undefined), '标题：\n副标题：\n正文：');
+});
+
+test('wpSampleText：只拿掉 NUL 与落单的代理字元（Postgres 存不了），完整表情符号保留', () => {
+  const out = wpSampleText({
+    ti: 'FAKE' + NUL + 'BANK',
+    st: 'A' + LONE_HI + 'B' + LONE_LO + 'C',
+    t: SMILE + LONE_LO + LONE_HI + 'X' + LONE_HI,
+  });
+  assert.equal(out, '标题：FAKEBANK\n副标题：ABC\n正文：' + SMILE + 'X');
+  assert.equal(out.isWellFormed(), true);
+  assert.equal(out.includes(NUL), false);
+  // 夹着 NUL 的高、低代理：照原文判断都是落单的，一起拿掉（不会在拿掉 NUL 后拼成一个字）
+  assert.equal(wpSampleText({ t: 'A' + LONE_HI + NUL + LONE_LO + 'B' }), '标题：\n副标题：\n正文：AB');
+});
+
+test('wpSampleText：截 1000 个 UTF-16 单位（资料库上限），不切开表情符号', () => {
+  const head = '标题：\n副标题：\n正文：';
+  assert.equal(head.length, 12);
+  assert.equal(wpSampleText({ t: 'a'.repeat(988) }), head + 'a'.repeat(988));
+  assert.equal(wpSampleText({ t: 'a'.repeat(1200) }), head + 'a'.repeat(988));
+  const cut = wpSampleText({ t: 'a'.repeat(987) + SMILE + 'b' });
+  assert.equal(cut, head + 'a'.repeat(987));
+  assert.equal(cut.isWellFormed(), true);
+  assert.equal(wpSampleText({ t: 'a'.repeat(986) + SMILE + 'b' }), head + 'a'.repeat(986) + SMILE);
+  assert.equal(wpSampleText({ t: NUL.repeat(50) + 'a'.repeat(1000) }), head + 'a'.repeat(988));   // 先拿掉再截
+});
+
+// ---------- wpNormalize（跟 tngNormalize 同样步骤；两份要一直同步） ----------
+test('wpNormalize：跟 tngNormalize 对同一组字串结果一样（全形、零宽、换行、表情符号）', () => {
+  const samples = [
+    '  ' + fw('RM16.40') + NBSP + '给' + IDSP + IDSP + fw('FAKE') + '\n\t店  ',
+    fw('MYR 43.15'),
+    'FAKE' + ZWSP + SHY + LRM + RLO + WJ + BOM + 'SHELL',
+    'FAKE KOPI SD' + ELLIPSIS,
+    'FAKE' + NUL + ' ' + LONE_HI + 'SHOP ' + SMILE,
+    FAMILY,
+    'A\r\nB\rC' + LS + 'D' + PS + 'E',
+    'e' + NUL + ACUTE,
+    LONE_LO + 'x' + LONE_HI,
+    '',
+  ];
+  for (const s of samples) assert.equal(wpNormalize(s), tngNormalize(s), JSON.stringify(s));
+  assert.equal(wpNormalize(samples[0]), 'RM16.40 给 FAKE 店');
+  assert.equal(wpNormalize(samples[2]), 'FAKESHELL');
+  assert.equal(wpNormalize(FAMILY), FAMILY);
+  assert.equal(wpNormalize(42), '');
+  const once = wpNormalize(' ' + fw('RM5') + ' ' + ELLIPSIS + NBSP + 'x ');
+  assert.equal(wpNormalize(once), once);
+});
+
+test('wpNormalize：跟 tngNormalize 逐个码位比都一样', () => {
+  const diff = [];
+  for (let c = 0; c <= 0x10ffff && diff.length < 5; c++) {
+    const s = 'A' + cp(c) + 'B';
+    if (wpNormalize(s) !== tngNormalize(s)) diff.push(c.toString(16));
+  }
+  assert.deepEqual(diff, []);
+});

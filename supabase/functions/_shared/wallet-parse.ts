@@ -1,0 +1,156 @@
+// Apple Pay（钱包 App）通知怎么拆（第一批 Task 2，设计 §5.4）：纯函数、没有 I/O、不 throw。
+// 还没看过真的钱包通知（设计 §10）：只有「卡名、店名、金额」三行这一种排法直接记（审核 I-6），其他有马币金额的一律先问。
+// 判断顺序：找整行金额（没有才看行内金额）→ 退款 → 三行直接记 → 有马币金额就先问 → 只有外币 → 有像钱的数字（看不懂）→ 没有。
+// 打包规则：这个档不能 import 别档；顶层名字一律 wp／Wp／WP_ 开头（打包后跟别的 _shared 档同一个档）。
+// 原始码里不写跳脱字元、也不放看不见的字元：特殊字元用 String.fromCodePoint 组，或用 \p{…} 类别。
+
+// 快捷指令送来的原文：标题（卡名）、副标题（店名）、正文（金额）；ti、st 可有可无、不一定是字串
+export type WpFields = { ti?: unknown; st?: unknown; t: string };
+export type WpResult =
+  | { type: 'pay'; amountMinor: number; merchant: string; card: string }
+  | { type: 'unsure'; amountMinor: number; merchant: string }
+  | { type: 'refund'; amountMinor: number }
+  | { type: 'foreign'; amountText: string }
+  | { type: 'unclear' }   // 没认出马币金额、但有带两位小数的数字
+  | { type: 'none' };
+
+// 找到的马币金额：第几行、仙数（0 或超过上限是 null＝当没有这个金额）、有没有负号、是不是整行金额
+type WpAmt = { line: number; minor: number | null; neg: boolean; whole: boolean };
+
+const WP_MAX_MINOR = 9999999999;   // 同资料库的金额上限（仙），同 tng-parse.ts 的 TNG_MAX_MINOR
+const WP_SAMPLE_MAX = 1000;        // 试用期样本：UTF-16 单位（资料库 auto_samples.text 是 char_length ≤ 1000，这样一定不超过）
+
+// 看不见的字元，跟 tng-parse.ts 的 TNG_INVISIBLE 同一组：U+00AD 软连字号、U+200B–U+200C、U+200E–U+200F、
+// U+202A–U+202E、U+2060–U+2069、U+FEFF（保留 U+200D：表情符号组合要用）。
+// 用码位表组出来；测试拿全部码位跟 tngNormalize 比，两份要一直同步。
+const WP_INVISIBLE = new RegExp('[' + [
+  [0x00ad, 0x00ad], [0x200b, 0x200c], [0x200e, 0x200f], [0x202a, 0x202e], [0x2060, 0x2069], [0xfeff, 0xfeff],
+].map(([a, b]) => String.fromCodePoint(a) + '-' + String.fromCodePoint(b)).join('') + ']', 'g');
+
+// 换行：\r\n、\n、单独的 \r、U+2028（\p{Zl} 只有这一个字）、U+2029（\p{Zp} 只有这一个字）
+const WP_LINE_BREAK = /\r\n|[\n\r\p{Zl}\p{Zp}]/u;
+
+// 金额（同 tng-parse.ts 的 TNG_AMT）：千分位（1,234.50）或一般数字（1234.50），最多两位小数
+const WP_AMT = String.raw`(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)`;
+// 负号：-（全形「－」正规化后也是它）或 U+2212 减号
+const WP_MINUS = '[-' + String.fromCodePoint(0x2212) + ']';
+// 整行金额：整行只有「MYR 或 RM＋金额」；MYR／RM 不分大小写、空格可有可无；
+// 负号可在最前面或金额前面（＝退款），负号后的空格也可有可无（整行就只有金额，不会是分隔线）
+const WP_WHOLE = new RegExp(String.raw`^(?:(${WP_MINUS})\s?)?(?:MYR|RM)\s?(?:(${WP_MINUS})\s?)?${WP_AMT}$`, 'i');
+// 行内金额：任何位置的「MYR 或 RM＋金额」；前面不能接英文字母（FIRM 5 不算）；金额后面不能再接数字或「.／, 加数字」。
+// MYR／RM 前面的负号要紧贴（「FAKE SHELL - MYR 43.15」的「 - 」是分隔，不算负号）
+const WP_INLINE = new RegExp(
+  String.raw`(?<![A-Za-z])(${WP_MINUS})?(?:MYR|RM)\s?(?:(${WP_MINUS})\s?)?${WP_AMT}(?!\d|[.,]\d)`, 'gi');
+// 外币：整行是「三个大写英文字母＋带两位小数的金额」，不是 MYR（UOB 1234 这种没有小数的不算）
+const WP_FOREIGN = /^(?!MYR)[A-Z]{3}\s?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}$/;
+// 像钱的数字：任何带两位小数的数字（43.15 MYR、行内的 USD 5.00）
+const WP_MONEYISH = /\d\.\d{2}(?!\d)/;
+// 退款字眼（小写、包含就算：refunded 也算）
+const WP_REFUND_WORDS: readonly string[] = ['refund', '退款', 'bayaran balik', 'reversal'];
+// 样本要拿掉的：NUL 与落单的代理字元（Postgres 存不了）。同一次比对：夹着 NUL 的高、低代理照原文算落单，一起拿掉
+const WP_SAMPLE_BAD = /[\x00\p{Cs}]/gu;
+
+// 正规化：跟 tng-parse.ts 的 tngNormalize 同样步骤（这个档不能 import，所以复制一份；改一边要改另一边）
+export function wpNormalize(s: string): string {
+  if (typeof s !== 'string') return '';
+  return s
+    .replace(WP_INVISIBLE, '')
+    .replace(/\s/g, ' ')
+    .replace(/[\p{Cc}\p{Cs}]/gu, '')
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// 标题、副标题、正文依序；各自先拆行再正规化（正规化会把换行变空格，所以一定先拆），丢空行；不是字串的栏位当没有
+export function wpLines(f: WpFields): string[] {
+  const out: string[] = [];
+  for (const v of [f?.ti, f?.st, f?.t]) {
+    if (typeof v !== 'string') continue;
+    for (const part of v.split(WP_LINE_BREAK)) {
+      const line = wpNormalize(part);
+      if (line !== '') out.push(line);
+    }
+  }
+  return out;
+}
+
+// 去重 hash 用：所有行正规化后用换行接起来
+export function wpDedupeText(f: WpFields): string {
+  return wpLines(f).join('\n');
+}
+
+// 试用期样本：「标题：…／副标题：…／正文：…」三段（没带、不是字串的写空的）；原文不正规化，
+// 只拿掉 NUL 与落单的代理字元；截到 1000 个 UTF-16 单位，按整个字元截（不切开表情符号）
+export function wpSampleText(f: WpFields): string {
+  const raw = `标题：${wpText(f?.ti)}\n副标题：${wpText(f?.st)}\n正文：${wpText(f?.t)}`.replace(WP_SAMPLE_BAD, '');
+  let out = '';
+  for (const ch of raw) {
+    if (out.length + ch.length > WP_SAMPLE_MAX) break;
+    out += ch;
+  }
+  return out;
+}
+
+function wpText(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
+// 金额字串 → 仙；0 或超过上限回 null（同 tng-parse.ts 的 tngMinor）
+function wpMinor(tok: string): number | null {
+  const [intPart, frac = ''] = tok.replace(/,/g, '').split('.');
+  const minor = Number(intPart) * 100 + Number(frac.padEnd(2, '0'));
+  return Number.isFinite(minor) && minor >= 1 && minor <= WP_MAX_MINOR ? minor : null;
+}
+
+// 找马币金额：有整行金额时只认整行金额（别行里的「RM2.60」是店名的字，审核 I-2）；没有整行金额才看行内金额。
+// 不合格的金额（0、超过上限）也收进来：那一行还是金额行（不会被当店名、也占「刚好 1 个金额」的名额），只是金额不拿来用。
+function wpAmounts(lines: string[]): WpAmt[] {
+  const whole: WpAmt[] = [];
+  lines.forEach((line, i) => {
+    const m = line.match(WP_WHOLE);
+    if (m) whole.push({ line: i, minor: wpMinor(m[3]), neg: m[1] !== undefined || m[2] !== undefined, whole: true });
+  });
+  if (whole.length > 0) return whole;
+  const inline: WpAmt[] = [];
+  lines.forEach((line, i) => {
+    for (const m of line.matchAll(WP_INLINE)) {
+      inline.push({ line: i, minor: wpMinor(m[3]), neg: m[1] !== undefined || m[2] !== undefined, whole: false });
+    }
+  });
+  return inline;
+}
+
+// 先问时猜店名：第 2 行起、不是金额行（整行金额，或行内金额所在的那一行）的行，刚好一行才当店名，不然空的。
+// 第 1 行不猜（三行排法里它是卡名；排法对不上时不冒险把卡名当店名）。
+function wpGuessMerchant(lines: string[], found: WpAmt[]): string {
+  const amountLines = new Set(found.map((a) => a.line));
+  const rest = lines.filter((_, i) => i > 0 && !amountLines.has(i));
+  return rest.length === 1 ? rest[0] : '';
+}
+
+export function wpParse(f: WpFields): WpResult {
+  const lines = wpLines(f);
+  const found = wpAmounts(lines);
+  const ok = found.filter((a) => a.minor !== null);   // 0、超过上限 → 当没有这个金额
+  if (ok.length > 0) {
+    // 金额：有整行金额就用第一行整行金额，否则第一个行内金额
+    const amountMinor = ok[0].minor as number;
+    // 退款：用到的金额有负号，或任何一行有退款字眼 → 不记、发提醒
+    const lower = lines.join('\n').toLowerCase();
+    if (ok.some((a) => a.neg) || WP_REFUND_WORDS.some((w) => lower.includes(w))) return { type: 'refund', amountMinor };
+    // 直接记：刚好 3 行、刚好 1 个金额、它是第 3 行的整行金额 → 第 1 行＝卡名、第 2 行＝店名（整行照留）。
+    // 标题没送、正文自己有 3 行也一样
+    if (lines.length === 3 && found.length === 1 && found[0].whole && found[0].line === 2) {
+      return { type: 'pay', amountMinor, merchant: lines[1], card: lines[0] };
+    }
+    // 有马币金额、但排法对不上（金额不是自己一行、找不到店名、顺序不同、多出几行、两行整行金额…）→ 先问
+    return { type: 'unsure', amountMinor, merchant: wpGuessMerchant(lines, found) };
+  }
+  // 没有马币金额：只有外币整行 → 外币；有带两位小数的数字 → 看不懂（不能默默漏掉认不出的真付款，审核 I-3）；
+  // 完全没有像钱的数字（卡片加好了、票券…）→ 默默略过
+  const foreignLine = lines.find((l) => WP_FOREIGN.test(l));
+  if (foreignLine !== undefined) return { type: 'foreign', amountText: foreignLine };
+  if (lines.some((l) => WP_MONEYISH.test(l))) return { type: 'unclear' };
+  return { type: 'none' };
+}
