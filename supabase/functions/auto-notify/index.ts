@@ -438,12 +438,11 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
   if (!anFieldOk(f.t) || !anFieldOk(f.ti) || !anFieldOk(f.st) || wpLines(f).length === 0) return await anEvent(s, 'unknown');
   const parsed = wpParse(f);
   // 像验证码（三段任何一段，anOtpish）：一律不记、不存样本（第一批 Task 4 Step 0，主控 12-13 裁定：以前会照样记，备注还带着验证码）。
-  // 拆不出马币金额 → 照 TNG 只写 event 'otp'（不 claim、不交背景）；拆得出（pay／unsure／refund）→ 下面先 claim、
-  // 改发「看不懂」提醒（审核修正 I-1，主控选做法 A：验证码规则会误中真付款，例如店名有 KOD／TAC／OTP 又接 4–8 位数字，
-  // 不能默默丢掉；提醒不带金额、店名、卡名，讯息里不会出现验证码数字）
+  // 拆得出任何像钱的东西（pay／unsure／refund／foreign／unclear）→ 下面先 claim、改发「看不懂」提醒（审核修正 I-1 做法 A，
+  // 外币、看不懂是主控 12-13 再放宽：验证码规则会误中真付款，例如店名有 KOD／TAC／OTP 又接 4–8 位数字，不能默默丢掉；
+  // 提醒不带金额、店名、卡名，讯息里不会出现验证码数字）；拆不出任何像钱的东西（none）才照 TNG 只写 event 'otp'（不 claim、不交背景）
   const otpish = anOtpish(f);
-  const hasRm = parsed.type === 'pay' || parsed.type === 'unsure' || parsed.type === 'refund';
-  if (otpish && !hasRm) return await anEvent(s, 'otp');
+  if (otpish && parsed.type === 'none') return await anEvent(s, 'otp');
   if (parsed.type === 'none') return await anEvent(s, 'unknown');
   const window = atSec === null ? AN_WINDOW_NO_AT : AN_WINDOW_AT;
   const hash = await autoDedupeHash(wpDedupeText(f), atSec);

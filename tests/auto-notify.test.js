@@ -1939,12 +1939,13 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   // 里有像验证码的（anOtpish：三段接起来看、正文单独也看，同 TNG 的规则）一律不记、不存样本：
   //   拆得出马币金额（pay／unsure／refund）→ 先 claim（new 才往下），交背景「看不懂」提醒（notice、msg 'applepay_unclear'、
   //     rmMinor null：不带店名、卡名、数字）。验证码规则会误中真付款（店名里有 KOD／TAC／OTP 又有 4–8 位数字），不能默默丢掉
-  //   拆不出马币金额（none／foreign／unclear）→ 照 TNG 只写 event 'otp'（applepay），不 claim、不交背景 ----
+  //     只有外币或看不懂（foreign／unclear）也一样发「看不懂」（主控 12-13 裁定，不让误中的外币付款默默消失）
+  //   拆不出任何像钱的东西（none）→ 照 TNG 只写 event 'otp'（applepay），不 claim、不交背景 ----
   const AP_OTP_NEVER = [...AP_NEVER, '123456', '654321', '1500', '1234', '2020', 'KOD', 'TAC', 'OTP', 'CAFE', 'SHOP'];
   const apOtpUnclear = async (fields, k) => {
     assert.ok(tngParse(wpDedupeText(fields)).type === 'otp' || tngParse(fields.t).type === 'otp', `${k}：对照：同一套验证码规则认得出`);
     const p = wpParse(fields);
-    assert.ok(['pay', 'unsure', 'refund'].includes(p.type), `${k}：对照：拆得出马币金额（${p.type}）`);
+    assert.notEqual(p.type, 'none', `${k}：对照：拆得出像钱的东西（${p.type}）`);
     const f = apRoutes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
     const r = await run(noteW(fields, { src: '钱包' }), f);
     assertOk(r, k);
@@ -2012,16 +2013,24 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     await apStillRecords({ ti: AP_CARD, st: AP_SHOP, t: 'MYR 43.15 123456' }, '对照 t');
   });
 
-  test(`${label}：Apple Pay（审核修正 I-1）：像验证码、拆不出马币金额（没有金额、只有外币、看不懂）→ 照 TNG 只写 event 'otp'、不 claim、不记、不存样本、不交背景`, async () => {
+  test(`${label}：Apple Pay（审核修正 I-1）：像验证码、拆不出任何像钱的东西（none）→ 照 TNG 只写 event 'otp'、不 claim、不记、不存样本、不交背景`, async () => {
     // 没有金额的验证码通知：以前是 'unknown'，Step 0 起照 TNG 写 'otp'
     const otpOnly = { ti: AP_CARD, t: OTP };
     assert.equal(wpParse(otpOnly).type, 'none');
     await apOtpOnly(otpOnly, 'OTP 没有金额');
+  });
+
+  // 主控 12-13 裁定（Task 4 审核修正后实作者疑虑①）：像验证码、只有外币或看不懂（foreign／unclear）也不能默默丢掉
+  // （店名误中验证码规则的外币付款，例「FAKE KOD CAFE」＋SGD 1500.00）→ 同样先 claim、发「看不懂」提醒
+  test(`${label}：Apple Pay（主控裁定）：像验证码、只有外币或看不懂（foreign／unclear）→ 不记、先 claim、改发「看不懂」提醒、不存样本`, async () => {
     for (const [t, type] of [['SGD 10.00', 'foreign'], ['43.15 MYR', 'unclear']]) {
       const fields = { ti: AP_CARD, st: 'OTP 123456', t };
       assert.equal(wpParse(fields).type, type, t);
-      await apOtpOnly(fields, t);
+      await apOtpUnclear(fields, t);
     }
+    const kodSgd = { ti: AP_CARD, st: 'FAKE KOD CAFE', t: 'SGD 1500.00' };
+    assert.equal(wpParse(kodSgd).type, 'foreign');
+    await apOtpUnclear(kodSgd, 'KOD CAFE＋SGD');
   });
 
   // 审核 I-1 点名的误中例子（店名里有 KOD／TAC／OTP，三段接起来又有 4–8 位数字）：以前 Step 0 会默默丢掉，现在发「看不懂」
