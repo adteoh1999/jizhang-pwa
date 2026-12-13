@@ -127,7 +127,8 @@ export function playStackIn(wrap, { setTimer = setTimeout, clearTimer = clearTim
  * 隐藏时：数字都换成 ••••，负号、缩级 class 也拿掉（不能从大小或正负看出金额），读屏读「已隐藏」。
  * ring：右下圆环要画的内容（ringView 的结果，改版 C §5.4）；读屏句子是 ring.label。
  *   隐藏时一律是固定的隐藏圆环（「支出已超过收入」「还没有收入」本身就会透露结余正负），
- *   所以卡上「支出已超过收入」那行看 ring.mode === 'over'：只有超支且没隐藏才显示。
+ *   所以卡上「支出已超过收入」那行看 ring.mode === 'over'：只有超支且没隐藏才显示（字看 overNoteText）。
+ *   s.prevIncome（可以没有，当 0）：上个月收入，updateCard 只在看本月时放；本月还没收入时圆环按它算（第一批 Task 6d）。
  */
 export function cardView(s, hidden, word = '本月') {
   if (hidden) {
@@ -145,8 +146,13 @@ export function cardView(s, hidden, word = '本月') {
   return {
     sign: bp.sign, int: bp.int, dec: bp.dec, sizeCls: balanceSizeClass(s.balance),
     balSr: formatRM(s.balance), income: flow(s.income), expense: flow(s.expense),
-    ring: ringView(s.income, s.expense, false, word),
+    ring: ringView(s.income, s.expense, false, word, s.prevIncome || 0),
   };
+}
+
+/** 卡上超支那行的字（ring 是 cardView 的 ring）：按上个月收入算时说「上月收入」。字是草稿（第一批 Task 6d，等用户定稿）。 */
+export function overNoteText(ring) {
+  return ring.base === 'prev' ? '支出已超过上月收入' : '支出已超过收入';
 }
 
 /** 记账后卡片上飘出的字：收入「+RM x」、支出「−RM x」（U+2212）。 */
@@ -383,7 +389,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   // 右下圆环（改版 C §5.4）：读屏念 ring.label（role=img）。大小用偶数：奇数会让半圆窗口落在半个像素上出细缝
   const ring = mountRing({ size: 108, stroke: 11, variant: 'home' });
   ring.set(ringView(0, 0, hidden), { anim: 'none' });   // 挂上就先画（第一次 set 之前没有 aria-label）；下面 render() 马上换成真的
-  // 超支那行：只有超支且没隐藏才显示；读屏由圆环念「支出已超过收入」，这行不重复念
+  // 超支那行：只有超支且没隐藏才显示；读屏由圆环念「支出已超过收入」，这行不重复念（字由 paintCard 照 overNoteText 换）
   const overNote = h('p', { class: 'home-over-note', 'aria-hidden': 'true', hidden: true }, '支出已超过收入');
   // 眼睛：切换 aria-label（「隐藏金额 / 显示金额」），不另加 aria-pressed（两个一起读会混乱）
   // 按下走 setHiddenAll（写一次 storage、通知所有页）；首页自己也靠下面的 onHiddenChange 订阅收到、重画（设计 §6.4）
@@ -572,6 +578,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const all = store.transactions();
     view = viewMonth.resolve(all);
     lastSummary = summarizeMonth(all, view.month);
+    // 本月还没收入时圆环按上个月收入算（第一批 Task 6d）：只有看本月才放上个月收入（以前的月份照实「还没收入」，没有这个栏位＝0）；
+    // 存在 lastSummary 里，眼睛切换（setHidden → paintCard）也拿得到。shiftMonth 跨年对（2027-01 → 2026-12）
+    if (view.month === view.cur) lastSummary.prevIncome = summarizeMonth(all, shiftMonth(view.month, -1)).income;
     cardLabel.textContent = cardLabelText(view.month, view.cur);
     cardWord = cardWordOf(view.month, view.cur);
     switcher.set(view.month, view.month >= view.max);
@@ -621,6 +630,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     else ring.set(v.ring, { anim: 'none' });
     ringShown = v.ring;
     overNote.hidden = v.ring.mode !== 'over';   // 隐藏金额时 mode 是 hidden：超支也不显示
+    overNote.textContent = overNoteText(v.ring);  // 按上个月收入算时说「上月收入」（同一个 v）
   }
 
   // 眼睛切换（任一页按眼睛，经 onHiddenChange 收到；storage 已由 setHiddenAll 写好，这里不再写）

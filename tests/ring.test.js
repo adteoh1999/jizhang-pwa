@@ -594,3 +594,54 @@ test('圆环 token：--ring-*、--over-* 在三块都有（卡片浅深都是柠
     assert.deepEqual(Object.fromEntries(Object.keys(want).map((n) => [n, t[n]])), want, name);
   }
 });
+
+// ---------- 本月还没收入时按上个月收入算（第一批 Task 6d；圆环眼睛设计一。小字、读屏两句是草稿，等用户定稿） ----------
+test('ringView 按上月：本月收入 0、上个月有收入 → 用上个月收入当分母，多 base: prev、小字「按上月」', () => {
+  assert.deepEqual(ringView(0, 3500, false, '本月', 10000),
+    { mode: 'ratio', fill: 0.35, big: '35%', small: '按上月', base: 'prev', label: '本月还没有收入，按上个月收入算，已花掉 35%' });
+});
+
+test('ringView 按上月：超过上个月收入 → 超支，大字照旧、小字照旧「超支」', () => {
+  assert.deepEqual(ringView(0, 12000, false, '本月', 10000),
+    { mode: 'over', fill: 1, big: '120%', small: '超支', base: 'prev', label: '本月还没有收入，支出已超过上个月收入' });
+});
+
+test('ringView 按上月：边界（刚好等于上个月收入、不到 1%、超过 999%）', () => {
+  const eq = ringView(0, 10000, false, '本月', 10000);
+  assert.equal(eq.mode, 'ratio', '刚好花完上个月收入不算超支');
+  assert.equal(eq.fill, 1);
+  assert.equal(eq.big, '100%');
+  assert.equal(eq.small, '按上月');
+  assert.equal(eq.base, 'prev');
+  assert.equal(eq.label, '本月还没有收入，按上个月收入算，已花掉 100%');
+  const tiny = ringView(0, 1, false, '本月', 10000000);
+  assert.equal(tiny.big, '<1%');
+  assert.equal(tiny.base, 'prev');
+  assert.equal(tiny.label, '本月还没有收入，按上个月收入算，已花掉不到 1%');
+  const huge = ringView(0, 500000, false, '本月', 100);
+  assert.equal(huge.mode, 'over');
+  assert.equal(huge.big, '999%+');
+  assert.equal(huge.base, 'prev');
+  assert.equal(huge.label, '本月还没有收入，支出已超过上个月收入');
+});
+
+test('ringView 按上月：word 换成「11 月」时读屏两句都跟着换', () => {
+  assert.equal(ringView(0, 3500, false, '11 月', 10000).label, '11 月还没有收入，按上个月收入算，已花掉 35%');
+  assert.equal(ringView(0, 12000, false, '11 月', 10000).label, '11 月还没有收入，支出已超过上个月收入');
+});
+
+test('ringView 按上月：其他情况回传跟原本一模一样（没有 base 栏位）', () => {
+  // 上个月没收入（0 或不大于 0）：照旧「还没收入」
+  assert.deepEqual(ringView(0, 3500, false, '本月', 0), ringView(0, 3500, false, '本月'));
+  assert.deepEqual(ringView(0, 3500, false, '本月', 0), { mode: 'zero', fill: 0, big: '—', small: '还没收入', label: '本月还没有收入' });
+  assert.deepEqual(ringView(0, 3500, false, '本月', -100), ringView(0, 3500, false, '本月'));
+  // 本月有收入：照本月算（一般、超支都一样）
+  assert.deepEqual(ringView(5000, 3500, false, '本月', 10000), ringView(5000, 3500, false, '本月'));
+  assert.deepEqual(ringView(5000, 3500, false, '本月', 10000), { mode: 'ratio', fill: 0.7, big: '70%', small: '已花', label: '已花掉收入的 70%' });
+  assert.deepEqual(ringView(5000, 12000, false, '本月', 10000), { mode: 'over', fill: 1, big: '240%', small: '超支', label: '支出已超过收入' });
+  // 隐藏：固定的隐藏圆环
+  assert.deepEqual(ringView(0, 3500, true, '本月', 10000), { mode: 'hidden', fill: 0, big: '••%', small: '已花', label: '花费比例已隐藏' });
+  for (const v of [ringView(0, 3500, false, '本月', 0), ringView(5000, 3500, false, '本月', 10000), ringView(5000, 12000, false, '本月', 10000), ringView(0, 3500, true, '本月', 10000)]) {
+    assert.ok(!('base' in v), `不能多 base 栏位：${JSON.stringify(v)}`);
+  }
+});
