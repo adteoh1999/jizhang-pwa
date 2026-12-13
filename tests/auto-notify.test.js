@@ -1937,11 +1937,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
 
   // ---- 第一批 Task 4 Step 0（主控 12-13 裁定）＋审核修正（I-1，主控选做法 A）：Apple Pay 三段（标题 ti、副标题 st、正文 t）
   // 里有像验证码的（anOtpish：三段接起来看、正文单独也看，同 TNG 的规则）一律不记、不存样本：
-  //   拆得出马币金额（pay／unsure／refund）→ 先 claim（new 才往下），交背景「看不懂」提醒（notice、msg 'applepay_unclear'、
+  //   拆得出马币金额（pay／unsure／refund）、外币或看不懂（foreign／unclear）→ 先 claim（new 才往下），交背景「看不懂」提醒（notice、msg 'applepay_unclear'、
   //     rmMinor null：不带店名、卡名、数字）。验证码规则会误中真付款（店名里有 KOD／TAC／OTP 又有 4–8 位数字），不能默默丢掉
   //     只有外币或看不懂（foreign／unclear）也一样发「看不懂」（主控 12-13 裁定，不让误中的外币付款默默消失）
   //   拆不出任何像钱的东西（none）→ 照 TNG 只写 event 'otp'（applepay），不 claim、不交背景 ----
-  const AP_OTP_NEVER = [...AP_NEVER, '123456', '654321', '1500', '1234', '2020', 'KOD', 'TAC', 'OTP', 'CAFE', 'SHOP'];
+  const AP_OTP_NEVER = [...AP_NEVER, '123456', '654321', '1500', '1234', '2020', 'KOD', 'TAC', 'OTP', 'CAFE', 'SHOP', 'SGD', '10.00'];
   const apOtpUnclear = async (fields, k) => {
     assert.ok(tngParse(wpDedupeText(fields)).type === 'otp' || tngParse(fields.t).type === 'otp', `${k}：对照：同一套验证码规则认得出`);
     const p = wpParse(fields);
@@ -2018,6 +2018,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const otpOnly = { ti: AP_CARD, t: OTP };
     assert.equal(wpParse(otpOnly).type, 'none');
     await apOtpOnly(otpOnly, 'OTP 没有金额');
+    // 审核 M-6(a)：验证码在副标题、正文是空的；正文是没有小数的外币（不算像钱）→ 也是 none
+    for (const t of ['', 'JPY 1,000']) {
+      const fields = { ti: AP_CARD, st: 'OTP 123456', t };
+      assert.equal(wpParse(fields).type, 'none', `正文「${t}」`);
+      await apOtpOnly(fields, `st 验证码、正文「${t}」`);
+    }
   });
 
   // 主控 12-13 裁定（Task 4 审核修正后实作者疑虑①）：像验证码、只有外币或看不懂（foreign／unclear）也不能默默丢掉

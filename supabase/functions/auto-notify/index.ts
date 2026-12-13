@@ -175,7 +175,7 @@ const anCut = (s: string, n: number) => [...s].slice(0, n).join('');
 const anHasTitle = (f: WpFields) => typeof f.ti === 'string' || typeof f.st === 'string';
 // ti、st 的长度：不是字串当没带（合格）；是字串就要 ≤ 500 字（同 t，按字元算）
 const anFieldOk = (v: unknown) => typeof v !== 'string' || [...v].length <= AN_TEXT_MAX;
-// 带了标题／副标题时像不像验证码（Apple Pay：像的不记、不存样本，有马币金额改发「看不懂」提醒、没有只写 event 'otp'；
+// 带了标题／副标题时像不像验证码（Apple Pay：像的不记、不存样本，拆出来不是 none 都改发「看不懂」提醒、none 只写 event 'otp'；
 // 不认得的来源：像的不存样本）：三格接起来看（验证码字样、数字可能分在不同格，审核 M-3），
 // 正文单独也看一次（同以前：接起来后前面多了字，TNG 整句的排法可能就对不上）
 const anOtpish = (f: WpFields) => tngParse(wpDedupeText(f)).type === 'otp' || tngParse(f.t).type === 'otp';
@@ -426,8 +426,8 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
 //   （pay、unsure 都记进「Apple Pay 自动」分类、不 claim：record 自己去重）
 //   refund／foreign／unclear → 先 claim 去重，new 才交背景发提醒（notice 带 msg；外币另带 amountText）
 //   none（卡片加好了、票券…）→ 只写 event 'unknown'：不发讯息、不存样本
-//   三段像验证码（anOtpish）→ 一律不记、不存样本（第一批 Task 4 Step 0）：拆不出马币金额 → 只写 event 'otp'（同 TNG）；
-//     拆得出（pay／unsure／refund）→ 先 claim、交背景「看不懂」提醒（审核修正 I-1：验证码规则会误中真付款）
+//   三段像验证码（anOtpish）→ 一律不记、不存样本（第一批 Task 4 Step 0）：拆不出任何像钱的东西（none）→ 只写 event 'otp'（同 TNG）；
+//     拆出来不是 none（pay／unsure／refund／foreign／unclear）→ 先 claim、交背景「看不懂」提醒（审核修正 I-1＋df9a44c：验证码规则会误中真付款）
 // 去重 hash：所有行正规化后用换行接起来（wpDedupeText）＋通知时间；有秒 48 小时、没秒 30 秒（同 TNG）。
 // 样本：有 keep_samples、三格接起来不像验证码（anOtpish，同 TNG 的规则）、不是 none 才存「标题／副标题／正文」三段（wpSampleText）。
 // 暂停、没连 Telegram、超限在 anNotify 开头已经挡过（event 的来源是 'applepay'）
@@ -464,7 +464,7 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
     });
   }
 
-  // 退款／外币／看不懂（含像验证码但拆得出马币金额的）：先登记去重（claim），new 才往下（快捷指令重送不会提醒两次，审核 I-5）
+  // 退款／外币／看不懂（含像验证码而且拆出来不是 none 的）：先登记去重（claim），new 才往下（快捷指令重送不会提醒两次，审核 I-5）
   const claim = await anClaim(s, tg, hash, window);
   if (claim === null || claim === 'dup') return;            // 出错已写 'error'；dup 由 claim 写 event
   if (claim !== 'new') return await anGone(s, claim.why);
