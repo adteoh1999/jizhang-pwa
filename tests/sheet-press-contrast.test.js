@@ -1,11 +1,16 @@
 // 第一批 Task 6c（整理清单二-5 第 3 点；用户 2026-12-13 答 C1 选修，推翻阶段 7「这次不改」的旧裁定）：
 // 底部选单（dialogs.js actionSheet）里红色按钮（「删除」「放弃修改」）按下时，红字对按下底色的对比不比换暖色前淡（不追 4.5）。
-// 会开出红色选单钮的地方：entry-sheet.js 删除这笔／放弃修改（components.js confirmDiscard）、categories-page.js 删分类（编辑面板与列尾两个入口）、
-//   keywords-page.js 删关键词。
-// 选单「后面」是什么（Task 6c 审核修正 I-1：上面 5 个流程 × 390／320 宽 × 17／53px 字级 × 浅深，无头 Chrome 实量 40 种）：
-//   页面或编辑面板的底 --sky-top（子页面是 --sky-* 渐变）、卡片 --drawer（编辑面板 .entry-card、分类清单 .inset-group）、
-//   分类圆标 --icon-bg，以及底下元素的字（面板的红字 --red-text、名字 --ink、说明 --ink-2）。没有一种是主按钮 --btn-bg。
-//   字当成「不透明底」算是最坏情况（实际选单组有 30px 模糊，字会被抹开；实拍像素都比公式高）。
+// 会开出红色选单钮的地方（都经过 dialogs.js actionSheet）：
+//   量过（Task 6c 审核修正 I-1：5 个流程 × 390／320 宽 × 17／53px 字级 × 浅深，无头 Chrome 实量 40 种）：
+//     entry-sheet.js:358 删除这笔；categories-page.js:42 删分类（编辑面板、分类清单列尾两个入口）；keywords-page.js:235 删关键词；
+//     components.js:106-109 confirmDiscard「放弃修改」从 entry-sheet.js:305 开的那一个。
+//   没量（confirmDiscard 其他 5 个呼叫点）：card-sheet.js:365、card-sheet.js:444、categories-page.js:146、keywords-page.js:194、
+//     invites-page.js:696——不一个个补量，靠下面 BEHIND 的纯黑、纯白两个极端底。
+// 量到的「后面」：页面或编辑面板的底 --sky-top（子页面是 --sky-* 渐变）、卡片 --drawer（编辑面板 .entry-card、分类清单 .inset-group）、
+//   分类圆标 --icon-bg、卡片上的灰圆（新增分类的 --fill 圆），以及底下元素的字（面板的红字 --red-text、名字 --ink、说明 --ink-2）。
+//   没有一种是主按钮 --btn-bg。
+//   字当成「不透明底」是最坏公式，实拍像素都比它高：像素最低浅 4.043、深 3.917；最坏公式浅 3.844–3.932、深 3.675–3.835
+//   （实际选单组有 30px 模糊，字会被抹开）。
 // 叠法：后面 → 选单遮罩 .overlay（--dim）→ 选单组 .sheet-group（--sheet-material）→ 按钮按下的底；字＝按钮的 color。
 //   选单组的 backdrop-filter（模糊、饱和）只影响透过来的 6%，公式不算。
 // 门槛：
@@ -72,26 +77,33 @@ const decls = (body, props) => body.split(';').map((s) => s.trim()).filter(Boole
 // 选单按钮所在的祖先（dialogs.js actionSheet：.overlay.overlay-sheet.is-visible > .action-sheet > .sheet-group > button.sheet-button）
 const ANCESTOR_CLASSES = new Set(['overlay', 'overlay-sheet', 'is-visible', 'action-sheet', 'sheet-group']);
 const BUTTON_CLASSES = new Set(['sheet-button', 'is-destructive']);
-// 白名单：提到 .sheet-button 但确定不会套到选单组里的红色钮（「取消」是 .sheet-button.sheet-cancel，在选单组外面）
-const NOT_RED_BUTTON = (sel) => /\.sheet-cancel\b/.test(sel);
 /**
- * 这个选择器（逗号拆开后的一段）会不会套到「选单组里的红色钮」：pressed＝按着（:active）。
- * 只看得懂「类名＋:active、后代空格」。提到 .sheet-button 却看不懂（标签名、> + ~、其他伪类…）、
- * 或类名不在上面两张表里（不确定会不会套用）→ 直接失败；只有白名单可以不套用。
- * 回 null（不套用）或优先度（类名＋伪类个数）。
+ * 提到 .sheet-button 的选择器（逗号拆开后的一段）拆成：目标元素那段（最后一段）的类名、祖先的类名、有没有 :active。
+ * 只看得懂「类名＋:active、后代空格」；看不懂（标签名、> + ~、:not() 等其他伪类…）→ 直接失败。
  */
-function applies(sel, pressed) {
-  if (!sheetSel(sel) || NOT_RED_BUTTON(sel)) return null;
+function sheetParts(sel) {
   const parts = sel.split(/\s+/);
   for (const p of parts) assert.match(p, /^(?:\.[\w-]+)+(?::active)?$/, `看不懂的选择器（要更新 tests/sheet-press-contrast.test.js）：${sel}`);
   const last = parts.pop();
   assert.ok(parts.every((p) => !/:active\b/.test(p)), `祖先上的 :active 看不懂：${sel}`);
   const cls = (s) => s.replace(/:active$/, '').split('.').filter(Boolean);
-  const lastCls = cls(last);
-  const up = parts.flatMap(cls);
+  return { lastCls: cls(last), up: parts.flatMap(cls), active: /:active$/.test(last) };
+}
+// 白名单：目标元素那段（最后一段）有 .sheet-cancel 的——「取消」是 .sheet-button.sheet-cancel，在选单组外面，不是红色钮。
+// 先过上面的语法检查才看白名单；.sheet-cancel 出现在祖先、:not() 里都不算。
+const NOT_RED_BUTTON = ({ lastCls }) => lastCls.includes('sheet-cancel');
+/**
+ * 这个选择器（逗号拆开后的一段）会不会套到「选单组里的红色钮」：pressed＝按着（:active）。
+ * 提到 .sheet-button 却看不懂、或类名不在上面两张表里（不确定会不会套用）→ 直接失败；只有白名单可以不套用。
+ * 回 null（不套用）或优先度（类名＋伪类个数）。
+ */
+function applies(sel, pressed) {
+  if (!sheetSel(sel)) return null;
+  const p = sheetParts(sel);
+  if (NOT_RED_BUTTON(p)) return null;
+  const { lastCls, up, active } = p;
   assert.ok(lastCls.includes('sheet-button') && lastCls.every((c) => BUTTON_CLASSES.has(c)) && up.every((c) => ANCESTOR_CLASSES.has(c)),
     `提到 .sheet-button，但不确定会不会套到选单里的红色钮（要更新测试的类名表或白名单）：${sel}`);
-  const active = /:active$/.test(last);
   if (active && !pressed) return null;
   return lastCls.length + up.length + (active ? 1 : 0);
 }
@@ -128,10 +140,12 @@ function val(theme, name, ov, depth = 0) {
   const m = v.match(/^var\((--[\w-]+)\)$/);
   return m ? val(theme, m[1], ov, depth + 1) : v;
 }
+// 叠层可以是 token 名（--x），也可以直接写颜色（下面 BEHIND 的纯黑、纯白常数）
+const colorOf = (theme, n, ov) => parse(n.startsWith('--') ? val(theme, n, ov) : n);
 function layer(theme, ov, [base, ...ups]) {
-  const b = parse(val(theme, base, ov));
+  const b = colorOf(theme, base, ov);
   assert.equal(b.a, 1, `${base} 要不透明`);
-  return ups.reduce((bg, n) => { const c = parse(val(theme, n, ov)); return over(bg, c.rgb, c.a); }, b.rgb);
+  return ups.reduce((bg, n) => { const c = colorOf(theme, n, ov); return over(bg, c.rgb, c.a); }, b.rgb);
 }
 /** 红字、按下底 token、没按下的叠色、按下的叠色、换暖色前按下的叠色 */
 function press(t, ov, under) {
@@ -160,8 +174,15 @@ for (const [t, what, under, ov] of MODES) {
   });
 }
 
-// ---------- 选单后面实际出现过的每一种底（I-1 量测表）：不比同叠法的换暖色前淡 ----------
+// ---------- 选单后面的每一种底：不比同叠法的换暖色前淡 ----------
+// 门槛只把「按钮按下的底」换回换暖色前的 --fill（PRE_FILL）；后面那几层（包括卡片上灰圆的 --fill）都用现在的值。
+// 纯黑、纯白：不靠列举。后面不管是什么不透明底，盖上遮罩和选单组之后只透过来几个百分点；任何不透明底的亮度都在这两个之间，
+//   没量的 confirmDiscard 呼叫点（表头）也算在里面。
+const BLACK = '#000000';
+const WHITE = '#ffffff';
 const BEHIND = [
+  ['纯黑（极端不透明底）', [BLACK]],
+  ['纯白（极端不透明底）', [WHITE]],
   ['页面／编辑面板 --sky-top', ['--sky-top']],
   ...['--sky-mid', '--sky-low', '--sky-bottom'].map((s) => [`子页面渐变 ${s}`, [s]]),
   ['卡片 --drawer（编辑面板 .entry-card、分类清单 .inset-group）', ['--drawer']],
@@ -170,6 +191,8 @@ const BEHIND = [
   ['底下的字 --ink（分类清单的名字）', ['--ink']],
   ['底下的次要字 --ink-2（叠在卡片上）', ['--drawer', '--ink-2']],
   ['底下的次要字 --ink-2（叠在面板上）', ['--sky-top', '--ink-2']],
+  ['卡片上的灰圆 --fill（新增分类的圆，叠在 --drawer 上）', ['--drawer', '--fill']],
+  ['灰圆里的「＋」--ink-2（叠在卡片上的灰圆上）', ['--drawer', '--fill', '--ink-2']],
 ];
 for (const t of ['light', 'dark']) {
   for (const [what, behind] of BEHIND) {
@@ -190,9 +213,9 @@ test('一般（不是红色）选单按钮的按下样式不变：.sheet-group .
   assert.equal(rs.length, 1, `.sheet-group .sheet-button:active 要刚好一条（现在 ${rs.length} 条）`);
   const ds = rs[0].body.split(';').map((s) => s.trim()).filter(Boolean);
   assert.deepEqual(ds, ['background: var(--fill)'], '.sheet-group .sheet-button:active 的内容');
-  // 一般按钮按下时赢的就是这条（没有别的规则把一般按钮的按下底改掉）
-  const normal = topRules().flatMap((r) => r.sel.split(',').map((s) => s.trim()))
-    .filter((s) => sheetSel(s) && /:active\b/.test(s) && !/is-destructive|sheet-cancel/.test(s));
+  // 一般按钮按下时赢的就是这条（没有别的规则把一般按钮的按下底改掉）。先过语法检查；只看目标元素那段的类名排除红色钮、「取消」
+  const normal = topRules().flatMap((r) => r.sel.split(',').map((s) => s.trim())).filter(sheetSel)
+    .filter((s) => { const { lastCls, active } = sheetParts(s); return active && !lastCls.includes('is-destructive') && !lastCls.includes('sheet-cancel'); });
   assert.deepEqual(normal, ['.sheet-group .sheet-button:active'], '只有这一条管一般选单按钮按下');
 });
 
@@ -209,7 +232,13 @@ test('提到 .sheet-button 的规则（含 @media 里）不准有 opacity、filt
 });
 
 test('@media 里没有提到 .sheet-button 的规则（上面只读最外层规则，这里确认没漏）', () => {
-  assert.deepEqual(RULES.filter((r) => r.media && r.sel.split(',').some((s) => sheetSel(s.trim()))).map((r) => r.sel), []);
+  assert.deepEqual(RULES.filter((r) => r.media && r.sel.split(',').some((s) => sheetSel(s.trim()))).map((r) => r.sel), [],
+    '@media 里出现 .sheet-button，要先让这支测试读得懂 @media（winning 只看最外层规则）');
+});
+
+test('样式规则的内容里没有 {（CSS 巢状规则这支测试读不到，会被漏掉）', () => {
+  assert.deepEqual(RULES.filter((r) => r.body.includes('{')).map((r) => `${r.media ? '@media 里 ' : ''}${r.sel}`), [],
+    '有规则里面又写了规则（巢状），要先让这支测试读得懂');
 });
 
 test('最外层规则一条都没漏读：读得到档案第一条（token 区块）和选单按钮的几条规则', () => {
