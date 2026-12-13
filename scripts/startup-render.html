@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <!-- 主屏幕 App 开头图专用（第 6 件 Task 12，设计 §7.3）：scripts/build-startup-images.mjs 用无头 Chrome 打开这页拍照。
+       开场标记跟 index.html 的 #splash 逐字相同、用同一份 css/app.css（tests/startup-images 检查）。
+       开头图只放底色、不放字：这页自己把字藏起来（app.css 不加这条，网页上的字照常出来）。
+       不放 script：浅深只靠 prefers-color-scheme（工具用 Emulation.setEmulatedMedia 切）。 -->
+  <link rel="stylesheet" href="../css/app.css">
+  <style>.splash-word, .splash-status { visibility: hidden }</style>
+</head>
+<body>
+  <div id="splash" class="splash" aria-hidden="true"><div class="splash-card"></div><div class="splash-word"><span class="splash-w"><span class="splash-ch splash-c1">m</span><span class="splash-ch splash-c2">y</span></span> <span class="splash-w"><span class="splash-ch splash-c3">l</span><span class="splash-ch splash-c4">e</span><span class="splash-ch splash-c5">d</span><span class="splash-ch splash-c6">g</span><span class="splash-ch splash-c7">e</span><span class="splash-ch splash-c8">r</span></span></div><div class="splash-status"></div></div>
+</body>
+</html>
