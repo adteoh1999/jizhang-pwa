@@ -147,8 +147,11 @@ test('toast.js 的遮住常数 HIDDEN_AMOUNT 等于首页的 `RM ${MASK}`；toas
   assert.equal(typeof home.MASK, 'string', 'home.js 要汇出 MASK');
   assert.equal(toast.HIDDEN_AMOUNT, `RM ${home.MASK}`, 'toast.js 要汇出 HIDDEN_AMOUNT，跟首页的 `RM ${MASK}` 同值');
   assert.equal(text(tx({ note: '午餐' }), meal, true), `删掉了 午餐 ${toast.HIDDEN_AMOUNT}`, '遮住时用的就是这个常数');
-  const t = code(src('js/ui/toast.js'));
-  const imports = t.match(/^import .*$/gm) || [];
-  assert.ok(imports.length > 0, 'toast.js 读得到 import 行');
-  hasNot(imports.join('\n'), /home\.js|cards-view\.js/, 'toast.js 不能 import home.js、cards-view.js（底层档）');
+  // 先去 /* */、再去 // 注释，整档找：折成多行的 import、动态 import() 也抓得到；注释里提到 home.js 不算
+  // （前提：toast.js 的字串里没有 // 与 /*）
+  const t = code(src('js/ui/toast.js').replace(/\/\*[\s\S]*?\*\//g, ''));
+  for (const w of ["import { h } from './dom.js';", 'export function deletedToastText(', 'export function showToast(']) {
+    assert.ok(t.includes(w), `去注释后 toast.js 还读得到 ${w}（没被切空）`);
+  }
+  hasNot(t, /home\.js|cards-view\.js/, 'toast.js 不能引用 home.js、cards-view.js（底层档；含折成多行的 import、动态 import()）');
 });

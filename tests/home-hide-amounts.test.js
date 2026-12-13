@@ -77,6 +77,13 @@ test('fillRow：金额那一格照当下的眼睛画（rowAmountView(tx, hidden)
     '删除钮读屏名字用 rowDeleteLabel(name, 显示时的金额字, hidden)');
 });
 
+test('fillRow：金额格的读屏结构——看得到的字那格 aria-hidden、读屏字那格 .sr-only（同每天小计格、结余卡 flowValue）', () => {
+  const fr = slice(js, '  function fillRow(rec, tx) {', '\n  }\n');
+  // 逐字锁整行、绑住 a.text／a.sr：图标格的 aria-hidden、名字格「TNG 自动记账，」的 .sr-only 不会误中
+  has(fr, /const amtVis = h\('span', \{ 'aria-hidden': 'true' \}, a\.text\);/, '金额看得到的字那格要 aria-hidden（读屏只念旁边的读屏字）');
+  has(fr, /const amtSr = h\('span', \{ class: 'sr-only' \}, a\.sr\);/, '金额读屏字那格要 .sr-only');
+});
+
 test('setHidden：在 paintCard(false) 之外多叫 paintAmounts()；这段不重画列表（没有 replaceChildren／syncChildren／requestRender／render(）', () => {
   const sh = slice(js, 'function setHidden(next) {', 'function floatUp(tx) {');
   has(sh, /paintCard\(false\);/, 'paintCard(false) 照旧');
