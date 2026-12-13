@@ -63,7 +63,8 @@ export function applePayIntro(owner = false) {
  *     tested_at 只有按 ▶ 测试才写（supabase/sql/04-auto.sql 的 last_test_at），真的通知只写 seen_at，服务器把「没测过、
  *     但收过认得的通知」算 on。所以这里有两种人，状态里分不出来：甲＝刚在 TNG 页重新产生密钥、新密钥还没贴（真的还没接通）；
  *     乙＝贴好密钥没按过测试就直接用，一直在正常记账。说成「还没接通」会冤枉乙、说成正常会漏掉甲，所以不下结论，两种情况都写。
- * toTng：要不要放［到 TNG 自动记账］按钮。状态变了照旧念第一句（untested 的第一句是密钥共用那句）。
+ * toTng：要不要放［到 TNG 自动记账］按钮。状态变了念第一句；只有 untested 念第二句（APPLEPAY_COPY.untested）：
+ *   它的第一句跟 on 一字不差，念第一句的话读屏的人听不出「还没按 ▶ 测试过」（复审 B-m1）。
  */
 export function applePayView(st) {
   const tv = tngView(st);
@@ -148,8 +149,8 @@ export function openApplePayPage(store, session, { telegram = false, fetchFn = (
       const again = act ? body.querySelector(`[data-act="${act}"]`) : null;
       (again || card).focus({ preventScroll: true });
     }
-    // 状态变了：念第一句，不打断（第一次载入不念；同 TNG 页）
-    if (prevState !== 'loading' && prevState !== view.state && !hadFocus) announce(view.lines[0]);
+    // 状态变了：念第一句，不打断（第一次载入不念；同 TNG 页）；untested 念第二句（第一句跟 on 一样，复审 B-m1）
+    if (prevState !== 'loading' && prevState !== view.state && !hadFocus) announce(view.state === 'untested' ? view.lines[1] : view.lines[0]);
   }
 
   function markBusy(on) {

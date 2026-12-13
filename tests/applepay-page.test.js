@@ -690,6 +690,41 @@ test('openApplePayPage（审核 M-6）：第一次载入不念；状态变了、
   });
 });
 
+// 复审 B-m1：untested 的第一句（密钥共用）跟 on 一字不差，念第一句的话读屏的人听不出「还没按 ▶ 测试过」→ untested 只念第二句
+test('openApplePayPage（复审 B-m1）：状态变成 untested（on、没按过测试）、焦点不在这页内容里 → 只念「还没按 ▶ 测试过…」那句', async (t) => {
+  await withEnv(t, async ({ top, doc }) => {
+    const net = fakeNet([ok({ state: 'paused', paused: 'user', tg: true, tested_at: '2026-12-13T01:00:00Z' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === T.paused, '状态载入');
+    await openTngFrom(pg, net, top);
+    announced();
+    net.set(ok({ state: 'on', tg: true, tested_at: null, seen_at: '2026-12-01T00:00:00Z', recorded_at: '2026-12-01T00:00:00Z', today: { received: 1, recorded: 1, asked: 0, dropped: 0 } }));
+    popLayer();
+    await until(() => statusLines(pg)[1] === UNTESTED, '回来照新状态重画');
+    assert.deepEqual(statusLines(pg), [ON, UNTESTED], '前提：画面是 untested 的两句');
+    assert.ok(!one(pg, '.nav-page-body').contains(doc.activeElement), '前提：焦点不在这页内容里');
+    assert.deepEqual(announced(), [need('APPLEPAY_COPY').untested], '只念第二句');
+  });
+});
+
+test('openApplePayPage（复审 B-m1 对照）：状态变成 on（测过）、焦点不在这页内容里 → 照旧念第一句「密钥跟 TNG 共用…」', async (t) => {
+  await withEnv(t, async ({ top, doc }) => {
+    const net = fakeNet([ok({ state: 'paused', paused: 'user', tg: true, tested_at: '2026-12-13T01:00:00Z' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === T.paused, '状态载入');
+    await openTngFrom(pg, net, top);
+    announced();
+    net.set(ok({ state: 'on', tg: true, tested_at: '2026-12-13T01:00:00Z', seen_at: '2026-12-13T01:00:00Z' }));
+    popLayer();
+    await until(() => statusLines(pg)[0] === ON, '回来照新状态重画');
+    assert.deepEqual(statusLines(pg), [ON], '前提：画面是 on 的一句');
+    assert.ok(!one(pg, '.nav-page-body').contains(doc.activeElement), '前提：焦点不在这页内容里');
+    assert.deepEqual(announced(), [ON], '照旧念第一句');
+  });
+});
+
 test('openApplePayPage（审核 M-6）：焦点在［到 TNG 自动记账］、从 TNG 页回来按钮不在了 → 焦点落在状态卡，不另外念', async (t) => {
   await withEnv(t, async ({ top, doc }) => {
     const net = fakeNet([ok({ state: 'off' })]);
