@@ -35,8 +35,11 @@ const SEEN_PRESS = 1.15;
 
 // ---------- 读 css（helpers/css-tokens.js 的 css 已去掉 /* */ 注释） ----------
 const STATEMENT_AT = /^(?:\s*@(?:charset|import|namespace|layer)\b[^;{}]*;)+\s*$/; // 不带大括号、以分号结束的 @ 规则
-const GROUP_AT = /^@(?:media|supports|container|layer)\b/; // 里面是一般规则
-/** 所有样式规则：[{ sel, body, media }]（media＝在 @media 等区块里）；@keyframes、@font-face 之类跳过 */
+// @ 区块白名单：@media、@supports 里面是一般规则 → 递回读；确定不含一般规则的（关键帧、字型、自订属性）→ 跳过；
+// 其他不认识的 @ 区块（@scope、@starting-style、@container、@layer 区块…）里面可能有会套到选单钮的规则 → 直接失败。
+const GROUP_AT = /^@(?:media|supports)\b/;
+const SKIP_AT = /^@(?:keyframes|-webkit-keyframes|font-face|property)\b/;
+/** 所有样式规则：[{ sel, body, media }]（media＝在 @media、@supports 区块里）；SKIP_AT 跳过，其他 @ 区块失败 */
 function allRules(src, media = false) {
   const out = [];
   let i = 0;
@@ -61,7 +64,8 @@ function allRules(src, media = false) {
     assert.ok(k < src.length, `大括号没配对：${sel.slice(0, 40)}`);
     const body = src.slice(open + 1, k);
     if (GROUP_AT.test(sel)) out.push(...allRules(body, true));
-    else if (!sel.startsWith('@')) out.push({ sel, body, media });
+    else if (sel.startsWith('@')) assert.ok(SKIP_AT.test(sel), `不认识的 @ 区块，里面的规则会不会套到选单钮读不到（要更新 tests/sheet-press-contrast.test.js）：${sel.slice(0, 60)}`);
+    else out.push({ sel, body, media });
     i = k + 1;
   }
   return out;
@@ -176,8 +180,13 @@ for (const [t, what, under, ov] of MODES) {
 
 // ---------- 选单后面的每一种底：不比同叠法的换暖色前淡 ----------
 // 门槛只把「按钮按下的底」换回换暖色前的 --fill（PRE_FILL）；后面那几层（包括卡片上灰圆的 --fill）都用现在的值。
-// 纯黑、纯白：不靠列举。后面不管是什么不透明底，盖上遮罩和选单组之后只透过来几个百分点；任何不透明底的亮度都在这两个之间，
-//   没量的 confirmDiscard 呼叫点（表头）也算在里面。
+// 纯黑、纯白：不靠列举，理由（6c 加固，审核员的证明）：
+//   叠色对底色是逐通道的一次式（遮罩、选单组、按下底都是「底色乘一个正数再加常数」），所以每个通道的「now − pre」也是
+//   底色那个通道的一次式，在 0～255 之间不会变号：纯黑（三个通道都是 0）和纯白（都是 255）两端同号，任何不透明底就都同号。
+//   浅色时每个通道 now 都比 pre 亮、深色时都比 pre 暗，红字亮度又始终在底的同一侧（浅色比两个底都暗、深色比两个底都亮），
+//   所以对任何不透明底 now ≥ pre——没量的 confirmDiscard 呼叫点（表头）也算在里面。
+//   这两个前提在下面纯黑、纯白两条另外断言（逐通道方向、红字在同一侧）。「亮度在黑白之间」本身不是充分理由：
+//   带色相的按下底可能让某个通道反向。
 const BLACK = '#000000';
 const WHITE = '#ffffff';
 const BEHIND = [
@@ -201,6 +210,17 @@ for (const t of ['light', 'dark']) {
       const now = ratio(p.fg.rgb, p.pressed);
       const pre = ratio(p.fg.rgb, p.prePressed);
       assert.ok(now >= pre, `${t} ${what}：按下 ${now.toFixed(3)} < 换暖色前 ${pre.toFixed(3)}（按下底 ${p.pressTok}）`);
+      if (behind.length === 1 && (behind[0] === BLACK || behind[0] === WHITE)) {
+        // 上面推论的两个前提：① 三个通道 now 与 pre 的大小方向一致（浅色 now ≥ pre、深色 now ≤ pre）
+        const up = t === 'light';
+        p.pressed.forEach((c, i) => assert.ok(up ? c >= p.prePressed[i] : c <= p.prePressed[i],
+          `${t} ${what}：${'RGB'[i]} 通道按下 ${c.toFixed(2)}、换暖色前 ${p.prePressed[i].toFixed(2)}，跟推论要的方向（${up ? 'now ≥ pre' : 'now ≤ pre'}）相反`));
+        // ② 红字亮度在两个底的同一侧。跟纯黑的对比度＝(亮度＋0.05)／0.05，跟亮度同升同降，拿来比亮度大小
+        const L = (rgb) => ratio(rgb, [0, 0, 0]);
+        const [lf, ln, lp] = [L(p.fg.rgb), L(p.pressed), L(p.prePressed)];
+        assert.ok(up ? lf <= Math.min(ln, lp) : lf >= Math.max(ln, lp), `${t} ${what}：红字亮度不在两个底的同一侧（${up ? '要比两个底都暗' : '要比两个底都亮'}）`);
+      }
+      // 按下看得出来（≥ 1.15）：纯黑纯白的推论只管 now ≥ pre，不管 1.15 这条（这条只对上面列出来的底检查）
       const seen = ratio(p.plain, p.pressed);
       assert.ok(seen >= SEEN_PRESS, `${t} ${what}：按下底 vs 没按下只差 ${seen.toFixed(3)}（要 ≥ ${SEEN_PRESS}）`);
     });
