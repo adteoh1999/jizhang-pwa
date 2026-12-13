@@ -1,12 +1,15 @@
 // 第 6 件 Task 12：主屏幕 App 的开头图（设计 §7.3）。
 // 图由 scripts/build-startup-images.mjs 用无头 Chrome 拍 scripts/startup-render.html（只有底色、没有字），
 // 存在顶层 startup/（不放 icons/：tests/sw-assets.test.js 会要求 icons/ 底下的 png 都进离线清单；开头图照设计不进）。
+// 用户 12-13 上线后修改（用户同意改这个档的旧测试，账本 fix6）：开场不分深浅 → 每个大小只有一张（28 → 14），
+// media 不写 prefers-color-scheme、档名不带深浅；开头图最上面不准有缝（量像素）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { decodeTopRows } from './helpers/png.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const TOOL = join(root, 'scripts', 'build-startup-images.mjs');
@@ -32,8 +35,7 @@ const TABLE = [
 ];
 const TABLE_PX = ['1320×2868', '1206×2622', '1260×2736', '1290×2796', '1179×2556', '1170×2532', '1284×2778',
   '1080×2340', '1242×2688', '1125×2436', '828×1792', '1242×2208', '750×1334', '640×1136'];
-const SCHEMES = ['light', 'dark'];
-const fileOf = (s, scheme) => `startup/${s.w}x${s.h}@${s.dpr}-${scheme}.png`;
+const fileOf = (s) => `startup/${s.w}x${s.h}@${s.dpr}.png`;
 
 // 只在测试里 import（import 本身不准有副作用，最后一条另开子程序检查）
 async function sizes() {
@@ -60,7 +62,8 @@ function headOf(html) {
   assert.ok(a >= 0 && b > a, '找不到 <head>…</head>');
   return html.slice(a, b);
 }
-const MEDIA = /^\(device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\) and \(orientation: portrait\) and \(prefers-color-scheme: (light|dark)\)$/;
+// 开场不分深浅（用户 12-13）：media 不写 prefers-color-scheme，手机深色、浅色都符合
+const MEDIA = /^\(device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\) and \(orientation: portrait\)$/;
 
 function pngSize(buf, label) {
   assert.ok(buf.length >= 24, `${label} 太短`);
@@ -114,36 +117,129 @@ function walk(rel) {
   return out;
 }
 
-test('index.html：apple-touch-startup-image 的个数＝STARTUP_SIZES.length × 2；每个 media 有 device-width、device-height、-webkit-device-pixel-ratio、orientation: portrait、prefers-color-scheme', async () => {
+test('index.html：apple-touch-startup-image 的个数＝STARTUP_SIZES.length（开场不分深浅，每个大小一张）；每个 media 有 device-width、device-height、-webkit-device-pixel-ratio、orientation: portrait，不准有 prefers-color-scheme', async () => {
   const list = await sizes();
   const html = read('index.html');
   const links = startupLinks(html);
-  assert.equal(links.length, list.length * 2, '开头图 <link> 的个数');
+  assert.equal(links.length, list.length, '开头图 <link> 的个数');
   assert.equal(startupLinks(headOf(html)).length, links.length, '开头图 <link> 都要在 <head> 里');
   const seen = [];
   for (const l of links) {
+    assert.doesNotMatch(l.media || '', /prefers-color-scheme/, `开场不分深浅，media 不写深浅：${l.media}`);
     const m = (l.media || '').match(MEDIA);
     assert.ok(m, `media 写法不对：${l.media}`);
-    const [, w, h, dpr, scheme] = m;
-    assert.equal(l.href, `startup/${w}x${h}@${dpr}-${scheme}.png`, 'href 要跟 media 的大小、倍率、深浅对上');
-    seen.push(`${w}x${h}@${dpr}-${scheme}`);
+    const [, w, h, dpr] = m;
+    assert.equal(l.href, `startup/${w}x${h}@${dpr}.png`, 'href 要跟 media 的大小、倍率对上（不带深浅）');
+    seen.push(`${w}x${h}@${dpr}`);
   }
-  const want = list.flatMap((s) => SCHEMES.map((c) => `${s.w}x${s.h}@${s.dpr}-${c}`));
-  assert.deepEqual([...seen].sort(), [...want].sort(), '每个大小 × 浅深刚好一个 <link>');
+  const want = list.map((s) => `${s.w}x${s.h}@${s.dpr}`);
+  assert.deepEqual([...seen].sort(), [...want].sort(), '每个大小刚好一个 <link>');
 });
 
 test('每个 href 的档案存在，PNG 宽高（读 IHDR）＝ w×dpr、h×dpr', async () => {
   const list = await sizes();
   const hrefs = new Set(startupLinks(read('index.html')).map((l) => l.href));
-  assert.equal(hrefs.size, list.length * 2, '开头图 <link> 的个数');
+  assert.equal(hrefs.size, list.length, '开头图 <link> 的个数');
   for (const s of list) {
-    for (const scheme of SCHEMES) {
-      const f = fileOf(s, scheme);
-      assert.ok(hrefs.has(f), `index.html 没有 ${f}`);
-      assert.ok(existsSync(join(root, f)), `${f} 不存在`);
-      assert.deepEqual(pngSize(readFileSync(join(root, f)), f), { w: s.w * s.dpr, h: s.h * s.dpr }, `${f} 的宽高`);
+    const f = fileOf(s);
+    assert.ok(hrefs.has(f), `index.html 没有 ${f}`);
+    assert.ok(existsSync(join(root, f)), `${f} 不存在`);
+    assert.deepEqual(pngSize(readFileSync(join(root, f)), f), { w: s.w * s.dpr, h: s.h * s.dpr }, `${f} 的宽高`);
+  }
+});
+
+// 用户 12-13：浅色开场最上面看得到一条缝（右上白光从状态栏下缘突然开始）。开头图是整个萤幕、用同一份 css 拍的，
+// 所以量开头图：最上面那一列整列＝状态栏的平柠檬 #ECFF6E（每个通道差 ≤ 2），而且最上面 200 点里一列一列往下没有突然的跳动
+// （任一行相邻两列每个通道差 ≤ 4；用户量到的缝是 #ECFF6F → #F6FFA6，差 55）。
+const TOP_PT = 200;
+const near = (p, q, tol) => p.every((v, k) => Math.abs(v - q[k]) <= tol);
+test('开头图最上面没有缝：最上面一列整列是 #ECFF6E（±2）；最上面 200 点里相邻两列每个通道差 ≤ 4', async () => {
+  const list = await sizes();
+  for (const s of list) {
+    const f = fileOf(s);
+    assert.ok(existsSync(join(root, f)), `${f} 不存在`);
+    const img = decodeTopRows(readFileSync(join(root, f)), TOP_PT * s.dpr + 1, f);
+    assert.equal(img.w, s.w * s.dpr, `${f} 的宽`);
+    for (let x = 0; x < img.w; x += 1) {
+      const p = img.px(x, 0);
+      assert.ok(near(p, [0xEC, 0xFF, 0x6E], 2), `${f} 最上面一列 x=${x} 是 rgb(${p.join(', ')})，不是平柠檬 #ECFF6E`);
+    }
+    for (let x = 0; x < img.w; x += 3) {
+      for (let y = 0; y < TOP_PT * s.dpr; y += 1) {
+        const a = img.px(x, y);
+        const b = img.px(x, y + 1);
+        assert.ok(near(a, b, 4), `${f} 在 x=${x}、y=${y}→${y + 1} 突然从 rgb(${a.join(', ')}) 跳到 rgb(${b.join(', ')})`);
+      }
     }
   }
+});
+
+// 顶端淡出层的数字直接从 css/app.css 读（.splash 的 --splash-lemon 第一层），开头图要跟它对得上：改了 css 没重拍开头图会红（fix6 审核 S1）。
+// 回传 { flatEnd：最后一个不透明的位置、mid：透明度 0.5 的位置、fadeEnd：完全透明的位置 }（单位都是点）
+function fadeFromCss() {
+  const css = noCssComments(read('css/app.css'));
+  const rule = cssRules(css).filter((r) => r.sels.length === 1 && r.sels[0] === '.splash');
+  assert.equal(rule.length, 1, 'css 里 .splash 规则要刚好一条');
+  const m = rule[0].body.match(/--splash-lemon\s*:\s*linear-gradient\(180deg,([^;]*?)\),\s*radial-gradient\(/);
+  assert.ok(m, '找不到 --splash-lemon 的第一层（180deg 淡出层）');
+  const stops = [...m[1].matchAll(/rgba\(236, 255, 110, ([\d.]+)\) (\d+)(?:px)?/g)].map((x) => [Number(x[1]), Number(x[2])]);
+  assert.ok(stops.length >= 3, `淡出层的停点太少：${m[1]}`);
+  const flat = stops.filter(([a]) => a === 1);
+  const mid = stops.find(([a]) => a === 0.5);
+  const end = stops.find(([a]) => a === 0);
+  assert.ok(flat.length && mid && end, `淡出层要有不透明、0.5、完全透明三种停点：${JSON.stringify(stops)}`);
+  return { flatEnd: flat[flat.length - 1][1], mid: mid[1], fadeEnd: end[1] };
+}
+const blueRminusL = (img, s, pt) => img.px(img.w - 1 - 6 * s.dpr, pt * s.dpr)[2] - img.px(6 * s.dpr, pt * s.dpr)[2];
+
+// 右减左（同一列、右边往内 6 点减左边往内 6 点的蓝色）＝白光透出来多少，上下的底色变化大致抵消。
+// 12-13 量到：不透明那段是 0；淡到一半（124 点）约 18–24；淡完（184 点）约 22–40；一半÷淡完 0.59–0.82。
+test('开头图跟 css 的顶端淡出层对得上：不透明那段结束前 4 点整列是 #ECFF6E（±2）；淡到一半那点的白光至少有淡完那点的 0.4 倍', async () => {
+  const F = fadeFromCss();
+  const list = await sizes();
+  for (const s of list) {
+    const f = fileOf(s);
+    assert.ok(existsSync(join(root, f)), `${f} 不存在`);
+    const img = decodeTopRows(readFileSync(join(root, f)), F.fadeEnd * s.dpr + 1, f);
+    const y = (F.flatEnd - 4) * s.dpr;
+    for (let x = 0; x < img.w; x += 1) {
+      const p = img.px(x, y);
+      assert.ok(near(p, [0xEC, 0xFF, 0x6E], 2), `${f} 第 ${F.flatEnd - 4} 点那列 x=${x} 是 rgb(${p.join(', ')})：css 说到 ${F.flatEnd} 点都是平柠檬（开头图要重拍？）`);
+    }
+    const mid = blueRminusL(img, s, F.mid);
+    const end = blueRminusL(img, s, F.fadeEnd);
+    assert.ok(end >= 10 && mid >= 0.4 * end, `${f}：第 ${F.mid} 点白光 ${mid}、第 ${F.fadeEnd} 点 ${end}，跟 css 的淡出对不上（开头图要重拍？）`);
+  }
+});
+
+// 反向检查：淡出层只盖最上面，右上白光要还在（不然把白光整个拿掉也会过上面那条）。淡完再往下 16 点（现在是 200 点），右边（往内 6 点）要比左边（往内 6 点）亮。
+// 12-13 量到的余量：320×568@2 是 19（最小，以后调弱白光会最先红），其他 25–38。
+test('开头图的右上白光还在：淡完再往下 16 点那一列，右边比左边的蓝色通道至少亮 10', async () => {
+  const F = fadeFromCss();
+  const list = await sizes();
+  for (const s of list) {
+    const f = fileOf(s);
+    assert.ok(existsSync(join(root, f)), `${f} 不存在`);
+    const pt = F.fadeEnd + 16;
+    const img = decodeTopRows(readFileSync(join(root, f)), pt * s.dpr + 1, f);
+    const y = pt * s.dpr;
+    const left = img.px(6 * s.dpr, y);
+    const right = img.px(img.w - 1 - 6 * s.dpr, y);
+    assert.ok(right[2] - left[2] >= 10, `${f}：第 ${pt} 点右边 rgb(${right.join(', ')}) 没有比左边 rgb(${left.join(', ')}) 亮`);
+  }
+});
+
+// fix6 审核 S3：工具说明「两张哪里不一样」时，解不开 PNG（例如 Chrome 改出 16 位元）不能把原本要报的错换成看不懂的 assert；标签由呼叫的人给
+test('开头图工具 describeDiff：一样的图说「像素都一样」；解不开时回「解不开」＋标签、不丢错', async () => {
+  const { describeDiff } = await import(pathToFileURL(TOOL).href);
+  assert.equal(typeof describeDiff, 'function', '工具要导出 describeDiff');
+  const s = { w: 320, h: 568, dpr: 2 };
+  const png = readFileSync(join(root, fileOf(s)));
+  assert.match(await describeDiff(png, png, s, ['甲', '乙']), /像素都一样/);
+  const bad = Buffer.from('不是 PNG');
+  const msg = await describeDiff(png, bad, s, ['浅色第一张', '浅色第二张']);
+  assert.match(msg, /解不开/);
+  assert.match(msg, /浅色第二张/, `要说是哪一张解不开：${msg}`);
 });
 
 test('STARTUP_SIZES 跟设计 §7.3 的表一样（逐项；核对后删掉的要在设计 r3 同步删）', async () => {
@@ -152,13 +248,21 @@ test('STARTUP_SIZES 跟设计 §7.3 的表一样（逐项；核对后删掉的�
   assert.deepEqual(list, TABLE);
 });
 
+test('开头图工具：档名不带深浅（startupFile → <w>x<h>@<dpr>.png，跟 index.html 的 href 同一个写法）；不再导出 STARTUP_SCHEMES', async () => {
+  const m = await import(pathToFileURL(TOOL).href);
+  assert.equal(m.STARTUP_SCHEMES, undefined, '开场不分深浅，不再分浅深两套');
+  assert.equal(typeof m.startupFile, 'function');
+  assert.equal(m.startupFile({ w: 390, h: 844, dpr: 3 }), '390x844@3.png');
+  assert.equal(m.startupFile({ w: 320, h: 568, dpr: 2 }, 'jpg'), '320x568@2.jpg');
+});
+
 test('startup-render.html 的开场标记跟 index.html 的 #splash 逐字相同', () => {
   assert.ok(existsSync(RENDER), 'scripts/startup-render.html 还没有');
   const page = readFileSync(RENDER, 'utf8');
   const want = splashMarkup(read('index.html'), 'index.html');
   assert.ok(want.includes('splash-card') && want.includes('splash-status'), 'index.html 的 #splash 切得不完整');
   assert.equal(splashMarkup(page, 'startup-render.html'), want);
-  // 只放开场那段标记：<body> 里除了开场什么都没有；不放 script（浅深只靠 prefers-color-scheme）
+  // 只放开场那段标记：<body> 里除了开场什么都没有；不放 script（工具用 prefers-color-scheme 模拟浅、深各拍一次，两张要一模一样）
   const a = page.indexOf('<body>');
   const b = page.indexOf('</body>');
   assert.ok(a >= 0 && b > a, 'startup-render.html 找不到 <body>…</body>');
@@ -189,20 +293,20 @@ test('startup-render.html 把 .splash-word、.splash-status 设成 visibility: h
 test('开头图都在 startup/、icons/ 底下没有开头图；sw.js 的 ASSETS 没有 startup/ 的档', async () => {
   const list = await sizes();
   const hrefs = startupLinks(read('index.html')).map((l) => l.href);
-  assert.equal(hrefs.length, list.length * 2, '开头图 <link> 的个数');
+  assert.equal(hrefs.length, list.length, '开头图 <link> 的个数');
   for (const h of hrefs) assert.match(h, /^startup\/[^/]+\.png$/, `开头图要放顶层 startup/：${h}`);
   assert.ok(existsSync(join(root, 'startup')), '没有 startup/ 资料夹');
-  assert.deepEqual(walk('startup').sort(), [...hrefs].sort(), 'startup/ 里刚好是 index.html 用到的开头图（没有多的旧图）');
-  const stray = walk('icons').filter((f) => /startup/i.test(f) || /\d+x\d+@\d-(light|dark)\.png$/.test(f));
+  assert.deepEqual(walk('startup').sort(), [...hrefs].sort(), 'startup/ 里刚好是 index.html 用到的开头图（没有多的旧图，旧的 -light／-dark 已删）');
+  const stray = walk('icons').filter((f) => /startup/i.test(f) || /\d+x\d+@\d(-(light|dark))?\.png$/.test(f));
   assert.deepEqual(stray, [], 'icons/ 底下不放开头图');
   assert.deepEqual(swAssets().filter((u) => u.includes('startup')), [], '开头图不进离线清单');
 });
 
-test('护栏：startup/ 底下的开头图一张都不准进 sw.js 的 ASSETS，sw.js 也不准另外快取（用户 12-13：进离线清单的话每个人每次更新都要多下载 5.35MB，Telegram 里也一样）', async () => {
+test('护栏：startup/ 底下的开头图一张都不准进 sw.js 的 ASSETS，sw.js 也不准另外快取（用户 12-13：进离线清单的话每个人每次更新都要多下载好几 MB 的开头图，Telegram 里也一样）', async () => {
   const list = await sizes();
   assert.ok(existsSync(join(root, 'startup')), '没有 startup/ 资料夹');
   const files = walk('startup');
-  assert.equal(files.length, list.length * 2, 'startup/ 底下的开头图张数');
+  assert.equal(files.length, list.length, 'startup/ 底下的开头图张数（每个大小一张）');
   const assets = swAssets().map((u) => u.replace(/^\.\//, ''));
   for (const f of files) assert.ok(!assets.includes(f), `${f} 不准进离线清单`);
   assert.deepEqual(assets.filter((u) => /(^|\/)startup\//.test(u)), [], 'ASSETS 里不准有 startup/ 的档');

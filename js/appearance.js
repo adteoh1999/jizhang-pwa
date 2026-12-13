@@ -72,8 +72,8 @@ export function appearanceLabel(pref, platform) {
   return platform === 'telegram' ? '跟随 Telegram' : '跟随手机';
 }
 
-// 浅色开场时的状态栏颜色（第 6 件 Task 10，设计 §7.1 写法 1）：首页卡柠檬渐层 0% 那一色。
-// index.html 内嵌 script 抄了一份、css 浅色 --splash-bg 也是这个色号（tests/splash-markup 检查）。
+// 开场期间的状态栏颜色（第 6 件 Task 10，设计 §7.1 写法 1；用户 12-13 起深浅都一样）：首页卡柠檬渐层 0% 那一色。
+// index.html 内嵌 script 抄了一份、css .splash 的 background-color 也是这个色号（tests/splash-markup 检查）。
 export const SPLASH_BAR = '#ECFF6E';
 
 // 两个 theme-color：开场柠檬（bar）→ 两个都是 SPLASH_BAR；选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；其他 → 各回自己 media 的颜色。
@@ -91,7 +91,8 @@ function applyThemeColor(doc, forced, follows, bar) {
 
 /**
  * 照设定写两个 theme-color（applyAppearance 用的就是这个）。不丢错。
- * 浅色开场还没退（<html> 有 splash-bar，而且画面现在是浅色）→ 两个都写 SPLASH_BAR：开场期间 boot 再套一次外观也不会把柠檬盖掉。
+ * 开场还没退（<html> 有 splash-bar；开场不分深浅，用户 12-13）→ 两个都写 SPLASH_BAR：开场期间 boot 再套一次外观也不会把柠檬盖掉。
+ * win：现在用不到（以前用来读画面深浅），呼叫的地方都还在传，参数留着。
  * themeColorFollowsChoice：测试注入用（同 applyAppearance），App 程式不准传。
  */
 export function syncThemeColor(pref, {
@@ -99,7 +100,7 @@ export function syncThemeColor(pref, {
   themeColorFollowsChoice = THEME_COLOR_FOLLOWS_CHOICE,
 } = {}) {
   let bar = false;
-  attempt(() => { bar = root.classList.contains('splash-bar') && shownTheme(root, win) === 'light'; });
+  attempt(() => { bar = root.classList.contains('splash-bar'); });
   attempt(() => applyThemeColor(doc, forcedOf(pref), themeColorFollowsChoice === true, bar));
 }
 

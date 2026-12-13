@@ -133,15 +133,7 @@
   --grabber: rgba(40, 40, 40, 0.22);
   /* 外观页小手机缩图的外缘（第 6 件 Task 3，照 docs/nav-theme/tools/mock.css .mk-mini）：浅色墨色淡框、深色米白淡框 */
   --thumb-edge: rgba(40, 40, 40, 0.14);
-  /* 开场（第 6 件 Task 10，设计 §7.1 写法 1，值照手机样品的开场 --sp-*）：浅色整片柠檬（底色是柠檬、柠檬卡再盖满整个画面）；深色深底中间一张柠檬卡。
-     --splash-bg 一定是纯色（给 background-color）：iOS 26 以上主屏幕 App 的状态栏取「贴顶、满宽的 fixed 元素的底色」，渐层是 background-image 取不到。
-     浅色色号＝js/appearance.js SPLASH_BAR＝index.html 内嵌 script 那个字串（tests/splash-markup） */
-  --splash-bg: #ECFF6E;
-  --splash-bg-image: radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%), linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%);
-  --splash-card-w: 100%;
-  --splash-card-h: 100%;
-  --splash-card-r: 0px;
-  --splash-status-ink: var(--card-ink-2);
+  /* 开场不分深浅（用户 12-13 上线后修改）：颜色写在开场规则自己里面（11b 段），这里与两块深色都不放 --splash-* */
 
   /* 旧名别名：未改到的旧样式自动跟上新 token */
   --label: var(--ink);
@@ -192,7 +184,6 @@
     --seg-track: rgba(241, 243, 230, 0.08);
     --grabber: rgba(241, 243, 230, 0.25);
     --thumb-edge: rgba(241, 243, 230, 0.22);
-    --splash-bg: var(--sky-top); --splash-bg-image: none; --splash-card-w: min(358px, calc(100% - 32px)); --splash-card-h: 246px; --splash-card-r: 30px; --splash-status-ink: var(--ink-2);
   }
 }
 :root[data-theme="dark"] {
@@ -235,7 +226,6 @@
   --seg-track: rgba(241, 243, 230, 0.08);
   --grabber: rgba(241, 243, 230, 0.25);
   --thumb-edge: rgba(241, 243, 230, 0.22);
-  --splash-bg: var(--sky-top); --splash-bg-image: none; --splash-card-w: min(358px, calc(100% - 32px)); --splash-card-h: 246px; --splash-card-r: 30px; --splash-status-ink: var(--ink-2);
 }
 
 /* ---------- 2. 设计 token：字级、间距、尺寸 ----------
@@ -865,14 +855,20 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 
 /* ---------- 11b. 开场（第 6 件 Task 10，设计 §7；数值照手机样品 docs/nav-theme/sample 开场的 --sp-*、.fx-rise、.c1–.c8） ----------
    index.html 里 <body> 第一个元素就是开场（第一帧就看得到）；退场与开机接线在 js/splash.js（Task 11），藏起来一律用 hidden。
-   浅深不同的地方都走 token（--splash-*，在 token 区）；选择器一律用 class（用 ID 的话 .no-splash .splash 盖不过）。 */
+   开场不分深浅（用户 12-13 上线后修改）：手机、App 是深是浅，开场一律整片柠檬、字升起、最后缩成首页柠檬卡；深色时退场后露出深色首页。
+   所以开场规则不准用会跟深浅变的 token（用到的 var() 三块颜色区都要同值，tests/splash-markup 检查）；选择器一律用 class（用 ID 的话 .no-splash .splash 盖不过）。 */
 .splash {
   position: fixed;
   inset: 0;
   z-index: 400;   /* 比其他所有浮层（阻挡画面 300）都高 */
-  /* 底色给 iOS 26 状态栏取样（纯色）；浅色再叠柠檬渐层，深色 none */
-  background-color: var(--splash-bg);
-  background-image: var(--splash-bg-image);
+  /* 开场的柠檬（.splash 底与 .splash-card 共用，卡继承这个属性）＝顶端淡出层＋首页卡共用柠檬规则的两层（白光、170deg）。
+     顶端淡出层（用户 12-13：最上面不能有缝）：网页最上缘就是状态栏下缘，状态栏是平的 #ECFF6E；右上白光从这里直接开始会看到一条横线。
+     所以最上面 64px 先盖一层不透明的平柠檬（比多数 iPhone 状态栏高，超出一点也落在淡出最平的那段；开头图是整个萤幕，假设最上面被状态栏盖住、真机看），
+     再用 120px 照 smoothstep（0.84／0.5／0.16）淡掉、露出白光。网页与开头图同一份。 */
+  --splash-lemon: linear-gradient(180deg, rgba(236, 255, 110, 1) 0, rgba(236, 255, 110, 1) 64px, rgba(236, 255, 110, 0.84) 94px, rgba(236, 255, 110, 0.5) 124px, rgba(236, 255, 110, 0.16) 154px, rgba(236, 255, 110, 0) 184px), radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%), linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%);
+  /* 底色给 iOS 26 状态栏取样（纯色，＝js/appearance.js SPLASH_BAR＝index.html 内嵌 script 那个字串）；渐层另放 background-image */
+  background-color: #ECFF6E;
+  background-image: var(--splash-lemon);
   display: grid;
   place-items: center;
   --splash-letters: .8s;   /* 字出来要多久：第一个字母开始到最后一个出完（用户 12-11 定 0.8 秒） */
@@ -884,16 +880,14 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 @keyframes splash-give-up { from, to { visibility: hidden; } }
 .no-splash .splash { display: none; }   /* 重新整理不画开场（index.html 内嵌 script 加 no-splash）；写在 .splash 后面多一层保险 */
-/* 柠檬卡：浅色盖满整个画面（整片柠檬），深色是中间一张卡。退场时被 View Transitions 单独拍走（名字 hero） */
+/* 柠檬卡：盖满整个画面（整片柠檬）。退场时被 View Transitions 单独拍走（名字 hero），缩成首页柠檬卡。
+   用 inset: 0、不用 top: 50%＋translate(-50%)：网页高是单数（例如 390×844 扣 47pt 状态栏＝797）时会落在半个点上，最上面第 2 列漏出白光 */
 .splash-card {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: var(--splash-card-w);
-  height: var(--splash-card-h);
-  transform: translate(-50%, -50%);
-  border-radius: var(--splash-card-r);
-  background: radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%), linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%);   /* 同首页卡共用柠檬规则（tests/splash-markup 对照） */
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--splash-lemon);   /* 后两层＝首页卡共用柠檬规则（tests/splash-markup 对照） */
   view-transition-name: hero;
 }
 .splash-word {
@@ -936,7 +930,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   bottom: 22%;
   text-align: center;
   font-size: 14px;
-  color: var(--splash-status-ink);
+  color: var(--card-ink-2);   /* 深浅三块同值 rgba(40, 40, 40, 0.72) */
 }
 /* 减少动态效果：不一个一个出来，整个字淡入 */
 @media (prefers-reduced-motion: reduce) {

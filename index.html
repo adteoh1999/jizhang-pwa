@@ -14,35 +14,22 @@
   <title>记账</title>
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <!-- 主屏幕 App 的开头图（第 6 件 Task 12，设计 §7.3）：网页出来之前 iOS 先显示这张，只有底色、没有字。
+       开场不分深浅（用户 12-13 上线后修改）：每个大小只有一张，media 不写 prefers-color-scheme，手机深色、浅色都用这张。
        图由 scripts/build-startup-images.mjs 产生（改了开场样式就重跑）；放顶层 startup/，不进离线清单。 -->
-  <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/440x956@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/440x956@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/402x874@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/402x874@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/420x912@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/420x912@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/430x932@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/430x932@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/393x852@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/393x852@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/390x844@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/390x844@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/428x926@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/428x926@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 360px) and (device-height: 780px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/360x780@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 360px) and (device-height: 780px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/360x780@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/414x896@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/414x896@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/375x812@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/375x812@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/414x896@2-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/414x896@2-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/414x736@3-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/414x736@3-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/375x667@2-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/375x667@2-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" href="startup/320x568@2-light.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" href="startup/320x568@2-dark.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/440x956@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/402x874@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/420x912@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/430x932@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/393x852@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/390x844@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/428x926@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 360px) and (device-height: 780px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/360x780@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/414x896@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/375x812@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="startup/414x896@2.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/414x736@3.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="startup/375x667@2.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="startup/320x568@2.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="css/app.css">
   <!-- Telegram Mini App（3b-6）：只有 Telegram 桥接物件存在才载 SDK；一般浏览器打开带 #tgWebAppData 的链接也不载。
@@ -70,8 +57,8 @@
           for (var i = 0; i < metas.length; i += 1) metas[i].setAttribute('content', look === 'dark' ? '#121310' : '#F1F3E6');
         }
       } catch (e3) { /* 无痕模式、localStorage 丢错：当「跟随」 */ }
-      // 开场（第 6 件 Task 10，设计 §7.1）：要放在上面「第一帧套外观」之后（要读它设的 data-theme）。两小段各自包 try。
-      // 读不到这次是怎么打开的（没有 performance 等）→ 当一般打开：照样画开场，浅色时状态栏也跟着变柠檬。
+      // 开场（第 6 件 Task 10，设计 §7.1）：两小段各自包 try。开场不分深浅（用户 12-13 上线后修改），这里不读深浅。
+      // 读不到这次是怎么打开的（没有 performance 等）→ 当一般打开：照样画开场，状态栏也跟着变柠檬。
       var nav = '';
       try {
         nav = String(w.performance.getEntriesByType('navigation')[0].type);
@@ -82,17 +69,13 @@
         }
       } catch (e5) { /* 读不到：nav 留空字串，当一般打开 */ }
       try {
-        // 浅色开场：两个 theme-color 先改柠檬（iOS 18 以前的状态栏），<html> 加 splash-bar。深色开场的底色本来就＝深色 theme-color。
-        // 色号要等于 js/appearance.js 的 SPLASH_BAR 与 css 浅色 --splash-bg（tests/splash-markup 检查）。
+        // 开场期间（深浅都一样）：两个 theme-color 先改柠檬（iOS 18 以前的状态栏），<html> 加 splash-bar；开场开始退时 endSplashBar 改回来。
+        // 色号要等于 js/appearance.js 的 SPLASH_BAR 与 css .splash 的 background-color（tests/splash-markup 检查）。
         if (nav !== 'reload') {
           var r2 = w.document.documentElement;
-          var shown = r2.getAttribute('data-theme');
-          var dark = shown === 'dark' || (shown !== 'light' && !!(w.matchMedia && w.matchMedia('(prefers-color-scheme: dark)').matches));
-          if (!dark) {
-            var bars = w.document.querySelectorAll('meta[name="theme-color"]');
-            for (var j = 0; j < bars.length; j += 1) bars[j].setAttribute('content', '#ECFF6E');
-            r2.className = r2.className ? r2.className + ' splash-bar' : 'splash-bar';
-          }
+          var bars = w.document.querySelectorAll('meta[name="theme-color"]');
+          for (var j = 0; j < bars.length; j += 1) bars[j].setAttribute('content', '#ECFF6E');
+          r2.className = r2.className ? r2.className + ' splash-bar' : 'splash-bar';
         }
       } catch (e6) { /* 读不到就不改状态栏 */ }
       if (w.TelegramWebviewProxy) {
