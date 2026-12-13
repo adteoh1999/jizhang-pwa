@@ -13,6 +13,9 @@ import { reducedMotion } from './ui/motion.js';
 
 export const THEME_FX = Object.freeze({ coverMs: 380, blurMs: 620, blurPx: 12, fadeMs: 200 });
 export const SPLASH_FX = Object.freeze({ fadeMs: 260, blurMs: 460, blurPx: 12, heroMs: 500, wordMs: 200 });
+// 开场缩卡的 finished 迟迟不来（例如缩卡那 0.5 秒里切到背景）：heroMs 之后再多等这么久就自己收尾
+// （boot 在等 vtExit，之后才注册 Service Worker；整条分支最后审核 I-1）
+export const VT_SPARE_MS = 1500;
 // 光晕三色（设计 §6）：甲 青→蓝→紫（留着当纪录）、乙 柠檬→青（用户 12-11 15:0x 选乙）
 export const GLOW = Object.freeze({
   a: Object.freeze(['rgba(214,250,255,.95)', 'rgba(96,170,255,.85)', 'rgba(170,120,255,.6)']),
@@ -32,6 +35,9 @@ const noop = () => {};
 
 // 正在跑的 transition 与它是哪一种（'theme'／'splash'）：开始时设、结束（含 reject）时清
 let running = null;
+// 最后一次要求的外观 { platform, pref }（整条分支最后审核 I-2b「最后按的赢」）：switchAppearance 每次（pref 合格）一开始就更新；
+// 每个 apply（同步那条、回呼里、收尾保险）一律套它，不套自己闭包里的（前一次的回呼晚一帧才跑，不能把后来按的盖掉）
+let wanted = null;
 
 /** 这个浏览器有没有 View Transitions。 */
 export function vtSupported(doc = globalThis.document) {
@@ -93,17 +99,26 @@ function makeGlow(doc, x, y) {
  */
 export function switchAppearance(platform, pref, deps = {}) {
   const { doc = globalThis.document, win = globalThis.window } = deps ?? {};
+  const valid = PREFS.includes(pref);
+  if (valid) wanted = { platform, pref };
   let applied = false;
+  // 套最后一次要求的值；pref 不合格的这次只套自己的（setAppearance 会忽略），不去动别人要求的
   const apply = () => {
     if (applied) return;
     applied = true;
-    setAppearance(platform, pref, { root: doc?.documentElement, doc, win });
+    const w = valid ? wanted : { platform, pref };
+    setAppearance(w.platform, w.pref, { root: doc?.documentElement, doc, win });
   };
   try {
     if (platform === 'telegram') haptic('selection');
     const root = doc.documentElement;
-    if (!PREFS.includes(pref) || shownTheme(root, win) === effectiveTheme(pref, followDark(platform)) || !vtSupported(doc)) {
+    const same = valid && shownTheme(root, win) === effectiveTheme(pref, followDark(platform));
+    if (!valid || same || !vtSupported(doc)) {
       apply();
+      // 颜色一样、但前一次按的深浅色切换还没结束：结束它，不让它播一个颜色没变的空动效（I-2b，主控裁定）
+      if (same && running?.kind === 'theme') {
+        try { running.vt.skipTransition(); } catch { /* 已经结束：忽略 */ }
+      }
       return Promise.resolve();
     }
     if (running) {
@@ -175,6 +190,8 @@ export function switchAppearance(platform, pref, deps = {}) {
  * 开场「缩成首页卡」退场（Task 11 用；深链、减少动态、不支援都不进来，那些自己淡出）。
  * update：换成首页的函数（同步）。回 Promise<void>：全部结束后 resolve；update 丢过错就 reject 那个错（只记第一次）。
  * ready／finished 的 reject 一律吞掉（update 丢错时浏览器会让两个都 reject 同一个错，分不出是被跳过还是 update 出事，所以自己记）。
+ * 保险：finished 过了 heroMs＋VT_SPARE_MS 还没来 → 先 skipTransition 再照样收尾、照样回结果（回呼还没跑的话，
+ * splash.js 的 settle 会自己画首页；之后浏览器才叫回呼也不会画第二次，靠 splashExitHome 的 ran）。
  */
 export function vtExit({ update } = {}) {
   const doc = globalThis.document;
@@ -211,13 +228,29 @@ export function vtExit({ update } = {}) {
     play({ filter: [`blur(${SPLASH_FX.blurPx}px)`, 'blur(0px)'] },
       { duration: SPLASH_FX.blurMs, easing: SPLASH_EASE, fill: 'forwards', pseudoElement: NEW_ROOT });
   }).catch(noop);
-  const end = () => {
+  // finished 跟保险计时赛跑：先到的那个收尾，另一个之后什么都不做（只收尾一次、只 resolve 一次）
+  return new Promise((resolve) => {
+    let done = false;
+    let timer = null;
+    const end = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        cancelAll(anims);
+        settle(me, root);
+      } catch { /* 收尾出错：忽略 */ }
+      resolve();
+    };
+    vt.finished.then(end, end);
     try {
-      cancelAll(anims);
-      settle(me, root);
-    } catch { /* 收尾出错：忽略 */ }
-  };
-  return vt.finished.then(end, end).then(result);
+      timer = setTimeout(() => {
+        if (done) return;
+        try { vt.skipTransition(); } catch { /* 已经结束：忽略 */ }
+        end();
+      }, SPLASH_FX.heroMs + VT_SPARE_MS);
+    } catch { /* 排不了计时：只靠 finished */ }
+  }).then(result);
 }
 
 /**

@@ -75,6 +75,7 @@ export function openAppearancePage({ platform, onPick = (pref) => switchAppearan
     const step = STEP[e.key];
     const at = rows.indexOf(e.target);
     if (!step || at === -1) return;
+    if (e.repeat) return; // 按住不放不要一直切（每次切都会播一次切换动效、存一次设定；同 tabbar.js）
     e.preventDefault();
     const next = (at + step + rows.length) % rows.length;
     rows[next].focus();

@@ -384,6 +384,27 @@ test("外观页：上键从「跟随手机」绕到「深色」；右键／左�
   });
 });
 
+// 整条分支最后审核 I-2a：按住方向键不放，浏览器会连发 repeat 的 keydown；每发一次都切一次外观，动效一个接一个跳过、
+// 存的设定跟着乱跳。照 js/ui/tabbar.js 的写法：先认方向键，再挡 repeat（不移焦点、不呼叫 onPick）。
+test('外观页：方向键按住不放（keydown 的 repeat 为 true）→ 不移焦点、不呼叫 onPick；不是 repeat 的那一下照常移动并选取', async (t) => {
+  await withEnv(t, { storage: { jz_appearance: 'system' } }, ({ dom }) => {
+    const r = recorder();
+    const ui = openAppearancePage({ platform: 'pwa', onPick: r.onPick });
+    const pg = onePage(dom);
+    const [follow, lightRow] = radios(pg);
+    follow.focus();
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft']) {
+      fire(follow, 'keydown', { key, repeat: true });
+      assert.deepEqual(r.calls, [], `${key} 按住不放：不选`);
+      assert.equal(dom.doc.activeElement, follow, `${key} 按住不放：焦点不动`);
+    }
+    fire(follow, 'keydown', { key: 'ArrowDown', repeat: false });
+    assert.deepEqual(r.calls, [['light']], '不是 repeat：照常选取');
+    assert.equal(dom.doc.activeElement, lightRow, '不是 repeat：焦点跟着到「浅色」');
+    ui.close();
+  });
+});
+
 test('外观页：圈框照 shownTheme，不照设定（设定 system、画面深色 → 深色缩图有 is-shown）', async (t) => {
   await withEnv(t, { storage: { jz_appearance: 'system' }, dark: true }, ({ dom }) => {
     const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });

@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as fx from '../js/view-fx.js';
+import { startSplash, splashExitHome, _resetSplash, SPLASH_HOLD_MS } from '../js/splash.js';
 import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
 import { stripComments } from './helpers/strip-comments.js';
@@ -481,6 +482,69 @@ test('switchAppearance：播到一半再按 → 上一个 skipTransition、最�
   });
 });
 
+// 整条分支最后审核 I-2b：「最后按的赢」。现在浅色：按「深色」（回呼要下一帧才跑）→ 同一帧内又选回「浅色」或「跟随手机」
+// （画面还是浅，走「颜色一样」那条、马上存）→ 第一次的回呼这时才跑。每个 apply（同步那条、回呼里、收尾保险）都要套
+// 最后一次要求的值，不是自己闭包里的；不然设定和画面会变成深色（最后按的明明是浅）。
+// 画面照现有测试的读法：data-theme（「跟随」会删掉）＋假 window 的 color-scheme（shownTheme 读的）。
+test('switchAppearance 最后按的赢：浅色时按「深色」、回呼还没跑就选回「浅色」或「跟随手机」→ 第一次的回呼之后才跑（或回呼没跑就收尾）：最后存的、画面都是最后按的那个', async (t) => {
+  const cases = [
+    { last: 'light', late: 'run' },
+    { last: 'system', late: 'run' },
+    { last: 'light', late: 'finish-only' }, // 回呼一直没跑、finished 就来了：收尾保险那条
+  ];
+  for (const { last, late } of cases) {
+    const name = `${last}／${late}`;
+    await withEnv(t, { storage: { jz_appearance: 'light' } }, async ({ doc, html, store, win }) => {
+      const p1 = fx.switchAppearance('pwa', 'dark');
+      assert.equal(doc.vts.length, 1, `${name}：前提：按「深色」开了 transition`);
+      const a = doc.vts[0];
+      assert.equal(a.ran, false, `${name}：前提：回呼还没跑`);
+      if (late === 'finish-only') a.skipTransition = () => { a.skips += 1; }; // 跳过也叫不动回呼
+      const p2 = fx.switchAppearance('pwa', last);
+      assert.equal(doc.vts.length, 1, `${name}：画面还是浅、颜色一样：没开新的`);
+      assert.equal(store.map.get('jz_appearance'), last, `${name}：马上存`);
+      if (late === 'run') {
+        a.run(); // 第一次的回呼这时才跑（已经跑过就不再跑）
+        a.becomeReady();
+        await tick();
+      }
+      a.finish();
+      await Promise.all([p1, p2]);
+      await tick();
+      assert.equal(store.map.get('jz_appearance'), last, `${name}：最后存的是最后按的`);
+      assert.equal(html.dataset.theme, last === 'light' ? 'light' : undefined, `${name}：data-theme 跟着最后按的`);
+      assert.equal(win.getComputedStyle(html).colorScheme, 'light', `${name}：画面是浅色`);
+      assert.equal(html.classList.contains('vt-theme'), false, `${name}：没有 vt-theme`);
+      assert.equal(glows(doc).length, 0, `${name}：没有光晕`);
+    });
+  }
+});
+
+test('switchAppearance 最后按的赢：「颜色一样」那条遇到还没结束的深浅色切换 → 叫它的 skipTransition（不播浅→浅的空动效）；正在跑的是开场退场就不叫', async (t) => {
+  await withEnv(t, { skipSettles: false }, async ({ doc, store }) => {
+    const p1 = fx.switchAppearance('pwa', 'dark');
+    const a = doc.vts[0];
+    assert.equal(a.skips, 0, '前提：还没跳过');
+    const p2 = fx.switchAppearance('pwa', 'light');
+    assert.equal(doc.vts.length, 1, '颜色一样：没开新的');
+    assert.equal(a.skips, 1, '叫旧切换的 skipTransition 一次');
+    a.finish();
+    await Promise.all([p1, p2]);
+    assert.equal(store.map.get('jz_appearance'), 'light');
+  });
+  await withEnv(t, {}, async ({ doc }) => {
+    const p0 = fx.vtExit({ update: () => {} });
+    const e = doc.vts[0];
+    const p = fx.switchAppearance('pwa', 'light'); // 画面浅、选浅：颜色一样
+    assert.equal(doc.vts.length, 1, '前提：颜色一样，没开新的');
+    assert.equal(e.skips, 0, '开场退场不是深浅色切换：不跳过');
+    e.run();
+    e.becomeReady();
+    e.finish();
+    await Promise.all([p0, p]);
+  });
+});
+
 test('switchAppearance：finished 后 <html> 没有 vt-theme、光晕元素不在 DOM；ready reject（被跳过）、callback 丢错也一样清掉，没有 unhandledRejection', async (t) => {
   // finished
   await withEnv(t, {}, async ({ doc, html }) => {
@@ -813,6 +877,113 @@ test('vtExit：update 丢错（照浏览器：回呼丢错时 ready、finished �
     await assert.rejects(p, (e) => e === boom);
     assert.equal(calls, 1);
     assert.equal(html.classList.contains('vt-splash'), false);
+  });
+});
+
+// ---------------- vtExit 保险计时（整条分支最后审核 I-1） ----------------
+// 主屏幕 App 冷启动走缩卡时，finished 一直不来（例如缩卡那 0.5 秒里切到背景）：boot 停住不注册 Service Worker、
+// 「正在跑」不清（之后每次点根元素都去跳过它）、vt-splash 不拿掉。heroMs＋VT_SPARE_MS 后自己 skipTransition 再收尾。
+// skipSettles: false 的假 transition：skipTransition 会跑回呼，但 finished 不会自己来（同「切到背景」）。
+const SPARE_MS = 1500;
+const SPARE_WAIT = 500 + SPARE_MS; // SPLASH_FX.heroMs＋VT_SPARE_MS
+
+test('vtExit 保险：VT_SPARE_MS 是 1500（export 给测试用）', () => {
+  assert.equal(fx.VT_SPARE_MS, SPARE_MS);
+  assert.equal(fx.SPLASH_FX.heroMs + fx.VT_SPARE_MS, SPARE_WAIT);
+});
+
+test('vtExit 保险：finished 一直不来 → heroMs＋VT_SPARE_MS（2000ms）后 resolve、1999ms 还在等；先叫 skipTransition；vt-splash 拿掉；「正在跑」已清（之后点根元素不再去跳过旧的）；update 丢错照样 reject 那个错', async (t) => {
+  await withEnv(t, { timers: true, skipSettles: false }, async ({ doc, html }) => {
+    const off = fx.installTapRelay(doc);
+    let updates = 0;
+    let done = 0;
+    const p = fx.vtExit({ update: () => { updates += 1; } });
+    p.then(() => { done += 1; });
+    const vt = doc.vts[0];
+    t.mock.timers.tick(SPARE_WAIT - 1);
+    await tick();
+    assert.equal(done, 0, `${SPARE_WAIT - 1}ms 还在等`);
+    assert.equal(vt.skips, 0, '还没到：不跳过');
+    assert.ok(html.classList.contains('vt-splash'), '还没到：vt-splash 还在');
+    t.mock.timers.tick(1);
+    await tick();
+    assert.equal(done, 1, `${SPARE_WAIT}ms resolve`);
+    assert.equal(await p, undefined);
+    assert.equal(vt.skips, 1, '先叫 skipTransition');
+    assert.equal(updates, 1, 'skipTransition 跑到回呼：update 一次');
+    assert.equal(html.classList.contains('vt-splash'), false, 'vt-splash 拿掉');
+    tap(doc);
+    assert.equal(vt.skips, 1, '「正在跑」已清：点根元素不再去跳过旧的');
+    off();
+  });
+  // 保险到时 skipTransition 才跑到回呼、update 丢错 → 照样 reject 那个错、只一次
+  await withEnv(t, { timers: true, skipSettles: false }, async ({ html }) => {
+    const boom = new Error('update 丢错');
+    const seen = [];
+    const p = fx.vtExit({ update: () => { throw boom; } });
+    p.then(() => { seen.push('ok'); }, (e) => { seen.push(e); });
+    t.mock.timers.tick(SPARE_WAIT);
+    await tick();
+    await tick();
+    assert.deepEqual(seen, [boom], 'reject 那个错、只一次');
+    assert.equal(html.classList.contains('vt-splash'), false);
+  });
+});
+
+test('vtExit 保险：计时之前 finished 就来 → 照旧马上收尾；之后计时到了不再做事（不 skipTransition、不再取消动画）', async (t) => {
+  await withEnv(t, { timers: true }, async ({ doc, html }) => {
+    const p = fx.vtExit({ update: () => {} });
+    const vt = doc.vts[0];
+    vt.run();
+    vt.becomeReady();
+    await tick();
+    vt.finish();
+    assert.equal(await p, undefined, 'finished 一来就 resolve（不等计时）');
+    assert.equal(html.classList.contains('vt-splash'), false);
+    assert.deepEqual(doc.handles.map((h) => h.cancels), [1, 1, 1], '前提：收尾取消了 3 个动画');
+    t.mock.timers.tick(SPARE_WAIT);
+    await tick();
+    assert.equal(vt.skips, 0, '计时到了不再 skipTransition');
+    assert.deepEqual(doc.handles.map((h) => h.cancels), [1, 1, 1], '不再收尾第二次');
+  });
+});
+
+test('vtExit 保险接 splashExitHome：计时先到（跳过也叫不动回呼）→ 首页由 splash 的保险画一次（morph false）、开场移除；之后浏览器才叫回呼 → 不再画第二次', async (t) => {
+  await withEnv(t, { timers: true, skipSettles: false }, async ({ doc }) => {
+    try {
+      const el = doc.createElement('div');
+      el.ownerDocument = doc;
+      doc.body.append(el);
+      const ends = [];
+      startSplash({
+        el, reduced: () => false, vt: () => true, exitFx: fx.vtExit, waitLetters: () => 0, onEnd: () => { ends.push('end'); },
+      });
+      const homes = [];
+      const errors = [];
+      let resolved = 0;
+      splashExitHome((exit) => { homes.push(exit.morph); }, { morph: true, onError: (e) => { errors.push(e); } })
+        .then(() => { resolved += 1; });
+      await tick();
+      t.mock.timers.tick(SPLASH_HOLD_MS); // ready：字出完（0）＋停 0.3 秒
+      await tick();
+      assert.equal(doc.vts.length, 1, '前提：走缩卡（vtExit）');
+      const vt = doc.vts[0];
+      vt.skipTransition = () => { vt.skips += 1; }; // 在背景：跳过也叫不动回呼，finished 也不来
+      t.mock.timers.tick(SPARE_WAIT);
+      await tick();
+      await tick();
+      assert.equal(vt.skips, 1, '保险到了先 skipTransition');
+      assert.deepEqual(homes, [false], '首页由 splash 的保险画一次（不是缩卡那次）');
+      assert.deepEqual(ends, ['end'], 'onEnd 一次');
+      assert.equal(el.parent, null, '开场移除');
+      assert.equal(resolved, 1, 'splashExitHome resolve（boot 往下走）');
+      vt.run(); // 浏览器之后才叫回呼
+      assert.deepEqual(homes, [false], '不再画第二次');
+      assert.deepEqual(ends, ['end'], 'onEnd 还是一次');
+      assert.deepEqual(errors, []);
+    } finally {
+      _resetSplash();
+    }
   });
 });
 
