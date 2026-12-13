@@ -13,7 +13,7 @@ import { createLoginFlow } from '../login-flow.js';
 import { setPageBack, clearPageBack } from '../tg-chrome.js';
 // 另起一行、不跟上一行合并：tests/tg-chrome-wiring.test.js:59 逐字锁上一行（同 app.js:25–26 的做法，第 6 件 Task 12b）
 import { tgBackAvailable } from '../tg-chrome.js';
-import { splashLeave } from '../splash.js';
+import { splashLeaveWhenReady } from '../splash.js';
 import { registerEmail, requestOtp, verifyOtp, logoutServer } from '../auth.js';
 import { announceLedgerReset } from '../ledger-channel.js';
 
@@ -203,7 +203,7 @@ export async function askReset(store, { txCount }, { choice = choiceDialog, conf
  * 回 { destroy() }。登录成功时会先自动 destroy 再叫 onSignedIn。
  */
 export function mountLogin(root, { store, fetchFn, onSignedIn, now = () => Date.now(), telegram = null }) {
-  splashLeave(); // 开场还在：马上淡掉，登录页不等字母（第 6 件 Task 11）
+  splashLeaveWhenReady(); // 开场还在：登录页先画在开场底下，开场等字出完（＋停 0.3 秒）才淡掉（第 6 件 Task 12e，用户 12-13 选）
   const T = LOGIN_TEXT;
   const cleanups = [];
   let destroyed = false;

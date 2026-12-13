@@ -8,7 +8,7 @@ import { css, blockAfter } from './helpers/css-tokens.js';
 import { stripComments } from './helpers/strip-comments.js';
 import {
   SPLASH_LETTERS_MS, SPLASH_HOLD_MS, SPLASH_GRACE_MS, SPLASH_REDUCED_MS, SPLASH_MAX_MS,
-  lettersDone, startSplash, splashActive, splashStatus, splashLeave, splashExitHome, _resetSplash,
+  lettersDone, startSplash, splashActive, splashStatus, splashLeave, splashLeaveWhenReady, splashExitHome, _resetSplash,
 } from '../js/splash.js';
 
 // setImmediate 在所有 promise 回呼跑完之后才轮到：等它一次＝把排着的 promise 都跑完
@@ -805,4 +805,231 @@ test('splash.js 只 import view-fx.js（vtExit、vtSupported）与 ui/motion.js�
     "import { reducedMotion } from './ui/motion.js';",
   ]);
   assert.doesNotMatch(src, /\bimport\(/, '没有动态 import');
+});
+
+// ---------------- 登录页：等字出完才退（Task 12e，用户 12-13 停点 3 选「等字出完」） ----------------
+// 没登录冷启动：mountLogin 第一句 splashLeaveWhenReady()。登录页照样马上画在开场底下，开场等 ready（跟进首页同一个：字出完＋停 0.3 秒）
+// 才照一般退场淡出（不缩卡：减少动态 200ms、其他 300ms），开始退时呼叫 onEnd（状态栏换回来）。
+const EXIT_MS = 300;          // js/splash.js 里同名常数（没 export）：一般退场淡出＝样品 exitSplash 的 300ms
+const EXIT_REDUCED_MS = 200;  // 同上，减少动态效果＝样品 FX.fade
+
+test('splashLeaveWhenReady：ready（800＋300＝1100ms）之前开场一直盖着（不淡、onEnd 不叫、监听还在）；1100ms 才淡出 300ms、不走 exitFx，淡完移除', async () => {
+  const s = setup({ elapsed: 0, lettersAt: 800 }); // vt true、没有减少动态：进首页的话会缩卡；登录页一律不缩
+  await s.clock.advance(60); // 登录页约 0.06 秒就画出来（停点 3 实测 0.063–0.067 秒）
+  splashLeaveWhenReady();
+  await s.clock.advance(1039);
+  assert.equal(s.clock.now, 1099);
+  assert.equal(s.el.fades.length, 0, '1099ms 还没淡');
+  assert.equal(s.log.ends, 0, '还没开始退：onEnd 还没叫（状态栏还是开场的）');
+  assert.equal(splashActive(), true, '等的期间开场还算盖着');
+  assert.equal(s.win.count('jizhang:blocked'), 1, '等的期间还在听 jizhang:blocked');
+  assert.equal(s.depthFns.size, 1, '等的期间还订着 onDepthChange');
+  await s.clock.advance(1);
+  assert.equal(s.el.fades.length, 1, '1100ms 开始淡出');
+  assert.deepEqual(s.el.fades[0].keyframes, [{ opacity: 1 }, { opacity: 0 }]);
+  assert.equal(s.el.fades[0].options.duration, EXIT_MS, '照一般退场 300ms（不是 splashLeave 的 200ms）');
+  assert.equal(s.log.exitCalls, 0, '不走 exitFx（登录页没有首页卡可以缩）');
+  assert.equal(s.log.ends, 1, '开始退：onEnd 一次');
+  assert.equal(splashActive(), false);
+  assert.equal(s.win.count('jizhang:blocked'), 0, '退了就不再听');
+  assert.equal(s.depthFns.size, 0, '退了就不再订');
+  await s.clock.advance(EXIT_MS - 1);
+  assert.equal(s.el.removed, false, '淡出中还在');
+  await s.clock.advance(1);
+  assert.equal(s.el.removed, true, '淡完移除');
+  assert.equal(s.el.hidden, true);
+  await s.clock.advance(SPLASH_MAX_MS);
+  assert.equal(s.el.fades.length, 1, '之后（含 10 秒保险）不会再淡');
+  assert.equal(s.log.ends, 1);
+});
+
+test('splashLeaveWhenReady：跟进首页等同一个 ready——字出完已经 250ms → 850ms 就淡；登录页很晚才挂（资料慢，2000ms）→ 叫的当下就淡、不再多等 300ms', async () => {
+  const a = setup({ elapsed: 250, lettersAt: 800 });
+  splashLeaveWhenReady();
+  await a.clock.advance(849);
+  assert.equal(a.el.fades.length, 0, '849ms 还没');
+  await a.clock.advance(1);
+  assert.equal(a.el.fades.length, 1, '800＋(300−250)＝850ms');
+  assert.equal(a.el.fades[0].options.duration, EXIT_MS);
+
+  const b = setup({ elapsed: 0, lettersAt: 800 });
+  await b.clock.advance(2000);
+  splashLeaveWhenReady();
+  await b.clock.advance(0);
+  assert.equal(b.clock.now, 2000);
+  assert.equal(b.el.fades.length, 1, '时间没往前走就开始淡');
+  assert.equal(b.el.fades[0].options.duration, EXIT_MS);
+  assert.equal(b.log.ends, 1);
+});
+
+test('splashLeaveWhenReady：减少动态效果 → 一样等 ready，淡出 200ms（样品 FX.fade），不走 exitFx', async () => {
+  const s = setup({ reduced: true });
+  splashLeaveWhenReady();
+  await s.clock.advance(1099);
+  assert.equal(s.el.fades.length, 0, '1099ms 还没淡');
+  await s.clock.advance(1);
+  assert.equal(s.el.fades.length, 1, '1100ms 开始淡出');
+  assert.equal(s.el.fades[0].options.duration, EXIT_REDUCED_MS, '减少动态：200ms');
+  assert.equal(s.log.exitCalls, 0);
+  assert.equal(s.log.ends, 1);
+  await s.clock.advance(EXIT_REDUCED_MS - 1);
+  assert.equal(s.el.removed, false);
+  await s.clock.advance(1);
+  assert.equal(s.el.removed, true, '200ms 淡完移除');
+});
+
+test('splashLeaveWhenReady 等字的时候来了 splashLeave（错误页、jizhang:blocked、对话框、10 秒保险）→ 照旧马上 0.2 秒淡掉、onEnd 一次；之后 ready 到了不再淡', async () => {
+  for (const [name, trigger, opts] of [
+    ['直接叫 splashLeave（renderFatal）', () => splashLeave(), {}],
+    ['jizhang:blocked（阻挡画面）', (s) => s.win.fire('jizhang:blocked'), {}],
+    ['onDepthChange 给 1（对话框）', (s) => s.depthTo(1), {}],
+    ['10 秒保险（字母一直没出完）', (s) => s.clock.advance(SPLASH_MAX_MS - s.clock.now), { letters: () => new Promise(() => {}) }],
+  ]) {
+    const s = setup(opts);
+    splashLeaveWhenReady();
+    await s.clock.advance(500);
+    assert.equal(s.el.fades.length, 0, `${name}：还在等字`);
+    await trigger(s);
+    assert.equal(s.el.fades.length, 1, `${name}：马上淡出`);
+    assert.equal(s.el.fades[0].options.duration, 200, `${name}：照 splashLeave 的 0.2 秒`);
+    assert.equal(s.log.ends, 1, name);
+    assert.equal(splashActive(), false, name);
+    await s.clock.advance(3000);
+    assert.equal(s.el.fades.length, 1, `${name}：ready 到了也不再淡（等的那个不再做事）`);
+    assert.equal(s.log.ends, 1, name);
+    assert.equal(s.el.removed, true, name);
+  }
+});
+
+test('splashLeaveWhenReady 等字的时候登录就成功了（splashExitHome）→ 进首页那条接手、照它的规矩退（缩卡／淡出）；等的那个不再做事、不会淡两次', async () => {
+  // 缩卡：morph、支援 VT、没有减少动态 → 1100ms 走 exitFx，整段没有淡出
+  const a = setup();
+  splashLeaveWhenReady();
+  await a.clock.advance(300);
+  const got = [];
+  const pa = splashExitHome((arg) => { got.push(arg); }, { morph: true, onError: a.onError });
+  await a.clock.advance(799);
+  assert.equal(got.length, 0, '1099ms 还没进首页');
+  assert.equal(a.el.fades.length, 0, '1099ms 还没淡');
+  await a.clock.advance(1);
+  assert.equal(a.log.exitCalls, 1, '1100ms 走 exitFx（进首页那条接手）');
+  assert.equal(a.el.fades.length, 0, '等的那个没有淡');
+  await a.clock.advance(SPLASH_MAX_MS);
+  assert.deepEqual(got, [{ morph: true }], 'update 一次、真的缩卡');
+  assert.equal(a.el.fades.length, 0, '整段都没有淡出（缩卡不淡）');
+  assert.equal(a.log.ends, 1);
+  assert.equal(a.el.removed, true);
+  assert.equal(await stateOf(pa), 'resolved');
+
+  // 不缩卡（深链进卡包）：1100ms 先画首页、再淡出一次 300ms
+  const b = setup();
+  splashLeaveWhenReady();
+  await b.clock.advance(300);
+  const pb = splashExitHome(b.update(), { morph: false, onError: b.onError });
+  await b.clock.advance(800);
+  assert.equal(b.log.updates, 1, '1100ms 进首页');
+  assert.equal(b.el.fades.length, 1, '只淡一次');
+  assert.equal(b.el.fades[0].options.duration, EXIT_MS);
+  assert.deepEqual(b.log.order, ['update', 'end'], '照进首页那条的顺序：先画首页、再开始退');
+  await b.clock.advance(SPLASH_MAX_MS);
+  assert.equal(b.el.fades.length, 1, '之后也不会再淡');
+  assert.equal(b.log.ends, 1);
+  assert.equal(await stateOf(pb), 'resolved');
+});
+
+test('splashLeaveWhenReady 连叫两次 → 只算一次：ready 时淡一次、onEnd 一次', async () => {
+  const s = setup();
+  splashLeaveWhenReady();
+  await s.clock.advance(200);
+  splashLeaveWhenReady();
+  await s.clock.advance(899);
+  assert.equal(s.el.fades.length, 0, '1099ms 还没淡');
+  await s.clock.advance(1);
+  assert.equal(s.el.fades.length, 1, '1100ms 淡一次');
+  assert.equal(s.el.fades[0].options.duration, EXIT_MS);
+  await s.clock.advance(SPLASH_MAX_MS);
+  assert.equal(s.el.fades.length, 1, '之后不会再淡');
+  assert.equal(s.log.ends, 1);
+  assert.equal(s.el.removed, true);
+});
+
+test('进首页那条已经在等（splashExitHome 挂着）才叫 splashLeaveWhenReady → 不影响进首页：1100ms 照样缩卡、update 一次、没有淡出', async () => {
+  const s = setup();
+  const got = [];
+  splashExitHome((arg) => { got.push(arg); }, { morph: true, onError: s.onError });
+  await s.clock.advance(200);
+  splashLeaveWhenReady();
+  await s.clock.advance(899);
+  assert.equal(got.length, 0, '1099ms 还没进首页（没有被抢着跑）');
+  await s.clock.advance(SPLASH_MAX_MS);
+  assert.equal(s.log.exitCalls, 1);
+  assert.deepEqual(got, [{ morph: true }]);
+  assert.equal(s.el.fades.length, 0);
+  assert.equal(s.log.ends, 1);
+});
+
+test('splashLeaveWhenReady：开场不在（没启动、重新整理、已经退完）、已经在退、exitFx 已经开始、等的时候开场被换掉 → 什么都不做（不淡、不叫 onEnd、不碰 document）', async () => {
+  // 开场没启动：不碰 document／window（fatal.js、login.js 在 Node 测试里也会走到）
+  _resetSplash();
+  const saved = ['document', 'window'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  const touched = [];
+  for (const k of ['document', 'window']) {
+    Object.defineProperty(globalThis, k, { configurable: true, get() { touched.push(k); throw new Error(`碰到 ${k}`); } });
+  }
+  try {
+    assert.doesNotThrow(() => splashLeaveWhenReady());
+  } finally {
+    for (const [k, d] of saved) {
+      if (d) Object.defineProperty(globalThis, k, d);
+      else delete globalThis[k];
+    }
+  }
+  assert.deepEqual(touched, [], '开场不在：不碰 document／window');
+
+  // <html> 有 no-splash（重新整理）：startSplash 不启动
+  const r = setup({ htmlClasses: ['no-splash'] });
+  splashLeaveWhenReady();
+  await r.clock.advance(SPLASH_MAX_MS + 1000);
+  assert.equal(r.el.fades.length, 0, 'no-splash：不淡');
+  assert.equal(r.log.ends, 0, 'no-splash：onEnd 不叫');
+
+  // splashLeave 之后（已经在退）、退完之后：不多淡一次
+  const l = setup();
+  splashLeave();
+  splashLeaveWhenReady();
+  await l.clock.advance(3000);
+  assert.equal(l.el.fades.length, 1, '已经在退：只有 splashLeave 那一次');
+  assert.equal(l.el.fades[0].options.duration, 200);
+  assert.equal(l.log.ends, 1);
+  splashLeaveWhenReady();
+  await l.clock.advance(3000);
+  assert.equal(l.el.fades.length, 1, '已经退完：什么都不做');
+
+  // exitFx 已经开始（回呼还没跑）：不淡、不藏，回呼照常
+  let callback = null;
+  const holdFx = (clock, log) => ({ update }) => {
+    log.exitCalls += 1;
+    return new Promise((resolve) => { callback = () => { update(); resolve(); }; });
+  };
+  const m = setup({ exitFx: holdFx });
+  splashExitHome(m.update(), { morph: true, onError: m.onError });
+  await m.clock.advance(1100);
+  assert.ok(callback, 'exitFx 已经开始');
+  splashLeaveWhenReady();
+  await m.clock.advance(3000);
+  assert.equal(m.el.fades.length, 0, 'exitFx 中：不淡');
+  assert.equal(m.el.hidden, false, 'exitFx 中：也不藏（回呼才藏）');
+  callback();
+  await m.clock.advance(100);
+  assert.equal(m.log.updates, 1);
+  assert.equal(m.el.removed, true);
+  assert.equal(m.log.ends, 1);
+
+  // 等的时候开场被换掉（_resetSplash）：ready 到了也不淡
+  const x = setup();
+  splashLeaveWhenReady();
+  _resetSplash();
+  await x.clock.advance(SPLASH_MAX_MS);
+  assert.equal(x.el.fades.length, 0, '开场被换掉：不淡');
+  assert.equal(x.log.ends, 0, '开场被换掉：onEnd 不叫');
 });

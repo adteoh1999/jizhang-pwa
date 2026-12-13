@@ -186,24 +186,57 @@ test('10 秒保险之后：#app 里有 renderLoading 画的字（不是空的）
 });
 
 // ---------------- login.js ----------------
-test('mountLogin 一开始呼叫 splashLeave', async () => {
+// Task 12e（用户 12-13 停点 3 选「等字出完」）：第一句原本是 splashLeave()（马上 0.2 秒淡掉，字母只升起 m 和一点 y），
+// 改成 splashLeaveWhenReady()：登录页照样马上画在开场底下，开场等字出完（＋停 0.3 秒）才照一般退场淡出 0.3 秒。
+test('mountLogin 一开始呼叫 splashLeaveWhenReady：登录页画在开场底下，开场等字出完（800＋300ms）才淡出 0.3 秒', async () => {
   const src = stripComments(read('js/ui/login.js'));
-  assert.match(src, /^import \{ splashLeave \} from '\.\.\/splash\.js';$/m);
+  assert.match(src, /^import \{ splashLeaveWhenReady \} from '\.\.\/splash\.js';$/m);
+  assert.doesNotMatch(src, /\bsplashLeave\(/, 'login.js 不再马上叫走开场');
   const head = 'export function mountLogin(';
   const a = src.indexOf(head);
   assert.ok(a >= 0, `找不到 ${head}`);
   const open = '}) {\n';
   const b = src.indexOf(open, a);
   assert.ok(b > a, '找不到 mountLogin 参数列的结尾');
-  assert.match(src.slice(b + open.length), /^\s*splashLeave\(\);/, 'mountLogin 的第一句');
-  // 真的跑一次：Node 里没有 DOM，mountLogin 画到一半会丢错；第一句就叫走开场，所以开场照样退
+  assert.match(src.slice(b + open.length), /^\s*splashLeaveWhenReady\(\);/, 'mountLogin 的第一句');
+  // 真的跑一次：Node 里没有 DOM，mountLogin 画到一半会丢错；第一句已经排好「等字出完才退」
   const s = start();
   try {
     mountLogin({ replaceChildren() {} }, { store: {}, fetchFn: async () => ({}), onSignedIn: () => {} });
   } catch { /* 预期：没有 document */ }
-  assert.equal(splashActive(), false, 'mountLogin 叫走开场');
+  assert.equal(splashActive(), true, '登录页挂了：开场还盖着（在等字）');
+  assert.equal(s.el.fades.length, 0, '没有马上淡');
+  await s.clock.advance(1099);
+  assert.equal(s.el.fades.length, 0, '1099ms 还没淡');
+  assert.equal(s.ends(), 0, '还没开始退：onEnd 还没叫');
+  await s.clock.advance(1);
+  assert.equal(splashActive(), false, '1100ms（字出完 800＋停 300）开始退');
   assert.equal(s.el.fades.length, 1);
+  assert.equal(s.el.fades[0].options.duration, 300, '一般退场 0.3 秒（不是 splashLeave 的 0.2 秒）');
+  assert.equal(s.ends(), 1);
+  await s.clock.advance(300);
+  assert.equal(s.el.removed, true, '淡完移除');
   _resetSplash();
+});
+
+test('mountLogin 挂了、开场还在等字时出现错误页（renderFatal）→ 照旧马上 0.2 秒淡掉；之后 ready 到了不再淡', async () => {
+  const s = start();
+  try {
+    mountLogin({ replaceChildren() {} }, { store: {}, fetchFn: async () => ({}), onSignedIn: () => {} });
+  } catch { /* 预期：没有 document */ }
+  await s.clock.advance(500);
+  assert.equal(splashActive(), true, '500ms 还在等字');
+  await withDom(async (doc) => {
+    renderFatal(doc.createElement('div'), { title: '需要网络', message: '连上网络后再试。' });
+    assert.equal(splashActive(), false, '错误页一出现就叫走开场');
+    assert.equal(s.el.fades.length, 1);
+    assert.equal(s.el.fades[0].options.duration, 200, 'splashLeave 的 0.2 秒');
+    assert.equal(s.ends(), 1);
+    await s.clock.advance(SPLASH_MAX_MS);
+    assert.equal(s.el.fades.length, 1, 'ready 到了不再淡');
+    assert.equal(s.ends(), 1);
+    assert.equal(s.el.removed, true);
+  });
 });
 
 // ---------------- 浮层：Telegram 启动时的 askReset ----------------

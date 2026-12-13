@@ -1,10 +1,11 @@
 // 第 6 件 Task 11：开场（index.html 的 #splash，Task 10 画的）怎么退、什么时候退（设计 §7；数值照手机样品
 // docs/nav-theme/sample/index.html 的 lettersDone、exitSplash）。
 // - 字母是 CSS 自己在动（css .splash 的 --splash-letters）；这里只等它出完（lettersDone），再停 SPLASH_HOLD_MS，首页才进来（splashExitHome）。
-// - 错误画面、登录页、对话框、阻挡画面要马上看得到：splashLeave 不等字母，马上 0.2 秒淡掉
-//   （fatal.js 的 renderFatal、login.js 的 mountLogin、浮层打开、jizhang:blocked、10 秒保险都会叫它）。
+// - 错误画面、对话框、阻挡画面要马上看得到：splashLeave 不等字母，马上 0.2 秒淡掉
+//   （fatal.js 的 renderFatal、浮层打开、jizhang:blocked、10 秒保险都会叫它）。
+// - 登录页（login.js 的 mountLogin）等字出完：splashLeaveWhenReady 等同一个 ready 才照一般退场淡出（Task 12e，用户 12-13 选）。
 // - 模组单例（一页只有一个开场）。只 import view-fx.js、ui/motion.js；import 时不碰 document／window（fatal.js 在 Node 测试里也会 import）。
-// - 开场没启动（没有 #splash、重新整理时 <html> 有 no-splash）或已经退了：splashLeave／splashStatus 什么都不做、不碰 document；
+// - 开场没启动（没有 #splash、重新整理时 <html> 有 no-splash）或已经退了：splashLeave／splashLeaveWhenReady／splashStatus 什么都不做、不碰 document；
 //   splashExitHome 同步执行 update。
 import { vtExit, vtSupported } from './view-fx.js';
 import { reducedMotion } from './ui/motion.js';
@@ -23,6 +24,7 @@ const noop = () => {};
 
 // 正在盖着的开场（startSplash 建，_resetSplash 清）。phase：
 // 'shown' 盖着／'morph' exitFx 已经开始（回呼会藏开场）／'leaving' 淡出中／'gone' 已移除
+// pending：splashExitHome 在等 ready（被 splashLeave 叫走时当下要跑的）；waiting：splashLeaveWhenReady 在等 ready（记号，被接手就清掉）
 let S = null;
 
 const isTime = (n) => typeof n === 'number' && Number.isFinite(n);
@@ -82,6 +84,11 @@ function teardown(s) {
   }
 }
 
+// 现在有没有减少动态效果；读不到当没有（splashExitHome、splashLeaveWhenReady 选淡出时间用）
+function reducedNow(s) {
+  try { return !!s.reduced(); } catch { return false; }
+}
+
 // 开场开始退的那一刻：只呼叫一次 onEnd（boot 传 endSplashBar：状态栏从柠檬换回来）
 function callEnd(s) {
   if (s.ended) return;
@@ -129,7 +136,7 @@ export function startSplash({
   let off = false;
   try { off = el.ownerDocument.documentElement.classList.contains('no-splash'); } catch { /* 读不到：当一般打开 */ }
   if (off) return;
-  const s = { el, reduced, vt, exitFx, setTimer, onEnd, phase: 'shown', ended: false, pending: null, cleanups: [] };
+  const s = { el, reduced, vt, exitFx, setTimer, onEnd, phase: 'shown', ended: false, pending: null, waiting: null, cleanups: [] };
   s.gone = new Promise((r) => { s.markGone = r; });
   S = s;
   // 字母是 CSS 自己在动：这里只等它出完，再从「字真的出完」那一刻算停 0.3 秒（第一次打开时 JS 可能很晚才跑到这里）
@@ -221,6 +228,7 @@ export function splashExitHome(update, { morph = false, onError = noop } = {}) {
     runSafe();
     return Promise.resolve();
   }
+  s.waiting = null; // 登录页在等字出完（splashLeaveWhenReady）：登录很快就成功了，进首页这条接手，那个不再做事
   return new Promise((resolve) => {
     const whenGone = () => { s.gone.then(() => resolve()); };
     const pending = () => { runSafe(); whenGone(); }; // splashLeave 叫走开场时：当下执行
@@ -230,8 +238,7 @@ export function splashExitHome(update, { morph = false, onError = noop } = {}) {
       s.pending = null;
       if (S !== s || s.phase !== 'shown') { runSafe(); resolve(); return; }
       teardown(s);
-      let reduced = false;
-      try { reduced = !!s.reduced(); } catch { /* 读不到：当没有减少动态 */ }
+      const reduced = reducedNow(s);
       let useFx = false;
       try { useFx = !!morph && !reduced && !!s.vt(); } catch { /* 读不到：当不支援 */ }
       if (useFx) {
@@ -263,6 +270,29 @@ export function splashExitHome(update, { morph = false, onError = noop } = {}) {
       if (failed) report(error);
       whenGone();
     });
+  });
+}
+
+/**
+ * 登录页（第 6 件 Task 12e，用户 12-13 停点 3 选「等字出完」）：登录页照样马上画在开场底下，开场等 ready（跟进首页同一个：
+ * 字出完＋停 0.3 秒）再照一般退场淡出（减少动态 200ms、其他 300ms；不缩卡），开始退时呼叫 onEnd。
+ * - 开场不在、已经在退（不是 shown）、进首页那条已经在等（splashExitHome 挂着）、或已经在等 → 什么都不做（连叫两次只算一次）。
+ * - 等的期间：splashLeave（错误页、浮层、阻挡画面、10 秒保险）→ 照旧马上走；splashExitHome（登录很快就成功）→ 进首页那条接手。
+ *   两种情况等的这个都不再做事（不会淡两次）。
+ */
+export function splashLeaveWhenReady() {
+  const s = S;
+  if (!s || s.phase !== 'shown' || s.pending || s.waiting) return;
+  const mine = {};
+  s.waiting = mine;
+  s.ready.then(() => {
+    if (s.waiting !== mine) return; // splashExitHome 接手了
+    s.waiting = null;
+    if (S !== s || s.phase !== 'shown') return; // 已经被 splashLeave 叫走、或开场被换掉
+    teardown(s);
+    s.phase = 'leaving';
+    callEnd(s);
+    fadeAway(s, reducedNow(s) ? EXIT_REDUCED_MS : EXIT_MS);
   });
 }
 
