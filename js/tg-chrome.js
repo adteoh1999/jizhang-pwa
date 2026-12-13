@@ -133,7 +133,15 @@ function wireUp(webApp, win, on) {
   if (st.caps.back) {
     st.backShown = false;
     attempt(() => webApp.BackButton.hide()); // 不假设一开始是隐藏的（例如换版自动重载前开着 sheet）
-    attempt(() => webApp.BackButton.onClick(() => { if (st && st.wa === webApp) onBackClick(); }));
+    try {
+      webApp.BackButton.onClick(() => { if (st && st.wa === webApp) onBackClick(); });
+    } catch {
+      // 按下的处理接不上：当作返回键不能用（整条分支最后审核 M-2）。tgBackAvailable() 回 false，子页面、登录页照样画
+      // App 自己的「‹」，不会困在子页面；下面那些返回键的接线也不接
+      st.caps.back = false;
+    }
+  }
+  if (st.caps.back) {
     try { st.offs.push(nav.onDepthChange(() => syncBack())); } catch { /* 忽略 */ }
     if (win && typeof win.addEventListener === 'function') {
       // 阻挡画面：事件先派、节点后插，所以不查 DOM，收到就记住（只能重新整理离开）
@@ -165,7 +173,7 @@ export function tgScheme() {
   return st ? themeOf(read('colorScheme')) : null;
 }
 
-/** Telegram 的返回键能不能用：装上了而且版本 6.1 以上（子页面因此不放 App 自己的返回）。 */
+/** Telegram 的返回键能不能用：装上了、版本 6.1 以上、而且按下的处理接得上（子页面因此不放 App 自己的返回）。 */
 export const tgBackAvailable = () => st !== null && st.caps.back === true;
 
 /** 登录页（邮箱／验证码步骤）给 Telegram 返回键用的处理函数。 */

@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { depth, popLayer, canPop, onDepthChange } from '../js/ui/nav.js';
-import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
+import { installTgChrome, _resetTgChrome, tgBackAvailable } from '../js/tg-chrome.js';
 import { FOCUSABLE, trapFocus } from '../js/ui/dialogs.js';
 import { openCategoriesPage } from '../js/ui/categories-page.js';
 import { openKeywordsPage } from '../js/ui/keywords-page.js';
@@ -475,6 +475,43 @@ test('pageBar 不给 hideBack：照 tgBackAvailable()——不在 Telegram、Tel
       assert.equal(r.bar.children.length, 3);
     });
   }
+});
+
+// 整条分支最后审核 M-2：版本够（6.1），但 BackButton.onClick 注册丢错 → 以前 caps.back 还是 true：子页面、登录页不画 App 的「‹」，
+// Telegram 的返回键又没接上，困在子页面。现在当作返回键不能用：tgBackAvailable() false、照样画 App 的返回键，
+// 后面那些返回键的接线（浮层深度、jizhang:blocked）也不接，之后不再碰 Telegram 的返回键。
+test('Telegram 6.1 但 BackButton.onClick 注册丢错 → tgBackAvailable() false；pageBar 预设照样画返回键；子页面有 App 的返回键、按了关掉；不接浮层、阻挡画面的监听，之后不碰 Telegram 的返回键', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const tele = fakeTelegram('6.1');
+    const calls = [];
+    tele.wa.BackButton = {
+      show() { calls.push('show'); },
+      hide() { calls.push('hide'); },
+      onClick() { calls.push('onClick'); throw new Error('onClick 坏了'); },
+    };
+    const subs = [];
+    const nav = { ...NAV, onDepthChange: (fn) => { subs.push(fn); return onDepthChange(fn); } };
+    const added = [];
+    const addEventListener = env.win.addEventListener.bind(env.win);
+    env.win.addEventListener = (type, fn) => { added.push(type); addEventListener(type, fn); };
+    assert.equal(installTgChrome(tele.wa, { root: env.doc.documentElement, win: env.win, nav, defer: (f) => f() }), true, '照样装得上');
+    assert.ok(calls.includes('onClick'), '前提：有试着注册 onClick（丢错了）');
+    assert.equal(tgBackAvailable(), false, '接不上：当作 Telegram 的返回键不能用');
+    assert.deepEqual(subs, [], '不接浮层深度的监听');
+    assert.equal(added.includes('jizhang:blocked'), false, '不接 jizhang:blocked');
+    const r = pageBar({ backLabel: '设置', onBack: () => {}, title: '外观', titleId: 'x-title' });
+    assert.notEqual(r.backBtn, null, 'pageBar 预设画 App 的返回键');
+    const before = calls.length;
+    openInfoPage('privacy');
+    assert.equal(depth(), 1, '推入子页面');
+    const back = one(env.top(), '.nav-back');
+    assert.equal(back.textContent, '设置', '子页面有 App 的返回键');
+    assert.equal(env.doc.activeElement, back, '焦点在返回键');
+    fire(back, 'click');
+    assert.equal(depth(), 0, '按 App 的返回键关掉（不会困在子页面）');
+    env.win.dispatchEvent(new Event('jizhang:blocked'));
+    assert.deepEqual(calls.slice(before), [], '之后不再碰 Telegram 的返回键');
+  });
 });
 
 test('focusPageStart：有 backBtn → 焦点在返回键（标题不加 tabindex）；没有 backBtn → 焦点在标题、标题 tabIndex -1；都用 preventScroll', async (t) => {
