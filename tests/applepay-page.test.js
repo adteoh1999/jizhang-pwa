@@ -63,8 +63,8 @@ const B4 = '用 Apple Watch 付款的话，手机不会跳通知，这笔要自�
 const NOKEY = '先到「TNG 自动记账」开启，两边用同一把密钥。';
 const RESUME = '要在 TNG 页恢复。';
 const ON = '密钥跟 TNG 共用：在 TNG 页暂停、作废，这边会一起停。';
-// 审核 M-2（主控 12-13 草稿，等用户定稿）：有密钥、但 TNG 快捷指令还没测通
-const SETUP = 'TNG 那边还没接通：先到「TNG 自动记账」把密钥贴进快捷指令、按 ▶ 测试连上，再照下面的步骤复制。';
+// 审核 M-2：有密钥、但 TNG 快捷指令还没测通。复审 m-2（主控 12-14 草稿，等用户定稿）：不提「贴密钥」（那时 TNG 页已经看不到密钥）
+const SETUP = 'TNG 那边还没接通：先到「TNG 自动记账」照步骤接通（按 ▶ 测试，看到「✅ 连上了」），再照下面的步骤复制。';
 const TO_TNG = '到 TNG 自动记账';
 const STEPS = [
   '① 在「快捷指令」App 长按「TNG 记账」→「复制」，把复制出来的那个改名「Apple Pay 记账」。',
@@ -138,10 +138,23 @@ test('applePayView：有密钥但 TNG 那边还没接通（setup）→ setup、�
 });
 
 test('applePayView：有密钥、没暂停、接通过（waiting／on）→ on、不跳 TNG 页、「密钥跟 TNG 共用」那句；不显示 TNG 的今天数字', () => {
+  // 接通过＝tested_at 有值（复审 m-1：服务器的 waiting 一定有 tested_at，见 supabase/functions/auto-key/index.ts 的 akState）
   for (const state of ['waiting', 'on']) {
-    const st = { state, tg: true, today: { received: 3, recorded: 2, asked: 0, dropped: 1, unsupported: 2, unnotified: 1 } };
+    const st = { state, tg: true, tested_at: '2026-12-13T01:00:00Z', today: { received: 3, recorded: 2, asked: 0, dropped: 1, unsupported: 2, unnotified: 1 } };
     assert.deepEqual(applePayView(st), { state: 'on', lines: [ON], toTng: false }, state);
   }
+});
+
+// 复审 m-1：服务器的 setup 只代表「tested_at、seen_at 都没有」。收过通知的人在 TNG 页按［重新产生密钥］后，
+// seen_at 还在、tested_at 被清掉，服务器回 on（tng-page.js createTngController 的 apply 注释）：新密钥还没贴、还没测，也算还没接通
+test('applePayView（复审 m-1）：服务器说 on、但 tested_at 是空的（重新产生密钥后）→ setup（同一句、同一个按钮）；tested_at 有值 → on', () => {
+  for (const tested_at of [null, undefined, '']) {
+    const st = { state: 'on', tg: true, tested_at, seen_at: '2026-12-01T00:00:00Z', recorded_at: '2026-12-01T00:00:00Z', today: { received: 1, recorded: 1, asked: 0, dropped: 0 } };
+    assert.deepEqual(applePayView(st), { state: 'setup', lines: [SETUP], toTng: true }, `tested_at=${JSON.stringify(tested_at)}`);
+  }
+  const tested = { state: 'on', tg: true, tested_at: '2026-12-13T01:00:00Z', seen_at: '2026-12-13T01:00:00Z' };
+  assert.deepEqual(applePayView(tested), { state: 'on', lines: [ON], toTng: false });
+  assert.deepEqual(applePayView({ state: 'waiting', tg: true, tested_at: '2026-12-13T01:00:00Z' }), { state: 'on', lines: [ON], toTng: false }, 'waiting 照旧 on');
 });
 
 test('applePayView：读不到 → 照 TNG 页（error、服务器给的句子或「暂时连不上」）；载入中 → loading「正在载入…」；都不跳 TNG 页', () => {
@@ -595,6 +608,26 @@ test('openApplePayPage（审核 I-2）：从 TNG 页回来、再问状态失败�
     assert.deepEqual(statusLines(pg), [NOKEY], '问不到：保留原本那句');
     assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG, '原本的按钮还在');
     assert.equal(pg.querySelectorAll('[data-act="retry"]').length, 0, '没有［重试］');
+  });
+});
+
+// 复审 m-3：读站主快取丢错 → 当成不是管理的人（说明两句），照样问 status、状态照常显示。
+// 假 store 只让站主快取那个键丢错；loadStatus 读 session 的路照常
+test('openApplePayPage（复审 m-3）：读站主快取丢错 → 说明照样两句、照样问一次 status、状态正常显示', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const store = fakeStore();
+    const getMeta = store.getMeta;
+    store.getMeta = async (k) => {
+      if (k === OWNER_FLAG_KEY) throw new Error('站主快取读不到（测试）');
+      return getMeta(k);
+    };
+    const net = fakeNet([ok({ state: 'off' })]);
+    openApplePayPage(store, S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === NOKEY, '状态照常显示');
+    assert.equal(akStatusCalls(net), 1, '照样问一次 status');
+    assert.deepEqual(parasOf(sectionsOf(pg)[0]), [B1, B4], '说明照样两句（读不到快取当不是管理的人）');
+    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
   });
 });
 
