@@ -100,6 +100,15 @@ export function showLedgerChangedNotice() {
 // 更早出现也一样（例如 boot 在 await loadSession 时：那时 mountShell 根本还没挂监听）。mountShell 挂好监听后自己看这个旗标停掉同步与 Realtime。
 let blockingShown = false;
 
+// 阻挡画面出现过时，认领不问「开始同步」、丢这个错结束这一轮（Task 12f）。不能照常问：对话框遇到阻挡画面会马上当成关掉
+// （dialogs.js present），askSyncStart 回 'dismiss'；也不能回任何答案：ensureClaimed 只要答案不是 'start' 就写 DISMISSED
+// （＝替用户按了「以后再说」，重新整理后不再自动问）。onError 只记一行「[sync] 认领失败：BlockingNotice」（自动路径不弹窗）。
+const blockingError = () => {
+  const e = new Error('阻挡画面出现过');
+  e.name = 'BlockingNotice';
+  return e;
+};
+
 // tail：句尾整组换行（窄的对话框里「理。」不会单独落到下一行）
 function showBlockingNotice(head, tail) {
   if (document.querySelector('[data-db-closed]')) return;
@@ -152,7 +161,11 @@ function mountShell(root, store, session, { telegram = null } = {}) {
     ensure: (fromUser, { consented = false } = {}) => {
       userStarted = fromUser && !consented; // consented 的失败由登出流程自己说明（复核 3：不叠两个对话框）
       return ensureClaimed(store, session, {
-        ask: consented ? async () => 'start' : async (n) => { const a = await askSyncStart(store, n); userStarted = userStarted || a === 'start'; return a; },
+        ask: consented ? async () => 'start' : async (n) => {
+          // ensureClaimed 先读完资料才问：阻挡画面可能在中间出现 → 不问（Task 12f）
+          if (blockingShown) throw blockingError();
+          const a = await askSyncStart(store, n); userStarted = userStarted || a === 'start'; return a;
+        },
         fromUser,
       });
     },
@@ -258,7 +271,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   // 画面都挂好了才开始同步、才问认领（前面任何一步丢错，就不会在错误画面上跑）
   sync.start();
   realtime.start();
-  runClaim(false);
+  if (!blockingShown) runClaim(false); // 阻挡画面出现过就不问「开始同步」（Task 12f；设置页查状态照旧）
   settings.enter(); // 站主判断：启动时、回前景时（S16）
   document.addEventListener('visibilitychange', () => { if (!document.hidden) settings.enter(); });
 
