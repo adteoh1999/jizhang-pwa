@@ -700,3 +700,95 @@ for (const [name, why] of REMIT_STILL_PAY_F1) {
     assert.deepEqual(tngParse(`RM 26.00已成功汇款到 ${name}。`), pay(2600, name));
   });
 }
+
+// ================= TNG「付款」页扫码（2026-12-13 第一批 Task 1）=================
+// 句型照用户截图：「〈商家〉: RM〈金额〉 已从您的 TNG eWallet 中扣除。商家参考编号 〈英数编号〉」→ 付款，商家＝冒号前那段。
+// 店名、编号一律假的（FAKECHA、tdw00000000001）。截图看不准空格，所以每个空格都有「没空格也认」的一条。
+// 商家名字整个套用汇款的名字检查 tngRemitNameOk（主控裁定）；句尾「商家参考编号＋编号」是必要条件（审核 I-8）。
+const QR = 'FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001';
+
+const QR_PAY = [
+  [QR, 2430, 'FAKECHA', '截图句型'],
+  ['FAKECHA：RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '全形冒号'],
+  ['FAKECHA： RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '全形冒号后有空格'],
+  ['FAKECHA:RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '冒号后没空格'],
+  ['FAKECHA : RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '冒号前有空格（商家去头尾空白）'],
+  ['FAKECHA: RM 24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', 'RM 后有空格'],
+  ['FAKECHA: RM24.30已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '金额和「已从」之间没空格'],
+  ['FAKECHA: RM24.30 已从您的TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '「您的」和「TNG」之间没空格'],
+  ['FAKECHA: RM24.30 已从您的 TNGeWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '「TNG」和「eWallet」之间没空格'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '「eWallet」和「中扣除」之间没空格'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。 商家参考编号 tdw00000000001', 2430, 'FAKECHA', '句号后有空格'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号tdw00000000001', 2430, 'FAKECHA', '「商家参考编号」和编号之间没空格'],
+  ['FAKECHA:RM24.30已从您的TNGeWallet中扣除。商家参考编号tdw00000000001', 2430, 'FAKECHA', '全部都没空格'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除 商家参考编号 tdw00000000001', 2430, 'FAKECHA', '没有句号（有空格）'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除商家参考编号 tdw00000000001', 2430, 'FAKECHA', '没有句号也没空格'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除.商家参考编号 tdw00000000001', 2430, 'FAKECHA', '句号是半形「.」'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001。', 2430, 'FAKECHA', '编号后面多一个「。」'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001.', 2430, 'FAKECHA', '编号后面多一个「.」'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 TDW00000000001', 2430, 'FAKECHA', '编号是大写英文＋数字'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 00000000001', 2430, 'FAKECHA', '编号只有数字'],
+  ['ＦＡＫＥＣＨＡ：ＲＭ２４.３０ 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKECHA', '全形字（正规化成半形）'],
+  ['FAKECHA: RM1,024.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 102430, 'FAKECHA', '千分位 RM1,024.30'],
+  ['FAKECHA: RM24 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2400, 'FAKECHA', '金额没有小数'],
+  ['FAKE CHA TEA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKE CHA TEA', '店名有空格照留'],
+];
+
+for (const [t, amount, merchant, why] of QR_PAY) {
+  test(`扫码扣款 → 付款：${why}`, () => {
+    assert.deepEqual(tngParse(t), pay(amount, merchant), t);
+  });
+}
+
+test('扫码扣款：商家不含「商家参考编号」也不含编号', () => {
+  const r = tngParse(QR);
+  assert.equal(r.type, 'pay');
+  assert.ok(!r.merchant.includes('商家参考编号'), r.merchant);
+  assert.ok(!r.merchant.includes('tdw00000000001'), r.merchant);
+});
+
+test('扫码扣款：商家里有冒号（A FAKE: B FAKE: RM24.30 …）→ 商家＝RM 金额前那个冒号之前的整段，名字检查不挡冒号 → 付款', () => {
+  assert.deepEqual(tngParse('A FAKE: B FAKE: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001'),
+    pay(2430, 'A FAKE: B FAKE'));
+});
+
+// 不是付款：退回现在的「认不出」（rmMinor＝第一个 RM 金额；没有付款字眼 → moneyish false）
+const QR_BACK = [
+  ['RM5 FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(500, false), '商家里有 RM 金额（提醒写第一个金额 RM 5.00，照现有行为）'],
+  [': RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家是空的'],
+  ['。: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家只有一个句号（去掉后是空的）'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。', unknown(2430, false), '句尾没有「商家参考编号＋编号」'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号', unknown(2430, false), '有「商家参考编号」、没有编号'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001 FAKE', unknown(2430, false), '编号后面还有别的字'],
+  ['FAKECHA: RM0.00 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(null, false), '金额 0'],
+  ['FAKECHA: rm24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '小写 rm（整句规则只认大写 RM）'],
+  ['您好 FAKE: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家含「您」'],
+  ['FAKE eWallet: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家含「eWallet」'],
+  ['GO+ FAKE: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家含「GO+」'],
+  ['我的 FAKE: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家含「我」'],
+  ['FAKE 钱包: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家含「钱包」'],
+  ['FAKE，CHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家含逗号（全形，正规化成半形）'],
+];
+
+for (const [t, want, why] of QR_BACK) {
+  test(`扫码扣款退回「认不出」：${why}`, () => {
+    assert.deepEqual(tngParse(t), want, t);
+  });
+}
+
+test('效能：扫码扣款句型的刁难输入（500 字），每则 < 50 ms', () => {
+  const inputs = [
+    ('FAKE: RM1,'.repeat(60)).slice(0, 500),
+    ('A:RM1'.repeat(100)).slice(0, 500),
+    ('X: RM 1 已从您的 TNG eWallet 中扣除'.repeat(30)).slice(0, 500),
+    ('FAKE: RM' + '1'.repeat(492)).slice(0, 500),
+    (':'.repeat(250) + ' RM1 已从您的 TNG eWallet 中扣除。商家参考编号 ' + 'a'.repeat(250)).slice(0, 500),
+  ];
+  for (const s of inputs) {
+    assert.equal(s.length, 500);
+    const t0 = performance.now();
+    tngParse(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
+  }
+});

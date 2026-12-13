@@ -1,5 +1,5 @@
 // TNG eWallet 通知文字规则（自动记账）：纯函数、没有 I/O、不 throw。
-// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来汇款）→ 像验证码的 → 要丢的字眼（像付款的跳过）→ 认不出。
+// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来「付款」页扫码扣款，再来汇款）→ 像验证码的 → 要丢的字眼（像付款的跳过）→ 认不出。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
 
 export type TngResult =
@@ -32,6 +32,12 @@ const TNG_AMT = String.raw`(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)`
 const TNG_PAY_MERCHANT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s?(.+?)\s?RM\s?` + TNG_AMT + String.raw`[。.]?$`);
 // 付款②③（金额在前）：您已支付了RM〈金额〉给 〈商家〉。／您已经支付了 RM〈金额〉 至 〈商家〉。
 const TNG_PAY_AMOUNT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?(.+)$`);
+// 付款⑤（「付款」页让商家扫码，2026-12-13 第一批）：〈商家〉: RM〈金额〉 已从您的 TNG eWallet 中扣除。商家参考编号 〈英数编号〉
+// 正规化后全形冒号已是半形「:」；截图看不准空格，冒号后、RM 后、金额后、「您的」后、TNG 后、eWallet 后、句号后、
+// 「商家参考编号」后的空格都可有可无；句号（扣除后、编号后）可有可无。句尾「商家参考编号＋编号」是必要的（审核 I-8）。
+// 商家＝RM 金额前那个冒号之前的整段；名字检查整个套用汇款的 tngRemitNameOk（含「商家里有 RM 金额就不算」）。
+const TNG_PAY_DEDUCT = new RegExp(String.raw`^(.+?):\s?RM\s?` + TNG_AMT
+  + String.raw`\s?已从您的\s?TNG\s?eWallet\s?中扣除[。.]?\s?商家参考编号\s?[A-Za-z0-9]+[。.]?$`);
 // 收到转账：〈名字〉已转账 RM〈金额〉 给您。
 const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
 // 付款④（汇款，只认往外付，2026-12-02）：RM〈金额〉已成功汇款到〈名字〉。只认「到」，不猜「至／给」（没有样本）。
@@ -138,7 +144,9 @@ function tngRemitNameOk(name: string): boolean {
 }
 
 // 整句规则：转账先比（转账只会先问，比误当付款自动记安全）；第一个对上句型的就决定；
-// 金额不合格（0、超过上限）、商家／名字是空的、商家在前但商家里有 RM 金额、汇款的名字不合格 → null（交给后面的规则）
+// 金额不合格（0、超过上限）、商家／名字是空的、商家在前但商家里有 RM 金额、汇款的名字不合格 → null（交给后面的规则）；
+// 扫码扣款对不上（同上，名字照汇款检查）→ 不回 null、接着比汇款（结果一样：扣款句结尾一定有「已从您的」，
+// 就算也对上汇款句型，汇款的名字会包到句尾、被「您」挡下）
 function tngWholeSentence(t: string): TngResult | null {
   let m = t.match(TNG_TRANSFER_IN);
   if (m) {
@@ -158,6 +166,13 @@ function tngWholeSentence(t: string): TngResult | null {
     const amountMinor = tngMinor(m[2]);
     const merchant = tngCleanName(m[1]);
     return amountMinor !== null && merchant !== '' ? { type: 'pay', amountMinor, merchant } : null;
+  }
+  m = t.match(TNG_PAY_DEDUCT);
+  if (m) {
+    // 金额不合格、商家是空的、商家名字不合格（含商家里有 RM 金额）→ 这条不算、往下比（对不上就退回认不出）
+    const amountMinor = tngMinor(m[2]);
+    const merchant = tngCleanName(m[1]);
+    if (amountMinor !== null && merchant !== '' && tngRemitNameOk(merchant)) return { type: 'pay', amountMinor, merchant };
   }
   m = t.match(TNG_REMIT_OUT);
   if (m) {
