@@ -168,7 +168,7 @@ const anCut = (s: string, n: number) => [...s].slice(0, n).join('');
 const anHasTitle = (f: WpFields) => typeof f.ti === 'string' || typeof f.st === 'string';
 // ti、st 的长度：不是字串当没带（合格）；是字串就要 ≤ 500 字（同 t，按字元算）
 const anFieldOk = (v: unknown) => typeof v !== 'string' || [...v].length <= AN_TEXT_MAX;
-// 带了标题／副标题时像不像验证码（像的不存样本）：三格接起来看（验证码字样、数字可能分在不同格，审核 M-3），
+// 带了标题／副标题时像不像验证码（Apple Pay：像的只写 event 'otp'；不认得的来源：像的不存样本）：三格接起来看（验证码字样、数字可能分在不同格，审核 M-3），
 // 正文单独也看一次（同以前：接起来后前面多了字，TNG 整句的排法可能就对不上）
 const anOtpish = (f: WpFields) => tngParse(wpDedupeText(f)).type === 'otp' || tngParse(f.t).type === 'otp';
 
@@ -418,6 +418,7 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
 //   （pay、unsure 都记进「Apple Pay 自动」分类、不 claim：record 自己去重）
 //   refund／foreign／unclear → 先 claim 去重，new 才交背景发提醒（notice 带 msg；外币另带 amountText）
 //   none（卡片加好了、票券…）→ 只写 event 'unknown'：不发讯息、不存样本
+//   （拆之前：三段像验证码 → 只写 event 'otp'，同 TNG；第一批 Task 4 Step 0）
 // 去重 hash：所有行正规化后用换行接起来（wpDedupeText）＋通知时间；有秒 48 小时、没秒 30 秒（同 TNG）。
 // 样本：有 keep_samples、三格接起来不像验证码（anOtpish，同 TNG 的规则）、不是 none 才存「标题／副标题／正文」三段（wpSampleText）。
 // 暂停、没连 Telegram、超限在 anNotify 开头已经挡过（event 的来源是 'applepay'）
@@ -426,12 +427,16 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
   // t ≤ 500 字、可以是空的（卡名、店名、金额可能全在标题、副标题，审核 I-1）；ti、st 是字串的话也各 ≤ 500 字（设计 §14）；
   // 三格合起来至少要有一行（都是空的、只有空白 → 'unknown'）
   if (!anFieldOk(f.t) || !anFieldOk(f.ti) || !anFieldOk(f.st) || wpLines(f).length === 0) return await anEvent(s, 'unknown');
+  // 像验证码（三段任何一段，anOtpish）→ 照 TNG 只写 event 'otp'：不记、不 claim、不存样本、不交背景
+  //（第一批 Task 4 Step 0，主控 12-13 裁定：以前会照样记，备注还带着验证码）
+  if (anOtpish(f)) return await anEvent(s, 'otp');
   const parsed = wpParse(f);
   if (parsed.type === 'none') return await anEvent(s, 'unknown');
   const window = atSec === null ? AN_WINDOW_NO_AT : AN_WINDOW_AT;
   const hash = await autoDedupeHash(wpDedupeText(f), atSec);
   const day = botToday(atSec ?? now);    // 账的日期：通知的马来西亚当天
   const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息）
+  // 像验证码的上面已经挡掉；这里再看一次当双保险（样本是原文，绝不能存到验证码）
   const sampleText = who.keep_samples && !anOtpish(f) ? wpSampleText(f) : null;
 
   if (parsed.type === 'pay' || parsed.type === 'unsure') {

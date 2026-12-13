@@ -1787,15 +1787,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodiesOf(f5, 'svc_auto_sample')[0].p_text, PAY2);
   });
 
-  test(`${label}：Apple Pay：正文像验证码 → 照样处理（这则是 unsure → 先问），但不存样本`, async () => {
+  test(`${label}：Apple Pay：正文像验证码 → 只写 event 'otp'（applepay）、不记、不 claim、不存样本、不交背景（拆出来是 unsure 也一样）`, async () => {
     const fields = { ti: AP_CARD, st: AP_SHOP, t: AP_OTPISH };
     assert.equal(tngParse(AP_OTPISH).type, 'otp');   // 对照：同一套验证码规则认得出
     assert.equal(wpParse(fields).type, 'unsure');
     const f = apRoutes({ begin: beginWith({ keep_samples: true }), record: asked('big') });
     const r = await run(noteW(fields), f);
     assertOk(r, 'otp');
-    assert.equal(rec1(f).p_mode, 'ask');
-    assert.equal(r.jobs.length, 1);
+    // 主控 12-13 裁定（Step 0）：Apple Pay 像验证码照 TNG 只写 event 'otp'
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'otp', p_src_raw: null }]);
+    assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assert.equal(f.callsTo('svc_auto_claim').length, 0);
+    assert.equal(r.jobs.length, 0);
     assert.equal(f.callsTo('svc_auto_sample').length, 0);
     assertCleanLogs(r.logs, 'otp', [...AP_NEVER, '123456']);
   });
@@ -1895,7 +1898,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   });
 
   // 审核 M-3：存样本前的验证码检查看三段接起来（wpDedupeText），不只看正文：验证码字样、数字可能分在标题、副标题
-  test(`${label}：Apple Pay：验证码字样或数字在标题／副标题（三段接起来才像验证码）→ 照样处理、但不存样本；不认得的来源带 ti／st 也一样不存`, async () => {
+  test(`${label}：Apple Pay：验证码字样或数字在标题／副标题（三段接起来才像验证码）→ 只写 event 'otp'、不记、不存样本；不认得的来源带 ti／st 也一样不存`, async () => {
     const cases = [
       { ti: AP_CARD, st: 'OTP 123456', t: 'MYR 43.15' },       // 字样＋数字在副标题、金额在正文
       { ti: 'FAKEBANK OTP', st: '123456', t: 'MYR 43.15' },    // 字样在标题、数字在副标题
@@ -1909,7 +1912,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = apRoutes({ begin: beginWith({ keep_samples: true }) });
       const r = await run(noteW(fields, { src: '钱包' }), f);
       assertOk(r, k);
-      assert.equal(f.callsTo('svc_auto_record').length, 1, k);        // 照样处理（记或先问）
+      assert.equal(f.callsTo('svc_auto_record').length, 0, k);        // 主控 12-13 裁定（Step 0）：像验证码不记
+      assert.deepEqual(eventKinds(f), ['otp'], k);
       assert.equal(f.callsTo('svc_auto_sample').length, 0, k);
       assertCleanLogs(r.logs, k, [...AP_NEVER, '123456']);
       const f2 = routes({ begin: beginWith({ keep_samples: true }) });
@@ -1926,6 +1930,63 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f4 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW(ok, { src: 'FakeBank' }), f4);
     assert.equal(f4.callsTo('svc_auto_sample').length, 1);
+  });
+
+  // ---- 第一批 Task 4 Step 0（主控 12-13 裁定）：Apple Pay 三段（标题 ti、副标题 st、正文 t）里有像验证码的
+  //（anOtpish：三段接起来看、正文单独也看，同 TNG 的规则）→ 照 TNG：只写 event 'otp'（applepay）；
+  // 不记、不 claim、不建分类、不读分类、不存样本、不交背景（以前会照样记，备注还带着验证码）----
+  const apOtpOnly = async (fields, k) => {
+    assert.ok(tngParse(wpDedupeText(fields)).type === 'otp' || tngParse(fields.t).type === 'otp', `${k}：对照：同一套验证码规则认得出`);
+    const f = apRoutes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    const r = await run(noteW(fields, { src: '钱包' }), f);
+    assertOk(r, k);
+    assert.equal(f.callsTo('svc_auto_record').length, 0, `${k}：不记`);
+    assert.equal(f.callsTo('svc_auto_claim').length, 0, `${k}：不 claim`);
+    assert.equal(f.callsTo('svc_auto_sample').length, 0, `${k}：不存样本`);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'otp', p_src_raw: null }], k);
+    assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event'], k);
+    assert.equal(r.jobs.length, 0, k);
+    assertCleanLogs(r.logs, k, [...AP_NEVER, '123456', '654321']);
+  };
+  // 对照：同样排法、拿掉验证码字样（数字留着）→ 照样处理（叫一次 record），确认上面是验证码规则挡的
+  const apStillRecords = async (fields, k) => {
+    assert.notEqual(tngParse(wpDedupeText(fields)).type, 'otp', k);
+    assert.notEqual(tngParse(fields.t).type, 'otp', k);
+    const f = apRoutes({ begin: beginWith({ keep_samples: true }) });
+    await run(noteW(fields, { src: '钱包' }), f);
+    assert.equal(rec1(f).p_src, 'applepay', k);
+    assert.equal(f.callsTo('svc_auto_sample').length, 1, k);
+  };
+
+  test(`${label}：Apple Pay（Step 0）：标题 ti 像验证码（拆出来是直接记）→ 只写 event 'otp'、不记、不存样本、不交背景`, async () => {
+    for (const ti of ['FAKEBANK OTP 123456', 'FAKEBANK 验证码 123456']) {
+      const fields = { ti, st: AP_SHOP, t: 'MYR 43.15' };
+      assert.equal(wpParse(fields).type, 'pay', ti);   // 对照：以前会直接记
+      await apOtpOnly(fields, ti);
+    }
+    await apStillRecords({ ti: 'FAKEBANK 123456', st: AP_SHOP, t: 'MYR 43.15' }, '对照 ti');
+  });
+
+  test(`${label}：Apple Pay（Step 0）：副标题 st 像验证码（拆出来是直接记、店名就是验证码）→ 只写 event 'otp'、不记、不存样本、不交背景`, async () => {
+    for (const st of ['OTP 123456', '验证码 123456']) {
+      const fields = { ti: AP_CARD, st, t: 'MYR 43.15' };
+      assert.equal(wpParse(fields).type, 'pay', st);   // 对照：以前会直接记，备注「OTP 123456 · FAKEBANK」
+      await apOtpOnly(fields, st);
+    }
+    await apStillRecords({ ti: AP_CARD, st: 'FAKE SHELL 123456', t: 'MYR 43.15' }, '对照 st');
+  });
+
+  test(`${label}：Apple Pay（Step 0）：正文 t 像验证码（拆出来是先问，或根本没有金额）→ 只写 event 'otp'、不记、不存样本、不交背景`, async () => {
+    for (const t of [AP_OTPISH, '验证码 123456\nMYR 43.15', 'TAC 654321\nMYR 43.15']) {
+      const fields = { ti: AP_CARD, st: AP_SHOP, t };
+      assert.equal(wpParse(fields).type, 'unsure', t);   // 对照：以前会先问
+      await apOtpOnly(fields, t);
+    }
+    // 没有金额的验证码通知：以前是 'unknown'，现在照 TNG 写 'otp'
+    const otpOnly = { ti: AP_CARD, t: OTP };
+    assert.equal(wpParse(otpOnly).type, 'none');
+    await apOtpOnly(otpOnly, 'OTP 没有金额');
+    await apStillRecords({ ti: AP_CARD, st: AP_SHOP, t: 'MYR 43.15 123456' }, '对照 t');
   });
 
   // 审核 I-3：没带 at（或不带秒、看不懂、太旧）→ 跟 TNG 一样：30 秒、hash 不含时间、日期用现在的马来西亚当天
