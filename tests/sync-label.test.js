@@ -118,10 +118,10 @@ test('设置页接线：同步列、登出带 fetchFn 与 stopSync、「正在�
   assert.ok(shell.lastIndexOf('sync.start()') > shell.indexOf('mountTabBar('));
 });
 
-test('版本 v4.2（卡包提醒、Credit／Debit）：version.js 与 sw.js 相同', () => {
+test('版本 v4.3（新导航、深浅色、开场）：version.js 与 sw.js 相同', () => {
   const v = readFileSync(new URL('../js/version.js', import.meta.url), 'utf8').match(/'(v[^']+)'/)[1];
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.match(v, /^v4\.2-2026-12-12$/); // 上传日期不同就一起改
+  assert.match(v, /^v4\.3-2026-12-13$/); // 上传日期不同就一起改
   assert.ok(sw.includes(`'${v}'`));
 });
 
