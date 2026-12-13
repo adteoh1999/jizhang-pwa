@@ -52,10 +52,12 @@ const WP_MONEYISH_COMMA = /(?<![\d,])\d+,\d{2}(?![\d,])/;
 // 退款字眼（小写、包含就算：refunded 也算）
 const WP_REFUND_WORDS: readonly string[] = ['refund', '退款', 'bayaran balik', 'reversal'];
 // 被拒／失败字眼（审核修正 3，主控定的字表）：小写、包含就算（英文也不要整个词：TXNDECLINED 也算）；
-// 有这些字的不直接记、改先问（退款判断照旧排在前面）。decline 已涵盖 declined
+// 有这些字的不直接记、改先问（退款判断照旧排在前面）。decline 已涵盖 declined。
+// Task 3 审核修正（主控加）：取消、余额不足也算；不加 void（包含就算，会撞 avoid）
 const WP_DECLINE_WORDS: readonly string[] = [
   'decline', 'rejected', 'denied', 'failed', 'unsuccessful', 'ditolak', 'gagal', 'tidak berjaya',
   '拒绝', '拒絕', '被拒', '失败', '失敗', '未成功', '不成功',
+  '取消', 'cancelled', 'canceled', 'dibatalkan', '余额不足', '餘額不足', 'insufficient',
 ];
 // 任何字母（各种文字都算；名字要有字母才像名字）
 const WP_LETTER = /\p{L}/u;

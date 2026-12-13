@@ -358,6 +358,23 @@ test('修正3 被拒字眼：大写在卡名行、黏在别的字里也算；同
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 43.15' }), pay(4315, 'FAKE SHELL', 'FAKEBANK'));
 });
 
+// Task 3 审核修正（主控加）：取消、余额不足字眼也降成先问（逐字一条）；不加 void（会撞 avoid）
+const CANCEL_WORDS = ['取消', 'cancelled', 'canceled', 'dibatalkan', '余额不足', '餘額不足', 'insufficient'];
+
+test('Task 3 审核修正：取消／余额不足字眼 → 本来会直接记的降成先问（逐字一条）', () => {
+  for (const w of CANCEL_WORDS) {
+    assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: `FAKE SHELL ${w}`, t: 'MYR 43.15' }), unsure(4315, `FAKE SHELL ${w}`), w);
+  }
+});
+
+test('Task 3 审核修正：取消字眼大写、在卡名行、黏在别的字里也算；同时有退款字眼 → 退款；avoid 不算（没加 void）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK CANCELLED', st: 'FAKE SHELL', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL TXNCANCELED', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL TXNCANCELED'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK 余额不足', st: 'FAKE SHELL', t: 'MYR 43.15' }), unsure(4315, 'FAKE SHELL'));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL Refund cancelled', t: 'MYR 43.15' }), refund(4315));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE AVOID SHOP', t: 'MYR 43.15' }), pay(4315, 'FAKE AVOID SHOP', 'FAKEBANK'));
+});
+
 test('修正4 像钱的数字：用点分隔的日期不算（31.12.2026、13.12.26 → none）', () => {
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE PASS', t: 'Valid until 31.12.2026' }), NONE);
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE PASS', t: '13.12.26' }), NONE);

@@ -16,7 +16,7 @@
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
 import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts } from '../_shared/tng-parse.ts';
-import { wpParse, wpDedupeText, wpSampleText, type WpFields } from '../_shared/wallet-parse.ts';
+import { wpParse, wpLines, wpDedupeText, wpSampleText, type WpFields } from '../_shared/wallet-parse.ts';
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
@@ -168,6 +168,9 @@ const anCut = (s: string, n: number) => [...s].slice(0, n).join('');
 const anHasTitle = (f: WpFields) => typeof f.ti === 'string' || typeof f.st === 'string';
 // ti、st 的长度：不是字串当没带（合格）；是字串就要 ≤ 500 字（同 t，按字元算）
 const anFieldOk = (v: unknown) => typeof v !== 'string' || [...v].length <= AN_TEXT_MAX;
+// 带了标题／副标题时像不像验证码（像的不存样本）：三格接起来看（验证码字样、数字可能分在不同格，审核 M-3），
+// 正文单独也看一次（同以前：接起来后前面多了字，TNG 整句的排法可能就对不上）
+const anOtpish = (f: WpFields) => tngParse(wpDedupeText(f)).type === 'otp' || tngParse(f.t).type === 'otp';
 
 export async function handleAutoNotify(req: Request, deps: AnDeps): Promise<Response> {
   const mode = { test: false };
@@ -268,16 +271,20 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
   // 来源不认得：只记 event（不记、不比对、不送 AI）；试用期样本照存（像验证码的绝不存）。
   // 带了标题／副标题（ti、st 有一个是字串）→ 存「标题／副标题／正文」三段（iOS 送来的钱包名称跟 autoSrc 的清单不同时，
   // 第一笔样本才看得到卡名、店名在哪一格，审核 I-4）；拆出来没有像钱的数字（none）的不存（用户答 A9：只留有金额的）。
-  // 没带 → 照旧只存正文（TNG 旧快捷指令不变）
+  // 没带 → 照旧只存正文（TNG 旧快捷指令不变）。像不像验证码：带了的三格接起来看（anOtpish），没带的照旧只看正文
   if (s.src === null) {
     await anEvent(s, 'unsupported');
-    if (who.keep_samples && textOk && tngParse(t).type !== 'otp') {
-      if (!anHasTitle(f)) await anSample(s, t, atSec, 'unsupported');
-      else if (wpParse(f).type !== 'none') await anSample(s, wpSampleText(f), atSec, 'unsupported');
+    if (who.keep_samples && textOk) {
+      if (!anHasTitle(f)) {
+        if (tngParse(t).type !== 'otp') await anSample(s, t, atSec, 'unsupported');
+      } else if (!anOtpish(f) && wpParse(f).type !== 'none') {
+        await anSample(s, wpSampleText(f), atSec, 'unsupported');
+      }
     }
     return;
   }
-  if (s.src === 'applepay') return await anNotifyWallet(s, f, tg, textOk, atSec, now);
+  // Apple Pay 的正文可以是空的，长度自己检查（anNotifyWallet）；TNG 照旧要 1–500 字
+  if (s.src === 'applepay') return await anNotifyWallet(s, f, tg, atSec, now);
   // t 要先确认是 1–500 字的字串，才正规化、算 hash
   if (!textOk) return await anEvent(s, 'unknown');
 
@@ -412,19 +419,20 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
 //   refund／foreign／unclear → 先 claim 去重，new 才交背景发提醒（notice 带 msg；外币另带 amountText）
 //   none（卡片加好了、票券…）→ 只写 event 'unknown'：不发讯息、不存样本
 // 去重 hash：所有行正规化后用换行接起来（wpDedupeText）＋通知时间；有秒 48 小时、没秒 30 秒（同 TNG）。
-// 样本：有 keep_samples、正文不像验证码（同 TNG 的规则）、不是 none 才存「标题／副标题／正文」三段（wpSampleText）。
+// 样本：有 keep_samples、三格接起来不像验证码（anOtpish，同 TNG 的规则）、不是 none 才存「标题／副标题／正文」三段（wpSampleText）。
 // 暂停、没连 Telegram、超限在 anNotify 开头已经挡过（event 的来源是 'applepay'）
-async function anNotifyWallet(s: AnState, f: WpFields, tg: number, textOk: boolean, atSec: number | null, now: number): Promise<void> {
+async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number | null, now: number): Promise<void> {
   const { who } = s;
-  // t 要 1–500 字；ti、st 是字串的话也各 ≤ 500 字（设计 §14）
-  if (!textOk || !anFieldOk(f.ti) || !anFieldOk(f.st)) return await anEvent(s, 'unknown');
+  // t ≤ 500 字、可以是空的（卡名、店名、金额可能全在标题、副标题，审核 I-1）；ti、st 是字串的话也各 ≤ 500 字（设计 §14）；
+  // 三格合起来至少要有一行（都是空的、只有空白 → 'unknown'）
+  if (!anFieldOk(f.t) || !anFieldOk(f.ti) || !anFieldOk(f.st) || wpLines(f).length === 0) return await anEvent(s, 'unknown');
   const parsed = wpParse(f);
   if (parsed.type === 'none') return await anEvent(s, 'unknown');
   const window = atSec === null ? AN_WINDOW_NO_AT : AN_WINDOW_AT;
   const hash = await autoDedupeHash(wpDedupeText(f), atSec);
   const day = botToday(atSec ?? now);    // 账的日期：通知的马来西亚当天
   const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息）
-  const sampleText = who.keep_samples && tngParse(f.t).type !== 'otp' ? wpSampleText(f) : null;
+  const sampleText = who.keep_samples && !anOtpish(f) ? wpSampleText(f) : null;
 
   if (parsed.type === 'pay' || parsed.type === 'unsure') {
     // 备注（用户答 A4、审核 r3 I9）：店名、卡名各自先过 tngSafeNote；卡名是空的只放店名（不加「 · 」），
