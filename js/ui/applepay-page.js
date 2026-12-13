@@ -26,6 +26,8 @@ export const APPLEPAY_COPY = Object.freeze({
   // 有密钥、但 TNG 的快捷指令还没测通（setup；审核 M-2）：要先在 TNG 那边接通，复制出来的才能用。
   // 复审 m-2（主控 12-14 草稿）：不提「贴密钥」——这时 TNG 页多半已经看不到密钥，只叫他照 TNG 页的步骤接通
   setup: 'TNG 那边还没接通：先到「TNG 自动记账」照步骤接通（按 ▶ 测试，看到「✅ 连上了」），再照下面的步骤复制。',
+  // 服务器说 on、但没按过 ▶ 测试（tested_at 是空的）：分不出是刚重新产生密钥还是一直在正常用，两种都说（复审 B-I1，主控 12-14 草稿）
+  untested: 'TNG 那边还没按 ▶ 测试过。如果刚重新产生过密钥，先到「TNG 自动记账」把新密钥接通；没换过就直接照下面的步骤复制。',
   toTng: '到 TNG 自动记账',
   // 从这页跳去的 TNG 页，返回键的字（同分类页从记一笔叠上来写「返回」）：写这页的标题「Apple Pay 自动记账」在 320 宽＋最大字级会把 TNG 页的标题挤出画面
   tngBack: '返回',
@@ -47,17 +49,21 @@ export function applePayIntro(owner = false) {
 }
 
 /**
- * 状态段要显示什么（纯函数）→ { state: 'loading' | 'error' | 'nokey' | 'setup' | 'paused' | 'on', lines, toTng }。
+ * 状态段要显示什么（纯函数）→ { state: 'loading' | 'error' | 'nokey' | 'setup' | 'untested' | 'paused' | 'on', lines, toTng }。
  * st：auto-key status 的回传（null＝载入中；{state:'error', message}＝问不到），交给 tngView 判断（同一个来源）：
  *   载入中、读不到 → 照 TNG 页的句子（读不到时画面另外放［重试］）；
  *   off（没有密钥）→ nokey＋要跳 TNG 页；
- *   setup（有密钥、TNG 的快捷指令还没测通）→ setup：先到 TNG 页接通（APPLEPAY_COPY.setup）＋要跳 TNG 页（审核 M-2）；
- *     服务器的 setup 只代表「tested_at、seen_at 都没有」：收过通知的人重新产生密钥后 seen_at 还在、tested_at 被清掉，
- *     服务器回 on——这种（waiting／on 但 tested_at 是空的）也归成 setup（复审 m-1；服务器的 waiting 一定有 tested_at）；
+ *   setup（服务器回的 setup：有密钥、tested_at 和 seen_at 都没有＝真的还没接通）→ setup：先到 TNG 页接通（APPLEPAY_COPY.setup）
+ *     ＋要跳 TNG 页（审核 M-2）；
  *   paused（user／tg_blocked…）→ TNG 页同一个原因的句子＋「要在 TNG 页恢复。」＋要跳 TNG 页；
  *   tg（没连 Telegram）→ 也当暂停：TNG 页那句（连好会自己恢复，所以不加「要在 TNG 页恢复。」）＋要跳 TNG 页；
- *   waiting／on（有密钥、没暂停、接通过＝tested_at 有值）→ on：只说密钥共用，不显示 TNG 的今天数字（Apple Pay 的笔数这次不做，设计 §5.7）。
- * toTng：要不要放［到 TNG 自动记账］按钮。
+ *   waiting（测过、还没收到认得的通知；服务器的 waiting 一定有 tested_at）→ on；
+ *   on 而 tested_at 有值 → on：只说密钥共用，不显示 TNG 的今天数字（Apple Pay 的笔数这次不做，设计 §5.7）；
+ *   on 而 tested_at 是空的 → untested：密钥共用那句＋APPLEPAY_COPY.untested，要跳 TNG 页（复审 B-I1，取代 m-1 的「归成 setup」）。
+ *     tested_at 只有按 ▶ 测试才写（supabase/sql/04-auto.sql 的 last_test_at），真的通知只写 seen_at，服务器把「没测过、
+ *     但收过认得的通知」算 on。所以这里有两种人，状态里分不出来：甲＝刚在 TNG 页重新产生密钥、新密钥还没贴（真的还没接通）；
+ *     乙＝贴好密钥没按过测试就直接用，一直在正常记账。说成「还没接通」会冤枉乙、说成正常会漏掉甲，所以不下结论，两种情况都写。
+ * toTng：要不要放［到 TNG 自动记账］按钮。状态变了照旧念第一句（untested 的第一句是密钥共用那句）。
  */
 export function applePayView(st) {
   const tv = tngView(st);
@@ -73,8 +79,10 @@ export function applePayView(st) {
       return { state: 'paused', lines: [tv.lines[0], A.resumeAtTng], toTng: true };
     case 'tg':
       return { state: 'paused', lines: [...tv.lines], toTng: true };
-    default: // waiting、on：没测过（tested_at 是空的，例如重新产生密钥后）也算还没接通（复审 m-1）
-      if (!st.tested_at) return { state: 'setup', lines: [A.setup], toTng: true };
+    case 'waiting':
+      return { state: 'on', lines: [A.on], toTng: false };
+    default: // on：没按过测试（tested_at 是空的）分不出甲乙两种人，不说「还没接通」（复审 B-I1）
+      if (!st.tested_at) return { state: 'untested', lines: [A.on, A.untested], toTng: true };
       return { state: 'on', lines: [A.on], toTng: false };
   }
 }
