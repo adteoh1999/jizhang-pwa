@@ -10,6 +10,34 @@ import { depth, popLayer } from '../js/ui/nav.js';
 import { TNG_COPY, TNG_BUTTONS, tngView } from '../js/ui/tng-page.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
 import { SUPABASE_URL } from '../js/config.js';
+import { initAnnouncer } from '../js/ui/announce.js';
+
+// 读屏朗读区（announce.js 的模组单例；照 tests/card-pay.test.js）：先用一个只够 createAnnouncer 用的假 document、
+// 不排计时器的 schedule 建好，之后每条测试换的假 DOM 都不影响它。say() 排的 fn 收在 spoken，跑一次就知道念了什么。
+const spoken = [];
+const region = { className: '', textContent: '', isConnected: true, setAttribute() {} };
+{
+  const keep = [globalThis.setTimeout, globalThis.clearTimeout];
+  globalThis.document = { createElement: () => region, body: { append() {} } };
+  globalThis.setTimeout = (fn) => { spoken.push(fn); return spoken.length; };
+  globalThis.clearTimeout = () => {};
+  try {
+    initAnnouncer();
+  } finally {
+    [globalThis.setTimeout, globalThis.clearTimeout] = keep;
+    delete globalThis.document;
+  }
+}
+// 把排着的朗读跑一轮（只跑放字那层，不跑「5 秒后清空」），回念出来的字
+function announced() {
+  const out = [];
+  for (const fn of spoken.splice(0)) {
+    fn();
+    if (region.textContent) out.push(region.textContent);
+  }
+  spoken.length = 0;
+  return out;
+}
 
 // 还没写 applepay-page.js 之前：整档照样载得进来，各条红在「功能缺失」（不是 import 失败）
 const mod = await import('../js/ui/applepay-page.js').catch(() => ({}));
@@ -35,6 +63,8 @@ const B4 = '用 Apple Watch 付款的话，手机不会跳通知，这笔要自�
 const NOKEY = '先到「TNG 自动记账」开启，两边用同一把密钥。';
 const RESUME = '要在 TNG 页恢复。';
 const ON = '密钥跟 TNG 共用：在 TNG 页暂停、作废，这边会一起停。';
+// 审核 M-2（主控 12-13 草稿，等用户定稿）：有密钥、但 TNG 快捷指令还没测通
+const SETUP = 'TNG 那边还没接通：先到「TNG 自动记账」把密钥贴进快捷指令、按 ▶ 测试连上，再照下面的步骤复制。';
 const TO_TNG = '到 TNG 自动记账';
 const STEPS = [
   '① 在「快捷指令」App 长按「TNG 记账」→「复制」，把复制出来的那个改名「Apple Pay 记账」。',
@@ -99,8 +129,16 @@ test('applePayView：没连 Telegram（tg）→ 当成暂停（paused、要跳 T
   assert.deepEqual(applePayView({ state: 'tg', tg: false }), { state: 'paused', lines: [T.noTg], toTng: true });
 });
 
-test('applePayView：有密钥、没暂停（setup／waiting／on）→ on、不跳 TNG 页、「密钥跟 TNG 共用」那句；不显示 TNG 的今天数字', () => {
-  for (const state of ['setup', 'waiting', 'on']) {
+// 审核 M-2：setup（有密钥、TNG 快捷指令还没测通）另外一种状态，要跳 TNG 页先接通；waiting、on 照旧当 on
+test('applePayView：有密钥但 TNG 那边还没接通（setup）→ setup、要跳 TNG 页、「TNG 那边还没接通…」那句；不显示 TNG 的步骤、今天数字', () => {
+  assert.equal(need('APPLEPAY_COPY').setup, SETUP);
+  for (const st of [{ state: 'setup', tg: true }, { state: 'setup', tg: true, today: { received: 0, unsupported: 2 } }]) {
+    assert.deepEqual(applePayView(st), { state: 'setup', lines: [SETUP], toTng: true });
+  }
+});
+
+test('applePayView：有密钥、没暂停、接通过（waiting／on）→ on、不跳 TNG 页、「密钥跟 TNG 共用」那句；不显示 TNG 的今天数字', () => {
+  for (const state of ['waiting', 'on']) {
     const st = { state, tg: true, today: { received: 3, recorded: 2, asked: 0, dropped: 1, unsupported: 2, unnotified: 1 } };
     assert.deepEqual(applePayView(st), { state: 'on', lines: [ON], toTng: false }, state);
   }
@@ -513,5 +551,109 @@ test('openApplePayPage：关页后晚到的回应不重画、不再问', async (
     t.mock.timers.tick(10 * 60 * 1000);
     for (let i = 0; i < 10; i += 1) await flush();
     assert.equal(akStatusCalls(net), 1, '关页后不再问');
+  });
+});
+
+// ---------------- 审核修正（12-13 fable-reviewer；主控裁定） ----------------
+// 从这页按［到 TNG 自动记账］推入 TNG 页，等 TNG 页开页的 status 回来（第 2 次）；回传 TNG 页
+async function openTngFrom(pg, net, top) {
+  fire(one(pg, '[data-act="to-tng"]'), 'click');
+  assert.equal(depth(), 2, '推入 TNG 页');
+  const tng = top();
+  assert.notEqual(tng, pg);
+  await until(() => akStatusCalls(net) === 2, 'TNG 页问 status');
+  for (let i = 0; i < 10; i += 1) await flush();
+  return tng;
+}
+
+test('openApplePayPage（审核 I-1）：读到站主快取就先画说明三句，不等 status 回来（status 卡住时状态还是「正在载入…」）', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const calls = [];
+    const stuck = (url, init) => { calls.push({ url: String(url), action: init && init.body ? JSON.parse(init.body).action : null }); return new Promise(() => {}); };
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: stuck });
+    const pg = top();
+    await until(() => calls.length === 1, '送出 status（站主快取已经读完）');
+    for (let i = 0; i < 10; i += 1) await flush();
+    assert.deepEqual(calls.map((c) => c.action), ['status']);
+    assert.deepEqual(statusLines(pg), [T.loading], '前提：status 还没回来');
+    assert.deepEqual(parasOf(sectionsOf(pg)[0]), [B1, B3, B4], '说明已经是管理的人的三句');
+  });
+});
+
+test('openApplePayPage（审核 I-2）：从 TNG 页回来、再问状态失败（503）→ 保留原画面（原句＋原按钮），没有［重试］', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const net = fakeNet([ok({ state: 'off' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
+    await openTngFrom(pg, net, top);
+    net.set({ status: 503, body: null });
+    popLayer();
+    assert.equal(depth(), 1, '回到 Apple Pay 页');
+    await until(() => akStatusCalls(net) === 3, '回来再问一次');
+    for (let i = 0; i < 20; i += 1) await flush();
+    assert.deepEqual(statusLines(pg), [NOKEY], '问不到：保留原本那句');
+    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG, '原本的按钮还在');
+    assert.equal(pg.querySelectorAll('[data-act="retry"]').length, 0, '没有［重试］');
+  });
+});
+
+test('openApplePayPage（审核 M-2）：有密钥但 TNG 那边还没接通（setup）→ 「TNG 那边还没接通…」＋［到 TNG 自动记账］', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const net = fakeNet([ok({ state: 'setup', tg: true })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] !== T.loading, '状态载入');
+    assert.deepEqual(statusLines(pg), [SETUP]);
+    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
+  });
+});
+
+test('openApplePayPage（审核 M-6）：没连 Telegram（tg）→ TNG 页那句＋［到 TNG 自动记账］；不加「要在 TNG 页恢复。」', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const net = fakeNet([ok({ state: 'tg', tg: false })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === T.noTg, '状态载入');
+    assert.deepEqual(statusLines(pg), [T.noTg]);
+    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
+  });
+});
+
+test('openApplePayPage（审核 M-6）：第一次载入不念；状态变了、焦点不在这页内容里 → 念新状态的第一句', async (t) => {
+  await withEnv(t, async ({ top, doc }) => {
+    const net = fakeNet([ok({ state: 'off' })]);
+    announced();
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
+    assert.deepEqual(announced(), [], '第一次载入不念');
+    await openTngFrom(pg, net, top);
+    announced();
+    net.set(ok({ state: 'paused', paused: 'user', tg: true, tested_at: '2026-12-13T01:00:00Z' }));
+    popLayer();
+    await until(() => statusLines(pg)[0] === T.paused, '回来照新状态重画');
+    assert.ok(!one(pg, '.nav-page-body').contains(doc.activeElement), '前提：焦点不在这页内容里');
+    assert.deepEqual(announced(), [T.paused], '念新状态的第一句');
+  });
+});
+
+test('openApplePayPage（审核 M-6）：焦点在［到 TNG 自动记账］、从 TNG 页回来按钮不在了 → 焦点落在状态卡，不另外念', async (t) => {
+  await withEnv(t, async ({ top, doc }) => {
+    const net = fakeNet([ok({ state: 'off' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
+    const btn = one(pg, '[data-act="to-tng"]');
+    btn.focus();
+    assert.equal(doc.activeElement, btn, '前提：焦点在按钮');
+    await openTngFrom(pg, net, top);
+    announced();
+    net.set(ok({ state: 'on', tg: true, tested_at: '2026-12-13T01:00:00Z', seen_at: '2026-12-13T01:00:00Z' }));
+    popLayer();
+    await until(() => statusLines(pg)[0] === ON, '回来照新状态重画');
+    assert.equal(pg.querySelectorAll('[data-act="to-tng"]').length, 0, '前提：按钮不在了');
+    assert.equal(doc.activeElement, one(pg, '.tng-card'), '焦点落在状态卡');
+    assert.deepEqual(announced(), [], '焦点已经带到状态卡，不另外念');
   });
 });

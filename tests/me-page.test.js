@@ -72,6 +72,15 @@ test('autoRows：管理的人 → TNG 在上、Apple Pay 在下；一般人 → 
   assert.ok(!adminRows(true).some((r) => r.kind === 'applepay-auto'), 'Apple Pay 不进 adminRows');
 });
 
+// 审核 M-5：TNG 那列在两处（个人页管理区 adminRows、设置页自动记账区 autoRows）的字要一样，改一边另一边跟着改
+test('autoRows 与 adminRows 的「TNG 自动记账」列：label 相同', () => {
+  const inAuto = autoRows(true).filter((r) => r.kind === 'tng-auto');
+  const inAdmin = adminRows(true).filter((r) => r.kind === 'tng-auto');
+  assert.equal(inAuto.length, 1, '前提：autoRows 有一列 tng-auto');
+  assert.equal(inAdmin.length, 1, '前提：adminRows 有一列 tng-auto');
+  assert.equal(inAuto[0].label, inAdmin[0].label);
+});
+
 // ---- Task 5c：身份卡同步胶囊的字（syncStatus，只写状态、不写动作；用户 12-12 停点 1 答复） ----
 const ST = (o = {}) => ({ state: 'idle', txPending: 0, pending: 0, errors: 0, txErrors: 0, ...o });
 const STATUS_CASES = [

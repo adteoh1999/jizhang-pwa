@@ -23,6 +23,8 @@ export const APPLEPAY_COPY = Object.freeze({
   nokey: '先到「TNG 自动记账」开启，两边用同一把密钥。',
   resumeAtTng: '要在 TNG 页恢复。',
   on: '密钥跟 TNG 共用：在 TNG 页暂停、作废，这边会一起停。',
+  // 有密钥、但 TNG 的快捷指令还没测通（setup；审核 M-2，主控 12-13 草稿）：要先在 TNG 那边接通，复制出来的才能用
+  setup: 'TNG 那边还没接通：先到「TNG 自动记账」把密钥贴进快捷指令、按 ▶ 测试连上，再照下面的步骤复制。',
   toTng: '到 TNG 自动记账',
   // 从这页跳去的 TNG 页，返回键的字（同分类页从记一笔叠上来写「返回」）：写这页的标题「Apple Pay 自动记账」在 320 宽＋最大字级会把 TNG 页的标题挤出画面
   tngBack: '返回',
@@ -44,13 +46,14 @@ export function applePayIntro(owner = false) {
 }
 
 /**
- * 状态段要显示什么（纯函数）→ { state: 'loading' | 'error' | 'nokey' | 'paused' | 'on', lines, toTng }。
+ * 状态段要显示什么（纯函数）→ { state: 'loading' | 'error' | 'nokey' | 'setup' | 'paused' | 'on', lines, toTng }。
  * st：auto-key status 的回传（null＝载入中；{state:'error', message}＝问不到），交给 tngView 判断（同一个来源）：
  *   载入中、读不到 → 照 TNG 页的句子（读不到时画面另外放［重试］）；
  *   off（没有密钥）→ nokey＋要跳 TNG 页；
+ *   setup（有密钥、TNG 的快捷指令还没测通）→ setup：先到 TNG 页接通（APPLEPAY_COPY.setup）＋要跳 TNG 页（审核 M-2）；
  *   paused（user／tg_blocked…）→ TNG 页同一个原因的句子＋「要在 TNG 页恢复。」＋要跳 TNG 页；
  *   tg（没连 Telegram）→ 也当暂停：TNG 页那句（连好会自己恢复，所以不加「要在 TNG 页恢复。」）＋要跳 TNG 页；
- *   setup／waiting／on（有密钥、没暂停）→ on：只说密钥共用，不显示 TNG 的今天数字（Apple Pay 的笔数这次不做，设计 §5.7）。
+ *   waiting／on（有密钥、没暂停、接通过）→ on：只说密钥共用，不显示 TNG 的今天数字（Apple Pay 的笔数这次不做，设计 §5.7）。
  * toTng：要不要放［到 TNG 自动记账］按钮。
  */
 export function applePayView(st) {
@@ -61,6 +64,8 @@ export function applePayView(st) {
       return { state: tv.state, lines: [...tv.lines], toTng: false };
     case 'off':
       return { state: 'nokey', lines: [A.nokey], toTng: true };
+    case 'setup':
+      return { state: 'setup', lines: [A.setup], toTng: true };
     case 'paused':
       return { state: 'paused', lines: [tv.lines[0], A.resumeAtTng], toTng: true };
     case 'tg':
@@ -197,13 +202,14 @@ export function openApplePayPage(store, session, { telegram = false, fetchFn = (
   focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) page.classList.add('is-visible'); }));
 
-  // 先读本机的站主快取（快），再问服务器
+  // 先读本机的站主快取（快），马上照它重画说明（试用期那句不等服务器；审核 I-1），再问服务器
   (async () => {
     try {
       owner = await readOwnerFlag(store, userId);
     } catch {
       owner = false;
     }
+    render();
     await refresh();
   })().catch((e) => console.warn(`[applepay] 载入出错：${e && e.name ? e.name : '未知'}`));
 
