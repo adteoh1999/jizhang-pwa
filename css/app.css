@@ -756,7 +756,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .sheet-group > * + * { box-shadow: inset 0 0.5px 0 var(--separator); }
 .sheet-button.is-destructive { color: var(--red-text); }
 .sheet-group .sheet-button:active { background: var(--fill); }
-/* 红色「删除」按下：底用较淡的 --ink-tint，红字对比不比换暖色前淡（浅 ≥3.99、深 ≥3.53；第一批 6c，tests/sheet-press-contrast.test.js） */
+/* 红色「删除」按下：底用较淡的 --ink-tint，红字对比不比换暖色前淡（选单后面是页面底色时浅 ≥3.99、深 ≥3.53；后面是卡片、圆标或底下的字时，跟同一叠法换暖色前的值比；第一批 6c，tests/sheet-press-contrast.test.js）
+   同一选单混排一般钮与红钮时两种按下底不同，是为了红字对比；这里不追 4.5 */
 .sheet-group .sheet-button.is-destructive:active { background: var(--ink-tint); }
 .sheet-cancel {
   flex: none;
