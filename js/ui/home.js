@@ -155,6 +155,30 @@ export function overNoteText(ring) {
   return ring.base === 'prev' ? '支出已超过上月收入' : '支出已超过收入';
 }
 
+// ---------- 账单列金额、每天小计也跟着眼睛藏（第一批 Task 6e，圆环眼睛设计二；用户答 C3） ----------
+// 藏着时一律「RM ••••」：不带正负号、不用收入的颜色（同结余卡：不能从正负、颜色看出）；
+// 读屏照结余卡收入／支出（flowValue）的做法：看得到的字 aria-hidden，旁边 .sr-only 念 sr（藏着时念「已隐藏」，不念圆点）。
+
+/** 账单列金额那一格：text 看得到的字、cls 整个 class、sr 读屏字。显示时跟原本一样（收入「+RM x」绿字、支出「−RM x」）。 */
+export function rowAmountView(tx, hidden) {
+  if (hidden) return { text: `RM ${MASK}`, cls: 'home-row-amount', sr: '已隐藏' };
+  const income = tx.kind === 'income';
+  const text = income ? formatRM(tx.amount_minor, { sign: 'always' }) : formatRM(-tx.amount_minor);
+  return { text, cls: income ? 'home-row-amount is-income' : 'home-row-amount', sr: text };
+}
+
+/** 每天标题右边的小计（netMinor 是那天收入减支出）：显示时正数带「+」、负数「−」、0 不带；藏着时「RM ••••」。 */
+export function dayNetView(netMinor, hidden) {
+  if (hidden) return { text: `RM ${MASK}`, sr: '已隐藏' };
+  const text = formatRM(netMinor, { sign: 'always' });
+  return { text, sr: text };
+}
+
+/** 左滑删除钮的读屏名字：显示时「删除 午餐 −RM 18.50」（amountText 是显示时的金额字），藏着时「删除 午餐，金额已隐藏」。 */
+export function rowDeleteLabel(name, amountText, hidden) {
+  return hidden ? `删除 ${name}，金额已隐藏` : `删除 ${name} ${amountText}`;
+}
+
 /** 记账后卡片上飘出的字：收入「+RM x」、支出「−RM x」（U+2212）。 */
 export function floatText(tx) {
   return tx.kind === 'income'
@@ -356,7 +380,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   let closingGesture = false;
   let swallowClickUntil = 0;
   const CLICK_WINDOW = 500;
-  const rows = new Map();      // id → record { id, tx, el, content, del, sig, offset }
+  const rows = new Map();      // id → record { id, tx, el, content, del, sig, offset, amt, name }
   let order = [];              // 目前画出来的列 id（由上到下）
   let openScrollY = 0;         // 列滑开时的 scrollY；只有真的滚离这个位置才关闭
   // 记一笔里的「＋ 新增」：叠一层分类管理子画面，新增后回到记一笔并选中新分类
@@ -471,6 +495,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   function buildRow(tx) {
     const rec = {
       id: tx.id, tx, el: null, content: null, del: null, sig: '', offset: 0, suppressClickUntil: 0,
+      amt: null, name: '',   // 金额那一格 { el, vis, sr } 与分类名（fillRow 写；眼睛切换时 paintRowAmount 用）
     };
     rec.content = h('button', { type: 'button', class: 'home-row-content' });
     rec.del = h('button', {
@@ -498,9 +523,13 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     rec.sig = sig;
     const name = cat ? cat.name : '未分类';
     const kind = rowIconKind(tx, cat); // tng → TNG App 图标；muted → 灰色（已删除 / 未分类）
-    const amount = tx.kind === 'income'
-      ? formatRM(tx.amount_minor, { sign: 'always' })
-      : formatRM(-tx.amount_minor);
+    // 金额那一格照当下的眼睛画（第一批 Task 6e）：看得到的字 aria-hidden、读屏念旁边的 .sr-only。
+    // 记在 rec.amt（rec.name 给删除钮的读屏名字）：眼睛切换时 paintAmounts 只换这一格的字、class、读屏字，不重建列
+    const a = rowAmountView(tx, hidden);
+    const amtVis = h('span', { 'aria-hidden': 'true' }, a.text);
+    const amtSr = h('span', { class: 'sr-only' }, a.sr);
+    rec.amt = { el: h('span', { class: a.cls }, amtVis, amtSr), vis: amtVis, sr: amtSr };
+    rec.name = name;
     // TNG 图标纯装饰（alt 空、格子 aria-hidden），读屏靠名称前的 sr-only「TNG 自动记账，」（分类名本身含「TNG」就不加，免得念两次）；列标题照旧是分类名
     const iconEl = kind === 'tng'
       ? h('span', { class: 'home-row-icon is-tng', 'aria-hidden': 'true' },
@@ -511,8 +540,30 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       h('span', { class: 'home-row-text' },
         h('span', { class: 'home-row-name' }, kind === 'tng' && !name.includes('TNG') ? h('span', { class: 'sr-only' }, 'TNG 自动记账，') : null, name),
         tx.note ? h('span', { class: 'home-row-note' }, tx.note) : null),
-      h('span', { class: `home-row-amount${tx.kind === 'income' ? ' is-income' : ''}` }, amount));
-    rec.del.setAttribute('aria-label', `删除 ${name} ${amount}`);
+      rec.amt.el);
+    rec.del.setAttribute('aria-label', rowDeleteLabel(name, rowAmountView(tx, false).text, hidden));
+  }
+
+  // ---------- 眼睛切换：账单列金额、每天小计（第一批 Task 6e） ----------
+  // 只换金额那几格的字、class、读屏字与删除钮的读屏名字：不重排、不重建列、不重播进场（列的位置不变）
+  function paintRowAmount(rec) {
+    const a = rowAmountView(rec.tx, hidden);
+    rec.amt.vis.textContent = a.text;
+    rec.amt.sr.textContent = a.sr;
+    rec.amt.el.className = a.cls;
+    rec.del.setAttribute('aria-label', rowDeleteLabel(rec.name, rowAmountView(rec.tx, false).text, hidden));
+  }
+  // 每天小计：d.netMinor 是原值（render 记的），d.net 存「画出来的字」（藏着时是遮住的字）；字一样就不动
+  function paintDayNet(d) {
+    const v = dayNetView(d.netMinor, hidden);
+    if (d.net === v.text) return;
+    d.net = v.text;
+    d.netEl.firstChild.textContent = v.text;
+    d.netEl.lastChild.textContent = v.sr;
+  }
+  function paintAmounts() {
+    for (const rec of rows.values()) if (rec.amt) paintRowAmount(rec);
+    for (const d of dayRecs.values()) paintDayNet(d);
   }
 
   // ---------- 渲染 ----------
@@ -520,12 +571,13 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   let renderPending = false;
   let rendering = false;       // render() 正在搬动 DOM
   let lastDays = new Set();    // 上一次画出的日期区块 key（判断新区块）
-  const dayRecs = new Map();   // 日期区块 key → { el, headEl, labelEl, netEl, ul, label, net }（重用，不每次重建）
+  const dayRecs = new Map();   // 日期区块 key → { el, headEl, labelEl, netEl, ul, label, net, netMinor }（重用，不每次重建）
   const rowElOf = (k) => (k ? (rows.get(k.slice(1)) || {}).el : undefined);
   const dayElOf = (k) => (k ? (dayRecs.get(k) || {}).el : undefined);
   function buildDay(date) {
     const labelEl = h('span');
-    const netEl = h('span', { class: 'home-day-net' });
+    // 小计：看得到的字（aria-hidden）＋读屏字（.sr-only），由 paintDayNet 写（第一批 Task 6e；同结余卡 flowValue）
+    const netEl = h('span', { class: 'home-day-net' }, h('span', { 'aria-hidden': 'true' }), h('span', { class: 'sr-only' }));
     const ul = h('ul', { class: 'home-group', role: 'list' });
     const headEl = h('h2', { class: 'home-day-header' }, labelEl, netEl);   // 错开进场的对象之一（staggerEls）
     const el = h('section', { class: 'home-day', 'data-flip': `d${date}` }, headEl, ul);
@@ -641,6 +693,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     for (const el of [balanceEl, income.el, expense.el]) cancelAnims(el, { subtree: true });
     for (const f of summary.querySelectorAll('.home-float')) f.remove();
     paintCard(false);
+    // 账单列金额、每天小计、删除钮读屏名字也跟着换（第一批 Task 6e）：只换字，列表不重画、不重排
+    paintAmounts();
   }
 
   // 飘字：记账后卡片上飘出「+RM x / −RM x」再淡出（aria-hidden，读屏不重复读）
@@ -759,8 +813,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
         // 区块重用：标题（今天 / 昨天…）与净额变了才改字；区块内的列只搬需要搬的
         const label = formatDayHeader(g.date, today);
         if (d.label !== label) { d.label = label; d.labelEl.textContent = label; d.el.setAttribute('aria-label', label); }
-        const net = formatRM(g.net, { sign: 'always' });
-        if (d.net !== net) { d.net = net; d.netEl.textContent = net; }
+        // 小计：原值另记在 d.netMinor（眼睛切换时照它重画），d.net 快取存画出来的字（第一批 Task 6e）
+        d.netMinor = g.net;
+        paintDayNet(d);
         syncChildren(d.ul, keys, rowElOf);
         days.add(key);
         dayEls.set(key, d.el);
@@ -887,10 +942,14 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     rec.deleting = true;
     if (openRow === rec) openRow = null;   // 滑出中点别处不要再把内容收回来
     const { id } = rec;
-    const msg = deletedToastText(rec.tx, store.categoryById(rec.tx.category_id));   // 提示条写出删了哪一笔（㉑）：滑掉时看到的那笔
+    let msg = deletedToastText(rec.tx, store.categoryById(rec.tx.category_id));   // 提示条写出删了哪一笔（㉑）：滑掉时看到的那笔
+    // 眼睛关着时的那句（金额「RM ••••」；第一批 Task 6e）：也在滑出之前用同一笔算好，出提示条那一刻才看眼睛挑
+    const msgHidden = deletedToastText(rec.tx, store.categoryById(rec.tx.category_id), true);
     slideOut(rec.el).then(() => store.deleteTransaction(id)).then(() => {
       // 旧 rec 从 rows 拿掉：重画被延后时按撤销，这一笔一定建新节点滑入（旧节点停在透明、也不能操作）
       if (rows.get(id) === rec) rows.delete(id);
+      // 滑出＋删除写完要一点时间，中间可能按了眼睛：照现在的眼睛（同卡包提示条）
+      if (hidden) msg = msgHidden;
       showToast(msg, {
         actionLabel: '撤销',
         onAction: () => {

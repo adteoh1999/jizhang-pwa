@@ -22,6 +22,36 @@ const slice = (s, from, to) => {
 };
 const HIDDEN_RING = { mode: 'hidden', fill: 0, big: '••%', small: '已花', label: '花费比例已隐藏' };
 
+// ---------- 前提（第一批 6d 审核 A-m3）：上面去注释的写法（先整档去 /* */、再每行 // 之后全拿掉）只在
+// home.js 的引号字串里没有 // 与 /* 时才对；字串里有的话会切掉程式码，下面的形状测试就不可信 ----------
+// 逐字扫原始档：/* */ 与行尾注释跳过；'…'、"…"、`…` 里出现 // 或 /* 就算违规；反斜线跳过下一个字（同 tests/home-ring.test.js 的守卫，多查 /*）
+test('前提：home.js 的引号字串里没有 // 或 /*（不然去注释写法要换）', () => {
+  const raw = readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8');
+  const bad = [];
+  let q = null;        // 正在哪一种引号里（'、"、`）；null＝不在字串里
+  let block = false;   // 在 /* */ 注释里
+  raw.split('\n').forEach((line, n) => {
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i], d = line[i + 1];
+      if (block) { if (c === '*' && d === '/') { block = false; i++; } continue; }
+      if (q) {
+        if (c === '\\') { i++; continue; }
+        if (c === q) { q = null; continue; }
+        if (c === '/' && (d === '/' || d === '*')) { bad.push(`${n + 1}: ${line.trim().slice(0, 80)}`); q = null; break; }
+        continue;
+      }
+      if (c === '/' && d === '/') break;   // 行尾注释：这行后面都不是程式码
+      if (c === '/' && d === '*') { block = true; i++; continue; }
+      if (c === "'" || c === '"' || c === '`') q = c;
+    }
+    // ' 与 " 一定在同一行结束；没结束代表扫错了（例如出现正则字面量），宁可红也不要空过
+    if (q === "'" || q === '"') { bad.push(`${n + 1}（引号没在这行结束，扫不了）: ${line.trim().slice(0, 80)}`); q = null; }
+  });
+  assert.deepEqual(bad, [], '去注释写法要换：home.js 的引号字串里有 // 或 /*');
+  assert.equal(q, null, '去注释写法要换：档尾还在字串里');
+  assert.equal(block, false, '去注释写法要换：档尾还在 /* */ 注释里');
+});
+
 // ---------- 纯函数 ----------
 test('cardView：从 s.prevIncome 读上个月收入交给圆环（签名不变）', () => {
   const s = { income: 0, expense: 3500, balance: -3500, prevIncome: 10000 };

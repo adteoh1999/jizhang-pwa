@@ -8,12 +8,16 @@ import { formatRM } from '../money.js';
 // 名＝备注（去头尾空白）→ 分类名 → 「未分类」（同首页账单列）；超过 12 个字（Array.from 数，emoji 算 1 个）截成前 12 个字＋「…」，
 // 截出来的尾巴是空白就先去掉（「abc …」→「abc…」；第一批 6a）。
 // 金额永远完整，收入也不加「+」。读屏念的就是这句（提示条是 role="status"）。
+// hidden（第一批 Task 6e）：眼睛关着 → 金额换成「RM ••••」（截名字规则不变）；由呼叫端在出提示条那一刻看眼睛决定。
 const DELETED_NAME_MAX = 12;
-export function deletedToastText(tx, cat) {
+// 眼睛关着时的金额：跟首页 `RM ${MASK}`、卡包的 HIDDEN_AMOUNT 同值。toast.js 是底层档，不 import home.js、cards-view.js，
+// 自己放一份（tests/delete-toast.test.js 比对它等于首页的 `RM ${MASK}`）
+export const HIDDEN_AMOUNT = 'RM ••••';
+export function deletedToastText(tx, cat, hidden = false) {
   const note = typeof tx.note === 'string' ? tx.note.trim() : '';
   const chars = Array.from(note || (cat ? cat.name : '未分类'));
   const name = chars.length > DELETED_NAME_MAX ? `${chars.slice(0, DELETED_NAME_MAX).join('').trimEnd()}…` : chars.join('');
-  return `删掉了 ${name} ${formatRM(tx.amount_minor, { sign: 'none' })}`;
+  return `删掉了 ${name} ${hidden ? HIDDEN_AMOUNT : formatRM(tx.amount_minor, { sign: 'none' })}`;
 }
 
 let current = null; // { el, timer }

@@ -120,3 +120,35 @@ test('截名字：截出来的尾巴有好几个空白（第 10–12 个字都�
   assert.equal(Array.from('Fake Teh Ah ').length, 12);
   assert.equal(text({ note: '', amount_minor: 100 }, { id: 'c3', name: 'Fake Teh Ah Bcd', kind: 'expense' }), '删掉了 Fake Teh Ah… RM 1.00');
 });
+
+// ---------- 第一批 Task 6e（圆环眼睛设计二；用户答 C3＋12-13 补充）：眼睛关着时提示条的金额也藏成「RM ••••」 ----------
+// 第 3 个参数 hidden（呼叫端在出提示条那一刻看眼睛）；截名字规则不变。遮住的字跟首页 `RM ${MASK}` 同值，
+// toast.js 是底层档，不 import home.js、cards-view.js，自己放一份常数（HIDDEN_AMOUNT），这里比对它。
+test('眼睛关着（第 3 个参数 true）：金额换成「RM ••••」，名字照旧', () => {
+  assert.equal(text({ note: '午餐', amount_minor: 1850, kind: 'expense' }, null, true), '删掉了 午餐 RM ••••');
+  // 收入也一样（不带「+」，看不出收入还是支出）
+  assert.equal(text(tx({ kind: 'income', amount_minor: 500000, note: '' }), { id: 'c9', name: '薪水', kind: 'income' }, true), '删掉了 薪水 RM ••••');
+  // false 跟不给一样（照旧完整金额）
+  assert.equal(text(tx({ note: '午餐' }), meal, false), '删掉了 午餐 RM 18.50');
+});
+
+test('眼睛关着：名字超过 12 个字照样截（截完去尾巴空白）＋金额遮住', () => {
+  assert.equal(text({ note: '一二三四五六七八九十一 abc', amount_minor: 100 }, null, true), '删掉了 一二三四五六七八九十一… RM ••••');
+  assert.equal(text(tx({ amount_minor: 9999999999, note: '一二三四五六七八九十甲乙丙丁' }), meal, true), '删掉了 一二三四五六七八九十甲乙… RM ••••');
+});
+
+test('眼睛关着：没有备注用分类名、分类查不到用「未分类」', () => {
+  assert.equal(text(tx({ note: '' }), meal, true), '删掉了 餐饮 RM ••••');
+  assert.equal(text(tx({ note: ' \t ' }), null, true), '删掉了 未分类 RM ••••');
+});
+
+test('toast.js 的遮住常数 HIDDEN_AMOUNT 等于首页的 `RM ${MASK}`；toast.js 不 import home.js、cards-view.js', async () => {
+  const home = await import('../js/ui/home.js');
+  assert.equal(typeof home.MASK, 'string', 'home.js 要汇出 MASK');
+  assert.equal(toast.HIDDEN_AMOUNT, `RM ${home.MASK}`, 'toast.js 要汇出 HIDDEN_AMOUNT，跟首页的 `RM ${MASK}` 同值');
+  assert.equal(text(tx({ note: '午餐' }), meal, true), `删掉了 午餐 ${toast.HIDDEN_AMOUNT}`, '遮住时用的就是这个常数');
+  const t = code(src('js/ui/toast.js'));
+  const imports = t.match(/^import .*$/gm) || [];
+  assert.ok(imports.length > 0, 'toast.js 读得到 import 行');
+  hasNot(imports.join('\n'), /home\.js|cards-view\.js/, 'toast.js 不能 import home.js、cards-view.js（底层档）');
+});
