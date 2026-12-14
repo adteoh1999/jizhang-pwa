@@ -15,7 +15,7 @@
 // 打包规则：这个档自己的顶层名字一律 an／An／AN_ 开头；提到共用档的行只能是下面的单行 import。
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
-import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts } from '../_shared/tng-parse.ts';
+import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts, TNG_TOPUP_NAME } from '../_shared/tng-parse.ts';
 import { wpParse, wpLines, wpDedupeText, wpSampleText, type WpFields } from '../_shared/wallet-parse.ts';
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
@@ -40,13 +40,13 @@ type AnSrc = 'tng' | 'applepay';
 // Apple Pay 提醒的种类（背景照它选句子，Task 4）
 export type AnNoticeMsg = 'applepay_refund' | 'applepay_foreign' | 'applepay_unclear';
 
-// 交给背景的工作。'asked' 的 reason：'big'／'similar' 照 rpc；'income' 是转账、'unsure' 是 Apple Pay 排法对不上
-// 或 TNG 分不出的充值（第二批 Task 11）（都是 Edge 自己定的显示值，rpc 存的是 'big'）。
+// 交给背景的工作。'asked' 的 reason：'big'／'similar' 照 rpc；'income' 是转账、'unsure' 是 Apple Pay 排法对不上、
+// 'topup' 是 TNG 分不出的充值（第二批 Task 11 加、Task 13 从 'unsure' 分出来换问句）（都是 Edge 自己定的显示值，rpc 存的是 'big'）。
 // 'notice'：TNG 的只有 rmMinor、不带 msg（形状锁在测试里；背景看到没有 msg 就是 TNG）；
 // Apple Pay 的带 msg（退款 rmMinor＝退款金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
 export type AnJob =
   | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string }
-  | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income' | 'unsure'; pending: AnPending; similar: AnTx | null; who: string }
+  | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income' | 'unsure' | 'topup'; pending: AnPending; similar: AnTx | null; who: string }
   | { kind: 'ai_unknown'; user: string; tg: number; text: string; rmMinor: number; hash: string; window: number; occurredOn: string }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number | null; msg: AnNoticeMsg; amountText?: string }
@@ -115,8 +115,6 @@ const AN_AP_TAIL = ' · Apple Pay 自动';
 type AnAutoDef = { id: string; name: string; icon: string };
 const AN_TNG_AUTO: AnAutoDef = { id: AN_CAT_ID, name: AN_CAT_NAME, icon: AN_CAT_ICON };
 const AN_AP_AUTO: AnAutoDef = { id: AN_AP_CAT_ID, name: AN_AP_CAT_NAME, icon: AN_AP_CAT_ICON };
-// TNG 分不出的充值（第二批 Task 11，用户定）：先问时的备注，也是问句括号里的字（原文的电话号码不进备注）
-const AN_TOPUP_UNSURE_NOTE = '充值';
 // 样本原文拿掉 Postgres 存不了的：NUL、落单的代理字元（成对的表情符号照留）
 const AN_SAMPLE_BAD = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -353,11 +351,12 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
   }
 
   if (parsed.type === 'topup_unsure') {
-    // TNG 分不出的充值（第二批 Task 11）：一律先问（ask）、不叫 AI，记进 TNG 专用分类，备注 AN_TOPUP_UNSURE_NOTE；
-    // 问句沿用 'unsure' 的句型（anBgAsked）。一定要在下面的 claim 之前：anPay 不 claim、靠 record 的 p_hash 去重，
-    // 先 claim 的话去重表已经登记了，record 会把它当成重复、一次都不问
+    // TNG 分不出的充值（第二批 Task 11）：一律先问（ask）、不叫 AI，记进 TNG 专用分类。
+    // Task 13（用户答第 3 题）：备注＝TNG_TOPUP_NAME（「话费充值」：按［要记］就照话费充值记，telegram-bot 现有的 confirm 照备注写账）；
+    // 问句用 reason 'topup'（anBgAsked，用户逐字定稿，不带备注括号）；样本 result 照旧 'unsure'。
+    // 一定要在下面的 claim 之前：anPay 不 claim、靠 record 的 p_hash 去重，先 claim 的话去重表已经登记了，record 会把它当成重复、一次都不问
     return await anPay(s, tg, {
-      def: AN_TNG_AUTO, mode: 'ask', reason: 'unsure', amountMinor: parsed.amountMinor, note: AN_TOPUP_UNSURE_NOTE,
+      def: AN_TNG_AUTO, mode: 'ask', reason: 'topup', amountMinor: parsed.amountMinor, note: TNG_TOPUP_NAME,
       hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'unsure', atSec,
     });
   }
@@ -390,11 +389,11 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 }
 
 // 付款（anPay 的参数）：def＝记进哪个专用分类；mode 'auto'（大额、相似由 SQL 决定先问）／'ask'（一律先问）；
-// reason＝交背景的问句要显示的原因（null＝照 rpc 的 big／similar；'unsure'＝Apple Pay 排法对不上、TNG 分不出的充值）；
+// reason＝交背景的问句要显示的原因（null＝照 rpc 的 big／similar；'unsure'＝Apple Pay 排法对不上；'topup'＝TNG 分不出的充值）；
 // note＝备注（也当 job 的 merchant／who）；
 // sampleText＝试用期样本要存的字（null＝不存）、result＝样本的 p_result
 type AnPayIn = {
-  def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | null; amountMinor: number; note: string;
+  def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | 'topup' | null; amountMinor: number; note: string;
   hash: string; window: number; day: string; today: string; sampleText: string | null; result: string; atSec: number | null;
 };
 
@@ -799,9 +798,14 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
     text = `${day} ${srcName} 付款 ${amt}${who}。` + anSimilarText(job.similar, catName, ctx.today);
     markup = botAskKeyboard(p.id, 'similar');
   } else if (job.reason === 'unsure') {
-    // Apple Pay 排法对不上、TNG 分不出的充值（第二批 Task 11）（都一律先问）：照「AI 认出」问句的句型
-    //（日期和「有一则」之间没有空格；来源名照 ctx.src，TNG 的括号里是「充值」）；按钮［要记］［不用］
+    // Apple Pay 排法对不上（一律先问）：照「AI 认出」问句的句型
+    //（日期和「有一则」之间没有空格；来源名照 ctx.src）；按钮［要记］［不用］
     text = `${day}有一则 ${srcName} 通知，看起来是付款 ${amt}${who}，要记吗？`;
+    markup = botAskKeyboard(p.id, 'big');
+  } else if (job.reason === 'topup') {
+    // TNG 分不出的充值（第二批 Task 13，用户答第 3 题逐字定稿）：日期后一个半形空格、不带备注括号；按钮［要记］［不用］。
+    // 按［要记］由 telegram-bot 现有的 confirm 照备注（「话费充值」）记
+    text = `${day} TNG 有一笔充值 ${amt}，看不出是充话费还是充进你自己的 TNG，要记吗？`;
     markup = botAskKeyboard(p.id, 'big');
   } else {
     text = `${day} ${srcName} 付款 ${amt}${who}，金额比较大，要记吗？`;

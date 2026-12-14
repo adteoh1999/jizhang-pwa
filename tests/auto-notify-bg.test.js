@@ -1244,8 +1244,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   // ======================= TNG 充话费（第二批 Task 11）=======================
   // 同步段交来的 job：充话费照 TNG 付款（备注「话费充值」、auto_tng）；分不出的充值一律先问（reason 'unsure'、备注「充值」）。
   // 句子沿用现有的（「已记」、TNG 的 unsure 问句），不新写；这里逐字锁住用户定的字。
+  // （Task 13 起：分不出的充值改 reason 'topup'、备注「话费充值」、问句换用户定稿的新句；充值失败的问句见本档最后）
   const TOPUP_TX = { id: TXID, kind: 'expense', amount_minor: 5000, category_id: 'auto_tng', occurred_on: TODAY, note: '话费充值', deleted: false };
-  const TOPUP_PEND = { id: PID, kind: 'expense', amount_minor: 5000, category_id: 'auto_tng', occurred_on: TODAY, note: '充值' };
+  const TOPUP_PEND = { id: PID, kind: 'expense', amount_minor: 5000, category_id: 'auto_tng', occurred_on: TODAY, note: '话费充值' };
 
   test(`${label}：TNG 充话费「已记」逐字「✅ 已记：TNG 自动 RM 50.00（话费充值）」＋［改分类］［撤销］；notified true；没叫 AI`, async () => {
     const f = routes();
@@ -1259,18 +1260,36 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(eventKinds(f).length, 0);
   });
 
-  test(`${label}：TNG 分不出的充值（reason 'unsure'）问句逐字「今天有一则 TNG 通知，看起来是付款 RM 50.00（充值），要记吗？」＋［要记］［不用］；不是今天带「M月D日」；notified true；没叫 AI`, async () => {
+  test(`${label}：TNG 分不出的充值（reason 'topup'，Task 13 用户定）问句逐字「今天 TNG 有一笔充值 RM 50.00，看不出是充话费还是充进你自己的 TNG，要记吗？」＋［要记］［不用］；不是今天带「M月D日」；notified true；没叫 AI`, async () => {
     let f = routes();
-    await go(askJob({ reason: 'unsure', pending: TOPUP_PEND, who: '充值' }), f);
+    await go(askJob({ reason: 'topup', pending: TOPUP_PEND, who: '话费充值' }), f);
     assert.deepEqual(sent(f), [{
-      chat_id: TG, text: '今天有一则 TNG 通知，看起来是付款 RM 50.00（充值），要记吗？',
+      chat_id: TG, text: '今天 TNG 有一笔充值 RM 50.00，看不出是充话费还是充进你自己的 TNG，要记吗？',
       link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记'),
     }]);
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
     assert.equal(aiCalls(f).length, 0);
     assert.equal(eventKinds(f).length, 0);
     f = routes();
-    await go(askJob({ reason: 'unsure', pending: { ...TOPUP_PEND, occurred_on: YDAY }, who: '充值' }), f);
-    assert.deepEqual(texts(f), ['11月30日有一则 TNG 通知，看起来是付款 RM 50.00（充值），要记吗？']);
+    await go(askJob({ reason: 'topup', pending: { ...TOPUP_PEND, occurred_on: YDAY }, who: '话费充值' }), f);
+    assert.deepEqual(texts(f), ['11月30日 TNG 有一笔充值 RM 50.00，看不出是充话费还是充进你自己的 TNG，要记吗？']);
+  });
+
+  // ======================= Task 13（第二批，用户答第 3 题）=======================
+  // 分不出的充值的问句（reason 'topup'）不带「（话费充值）」括号、不说「付款」；备注照存「话费充值」（按［要记］才看得到）。
+  // Apple Pay 排法对不上（reason 'unsure'）不受影响。
+  test(`${label}：TNG 分不出的充值（reason 'topup'）问句里没有「（话费充值）」、没有括号、没有「付款」（今天、不是今天都一样）；对照：Apple Pay 的 unsure 照旧`, async () => {
+    for (const day of [TODAY, YDAY]) {
+      const f = routes();
+      await go(askJob({ reason: 'topup', pending: { ...TOPUP_PEND, occurred_on: day }, who: '话费充值' }), f);
+      const [t] = texts(f);
+      assert.ok(t.includes('RM 50.00') && t.includes('TNG'), t);
+      assert.ok(!t.includes('话费充值'), t);
+      assert.ok(!t.includes('（') && !t.includes('）'), t);
+      assert.ok(!t.includes('付款'), t);
+    }
+    const f = routes();
+    await go(askJob({ reason: 'unsure', pending: { ...TOPUP_PEND, note: 'FAKE SHELL' }, who: 'FAKE SHELL' }), f, AP);
+    assert.deepEqual(texts(f), ['今天有一则 Apple Pay 通知，看起来是付款 RM 50.00（FAKE SHELL），要记吗？']);
   });
 }

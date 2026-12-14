@@ -282,3 +282,28 @@ for (const [label, mod] of await loadBoth('telegram-bot')) {
     assert.equal(await go(cbUpdate(`u:${TX}`), f), 200);
   });
 }
+
+// ======================= 第二批 Task 13：TNG 话费充值的按钮 =======================
+// 分不出的充值按［要记］：现有 confirm 照问句存的备注记（「话费充值」），回「✅ 已记：TNG 自动 RM 50.00（话费充值）」
+// （telegram-bot 这段不用改，这条是对照、锁住用户看到的字）。全是假资料。
+const T13_CATS = [{ id: 'auto_tng', kind: 'expense', name: 'TNG 自动', sort: 6, deleted: false }];
+const t13Tx = (over = {}) => tx({ id: PEND, amount_minor: 5000, category_id: 'auto_tng', note: '话费充值', ...over });
+for (const [label, mod] of await loadBoth('telegram-bot')) {
+  const go13 = async (body, f) => {
+    const { r: res, logs } = await quiet(() => mod.handleTelegramBot(req(body), { env: (k) => ENV_OBJ[k], fetch: f, nowMs: () => NOW }));
+    for (const l of logs) for (const s of [BOT, String(TID), '话费', PEND, TX]) assert.ok(!l.includes(s), `日志出现 ${s}`);
+    assert.equal(answers(f).length, 1, '要回 answerCallbackQuery 一次');
+    assert.equal(answers(f)[0].callback_query_id, 'cbq-1');
+    return { status: res.status, logs };
+  };
+
+  test(`${label}：Task 13：分不出的充值按［要记］→ 现有 confirm，讯息改成「✅ 已记：TNG 自动 RM 50.00（话费充值）」＋［改分类］［撤销］（对照）`, async () => {
+    const f = routes({
+      svc_bot_confirm: () => jsonRes(200, { status: 'recorded', tx: t13Tx() }), svc_bot_categories: () => jsonRes(200, T13_CATS),
+    });
+    assert.equal((await go13(cbUpdate(`y:${PEND}`), f)).status, 200);
+    assert.deepEqual(rpcBody(f, 'svc_bot_confirm'), [{ p_telegram_id: TID, p_pending_id: PEND }]);
+    assert.equal(edits(f)[0].text, '✅ 已记：TNG 自动 RM 50.00（话费充值）');
+    assert.deepEqual(edits(f)[0].reply_markup, R.botRecordedKeyboard(PEND));
+  });
+}

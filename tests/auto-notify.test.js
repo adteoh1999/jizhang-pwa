@@ -57,6 +57,7 @@ const QR = 'FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考�
 const RFID = '于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费';
 // TNG 充话费（第二批 Task 11）：句型跟真样本同形（主控核对过码位：全形「。」「，」、空格的位置），电话是假的、金额是假的。
 // 整句对上 → 照付款直接记（备注「话费充值」）；对不上的充值（有扣钱字眼＋RM 金额）→ 一律先问（备注「充值」）
+// （Task 13 起：分不出的充值备注改「话费充值」、reason 'topup'、问句换新句；充值失败另走 topup_failed，见本档最后）
 const TOPUP_PHONE = '+603-0000 0000';
 const topupText = (amt, phone = TOPUP_PHONE) => `已从您的TNG eWallet中扣除 RM${amt}` + String.fromCodePoint(0x3002)
   + '如果您在 30 分钟内未收到充值款' + String.fromCodePoint(0xff0c) + '请致电服务热线' + phone;
@@ -2392,7 +2393,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }]);
   });
 
-  test(`${label}：分不出的充值（topup_unsure）→ record mode 'ask'（支出、5000、auto_tng、tng、备注「充值」）、不 claim、不叫 AI（同意 AI 也一样）；job asked reason 'unsure'；问句逐字「今天有一则 TNG 通知，看起来是付款 RM 50.00（充值），要记吗？」＋［要记］［不用］`, async () => {
+  test(`${label}：分不出的充值（topup_unsure）→ record mode 'ask'（支出、5000、auto_tng、tng、备注「话费充值」）、不 claim、不叫 AI（同意 AI 也一样）；job asked reason 'topup'；问句逐字「今天 TNG 有一笔充值 RM 50.00，看不出是充话费还是充进你自己的 TNG，要记吗？」＋［要记］［不用］（Task 13 用户定）`, async () => {
     assert.deepEqual(tngParse(TOPUP_ODD), { type: 'topup_unsure', amountMinor: 5000 });   // 对照：拆法是分不出的充值
     for (const ai_ok of [false, true]) {
       const f = routes({ begin: beginWith({ ai_ok }), record: asked('big') });
@@ -2401,20 +2402,20 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
         p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(TOPUP_ODD, AT_SEC), p_window_sec: 172800,
         p_mode: 'ask', p_kind: 'expense', p_amount_minor: 5000, p_category_id: CAT_ID, p_occurred_on: '2026-12-01',
-        p_note: '充值', p_big_minor: 100000,
+        p_note: '话费充值', p_big_minor: 100000,
       }], `ai_ok ${ai_ok}`);
       assert.equal(f.callsTo('svc_auto_claim').length, 0, '不 claim（record 自己去重）');
       assert.equal(f.callsTo('svc_auto_event').length, 0, '先问的 event 由 record 写');
       assert.deepEqual(r.jobs.map((j) => j.job), [{
-        kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'unsure',
-        pending: { id: PID, kind: 'expense', amount_minor: 5000, category_id: CAT_ID, occurred_on: '2026-12-01', note: '充值' },
-        similar: null, who: '充值',
+        kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'topup',
+        pending: { id: PID, kind: 'expense', amount_minor: 5000, category_id: CAT_ID, occurred_on: '2026-12-01', note: '话费充值' },
+        similar: null, who: '话费充值',
       }], `ai_ok ${ai_ok}`);
       assert.equal(r.jobs[0].ctx.src, 'tng');
       assertCleanLogs(r.logs, '分不出的充值', [TOPUP_ODD, ...TOPUP_NEVER, '扣除', '充值']);
       const bg = await topupBg(r.jobs[0]);
       assert.deepEqual(bg.sent, [{
-        chat_id: TG, text: '今天有一则 TNG 通知，看起来是付款 RM 50.00（充值），要记吗？',
+        chat_id: TG, text: '今天 TNG 有一笔充值 RM 50.00，看不出是充话费还是充进你自己的 TNG，要记吗？',
         link_preview_options: { is_disabled: true }, reply_markup: kbYes,
       }], `ai_ok ${ai_ok}`);
       assert.deepEqual(bodiesOf(bg.bf, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
@@ -2449,7 +2450,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const r2 = await run(note(TOPUP_ODD), f);
     assertOk(r1, '第一次');
     assertOk(r2, '第二次');
-    assert.deepEqual(r1.jobs.map((j) => [j.job.kind, j.job.reason, j.job.who]), [['asked', 'unsure', '充值']], '第一次要问');
+    assert.deepEqual(r1.jobs.map((j) => [j.job.kind, j.job.reason, j.job.who]), [['asked', 'topup', '话费充值']], '第一次要问');
     assert.equal(r2.jobs.length, 0, '第二次不再问');
     const hs = bodiesOf(f, 'svc_auto_record').map((b) => b.p_hash);
     assert.deepEqual(hs, [hashOf(TOPUP_ODD, AT_SEC), hashOf(TOPUP_ODD, AT_SEC)]);
@@ -2485,3 +2486,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertCleanLogs(allLogs, '充话费全部路径', [TOPUP, TOPUP_ODD, ...TOPUP_NEVER, '扣除', '充值', '话费']);
   });
 }
+
+// ======================= Task 13（第二批，用户答第 3 题）：分不出的充值改问句、按［要记］记成「话费充值」 =======================
+test('原始码（Task 13）：分不出的充值的备注用 tng-parse 的 TNG_TOPUP_NAME（单行 import），拿掉 AN_TOPUP_UNSURE_NOTE', () => {
+  assert.doesNotMatch(SRC_CODE, /AN_TOPUP_UNSURE_NOTE/);
+  assert.match(SRC_CODE, /^import \{[^}]*\bTNG_TOPUP_NAME\b[^}]*\} from '\.\.\/_shared\/tng-parse\.ts';$/m);
+  // 对照：同一行照旧 import tngParse（确认对的是 tng-parse 那一行、doesNotMatch 不是空过）
+  assert.match(SRC_CODE, /^import \{[^}]*\btngParse\b[^}]*\} from '\.\.\/_shared\/tng-parse\.ts';$/m);
+  assert.match(SRC_CODE, /^const AN_CAT_NAME = /m);
+});
