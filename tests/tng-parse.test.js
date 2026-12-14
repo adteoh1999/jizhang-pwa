@@ -1104,11 +1104,11 @@ test('分不出的充值：英文扣钱字眼要整个词（DEDUCTEDX、DEDUCTS�
   assert.deepEqual(tngParse('Top up RM50.00 DEDUCTED'), topupUnsure(5000));   // 对照：整个词才算
 });
 
-test('分不出的充值：有失败字眼 → 照旧丢掉（中文、英文、马来文）', () => {
-  assert.deepEqual(tngParse('充值失败，已扣除 RM50.00'), { type: 'drop' });
-  assert.deepEqual(tngParse('Reload failed, RM50.00 deducted'), { type: 'drop' });
-  assert.deepEqual(tngParse('Top up unsuccessful, RM50.00 deducted'), { type: 'drop' });
-  assert.deepEqual(tngParse('Tambah nilai gagal, RM50.00 deducted'), { type: 'drop' });
+test('分不出的充值：有失败字眼 → 不先问，改成充值失败 topup_failed（Task 13 用户答第 7 题；以前是丢掉）（中文、英文、马来文）', () => {
+  assert.deepEqual(tngParse('充值失败，已扣除 RM50.00'), { type: 'topup_failed', amountMinor: 5000 });
+  assert.deepEqual(tngParse('Reload failed, RM50.00 deducted'), { type: 'topup_failed', amountMinor: 5000 });
+  assert.deepEqual(tngParse('Top up unsuccessful, RM50.00 deducted'), { type: 'topup_failed', amountMinor: 5000 });
+  assert.deepEqual(tngParse('Tambah nilai gagal, RM50.00 deducted'), { type: 'topup_failed', amountMinor: 5000 });
   assert.deepEqual(tngParse('充值成功，已扣除 RM50.00'), topupUnsure(5000));   // 对照：没有失败字眼就先问
 });
 
@@ -1189,6 +1189,137 @@ test('效能：话费句型的刁难输入（500 字），每则 < 50 ms', () =>
     ('已从您的TNG eWallet中扣除 RM' + '1'.repeat(500)).slice(0, 500),
     ('已从您的TNG eWallet中扣除 RM1,' + '111,'.repeat(200)).slice(0, 500),
     ('充值已扣除 RM1 '.repeat(60)).slice(0, 500),
+  ];
+  for (const s of inputs) {
+    assert.equal(s.length, 500);
+    const t0 = performance.now();
+    tngParse(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
+  }
+});
+
+// ======================= 充值失败（第二批 Task 13，用户答第 7 题）=======================
+// 有充值字眼＋失败字眼（只用现有的：失败、failed、unsuccessful、gagal）＋RM 金额，又没有条件字（如果、假如、若、如、if、jika）、
+// 没有其他丢掉字眼 → topup_failed（取第一个 RM 金额；有退款字眼也算、不要求扣钱字眼）。auto-notify 再去找 48 小时内自动记的
+// 同金额「话费充值」，找得到才问要不要撤销。其他照旧（以前有失败字眼的一律不算像付款、照丢）。全是假句子、假电话。
+const topupFailed = (amountMinor) => ({ type: 'topup_failed', amountMinor });
+const { TNG_COND_WORDS } = tngTopupMod;
+
+test('充值失败：条件字一字不差（6 个、小写）；「未成功／不成功／没成功」不是丢掉字眼、也没加进失败字眼（这次不加，等样本）', () => {
+  assert.deepEqual([...TNG_COND_WORDS], ['如果', '假如', '若', '如', 'if', 'jika']);
+  for (const w of TNG_COND_WORDS) assert.equal(w, w.toLowerCase(), w);
+  for (const w of ['未成功', '不成功', '没成功']) assert.ok(!TNG_DROP_WORDS.includes(w), w);
+  assert.deepEqual(TOPUP_FAIL.filter((w) => TNG_DROP_WORDS.includes(w)), TOPUP_FAIL);
+});
+
+const TOPUP_FAILED_OK = [
+  ['充值失败 RM50.00', 5000, '中文「充值失败」'],
+  ['储值失败，RM12.30', 1230, '储值'],
+  ['Reload failed: RM50.00', 5000, 'reload failed'],
+  ['TOP UP FAILED RM50', 5000, '全大写 TOP UP FAILED、金额没有小数'],
+  ['Top-up unsuccessful. Amount RM1,234.50', 123450, 'top-up unsuccessful、千分位'],
+  ['TOPUP FAILED RM50.00', 5000, 'topup'],
+  ['Tambah nilai gagal RM50.00', 5000, '马来文 tambah nilai gagal'],
+  ['充值失败，已扣除 RM50.00，请致电服务热线+600-0000 0000', 5000, '后面有假电话（电话不取值）'],
+  ['您的充值失败了：RM50.00', 5000, '中间夹别的字'],
+];
+
+for (const [t, amount, why] of TOPUP_FAILED_OK) {
+  test(`充值失败 → topup_failed：${why}`, () => {
+    assert.deepEqual(tngParse(t), topupFailed(amount), t);
+  });
+}
+
+test('充值失败：有退回、退款字眼也是 topup_failed（失败退款也是失败；以前丢掉）；对照：没有失败字眼的退款照旧丢掉', () => {
+  assert.deepEqual(tngParse('充值失败，RM50.00 已退回'), topupFailed(5000));
+  assert.deepEqual(tngParse('充值失败，RM50.00 将退还到钱包'), topupFailed(5000));
+  assert.deepEqual(tngParse('Reload failed. RM50.00 refunded'), topupFailed(5000));
+  assert.deepEqual(tngParse('Top up unsuccessful, refund RM50.00 in 3 days'), topupFailed(5000));
+  assert.deepEqual(tngParse('充值已扣除 RM50.00，退款处理中'), { type: 'drop' });
+});
+
+test('充值失败：有其他丢掉字眼（积分、优惠券、广告、promo、voucher…）→ 照旧丢掉；对照：拿掉就是 topup_failed', () => {
+  const others = TNG_DROP_WORDS.filter((w) => !TNG_RELOAD_WORDS.includes(w) && !TOPUP_FAIL.includes(w));
+  assert.equal(others.length, 14);
+  for (const w of others) assert.deepEqual(tngParse(`充值失败 RM50.00 ${w}`), { type: 'drop' }, w);
+  assert.deepEqual(tngParse('充值失败广告：RM5 送 50 积分'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值失败 RM50.00'), topupFailed(5000));
+});
+
+test('充值失败：没有 RM 金额（或金额 0、超过上限）→ 照旧丢掉；对照：有就 topup_failed', () => {
+  for (const s of ['充值失败', '充值失败 50.00', '充值失败 RM0.00', '充值失败 RM100,000,000.00', 'Reload failed']) {
+    assert.deepEqual(tngParse(s), { type: 'drop' }, s);
+  }
+  assert.deepEqual(tngParse('充值失败 RM50.00'), topupFailed(5000));
+});
+
+test('充值失败：有失败字眼、没有充值字眼（付款失败、转账失败）→ 照旧丢掉', () => {
+  for (const s of ['付款失败 RM50.00', 'Payment failed RM50.00', 'Transaksi gagal RM50.00', '转账失败，RM50.00 已退回', '支付失败 RM50.00']) {
+    assert.deepEqual(tngParse(s), { type: 'drop' }, s);
+  }
+});
+
+// 条件句：成功通知常有「如充值失败，请联系…」这种尾巴 → 不算失败，照现在（这几句现在都是丢掉）
+const TOPUP_FAIL_COND = [
+  ['如充值失败，请联系客服。已扣除 RM50.00', '如'],
+  ['如果充值失败，RM50.00 会退回', '如果'],
+  ['假如充值失败，RM50.00 会退回', '假如'],
+  ['若充值失败，RM50.00 会在 3 天内退回', '若'],
+  ['If top up failed, RM50.00 will be refunded', 'if'],
+  ['Jika tambah nilai gagal, RM50.00 akan dikembalikan', 'jika'],
+  ['Reload RM50.00 successful. IF FAILED, CALL US', 'IF（大写）'],
+];
+
+for (const [s, w] of TOPUP_FAIL_COND) {
+  test(`充值失败：有条件字「${w}」→ 不是 topup_failed，照现在（丢掉）`, () => {
+    const r = tngParse(s);
+    assert.notEqual(r.type, 'topup_failed', s);
+    assert.deepEqual(r, { type: 'drop' }, s);
+  });
+}
+
+test('充值失败：条件字拿掉就是 topup_failed（对照）；英文、马来文条件字要整个词（GIF、DIFF、JIKAN 不算）；中文照包含（「例如」也挡，宁可多挡）', () => {
+  assert.deepEqual(tngParse('充值失败，请联系客服。已扣除 RM50.00'), topupFailed(5000));
+  assert.deepEqual(tngParse('Top up failed, RM50.00 will be refunded'), topupFailed(5000));
+  assert.deepEqual(tngParse('Tambah nilai gagal, RM50.00 akan dikembalikan'), topupFailed(5000));
+  assert.deepEqual(tngParse('Top up failed RM50.00 GIF'), topupFailed(5000));
+  assert.deepEqual(tngParse('Top up failed RM50.00 DIFF'), topupFailed(5000));
+  assert.deepEqual(tngParse('Tambah nilai gagal RM50.00 JIKAN'), topupFailed(5000));
+  assert.deepEqual(tngParse('充值失败 RM50.00，例如网络问题'), { type: 'drop' });
+});
+
+test('充值失败：「未成功／不成功／没成功」不是失败字眼（这次没加）——有扣钱字眼照现在先问（topup_unsure）、没有就照旧丢掉', () => {
+  for (const w of ['未成功', '不成功', '没成功']) {
+    assert.deepEqual(tngParse(`充值${w}，已扣除 RM50.00`), topupUnsure(5000), w);
+    assert.deepEqual(tngParse(`充值${w} RM50.00`), { type: 'drop' }, w);
+  }
+  assert.deepEqual(tngParse('充值未成功，已扣除的 RM50 已退回'), { type: 'drop' });   // 同上面「有退款字眼」那条
+});
+
+test('充值失败：「充值＋支付＋RM＋失败」→ topup_failed（以前有失败字眼就不算像付款、丢掉）；对照：没有充值字眼的支付失败照旧丢掉', () => {
+  assert.deepEqual(tngParse('充值支付失败 RM50.00'), topupFailed(5000));
+  assert.deepEqual(tngParse('您已支付了 RM50.00 充值失败'), topupFailed(5000));
+  assert.deepEqual(tngParse('支付失败 RM50.00'), { type: 'drop' });
+});
+
+test('充值失败：话费整句、付款整句照旧（整句规则在前）；像验证码照旧是验证码（验证码在前）', () => {
+  assert.deepEqual(tngParse(TOPUP), pay(5000, TNG_TOPUP_NAME));
+  assert.deepEqual(tngParse('您已支付了RM50.00给 FAKE 充值失败店。'), pay(5000, 'FAKE 充值失败店'));
+  assert.deepEqual(tngParse('充值失败，验证码 123456，RM50.00'), { type: 'otp' });
+});
+
+test('充值失败：两个 RM 金额取第一个', () => {
+  assert.deepEqual(tngParse('充值失败 RM50.00，余额 RM120.00'), topupFailed(5000));
+  assert.deepEqual(tngParse('余额 RM120.00，充值失败 RM50.00'), topupFailed(12000));
+});
+
+test('效能：充值失败的刁难输入（500 字），每则 < 50 ms', () => {
+  const inputs = [
+    ('充值失败 RM1 '.repeat(60)).slice(0, 500),
+    ('gif 充值失败 '.repeat(60)).slice(0, 500),
+    ('充值 failed jikan '.repeat(40)).slice(0, 500),
+    ('如充值失败RM1,'.repeat(60)).slice(0, 500),
   ];
   for (const s of inputs) {
     assert.equal(s.length, 500);

@@ -2485,6 +2485,128 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.ok(allLogs.length >= 4, '出错的路径要真的写了日志才算查过：' + allLogs.length);
     assertCleanLogs(allLogs, '充话费全部路径', [TOPUP, TOPUP_ODD, ...TOPUP_NEVER, '扣除', '充值', '话费']);
   });
+
+  // ======================= 充值失败（第二批 Task 13，用户答第 7 题）=======================
+  // claim 去重 → 样本 'topup_fail' → svc_auto_topup_tx 找 48 小时内自动记的同金额「话费充值」→ event 'drop'（找到、找不到都是）；
+  // 找得到（没删）才交背景问要不要撤销；rpc 出错、格式不对 → 只记固定日志＋event 'error'。失败通知原文是假的（假电话）。
+  const TF_TEXT = '充值失败，已扣除 RM50.00，请致电服务热线+603-0000 0000';
+  const TF_TX = { id: TXID, kind: 'expense', amount_minor: 5000, category_id: CAT_ID, occurred_on: '2026-11-30', note: '话费充值', deleted: false };
+  // routes() 外面再包一层：svc_auto_topup_tx 自己回，其他照 routes() 的设定（每个呼叫都记在外层 f）
+  const tfRoutes = (topup, o = {}) => {
+    const inner = routes(o);
+    return fakeFetch([['/rpc/svc_auto_topup_tx', topup], ['/', (u, i) => inner(u, i)]]);
+  };
+  const tfNames = (f) => rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
+
+  test(`${label}：充值失败＋找得到自动记的话费 → claim、样本 'topup_fail'、svc_auto_topup_tx（这个人、5000、备注「话费充值」、逾时 4 秒）、event 'drop'、交背景 topup_fail 带那笔；不 record、不叫 AI`, async () => {
+    assert.deepEqual(tngParse(TF_TEXT), { type: 'topup_failed', amountMinor: 5000 });   // 对照：拆法
+    const f = tfRoutes(() => jsonRes(200, TF_TX), { begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    let r;
+    const ms = await withTimeouts(async () => { r = await run(note(TF_TEXT), f); });
+    assertOk(r, '充值失败');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(TF_TEXT, AT_SEC), p_window_sec: 172800 }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+      p_user: UID, p_src: 'tng', p_text: TF_TEXT, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'topup_fail', p_src_raw: SRC,
+    }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_topup_tx'), [{ p_user: UID, p_amount_minor: 5000, p_note: '话费充值' }]);
+    assert.deepEqual(eventKinds(f), ['drop']);
+    const names = tfNames(f);
+    assert.deepEqual(names, ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample', 'svc_auto_topup_tx', 'svc_auto_event']);
+    assert.equal(ms.length, f.calls.length);
+    assert.equal(ms[names.indexOf('svc_auto_topup_tx')], 4000);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'topup_fail', user: UID, tg: TG, tx: TF_TX }]);
+    assert.equal(r.jobs[0].ctx.src, 'tng');
+    assertCleanLogs(r.logs, '充值失败', [TF_TEXT, ...TOPUP_NEVER, '50.00', '5000', '充值', '失败']);
+  });
+
+  test(`${label}：充值失败＋找不到（rpc 回 null）→ event 'drop'、不交背景（＝照旧略过）；没开样本就不存`, async () => {
+    const f = tfRoutes(() => jsonRes(200, null));
+    const r = await run(note(TF_TEXT), f);
+    assertOk(r, '找不到');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_topup_tx'), [{ p_user: UID, p_amount_minor: 5000, p_note: '话费充值' }]);
+    assert.deepEqual(eventKinds(f), ['drop']);
+    assert.equal(r.jobs.length, 0);
+    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assertCleanLogs(r.logs, '找不到', [TF_TEXT, ...TOPUP_NEVER, '50.00']);
+  });
+
+  test(`${label}：充值失败＋回了已删掉的那笔（deleted true，防御）→ event 'drop'、不交背景`, async () => {
+    const f = tfRoutes(() => jsonRes(200, { ...TF_TX, deleted: true }));
+    const r = await run(note(TF_TEXT), f);
+    assertOk(r, '删掉的');
+    assert.equal(f.callsTo('svc_auto_topup_tx').length, 1, '要真的叫了 rpc、拿到删掉的那笔，才算测到这条路');
+    assert.deepEqual(eventKinds(f), ['drop']);
+    assert.equal(r.jobs.length, 0);
+  });
+
+  test(`${label}：充值失败＋svc_auto_topup_tx 出错（500、连不上、格式不对、空内容）→ 只记固定日志＋event 'error'（逾时 1.5 秒）、不交背景、不发问句`, async () => {
+    const bad = [
+      ['HTTP 500', () => jsonRes(500, { code: '55P03', message: 'FAKE 充值失败 RM50.00' })],
+      ['连不上', () => { throw new TypeError('FAKE 50.00'); }],
+      ['不是物件', () => jsonRes(200, 'FAKE')],
+      ['少栏位', () => jsonRes(200, { id: TXID, amount_minor: 5000 })],
+      ['金额不是整数', () => jsonRes(200, { ...TF_TX, amount_minor: '5000' })],
+      ['空内容', () => new Response('', { status: 200 })],
+    ];
+    for (const [what, topup] of bad) {
+      const f = tfRoutes(topup);
+      let r;
+      const ms = await withTimeouts(async () => { r = await run(note(TF_TEXT), f); });
+      assertOk(r, what);
+      assert.deepEqual(eventKinds(f), ['error'], what);
+      assert.equal(r.jobs.length, 0, what);
+      const names = tfNames(f);
+      assert.equal(ms[names.lastIndexOf('svc_auto_event')], 1500, what);
+      assert.ok(r.logs.length >= 1 && r.logs.every((l) => l.startsWith('[auto-notify] topup_tx: ')), `${what}：${r.logs.join(' | ')}`);
+      assertCleanLogs(r.logs, what, [TF_TEXT, ...TOPUP_NEVER, '50.00', '5000', '55P03', '充值']);
+    }
+  });
+
+  test(`${label}：充值失败：claim 回 dup → 不叫 svc_auto_topup_tx、不存样本、不交背景；gone → 照原因写 event；claim 出错 → 'error'、不叫 rpc`, async () => {
+    let f = tfRoutes(() => jsonRes(200, TF_TX), { begin: beginWith({ keep_samples: true }), claim: () => jsonRes(200, { status: 'dup' }) });
+    let r = await run(note(TF_TEXT), f);
+    assert.equal(f.callsTo('svc_auto_claim').length, 1);
+    assert.equal(f.callsTo('svc_auto_topup_tx').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.deepEqual(eventKinds(f), []);
+    assert.equal(r.jobs.length, 0);
+    for (const [why, kinds] of [['paused', ['paused']], ['no_tg', ['no_tg']], ['no_key', []]]) {
+      f = tfRoutes(() => jsonRes(200, TF_TX), { claim: () => jsonRes(200, { status: 'gone', why }) });
+      r = await run(note(TF_TEXT), f);
+      assert.equal(f.callsTo('svc_auto_topup_tx').length, 0, why);
+      assert.deepEqual(eventKinds(f), kinds, why);
+      assert.equal(r.jobs.length, 0, why);
+    }
+    f = tfRoutes(() => jsonRes(200, TF_TX), { claim: () => jsonRes(500, {}) });
+    r = await run(note(TF_TEXT), f);
+    assert.equal(f.callsTo('svc_auto_topup_tx').length, 0);
+    assert.deepEqual(eventKinds(f), ['error']);
+    assert.equal(r.jobs.length, 0);
+  });
+
+  test(`${label}：充值失败同一则重送（同 hash）→ 只问一次（第二次 claim 回 dup、不再叫 svc_auto_topup_tx）`, async () => {
+    const seen = new Set();
+    const f = tfRoutes(() => jsonRes(200, TF_TX), {
+      claim: (u, i, b) => { const dup = seen.has(b.p_hash); seen.add(b.p_hash); return jsonRes(200, { status: dup ? 'dup' : 'new' }); },
+    });
+    const r1 = await run(note(TF_TEXT), f);
+    const r2 = await run(note(TF_TEXT), f);
+    assert.deepEqual(r1.jobs.map((j) => j.job.kind), ['topup_fail']);
+    assert.equal(r2.jobs.length, 0);
+    assert.equal(f.callsTo('svc_auto_topup_tx').length, 1);
+  });
+
+  test(`${label}：充值失败的条件句、没有 RM、有优惠券 → 照旧丢掉（event 'drop'、不 claim、不叫 svc_auto_topup_tx）（对照）`, async () => {
+    for (const t of ['如充值失败，请联系客服。已扣除 RM50.00', '充值失败', '充值失败 RM50.00 送优惠券']) {
+      const f = tfRoutes(() => jsonRes(200, TF_TX));
+      const r = await run(note(t), f);
+      assert.deepEqual(eventKinds(f), ['drop'], t);
+      assert.equal(f.callsTo('svc_auto_claim').length, 0, t);
+      assert.equal(f.callsTo('svc_auto_topup_tx').length, 0, t);
+      assert.equal(r.jobs.length, 0, t);
+    }
+  });
 }
 
 // ======================= Task 13（第二批，用户答第 3 题）：分不出的充值改问句、按［要记］记成「话费充值」 =======================

@@ -1292,4 +1292,42 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     await go(askJob({ reason: 'unsure', pending: { ...TOPUP_PEND, note: 'FAKE SHELL' }, who: 'FAKE SHELL' }), f, AP);
     assert.deepEqual(texts(f), ['今天有一则 Apple Pay 通知，看起来是付款 RM 50.00（FAKE SHELL），要记吗？']);
   });
+
+  // ======================= Task 13（第二批，用户答第 7 题）：话费记了又来「充值失败」=======================
+  // 同步段找到自动记的那笔才交 topup_fail；背景只发问句（用户逐字定稿）＋［撤销 u:］［不用 k:］。
+  // 不写 notified（这则是 drop event、不追踪）、不写 event、不叫 AI；送不出去照 anSend 现有做法。
+  const TF_TX = { id: TXID, kind: 'expense', amount_minor: 5000, category_id: 'auto_tng', occurred_on: YDAY, note: '话费充值', deleted: false };
+  const tfJob = (o = {}) => ({ kind: 'topup_fail', user: UID, tg: TG, tx: TF_TX, ...o });
+  const kbTopupFail = (id) => ({ inline_keyboard: [[{ text: '撤销', callback_data: `u:${id}` }, { text: '不用', callback_data: `k:${id}` }]] });
+
+  test(`${label}：充值失败（topup_fail）→ 问句逐字「TNG 那笔话费充值 RM 50.00 没成功，已经自动记了，要撤销吗？」＋［撤销 u:］［不用 k:］；纯文字关预览；不写 notified、不写 event、不叫 AI`, async () => {
+    const f = routes();
+    await go(tfJob(), f);
+    assert.deepEqual(sent(f), [{
+      chat_id: TG, text: 'TNG 那笔话费充值 RM 50.00 没成功，已经自动记了，要撤销吗？',
+      link_preview_options: { is_disabled: true }, reply_markup: kbTopupFail(TXID),
+    }]);
+    assert.equal(bodies(f, 'svc_auto_notified').length, 0);
+    assert.equal(eventKinds(f).length, 0);
+    assert.equal(aiCalls(f).length, 0);
+    // 金额照那笔账（千分位）；账是今天、不是今天都不带日期
+    const f2 = routes();
+    await go(tfJob({ tx: { ...TF_TX, amount_minor: 123450, occurred_on: TODAY } }), f2);
+    assert.deepEqual(texts(f2), ['TNG 那笔话费充值 RM 1,234.50 没成功，已经自动记了，要撤销吗？']);
+  });
+
+  test(`${label}：充值失败：送不出去照 anSend（403 → 钥匙暂停 tg_blocked、不重试；502 → 最多试 3 次）；都不写 notified；日志不含金额、备注`, async () => {
+    let f = routes({ send: tgErr(403) });
+    const a = await go(tfJob(), f);
+    assert.equal(f.callsTo('/sendMessage').length, 1);
+    assert.deepEqual(bodies(f, 'svc_auto_tg_blocked'), [{ p_user: UID }]);
+    assert.equal(bodies(f, 'svc_auto_notified').length, 0);
+    f = routes({ send: tgErr(502) });
+    const b = await go(tfJob(), f);
+    assert.equal(f.callsTo('/sendMessage').length, 3);
+    assert.equal(bodies(f, 'svc_auto_notified').length, 0);
+    const all = [...a.logs, ...b.logs].join('\n');
+    assert.ok(all.length > 0, '出错要有日志');
+    for (const s of ['50.00', '5000', '话费', '充值', '撤销']) assert.ok(!all.includes(s), `日志不能含 ${s}`);
+  });
 }

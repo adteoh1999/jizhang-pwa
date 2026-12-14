@@ -306,4 +306,42 @@ for (const [label, mod] of await loadBoth('telegram-bot')) {
     assert.equal(edits(f)[0].text, '✅ 已记：TNG 自动 RM 50.00（话费充值）');
     assert.deepEqual(edits(f)[0].reply_markup, R.botRecordedKeyboard(PEND));
   });
+
+  // 话费记了又来「充值失败」（用户答第 7 题）：问句带［撤销 u:］［不用 k:］。［不用］不改资料、不叫任何 rpc，只改字、拿掉按钮
+  test(`${label}：Task 13：按［不用］（k:）→ 讯息改成「好，不撤销。」、拿掉按钮；没叫任何 rpc（含 svc_bot_discard）；answer 不带字`, async () => {
+    const f = routes();
+    assert.equal((await go13(cbUpdate(`k:${TX}`), f)).status, 200);
+    assert.deepEqual(edits(f), [{ chat_id: TID, message_id: 55, text: '好，不撤销。', link_preview_options: { is_disabled: true } }]);
+    assert.equal(f.calls.filter((c) => c.url.includes('/rpc/')).length, 0);
+    assert.equal(rpcBody(f, 'svc_bot_discard').length, 0);
+    assert.equal(answers(f)[0].text, undefined);
+    assert.equal(markups(f).length, 0);
+  });
+
+  test(`${label}：Task 13：按［不用］但讯息改不了（太旧）→ answer「好，不撤销。」；照样没叫 rpc`, async () => {
+    const f = routes({ editText: () => jsonRes(400, { ok: false }) });
+    await go13(cbUpdate(`k:${TX}`, { msg: { date: 0 } }), f);
+    assert.equal(answers(f)[0].text, '好，不撤销。');
+    assert.equal(f.calls.filter((c) => c.url.includes('/rpc/')).length, 0);
+  });
+
+  test(`${label}：Task 13：k: 资料不合格（大写、不是 uuid）→ 过期、没叫 rpc、没改讯息`, async () => {
+    for (const data of [`K:${TX}`, `k:${TX.toUpperCase()}`, 'k:not-a-uuid']) {
+      const f = routes();
+      await go13(cbUpdate(data), f);
+      assert.equal(answers(f)[0].text, R.BOT_ANS_EXPIRED, data);
+      assert.equal(f.calls.filter((c) => c.url.includes('/rpc/')).length, 0, data);
+      assert.equal(edits(f).length, 0, data);
+    }
+  });
+
+  test(`${label}：Task 13：按［撤销］（u:）→ 现有 svc_bot_undo，讯息改成「↩️ 已撤销：TNG 自动 RM 50.00（话费充值）」、拿掉按钮（对照：不用改）`, async () => {
+    const f = routes({
+      svc_bot_undo: () => jsonRes(200, { status: 'done', tx: t13Tx({ id: TX, deleted: true }) }), svc_bot_categories: () => jsonRes(200, T13_CATS),
+    });
+    await go13(cbUpdate(`u:${TX}`), f);
+    assert.deepEqual(rpcBody(f, 'svc_bot_undo'), [{ p_telegram_id: TID, p_tx_id: TX }]);
+    assert.equal(edits(f)[0].text, '↩️ 已撤销：TNG 自动 RM 50.00（话费充值）');
+    assert.equal(edits(f)[0].reply_markup, undefined);
+  });
 }

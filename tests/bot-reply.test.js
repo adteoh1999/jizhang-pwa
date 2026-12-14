@@ -182,3 +182,22 @@ test('用户 2026-11-27：问句也标明收入（大额、相似、相似找不
   assert.equal(R.botSimilarText({ amount_minor: 690, note: '', occurred_on: TODAY }, '餐饮', TODAY, 'expense'),
     '今天已经有一笔差不多的：餐饮 RM 6.90。还要记这一笔吗？');
 });
+
+// ---------- 第二批 Task 13：话费记了又来「充值失败」→ 问要不要撤销（［撤销］［不用］） ----------
+test('Task 13：［撤销］［不用］按钮逐字——撤销用现有的 u:（svc_bot_undo），不用是新的 k:；按钮资料 ≤ 64 bytes', () => {
+  assert.deepEqual(R.botTopupFailKeyboard(TX), { inline_keyboard: [[
+    { text: '撤销', callback_data: `u:${TX}` }, { text: '不用', callback_data: `k:${TX}` }]] });
+  for (const b of R.botTopupFailKeyboard(TX).inline_keyboard[0]) assert.ok(bytes(b.callback_data) <= 64, b.callback_data);
+});
+
+test('Task 13：botParseCallback 认 k:<uuid> → { op: "k", id }；大写 K、uuid 大写、多带东西、不是 uuid 一律 null', () => {
+  assert.deepEqual(R.botParseCallback(`k:${TX}`), { op: 'k', id: TX });
+  for (const d of [`K:${TX}`, `k:${TX.toUpperCase()}`, `k:${TX}:1`, 'k:not-a-uuid', 'k:', `kk:${TX}`, ` k:${TX}`, `k:${TX} `]) {
+    assert.equal(R.botParseCallback(d), null, d);
+  }
+});
+
+test('Task 13：［不用］之后的字 BOT_KEEP 逐字「好，不撤销。」（主控草稿，等用户定字）；在按钮回应上限内', () => {
+  assert.equal(R.BOT_KEEP, '好，不撤销。');
+  assert.ok([...R.BOT_KEEP].length <= 200);
+});

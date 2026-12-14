@@ -20,7 +20,7 @@ import { wpParse, wpLines, wpDedupeText, wpSampleText, type WpFields } from '../
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
-import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
+import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botTopupFailKeyboard, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
 import { tgBotTokenOk, tgBotCallResult } from '../_shared/telegram.ts';
 
 export type AnDeps = {
@@ -44,12 +44,14 @@ export type AnNoticeMsg = 'applepay_refund' | 'applepay_foreign' | 'applepay_unc
 // 'topup' 是 TNG 分不出的充值（第二批 Task 11 加、Task 13 从 'unsure' 分出来换问句）（都是 Edge 自己定的显示值，rpc 存的是 'big'）。
 // 'notice'：TNG 的只有 rmMinor、不带 msg（形状锁在测试里；背景看到没有 msg 就是 TNG）；
 // Apple Pay 的带 msg（退款 rmMinor＝退款金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
+// 'topup_fail'（第二批 Task 13）：TNG 充值失败、找得到 48 小时内自动记的同金额话费 → 问要不要撤销（tx＝那笔）
 export type AnJob =
   | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string }
   | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income' | 'unsure' | 'topup'; pending: AnPending; similar: AnTx | null; who: string }
   | { kind: 'ai_unknown'; user: string; tg: number; text: string; rmMinor: number; hash: string; window: number; occurredOn: string }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number | null; msg: AnNoticeMsg; amountText?: string }
+  | { kind: 'topup_fail'; user: string; tg: number; tx: AnTx }
   | { kind: 'limit_warn'; tg: number };
 
 // 背景要用的东西。today＝「现在」的马来西亚日期（只给 bot 讯息与 AI 提示用）；账的日期另外带：
@@ -150,6 +152,8 @@ const AN_AI_CATS: { id: string; name: string; kind: 'expense' | 'income' }[] = [
 const anMsgNotice = (amt: string) => `有一则 ${amt} 的 TNG 通知我看不懂，没记到，截图传给我就好。`;
 const AN_MSG_NOTICE_MORE = '接下来再有看不懂的，我先不一则一则说了。';
 const AN_MSG_LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
+// 充值失败、找得到自动记的话费（第二批 Task 13，用户答第 7 题逐字定稿）：按钮［撤销］（u:）［不用］（k:）
+const anMsgTopupFail = (amt: string) => `TNG 那笔话费充值 ${amt} 没成功，已经自动记了，要撤销吗？`;
 // Apple Pay 的 bot 句子（第一批 Task 4；设计附录 A，用户 12-13 答 A7「照草稿」，逐字；退款、外币结尾统一「要的话自己记一下」）。
 // 已记照 botRecordedText（结尾 AN_AP_TAIL，anSendRecorded）；先问的句子在 anBgAsked（TNG 的句型，「TNG」换成「Apple Pay」）。
 // 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则加 AN_AP_MSG_NOTICE_MORE
@@ -361,6 +365,8 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
     });
   }
 
+  if (parsed.type === 'topup_failed') return await anTopupFailed(s, tg, parsed.amountMinor, hash, window, today, t, atSec);
+
   // ---- 认不出：先登记去重（claim），new 才往下 ----
   const claim = await anClaim(s, tg, hash, window);
   if (claim === null || claim === 'dup') return;            // 出错已写 'error'；dup 由 claim 写 event
@@ -432,6 +438,32 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
     }, ctx);
   }
   if (p.sampleText !== null) await anSample(s, p.sampleText, p.atSec, p.result);
+}
+
+// ---- TNG 充值失败（第二批 Task 13，用户答第 7 题）----
+// 先 claim 去重（同一则重送只问一次）→ 样本 'topup_fail' → svc_auto_topup_tx 找这个人 48 小时内自动记的、同金额、
+// 备注「话费充值」的那笔（只读，逾时 4 秒）→ event 'drop'（找到、找不到都是：这则通知本身不记账）。
+// 找得到而且没删 → 交背景问要不要撤销；找不到（null）＝照旧略过。不 record、不叫 AI、不读分类。
+// rpc 出错、回传格式不对 → 只记固定日志＋event 'error'（不发问句）；claim 之后出错，这则不会再问（重送是 dup，已知限制）
+async function anTopupFailed(
+  s: AnState, tg: number, amountMinor: number, hash: string, window: number, today: string, t: string, atSec: number | null,
+): Promise<void> {
+  const claim = await anClaim(s, tg, hash, window);
+  if (claim === null || claim === 'dup') return;            // 出错已写 'error'；dup 由 claim 写 event
+  if (claim !== 'new') return await anGone(s, claim.why);
+  if (s.who.keep_samples) await anSample(s, t, atSec, 'topup_fail');
+  let tx: AnTx | null;
+  try {
+    const r = await s.call('svc_auto_topup_tx', { p_user: s.who.user, p_amount_minor: amountMinor, p_note: TNG_TOPUP_NAME }, AN_RPC_MS);
+    if (r === null) tx = null;
+    else if (anTxOk(r)) tx = r;
+    else throw new Error('rpc svc_auto_topup_tx 失败：回传格式不对');
+  } catch (e) {
+    anLog('topup_tx', anErr(e));
+    return await anEvent(s, 'error', AN_ERR_EVENT_MS);
+  }
+  await anEvent(s, 'drop');
+  if (tx !== null && tx.deleted !== true) anHandOff(s, { kind: 'topup_fail', user: s.who.user, tg, tx }, anCtxOf(s, tg, [], today));
 }
 
 // ---- Apple Pay（钱包 App 的通知；第一批 Task 3，设计 §5.3、§5.4）----
@@ -702,6 +734,8 @@ export async function anBackground(job: AnJob, ctx: AnCtx): Promise<void> {
     else if (job.kind === 'asked') await anBgAsked(job, ctx);
     else if (job.kind === 'ai_unknown') await anBgUnknown(job, ctx);
     else if (job.kind === 'notice') await anBgNotice(ctx, job);
+    // 充值失败（第二批 Task 13）：只发问句＋［撤销］［不用］，不写 notified（没有 event id）、不写 event、不叫 AI；送不出去照 anSend
+    else if (job.kind === 'topup_fail') await anSend(ctx, anMsgTopupFail(botFormatRM(job.tx.amount_minor)), botTopupFailKeyboard(job.tx.id));
     // 只发讯息、不写 event；句子照来源（Apple Pay 那句是第一批 Task 4 加的，其他来源照旧 TNG 那句）
     else if (job.kind === 'limit_warn') await anSend(ctx, anIsAp(ctx) ? AN_AP_MSG_LIMIT_WARN : AN_MSG_LIMIT_WARN);
   } catch {

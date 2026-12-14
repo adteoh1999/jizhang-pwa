@@ -11,6 +11,8 @@ export const BOT_QUOTA_SITE = '今天大家的 AI 记账次数用完了，晚点
 export const BOT_IMAGE_BAD = '这张图片读不了，请传截图（JPG／PNG，5 MB 以内）。';
 export const BOT_UNLINKED_START = '请先点下方按钮打开记账、用邮箱登录。';
 export const BOT_SKIPPED = '好，这笔不记。';
+// 充值失败问句按［不用］（k:）之后的字（第二批 Task 13；主控草稿，等用户定字）
+export const BOT_KEEP = '好，不撤销。';
 // 用户 2026-11-27：给用户看的文字不出现 Claude／Anthropic，统一说「AI 服务商」（但不说成是我们自己的 AI）；文字尽量简短
 export const BOT_HELP = '传付款截图，或打「午餐 12.50」「昨天 晚餐 15」「工资 3000」，就会自动记一笔。记错了按［改分类］或［撤销］；改讯息不会改账，请按［改分类］或到 App 改。没有回应就再传一次。\n'
   + '截图、文字和分类名称会交给 AI 服务商自动识别，服务商一般最多保存 30 天；我们不存截图。目前只支援 RM。';
@@ -103,6 +105,11 @@ export function botAskKeyboard(pending: string, reason: 'similar' | 'big'): BotM
     { text: reason === 'big' ? '要记' : '还要记', callback_data: `y:${pending}` }, { text: '不用', callback_data: `n:${pending}` }]] };
 }
 
+// 充值失败（第二批 Task 13）：［撤销］用现有的 u:（svc_bot_undo），［不用］是新的 k:（只改字、不动账）
+export function botTopupFailKeyboard(tx: string): BotMarkup {
+  return { inline_keyboard: [[{ text: '撤销', callback_data: `u:${tx}` }, { text: '不用', callback_data: `k:${tx}` }]] };
+}
+
 export function botConsentKeyboard(): BotMarkup {
   return { inline_keyboard: [[{ text: '同意并开始', callback_data: 'a:1' }]] };
 }
@@ -128,11 +135,11 @@ export async function botCategoryKeyboard(tx: string, cats: { id: string; name: 
 }
 
 const BOT_UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const BOT_CB_ID = new RegExp(`^([ucbyn]):(${BOT_UUID})$`);
+const BOT_CB_ID = new RegExp(`^([ucbynk]):(${BOT_UUID})$`);
 const BOT_CB_SEL = new RegExp(`^s:(${BOT_UUID}):(0|[1-9]\\d?):([0-9a-f]{8})$`);
 
 export type BotCallback =
-  | { op: 'u' | 'c' | 'b' | 'y' | 'n'; id: string }
+  | { op: 'u' | 'c' | 'b' | 'y' | 'n' | 'k'; id: string }
   | { op: 's'; id: string; idx: number; h: string }
   | { op: 'a' };
 
@@ -141,7 +148,7 @@ export function botParseCallback(data: unknown): BotCallback | null {
   if (typeof data !== 'string' || data === '' || new TextEncoder().encode(data).length > 64) return null;
   if (data === 'a:1') return { op: 'a' };
   let m = data.match(BOT_CB_ID);
-  if (m) return { op: m[1] as 'u' | 'c' | 'b' | 'y' | 'n', id: m[2] };
+  if (m) return { op: m[1] as 'u' | 'c' | 'b' | 'y' | 'n' | 'k', id: m[2] };
   m = data.match(BOT_CB_SEL);
   if (m) {
     const idx = Number(m[2]);

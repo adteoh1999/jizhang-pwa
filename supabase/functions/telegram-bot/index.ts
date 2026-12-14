@@ -8,7 +8,7 @@
 //     → 回「现在记不了」、200（用户决定 3）。回讯息 400／403（封锁 bot 等，重送也没用）当成已回复（用户决定 4）。
 //     注意（D1）：重送若在 2 分钟内到，claim 回 busy → 这则静默结束（不会重复记账）；只有「其实已写入、回应丢了」时，
 //     重送会走 resend 补发回复。
-//   - 按钮（callback）不去重：Telegram 重送同一个按钮时会重放一次，undo → 已删除、confirm／consent 幂等、discard → 过期，都无害。
+//   - 按钮（callback）不去重：Telegram 重送同一个按钮时会重放一次，undo → 已删除、confirm／consent 幂等、discard → 过期、keep（k:）只改字，都无害。
 //   - 截图只在记忆体；送给 Anthropic 的只有说明、今天日期、分类清单、文字或截图（先去掉 GPS 等拍摄资料，用户决定 8）。
 //   - 日志只记「步骤＋状态码／错误种类」，绝不记讯息文字、截图、AI 回应、file_path、网址、telegram_id。
 //     例外（3f 审核 I-2）：AI 成功时用 console.log 记「AI 用量: 输入 N 输出 N」两个数字，用来核对花费。
@@ -19,7 +19,7 @@ import { botMergeCategories } from '../_shared/bot-categories.ts';
 import { botParseKeywords, botApplyKeyword } from '../_shared/bot-keywords.ts';
 import { botToday, botCheckExtraction } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
-import { BOT_NOT_UNDERSTOOD, BOT_FOREIGN, BOT_QUOTA, BOT_QUOTA_SITE, BOT_DOWN, BOT_IMAGE_BAD, BOT_UNLINKED_START, BOT_HELP, BOT_CONSENT, BOT_CONSENT_OK, BOT_SKIPPED, BOT_ANS_EXPIRED, BOT_ANS_DELETED, BOT_ANS_CAT_CHANGED, BOT_ANS_UNDONE, BOT_ANS_RECORDED, botAnsCategory, botRecordedText, botUndoneText, botSimilarText, botBigText, botCategoryPrompt, botRecordedKeyboard, botAskKeyboard, botConsentKeyboard, botUnlinkedKeyboard, botCategoryKeyboard, botCatHash, botParseCallback } from '../_shared/bot-reply.ts';
+import { BOT_NOT_UNDERSTOOD, BOT_FOREIGN, BOT_QUOTA, BOT_QUOTA_SITE, BOT_DOWN, BOT_IMAGE_BAD, BOT_UNLINKED_START, BOT_HELP, BOT_CONSENT, BOT_CONSENT_OK, BOT_SKIPPED, BOT_KEEP, BOT_ANS_EXPIRED, BOT_ANS_DELETED, BOT_ANS_CAT_CHANGED, BOT_ANS_UNDONE, BOT_ANS_RECORDED, botAnsCategory, botRecordedText, botUndoneText, botSimilarText, botBigText, botCategoryPrompt, botRecordedKeyboard, botAskKeyboard, botConsentKeyboard, botUnlinkedKeyboard, botCategoryKeyboard, botCatHash, botParseCallback } from '../_shared/bot-reply.ts';
 
 type TbDeps = {
   env: (k: string) => string | undefined;
@@ -546,6 +546,9 @@ async function tbCallbackOp(ctx: TbCtx, cb: ReturnType<typeof botParseCallback>)
     const ok = await tbEditText(ctx, botRecordedText(tbLineOf(ctx, r.tx, cats)), botRecordedKeyboard(r.tx.id));
     return ok ? '' : BOT_ANS_RECORDED;
   }
+
+  // 充值失败问句的［不用］（第二批 Task 13）：只把讯息改成「好，不撤销。」、拿掉按钮；不叫任何 rpc、不动账
+  if (cb.op === 'k') return (await tbEditText(ctx, BOT_KEEP)) ? '' : BOT_KEEP;
 
   // cb.op === 'n'
   const gone = (await tbRpc(ctx, 'svc_bot_discard', { p_telegram_id: tg, p_pending_id: cb.id }, TB_RPC_WRITE_MS)) !== true;
