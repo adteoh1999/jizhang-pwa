@@ -1,7 +1,7 @@
 // 第一批 Task 6d：首页圆环本月还没收入时按上个月收入算（圆环眼睛设计一；用户答 C2）。
 // 首页在 mountHome 闭包里、Node 没有 DOM：纯函数（cardView、overNoteText）直接测，接线读原始码（照 home-ring.test.js 的做法）。
 // home.js 用命名空间取：overNoteText 还没有时这档照样载入、在断言红（不是 import 错）。
-// 字是草稿（小字「按上月」、读屏两句、「支出已超过上月收入」），等用户定稿。
+// 字用户 12-14 定稿（小字「按上月」、读屏两句、「支出已超过上月收入」；第一批问题第 4 题）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

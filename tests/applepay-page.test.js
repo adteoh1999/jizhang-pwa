@@ -2,7 +2,8 @@
 // 纯函数（applePayView、applePayIntro、APPLEPAY_COPY）直接测；画面（openApplePayPage）跑在最小的假 DOM 上
 //（照 tests/me-page.test.js、tests/tg-no-back.test.js），用真的 dom.js、nav.js、page-bar.js、tng-page.js。
 // 绝不连网：页面的 fetchFn 用假的；全域 fetch 换成会丢错的假函数，最后检查一次都没被叫。
-// 画面文字都是草稿（附录 B 第 1、3、4 句逐字；其他是主控裁定的句子），用户定稿后跟着改这里。
+// 画面文字用户 12-14 答第一批问题第 3 题定稿（附录 B 第 1、3、4 句逐字、改两处；其他是主控裁定的句子）。
+// 还在等用户答（问题清单 r4 新段第 1、2 项）：bot 封锁那句（pausedBlocked）、主控补的句号、入口改成一般的列。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -55,7 +56,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 // 去掉注释（/* */ 与行首或空白后的 //）：注释里提到的字不算
 const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 
-// 设计附录 B（草稿）：第 1、3、4 句放说明段（逐字）；第 2 句不放（这页没有暂停、作废按钮，主控裁定）
+// 设计附录 B（用户 12-14 定稿、改两处）：第 1、3、4 句放说明段（逐字）；第 2 句不放（这页没有暂停、作废按钮，主控裁定）
 // 用户 12-14 答 3a：第 1 句「RM1,000」→「RM 1,000」；第 4 句（Apple Watch）改写（用户原文没有句号，照这页其他句子补「。」）
 const B1 = '用 Apple Pay 付完钱，钱包会跳一则通知，快捷指令把它传给记账服务器，账就自己记好，bot 也会跟你说一声。RM 1,000 以上、同一天已经有一样金额的、或看不太懂的，会先问你。';
 const B2 = '跟 TNG 自动记账用同一把密钥：在这里或 TNG 页暂停、作废，两边会一起停。';
@@ -65,9 +66,9 @@ const B4 = '用 Apple Watch 付款的话，手机可能不会跳通知，没记�
 const NOKEY = '先到「TNG 自动记账」开启，两边用同一把密钥。';
 const RESUME = '要在 TNG 页恢复。';
 const ON = '密钥跟 TNG 共用：在 TNG 页暂停、作废，这边会一起停。';
-// 审核 M-2：有密钥、但 TNG 快捷指令还没测通。复审 m-2（主控 12-14 草稿，等用户定稿）：不提「贴密钥」（那时 TNG 页已经看不到密钥）
+// 审核 M-2：有密钥、但 TNG 快捷指令还没测通。复审 m-2（主控 12-14 写，用户 12-14 答第 3 题定稿）：不提「贴密钥」（那时 TNG 页已经看不到密钥）
 const SETUP = 'TNG 那边还没接通：先到「TNG 自动记账」照步骤接通（按 ▶ 测试，看到「✅ 连上了」），再照下面的步骤复制。';
-// 复审 B-I1（主控 12-14 草稿，等用户定稿）：服务器说 on、但没按过 ▶ 测试（tested_at 是空的）——分不出是刚重新产生密钥还是一直在正常用
+// 复审 B-I1（主控 12-14 写，用户 12-14 答第 3e 题加半句、定稿）：服务器说 on、但没按过 ▶ 测试（tested_at 是空的）——分不出是刚重新产生密钥还是一直在正常用
 // 用户 12-14 答 3e：句尾加「到 TNG 页按一次 ▶ 测试，这句就不会再出现。」（用户原文在括号里、没有句号，补「。」）
 const UNTESTED = 'TNG 那边还没按 ▶ 测试过。如果刚重新产生过密钥，先到「TNG 自动记账」把新密钥接通；没换过就直接照下面的步骤复制。到 TNG 页按一次 ▶ 测试，这句就不会再出现。';
 // 用户 12-14 答 3c（叫人到 TNG 页按［继续］）：bot 被封锁时这页自己的一句（主控照答复写），不接 TNG 页那句、也不接「要在 TNG 页恢复。」
@@ -85,7 +86,7 @@ const STEPS = [
 ];
 
 // ---------------- 文字 ----------------
-test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字，用户 12-14 改两处）、状态句、入口、步骤（草稿，用户定稿后跟着改）', () => {
+test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字，用户 12-14 改两处）、状态句、入口、步骤（用户 12-14 定稿；bot 封锁那句、补的句号还在等答）', () => {
   const A = need('APPLEPAY_COPY');
   assert.ok(Object.isFrozen(A) && Object.isFrozen(A.steps), '冻结');
   assert.equal(A.title, 'Apple Pay 自动记账');

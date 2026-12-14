@@ -43,7 +43,7 @@ export const TNG_COPY = Object.freeze({
   seen: (when) => `最近收到通知：${when}`,
   recorded: (when) => `最近一次自动记：${when}`,
   // 四个数字对上 SQL 的 received／recorded／asked／dropped（整体审核 I-1：先问的也要看得到，加起来才对得上）。
-  // 第一批 Task 5：svc_auto_key_status 不分来源，Apple Pay（钱包）的通知也算进去 → 写明「含 Apple Pay」（用户 12-13 要求，句子待定稿）
+  // 第一批 Task 5：svc_auto_key_status 不分来源，Apple Pay（钱包）的通知也算进去 → 写明「含 Apple Pay」（用户 12-13 要求，12-14 答第一批问题第 2 题定稿）
   today: (received, recorded, asked, dropped) => `今天收到 ${received} 则（含 Apple Pay）、记了 ${recorded} 笔、先问 ${asked} 则、略过 ${dropped} 则`,
   unsupported: (n) => `有 ${n} 则通知认不出是不是 TNG 的，没处理。`,
   unnotified: (n) => `有 ${n} 笔记好了，但 bot 没通知到你，可以到账单看。`,

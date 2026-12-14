@@ -5,7 +5,7 @@ import { h } from './dom.js';
 import { animate, cancelAnims, fade, reducedMotion, DUR } from './motion.js';
 
 /**
- * 按上个月收入算时的字（第一批 Task 6d、6g；草稿，等用户定稿，改字只改这里与测试）。
+ * 按上个月收入算时的字（第一批 Task 6d、6g；用户 12-14 定稿：第一批问题第 4 题、r4 新段第 5 项。改字只改这里与测试）。
  * small：圆环中间小字（超支时照旧「超支」）；lead：读屏开头（本月 0「还没有收入」；本月有收入但不到上个月一半
  * 「收入不到上个月一半」，Task 6g）；label：读屏一般那句（<1% 念「不到 1%」）；overLabel：读屏超支那句。
  * 卡上超支那行「支出已超过上月收入」在 home.js 的 overNoteText（两种开头都用同一行）。

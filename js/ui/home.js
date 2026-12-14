@@ -151,7 +151,7 @@ export function cardView(s, hidden, word = '本月') {
   };
 }
 
-/** 卡上超支那行的字（ring 是 cardView 的 ring）：按上个月收入算时说「上月收入」。字是草稿（第一批 Task 6d，等用户定稿）。 */
+/** 卡上超支那行的字（ring 是 cardView 的 ring）：按上个月收入算时说「上月收入」。字用户 12-14 定稿（第一批 Task 6d；问题第 4 题）。 */
 export function overNoteText(ring) {
   return ring.base === 'prev' ? '支出已超过上月收入' : '支出已超过收入';
 }
