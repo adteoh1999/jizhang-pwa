@@ -3,7 +3,8 @@
 //（照 tests/me-page.test.js、tests/tg-no-back.test.js），用真的 dom.js、nav.js、page-bar.js、tng-page.js。
 // 绝不连网：页面的 fetchFn 用假的；全域 fetch 换成会丢错的假函数，最后检查一次都没被叫。
 // 画面文字用户 12-14 答第一批问题第 3 题定稿（附录 B 第 1、3、4 句逐字、改两处；其他是主控裁定的句子）。
-// 还在等用户答（问题清单 r4 新段第 1、2 项）：bot 封锁那句（pausedBlocked）、主控补的句号、入口改成一般的列。
+// 问题清单 r4 新段第 1、2 项用户 12-14 也答了：bot 封锁那句（pausedBlocked）、主控补的句号、入口改成一般的列都「可以」；
+// 这页叫那一页只用「TNG 自动记账」（原本写「TNG 页」的 3 处改掉）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,14 +65,18 @@ const B3 = '试用这段时间，你的付款通知原文会先留 14 天，拿�
 const B4 = '用 Apple Watch 付款的话，手机可能不会跳通知，没记到的话自己记一下。';
 // 状态段（主控裁定的句子）
 const NOKEY = '先到「TNG 自动记账」开启，两边用同一把密钥。';
-const RESUME = '要在 TNG 页恢复。';
-const ON = '密钥跟 TNG 共用：在 TNG 页暂停、作废，这边会一起停。';
+// 用户 12-14 答（r4 新段第 1 项）：这页叫那一页只用「TNG 自动记账」——原本写「TNG 页」的 3 处（RESUME、ON、UNTESTED 句尾）改掉；
+// 「TNG 那边」「跟 TNG 共用」说的是 TNG 那个功能，照旧（用户追问答：只改「TNG 页」3 处）
+const RESUME = '到「TNG 自动记账」按［继续］。';
+const ON = '密钥跟 TNG 共用：在「TNG 自动记账」暂停、作废，这边会一起停。';
 // 审核 M-2：有密钥、但 TNG 快捷指令还没测通。复审 m-2（主控 12-14 写，用户 12-14 答第 3 题定稿）：不提「贴密钥」（那时 TNG 页已经看不到密钥）
 const SETUP = 'TNG 那边还没接通：先到「TNG 自动记账」照步骤接通（按 ▶ 测试，看到「✅ 连上了」），再照下面的步骤复制。';
 // 复审 B-I1（主控 12-14 写，用户 12-14 答第 3e 题加半句、定稿）：服务器说 on、但没按过 ▶ 测试（tested_at 是空的）——分不出是刚重新产生密钥还是一直在正常用
-// 用户 12-14 答 3e：句尾加「到 TNG 页按一次 ▶ 测试，这句就不会再出现。」（用户原文在括号里、没有句号，补「。」）
-const UNTESTED = 'TNG 那边还没按 ▶ 测试过。如果刚重新产生过密钥，先到「TNG 自动记账」把新密钥接通；没换过就直接照下面的步骤复制。到 TNG 页按一次 ▶ 测试，这句就不会再出现。';
-// 用户 12-14 答 3c（叫人到 TNG 页按［继续］）：bot 被封锁时这页自己的一句（主控照答复写），不接 TNG 页那句、也不接「要在 TNG 页恢复。」
+// 用户 12-14 答 3e：句尾加「到 TNG 页按一次 ▶ 测试，这句就不会再出现。」（用户原文在括号里、没有句号，补「。」）；
+// 之后用户答 r4 新段第 1 项：句尾的「TNG 页」改成加了引号的 TNG 自动记账
+const UNTESTED = 'TNG 那边还没按 ▶ 测试过。如果刚重新产生过密钥，先到「TNG 自动记账」把新密钥接通；没换过就直接照下面的步骤复制。到「TNG 自动记账」按一次 ▶ 测试，这句就不会再出现。';
+// 用户 12-14 答 3c（叫人到 TNG 页按［继续］）：bot 被封锁时这页自己的一句（主控照答复写，用户答 r4 新段第 1 项「可以」），
+// 不接 TNG 页那句、也不接 RESUME
 const PAUSED_BLOCKED = '你把 bot 封锁了，到 Telegram 解除封锁，再到「TNG 自动记账」按［继续］。';
 // 用户 12-14 答 3b：暂停句两页都写（TNG 页的 TNG_COPY.paused；这页直接用它）
 const PAUSED = '暂停中，TNG、Apple Pay 付款都不会自动记。';
@@ -86,7 +91,7 @@ const STEPS = [
 ];
 
 // ---------------- 文字 ----------------
-test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字，用户 12-14 改两处）、状态句、入口、步骤（用户 12-14 定稿；bot 封锁那句、补的句号还在等答）', () => {
+test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字，用户 12-14 改两处）、状态句、入口、步骤（用户 12-14 定稿）', () => {
   const A = need('APPLEPAY_COPY');
   assert.ok(Object.isFrozen(A) && Object.isFrozen(A.steps), '冻结');
   assert.equal(A.title, 'Apple Pay 自动记账');
@@ -116,6 +121,18 @@ test('APPLEPAY_COPY：附录 B 第 2 句（「在这里或 TNG 页暂停」）�
   }
 });
 
+// 用户 12-14 答 r4 新段第 1 项：整页叫那一页只用「TNG 自动记账」这一种叫法；以后新加的字也不准写「TNG 页」
+test('APPLEPAY_COPY：叫那一页只用「TNG 自动记账」——任何字串都不写「TNG 页」；恢复、共用、没测过三句都写「TNG 自动记账」', () => {
+  const A = need('APPLEPAY_COPY');
+  const all = Object.values(A).flatMap((v) => (Array.isArray(v) ? v : [v])).filter((v) => typeof v === 'string');
+  assert.ok(all.length >= 10, `前提：有扫到字串（${all.length}）`);
+  for (const s of all) assert.ok(!s.includes('TNG 页'), s);
+  for (const k of ['resumeAtTng', 'on', 'untested']) {
+    assert.equal(typeof A[k], 'string', `前提：有 ${k}`);
+    assert.ok(A[k].includes('「TNG 自动记账」'), `${k}：${A[k]}`);
+  }
+});
+
 test('applePayIntro：管理的人 → 附录 B 第 1、3、4 句（试用期那句在中间）；不是 → 第 1、4 句（没有试用期那句）', () => {
   assert.deepEqual(applePayIntro(true), [B1, B3, B4]);
   assert.deepEqual(applePayIntro(false), [B1, B4]);
@@ -127,9 +144,9 @@ test('applePayView：没有密钥（off）→ nokey、「先到「TNG 自动记�
   assert.deepEqual(applePayView({ state: 'off' }), { state: 'nokey', lines: [NOKEY] });
 });
 
-// 用户 12-14 答 3b、3c：用户自己按的（和不认得原因的）暂停 → TNG 页那句（两页都写「TNG、Apple Pay」）＋「要在 TNG 页恢复。」；
-// bot 被封锁 → 这页自己的一句（叫人到「TNG 自动记账」按［继续］），不用 TNG 页那句（「再回来按［继续］」这页没有）、不接「要在 TNG 页恢复。」
-test('applePayView：暂停中 → paused；用户自己按的、不认得的原因 → TNG 页那句＋「要在 TNG 页恢复。」；bot 被封锁 → 这页自己的一句', () => {
+// 用户 12-14 答 3b、3c：用户自己按的（和不认得原因的）暂停 → TNG 页那句（两页都写「TNG、Apple Pay」）＋ RESUME；
+// bot 被封锁 → 这页自己的一句（叫人到「TNG 自动记账」按［继续］），不用 TNG 页那句（「再回来按［继续］」这页没有）、不接 RESUME
+test('applePayView：暂停中 → paused；用户自己按的、不认得的原因 → TNG 页那句＋「到「TNG 自动记账」按［继续］。」；bot 被封锁 → 这页自己的一句', () => {
   for (const paused of ['user', 'something_new', null]) {
     const st = { state: 'paused', paused, tg: true, tested_at: '2026-12-01T00:00:00Z', seen_at: '2026-12-02T00:00:00Z' };
     const v = applePayView(st);
@@ -142,7 +159,7 @@ test('applePayView：暂停中 → paused；用户自己按的、不认得的原
   assert.ok(!applePayView(blocked).lines.includes(T.pausedBlocked), '不用 TNG 页那句（「再回来按［继续］」）');
 });
 
-test('applePayView：没连 Telegram（tg）→ 当成暂停（paused），原因照 TNG 页那句；连好会自己恢复，所以不加「要在 TNG 页恢复。」', () => {
+test('applePayView：没连 Telegram（tg）→ 当成暂停（paused），原因照 TNG 页那句；连好会自己恢复，所以不加 RESUME（「到「TNG 自动记账」按［继续］。」）', () => {
   assert.deepEqual(applePayView({ state: 'tg', tg: false }), { state: 'paused', lines: [T.noTg] });
 });
 
@@ -165,7 +182,7 @@ test('applePayView：有密钥、没暂停、接通过（waiting／on）→ on�
 // 复审 B-I1（改掉 m-1 的「on 而 tested_at 空 → setup」）：tested_at 只有按 ▶ 测试才写（supabase/sql/04-auto.sql 的 last_test_at），
 // 真的通知只写 seen_at；服务器把「没测过、但收过认得的通知」算 on。所以「on 而 tested_at 空」有两种人，画面分不出来：
 // 甲＝刚重新产生密钥、还没贴新密钥（真的还没接通）；乙＝贴好没测过就直接用、一直在正常记账（样本带 recorded_at、today.received）。
-// 不下结论：另一种状态 untested，先说密钥共用，再说没测过、两种情况各怎么办（用户 12-14 答 3e：句尾加「到 TNG 页按一次 ▶ 测试…」）
+// 不下结论：另一种状态 untested，先说密钥共用，再说没测过、两种情况各怎么办（用户 12-14 答 3e：句尾加「到 TNG 页按一次 ▶ 测试…」，之后改成「到「TNG 自动记账」按一次 ▶ 测试…」）
 test('applePayView（复审 B-I1）：服务器说 on、但没按过测试（tested_at 空）→ untested：密钥共用＋「还没按 ▶ 测试过…」；服务器 setup 照旧 setup；接通过 → on', () => {
   assert.equal(need('APPLEPAY_COPY').untested, UNTESTED);
   for (const tested_at of [null, undefined, '']) {
@@ -736,7 +753,7 @@ test('openApplePayPage（审核 M-2）：有密钥但 TNG 那边还没接通（s
   });
 });
 
-test('openApplePayPage（审核 M-6）：没连 Telegram（tg）→ TNG 页那句＋「TNG 自动记账 ›」入口；不加「要在 TNG 页恢复。」', async (t) => {
+test('openApplePayPage（审核 M-6）：没连 Telegram（tg）→ TNG 页那句＋「TNG 自动记账 ›」入口；不加 RESUME（「到「TNG 自动记账」按［继续］。」）', async (t) => {
   await withEnv(t, async ({ top }) => {
     const net = fakeNet([ok({ state: 'tg', tg: false })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
