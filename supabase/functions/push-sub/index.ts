@@ -1,0 +1,279 @@
+// App 推送（第二批 Task 3）：App 用来管这台手机的推送。要用户 token（邮箱登录）。App 送 { action, … }：
+//   status      ：{ endpoint? } → 200 { channel, tg, device, subs }
+//                 （channel：卡包提醒选的管道，没选过是 null；device：这台的订阅是这个人的 mine／别人的 other／没有 none）
+//   subscribe   ：{ endpoint, keys: { p256dh, auth } } → 200 { ok: true, channel }（服务器照规则改偏好，回现在的 channel）
+//   unsubscribe ：{ endpoint } → 200 { ok: true }（照订阅网址删，不管是谁的：拿得到订阅网址＝拿着那台手机）
+//   set-channel ：{ topic: 'card_remind', channel: 'telegram'／'app'／'both' } → 200 { ok: true }
+//   test        ：{ endpoint } → 推一则测试通知到这台：200 { ok: true }／404 { code: 'none' }（不是这个人的订阅）／
+//                 410 { code: 'gone' }（推送服务说失效，已删）／502 { code: 'push' }（其他失败）／429（一小时 5 次）／
+//                 503（没有推送金钥或资料库失败）
+// 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；action 或参数不对 → 400（一个服务器都不叫）；
+//   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；资料库失败（含 409 撞 unique）→ 503。
+// 时间预算（照 auto-key）：查身份 3＋rpc 4＝7 秒 < App 15 秒；test＝查身份 3＋限次 4＋取订阅 4＋推送 5＋写结果 4＝20 秒 < App 25 秒。
+// 叫 rpc 时每个参数的键都要传（PostgREST 照参数名找函数，少一个键就找不到）：没有 endpoint 也传 p_endpoint: null。
+// 日志只记「哪一步＋状态码／rpc 固定文字」，绝不记订阅网址、金钥、token、JWT、邮箱、user id、订阅 id、推送内容。
+import { json, secretKey, rpc, corsHeaders } from '../_shared/http.ts';
+import { getUser, bearer } from '../_shared/user.ts';
+import { PUSH_VAPID_PUBLIC, pushHostOk, pushKeysOk, pushEncrypt, pushVapidLoad, pushSend, pushResult, pushDeclarative } from '../_shared/push.ts';
+
+type PsDeps = {
+  env: (k: string) => string | undefined;
+  fetch: typeof fetch;
+  now?: () => Date;                                   // 只给测试注入；预设现在
+  pushPublic?: string;                                // 只给测试注入；预设 PUSH_VAPID_PUBLIC
+  jwts?: Map<string, { jwt: string; exp: number }>;   // 只给测试注入（每条测试一个新的）；预设模组层的 PS_JWTS
+};
+type PsReply = (status: number, obj: unknown) => Response;
+type PsArgs = { endpoint: string | null; p256dh: string; auth: string; channel: string };
+type PsSub = { id: string; endpoint: string; p256dh: string; auth: string };
+
+// 画面文字（limited 是草稿，等用户定稿；App 的 REMIND_TEXT.limited 同一句）
+export const PS_TEXT = Object.freeze({
+  limited: '测试太多次了，一小时后再试。',
+  testTitle: '通知开好了 ✓',
+  testBody: '卡包到期会在这里提醒你。',
+});
+const PS_RPC_MS = 4000;          // svc_push_*：比 SQL 的 lock_timeout 3 秒长（同 auto-key）
+const PS_PUSH_MS = 5000;         // 推送一次的时限（同 card-remind）
+const PS_TEST_TTL = 600;         // 测试通知 10 分钟内送不到就不送了
+const PS_TEST_URL = 'https://jizhang.adteoh.com/?tab=cards';
+const PS_TEST_TAG = 'push-test';
+const PS_TOPIC = 'card_remind';
+const PS_ACTIONS = ['status', 'subscribe', 'unsubscribe', 'set-channel', 'test'];
+const PS_CHANNELS = ['telegram', 'app', 'both'];
+const PS_DEVICES = ['mine', 'other', 'none'];
+const PS_ENDPOINT_MAX = 1024;    // 同表的检查（09-push.sql）
+const PS_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PS_FAIL_MSG = '暂时无法连接，请稍后再试';
+const PS_BAD_MSG = '看不懂这个请求';
+const PS_LOGIN_MSG = '请重新登录后再试';
+// VAPID JWT 快取：同一个暖的执行环境里重用（一小时内不重签，测试通知一小时 5 次也不会每次重签）。
+// 一个 Map 只给一把金钥用；换金钥要设 secret，函数会重新部署、这个 Map 跟着清空
+const PS_JWTS: Map<string, { jwt: string; exp: number }> = new Map();
+
+const psLog = (step: string, detail: string) => console.error(`[push-sub] ${step}: ${detail}`);
+// rpc 抛的讯息是自己写的固定文字（函数名＋状态码）；其他错误一律只记「失败」
+const psErrText = (e: unknown) => (e instanceof Error && e.message.startsWith('rpc ') ? e.message : '失败');
+const psIsObj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
+const psEndpointOk = (x: unknown): x is string => typeof x === 'string' && x !== '' && x.length <= PS_ENDPOINT_MAX;
+
+export async function psHandle(req: Request, deps: PsDeps): Promise<Response> {
+  const cors = { ...corsHeaders(req.headers.get('Origin')), 'Cache-Control': 'no-store' };
+  const reply: PsReply = (status, obj) => json(status, obj, cors);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  try {
+    return await psFlow(req, deps, reply);
+  } catch {
+    psLog('意外错误', '失败');
+    return reply(500, { error: PS_FAIL_MSG });
+  }
+}
+
+async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Response> {
+  if (req.method !== 'POST') return reply(405, { error: '只接受 POST' });
+
+  const token = bearer(req);
+  if (!token) return reply(401, { error: PS_LOGIN_MSG });
+
+  let input: any;
+  try { input = await req.json(); } catch { input = null; }
+  const action = psIsObj(input) && typeof input.action === 'string' ? input.action : '';
+  if (!PS_ACTIONS.includes(action)) return reply(400, { error: PS_BAD_MSG });
+  // 参数检查（不连网）放在查身份之前：不合格一个服务器都不叫
+  const args = await psArgs(action, input);
+  if (!args) return reply(400, { error: PS_BAD_MSG });
+
+  let base: string;
+  let key: string;
+  try {
+    base = deps.env('SUPABASE_URL') ?? '';
+    key = secretKey(deps.env);
+    if (!base) throw new Error('缺设定');
+  } catch {
+    psLog('设定', '缺 SUPABASE_URL 或 secret key');
+    return reply(500, { error: PS_FAIL_MSG });
+  }
+
+  const user = await getUser(deps.fetch, base, key, token);
+  if (user === 'gone' || user === 'unauthorized') return reply(401, { error: PS_LOGIN_MSG });
+  if (user === 'error') {
+    psLog('查身份', '失败');
+    return reply(503, { error: PS_FAIL_MSG });
+  }
+  if (user.kind !== 'email') return reply(403, { error: '没有权限' });
+
+  // 回传 jsonb／text／boolean 的函数：空内容当异常（emptyOk false）；回传 void 的（pref_set、results）传 true
+  const call = (name: string, body: unknown, emptyOk: boolean) => rpc(deps.fetch, base, key, name, body, PS_RPC_MS, { emptyOk });
+  const fail = (step: string, e: unknown) => {
+    psLog(step, psErrText(e));
+    return reply(503, { error: PS_FAIL_MSG });
+  };
+
+  switch (action) {
+    case 'status': {
+      let s: any;
+      try {
+        s = await call('svc_push_status', { p_user: user.id, p_topic: PS_TOPIC, p_endpoint: args.endpoint }, false);
+        if (!psStatusOk(s)) throw new Error('rpc svc_push_status 失败：回传格式不对');
+      } catch (e) {
+        return fail('status', e);
+      }
+      return reply(200, { channel: s.channel, tg: s.tg, device: s.device, subs: s.subs });
+    }
+
+    case 'subscribe': {
+      let ch: unknown;
+      try {
+        ch = await call('svc_push_subscribe',
+          { p_user: user.id, p_endpoint: args.endpoint, p_p256dh: args.p256dh, p_auth: args.auth, p_topic: PS_TOPIC }, false);
+        if (typeof ch !== 'string' || !PS_CHANNELS.includes(ch)) throw new Error('rpc svc_push_subscribe 失败：回传格式不对');
+      } catch (e) {
+        // 两个账号同时存同一个网址会撞 unique（PostgREST 回 409）：也算资料库失败，App 照「连不上」处理、再按一次就好
+        return fail('subscribe', e);
+      }
+      return reply(200, { ok: true, channel: ch });
+    }
+
+    case 'unsubscribe': {
+      try {
+        const had = await call('svc_push_unsubscribe', { p_endpoint: args.endpoint }, false);
+        if (typeof had !== 'boolean') throw new Error('rpc svc_push_unsubscribe 失败：回传格式不对');
+      } catch (e) {
+        return fail('unsubscribe', e);
+      }
+      return reply(200, { ok: true });
+    }
+
+    case 'set-channel': {
+      try {
+        await call('svc_notify_pref_set', { p_user: user.id, p_topic: PS_TOPIC, p_channel: args.channel }, true);
+      } catch (e) {
+        return fail('set-channel', e);
+      }
+      return reply(200, { ok: true });
+    }
+
+    case 'test':
+      return await psTest(deps, user.id, args.endpoint as string, call, fail, reply);
+  }
+  return reply(400, { error: PS_BAD_MSG });
+}
+
+// 测试通知：金钥 → 限次 → 取这台的订阅 → 推送 → 写结果。
+// 金钥放在限次之前：没有金钥（正式环境金钥那一步之前）不扣测试次数、一个请求都不送。
+async function psTest(
+  deps: PsDeps, userId: string, endpoint: string,
+  call: (name: string, body: unknown, emptyOk: boolean) => Promise<unknown>,
+  fail: (step: string, e: unknown) => Response, reply: PsReply,
+): Promise<Response> {
+  let vapid: Awaited<ReturnType<typeof pushVapidLoad>> = null;
+  try {
+    vapid = await pushVapidLoad(deps.env('VAPID_PRIVATE_KEY'), deps.pushPublic ?? PUSH_VAPID_PUBLIC);
+  } catch {
+    vapid = null;
+  }
+  if (!vapid) {
+    psLog('test', '没有推送金钥');
+    return reply(503, { error: PS_FAIL_MSG });
+  }
+
+  let took: unknown;
+  try {
+    took = await call('svc_push_test_take', { p_user: userId }, false);
+    if (typeof took !== 'boolean') throw new Error('rpc svc_push_test_take 失败：回传格式不对');
+  } catch (e) {
+    return fail('test 限次', e);
+  }
+  if (!took) return reply(429, { error: PS_TEXT.limited });
+
+  let sub: unknown;
+  try {
+    sub = await call('svc_push_sub_get', { p_user: userId, p_endpoint: endpoint }, false);
+    if (sub !== null && !psSubOk(sub)) throw new Error('rpc svc_push_sub_get 失败：回传格式不对');
+  } catch (e) {
+    return fail('test 取订阅', e);
+  }
+  if (sub === null) return reply(404, { code: 'none' });
+  const s = sub as PsSub;
+
+  const now = deps.now ?? (() => new Date());
+  const nowSec = Math.floor(now().getTime() / 1000);
+  const payload = pushDeclarative(PS_TEXT.testTitle, PS_TEXT.testBody, PS_TEST_URL, PS_TEST_TAG);
+  const status = await pushSend(deps.fetch, { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth }, payload, vapid,
+    { ttl: PS_TEST_TTL, urgency: 'high', timeoutMs: PS_PUSH_MS, nowSec, jwts: deps.jwts ?? PS_JWTS });
+  const r = pushResult(status);
+  if (r !== 'ok') psLog('test 推送', status === 0 ? '没送出（连不上、逾时或订阅不合格）' : `HTTP ${status}`);
+
+  // 写结果失败只记日志：推送已经送了（或确定失效），回应照推送结果；没删到的失效订阅，下次推送还会再回 410、再删
+  try {
+    await call('svc_push_results', { p_results: [{ id: s.id, r }] }, true);
+  } catch (e) {
+    psLog('test 写结果', psErrText(e));
+  }
+  if (r === 'ok') return reply(200, { ok: true });
+  if (r === 'gone') return reply(410, { code: 'gone' });
+  return reply(502, { code: 'push' });
+}
+
+// 各 action 的参数（不连网）；不合格回 null。
+// subscribe 照顺序检查：形状 → 主机白名单 → 标准写法 → 金钥格式 → 试加密一次：
+//   标准写法（new URL 解析后一字不差）：表用原字串去重，大写主机、带 :443 这种变体会变成两列、同一台收两则；
+//   试加密：p256dh 格式对、但点不在曲线上的订阅存进去后每次推送都失败（回 0）、永远删不掉
+async function psArgs(action: string, input: Record<string, any>): Promise<PsArgs | null> {
+  const none: PsArgs = { endpoint: null, p256dh: '', auth: '', channel: '' };
+  switch (action) {
+    case 'status': {
+      const ep = input.endpoint;
+      if (ep === undefined || ep === null) return none;
+      return psEndpointOk(ep) ? { ...none, endpoint: ep } : null;
+    }
+    case 'unsubscribe':
+    case 'test':
+      return psEndpointOk(input.endpoint) ? { ...none, endpoint: input.endpoint } : null;
+    case 'set-channel':
+      if (input.topic !== PS_TOPIC || typeof input.channel !== 'string' || !PS_CHANNELS.includes(input.channel)) return null;
+      return { ...none, channel: input.channel };
+    case 'subscribe': {
+      const ep = input.endpoint;
+      const keys = input.keys;
+      if (typeof ep !== 'string' || !psIsObj(keys) || typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string') return null;
+      if (!pushHostOk(ep)) return null;
+      if (!psCanonical(ep)) return null;
+      if (!pushKeysOk(keys.p256dh, keys.auth)) return null;
+      try {
+        await pushEncrypt(new Uint8Array(0), keys.p256dh, keys.auth);
+      } catch {
+        return null;
+      }
+      return { ...none, endpoint: ep, p256dh: keys.p256dh, auth: keys.auth };
+    }
+  }
+  return null;
+}
+
+function psCanonical(endpoint: string): boolean {
+  try {
+    return new URL(endpoint).href === endpoint;
+  } catch {
+    return false;
+  }
+}
+
+// svc_push_status 的回传：{ channel: null／三种之一, tg: boolean, device: 三种之一, subs: 非负整数 }
+function psStatusOk(s: unknown): boolean {
+  return psIsObj(s) && (s.channel === null || PS_CHANNELS.includes(s.channel)) && typeof s.tg === 'boolean'
+    && PS_DEVICES.includes(s.device) && Number.isInteger(s.subs) && s.subs >= 0;
+}
+
+// svc_push_sub_get 的回传：{ id: uuid, endpoint, p256dh, auth }（字串）
+function psSubOk(s: unknown): boolean {
+  return psIsObj(s) && typeof s.id === 'string' && PS_UUID_RE.test(s.id)
+    && typeof s.endpoint === 'string' && typeof s.p256dh === 'string' && typeof s.auth === 'string';
+}
+
+function psRealDeps(): PsDeps {
+  const D = (globalThis as any).Deno;
+  return { env: (k) => D.env.get(k), fetch: (input: any, init?: any) => fetch(input, init) };
+}
+
+if ((globalThis as any).Deno) (globalThis as any).Deno.serve((req: Request) => psHandle(req, psRealDeps()));
