@@ -1155,6 +1155,9 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     for (const s of ['QFAKE', PUSH_FAKE_HOST, UA_PUB, UA_AUTH, 'vapid t=', V.d, V.pub, '到期', '卡包提醒', 'Credit']) {
       assert.ok(!all.includes(s), `日志不能含 ${s.slice(0, 12)}…`);
     }
+    // （审核 M3）JWT 本体：表头固定以 eyJ 开头。对照：推送请求的 Authorization 里真的有，日志里不能有
+    for (const c of pushesOf(f)) assert.ok((new Headers(c.init.headers).get('Authorization') ?? '').startsWith('vapid t=eyJ'), '请求里有 JWT');
+    assert.ok(!all.includes('eyJ'), '日志不能含 JWT');
     assert.match(all, /HTTP 500/);
     assert.match(all, /HTTP 410/);
   });
@@ -1244,5 +1247,48 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     assert.match(done, /资料不对 8 人/, done);
     assert.match(done, /坏订阅 5 个/, done);
     assertCleanLogs(logs, 'targets2 资料');
+  });
+
+  // 审核 M2：push.ts 的 pushSend 回 res.status（不检查型别）；回应不是 Response 时：
+  //   undefined → 读 res.body 丢错 → pushSend 自己接住回 0；{ status: '201' } → 原样回字串 '201'
+  //   （pushResult 会把它当成 2xx）→ 要靠 card-remind 这边只收整数挡下来
+  test(`${label}：（审核 M2）看不懂的推送回应（假 fetch 回 undefined、回 { status: '201' }）→ 那个订阅记 fail、只要 App 有 Telegram 照样改发、不 release、不走到「处理一个人: 失败」`, async () => {
+    const f = routes({
+      targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1), sub(2)] })],
+      push: (u) => (u.endsWith('QFAKE-sub-1') ? { status: '201' } : undefined),
+    });
+    const { logs } = await runP(f);
+    assert.equal(pushesOf(f).length, 2, '两个订阅都真的 fetch 了');
+    assert.deepEqual(resultsOf(f), [{ p_results: [{ id: sid(1), r: 'fail' }, { id: sid(2), r: 'fail' }] }]);
+    assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期'], '改发、没有 P4 那句（是 fail 不是 gone）');
+    assert.deepEqual(releasesOf(f), []);
+    assert.ok(!logs.some((l) => l.includes('处理一个人')), logs.join('｜'));
+    assert.match(doneOf(logs), /改发 Telegram 1 人/);
+    assertCleanLogs(logs, '看不懂的推送回应');
+  });
+
+  // 审核 M4：channel 是 telegram 或 null（只用 Telegram）的人就算有推送订阅，Telegram 那则也跟以前一字不差
+  test(`${label}：（审核 M4）只用 Telegram 的人（channel 明写 telegram、channel null）有推送订阅 → 只发 Telegram、不推、不叫 svc_push_results；内文、按钮、chat_id 逐字跟以前一样`, async () => {
+    const f = routes({
+      targets: [
+        row(U1, TG1, [card(1, { due_day: 11 }), card(2, { name: 'CIMB', due_day: 12 })], { channel: 'telegram', subs: [sub(1)] }),
+        row(U2, TG2, [card(3, { due_day: 15 })], { channel: null, subs: [sub(2), sub(3)] }),
+      ],
+    });
+    await runP(f);
+    assert.deepEqual(seqOf(f), ['targets', 'reserve:11', 'send:101', 'reserve:22', 'send:202']);
+    assert.equal(pushesOf(f).length, 0);
+    assert.equal(f.callsTo('svc_push_results').length, 0);
+    assert.deepEqual(textsOf(f), [
+      [HEAD, 'Maybank Credit 昨天到期了', 'CIMB Credit 今天到期', HINT].join('\n'),
+      '⏰ Maybank Credit 3 天后到期（12 月 15 号）',
+    ]);
+    const sends = f.callsTo('sendMessage').map((c) => c.body);
+    assert.deepEqual(sends.map((b) => b.chat_id), [TG1, TG2]);
+    for (const b of sends) {
+      assert.deepEqual(Object.keys(b).sort(), ['chat_id', 'reply_markup', 'text']);
+      assert.deepEqual(b.reply_markup, KB);
+    }
+    assert.deepEqual(releasesOf(f), []);
   });
 }
