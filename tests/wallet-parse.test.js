@@ -204,12 +204,15 @@ test('金额 0 或超过 9999999999 仙 → 当没有这个金额', () => {
 });
 
 // ---------- 0 元金额静静略过（用户 12-14 答第 12 题；第一批 Task 4b ①） ----------
-// 找到的马币金额每一个都正好是 0，而且把这些 0 元金额本身拿掉之后，其他地方没有像钱的数字 → none（不发提醒、不存样本）；
+// 所有马币金额（整行、行内都算；有整行金额时，别行的行内金额也一起算）每一个都正好是 0，
+// 而且把这些 0 元金额本身拿掉之后，其他地方没有像钱的数字 → none（不发提醒、不存样本）；只要有一个不是 0 → 照旧（审核 4b M-2、M-3，主控定）。
 // 外币判断照旧排第一；拿掉后还有像钱的数字、或有超过上限的金额 → 照旧 unclear；有合格金额 → 照旧用合格金额
 test('0 元：整行、行内、带负号、各种写法的 MYR／RM 0 元，找到的金额全是 0、拿掉后没有别的像钱的数字 → none（用户 12-14 第 12 题）', () => {
   const g = (t) => wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP', t });
   // 整行
-  for (const t of ['MYR 0.00', 'RM 0.00', 'RM0.00', 'myr 0.00', 'RM0', 'MYR 0', '-MYR 0.00', 'MYR -0.00', fw('MYR 0.00'), 'MYR 0.00\nMYR 0.00']) {
+  // 00.00、0,000.00 也是 0（审核 4b M-1：不能只认「0.00」「0」这两种字）
+  for (const t of ['MYR 0.00', 'RM 0.00', 'RM0.00', 'myr 0.00', 'RM0', 'MYR 0', '-MYR 0.00', 'MYR -0.00', fw('MYR 0.00'), 'MYR 0.00\nMYR 0.00',
+    'MYR 00.00', 'MYR 0,000.00']) {
     assert.deepEqual(g(t), NONE, t);
   }
   // 行内（没有整行金额）：只拿掉金额本身，剩下的字没有像钱的数字
@@ -237,6 +240,17 @@ test('0 元（护栏，照旧）：外币整行＋MYR 0.00 → foreign；拿掉 
   assert.deepEqual(g('MYR 0.00\nMYR 43.15'), unsure(4315, 'FAKE SHOP'));
   assert.deepEqual(g('-MYR 0.00\nMYR 43.15'), unsure(4315, 'FAKE SHOP'));
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', t: 'FAKE SHOP MYR 0.00 MYR 43.15' }), unsure(4315, ''));
+});
+
+test('0 元：有整行 0 元时，别行的行内马币金额也全是 0 → 一样静静略过（审核 4b M-2）', () => {
+  const g = (t) => wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP', t });
+  assert.deepEqual(g('MYR 0.00\nCashback MYR 0.00'), NONE);
+  assert.deepEqual(g('RM0\nFAKE VERIFY -RM 0.00 OK'), NONE);
+});
+
+test('0 元：有整行 0 元，但别行有不是 0 的行内马币金额（没有小数也算）→ 不静静略过，照旧看不懂（审核 4b M-3）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP RM43', t: 'MYR 0.00' }), UNCLEAR);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP', t: 'MYR 0.00\nFAKE TOPUP RM 5' }), UNCLEAR);
 });
 
 // ---------- wpLines ----------

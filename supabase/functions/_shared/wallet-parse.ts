@@ -139,8 +139,14 @@ function wpAmounts(lines: string[]): WpAmt[] {
     }
   });
   if (whole.length > 0) return whole;
+  return wpInlineAmounts(lines);
+}
+
+// 找行内马币金额；skip 里的行不看（整行金额那几行，免得同一个金额算两次）
+function wpInlineAmounts(lines: string[], skip: ReadonlySet<number> = new Set()): WpAmt[] {
   const inline: WpAmt[] = [];
   lines.forEach((line, i) => {
+    if (skip.has(i)) return;
     for (const m of line.matchAll(WP_INLINE)) {
       const start = m.index ?? 0;
       inline.push({
@@ -205,13 +211,17 @@ export function wpParse(f: WpFields): WpResult {
     return { type: 'unsure', amountMinor, merchant: wpGuessMerchant(lines, found) };
   }
   // 没有合格的马币金额：只有外币整行 → 外币（照旧排第一）；
-  // 找到的马币金额每一个都正好是 0（MYR 0.00、RM0、-MYR 0.00，行内的也算），而且把这些 0 元金额本身拿掉之后
-  // 别的地方再没有像钱的数字 → 默默略过（加卡验证那种 0 元通知；用户 12-14 答第 12 题「0.00 的直接静静略过，不用提醒」，Task 4b）；
+  // 所有马币金额（MYR 0.00、RM0、-MYR 0.00；整行、行内都算：有整行金额时，别行的行内金额也一起算，审核 4b M-2、M-3）
+  // 每一个都正好是 0，而且把这些 0 元金额本身拿掉之后别的地方再没有像钱的数字 → 默默略过
+  // （加卡验证那种 0 元通知；用户 12-14 答第 12 题「0.00 的直接静静略过，不用提醒」，Task 4b）；只要有一个不是 0 → 照下面的旧判断；
   // 有带两位小数的数字（点或逗号当小数点；含 0＋超上限、只有超上限）→ 看不懂（不能默默漏掉认不出的真付款，审核 I-3）；
   // 完全没有像钱的数字（卡片加好了、票券…）→ 默默略过
   const foreignLine = lines.find((l) => WP_FOREIGN.test(l));
   if (foreignLine !== undefined) return { type: 'foreign', amountText: foreignLine };
-  if (found.length > 0 && found.every((a) => a.zero) && !wpWithoutAmounts(lines, found).some(wpMoneyish)) return { type: 'none' };
+  const allMyr = found.length > 0 && found[0].whole
+    ? found.concat(wpInlineAmounts(lines, new Set(found.map((a) => a.line))))
+    : found;
+  if (allMyr.length > 0 && allMyr.every((a) => a.zero) && !wpWithoutAmounts(lines, allMyr).some(wpMoneyish)) return { type: 'none' };
   if (lines.some(wpMoneyish)) return { type: 'unclear' };
   return { type: 'none' };
 }
