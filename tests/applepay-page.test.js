@@ -91,7 +91,7 @@ const STEPS = [
 ];
 
 // ---------------- 文字 ----------------
-test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字，用户 12-14 改两处）、状态句、入口、步骤（用户 12-14 定稿）', () => {
+test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字，用户 12-14 改两处）、状态句、入口（用户 12-14 定稿）；快捷指令步骤（草稿，等用户照真机做一次再定）', () => {
   const A = need('APPLEPAY_COPY');
   assert.ok(Object.isFrozen(A) && Object.isFrozen(A.steps), '冻结');
   assert.equal(A.title, 'Apple Pay 自动记账');
