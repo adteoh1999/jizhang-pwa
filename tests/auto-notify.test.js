@@ -2101,6 +2101,66 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
+  // 第一批 Task 4b ③（用户 12-14 答第 16 题「要」）：像验证码、又拆得出像钱的东西（第 15 题那种）→ claim 回 new 之后
+  // 日志写一行固定字（不带任何内容；一则通知只写一行，快捷指令重送、dup 不写）；用 console.log（不是错误）。
+  // 日志绝不出现「验证码」「OTP」「TAC」「KOD」：assertCleanLogs（禁「验证码」）与 AP_OTP_NEVER（禁 OTP／KOD／TAC）照旧
+  const AP_OTP_LOG = '[auto-notify] applepay: 像一次性密码，不记';
+  test(`${label}：Apple Pay：像验证码、拆得出像钱的东西 → claim 回 new 之后日志刚好一行「[auto-notify] applepay: 像一次性密码，不记」；dup、gone、claim 出错、像验证码但拆不出像钱的、一般付款与提醒、TNG 验证码、来源不认得都没有这行（用户 12-14 第 16 题）`, async () => {
+    const yes = [
+      { ti: AP_CARD, st: 'OTP 123456', t: 'MYR 43.15' },            // 拆出来是 pay
+      { ti: AP_CARD, st: AP_SHOP, t: AP_OTPISH },                   // unsure
+      { ti: AP_CARD, st: 'OTP 123456', t: '-MYR 43.15' },           // refund
+      { ti: AP_CARD, st: 'OTP 123456', t: 'SGD 10.00' },            // foreign
+      { ti: AP_CARD, st: 'OTP 123456', t: '43.15 MYR' },            // unclear
+      { ti: AP_CARD, st: 'FAKE KOD CAFE', t: 'MYR 1500.00' },       // 店名误中验证码规则
+      { ti: 'FAKEBANK 1234', st: 'TAC FAKE SHOP', t: 'MYR 43.15' },
+    ];
+    for (const fields of yes) {
+      const k = JSON.stringify(fields);
+      assert.notEqual(wpParse(fields).type, 'none', k);
+      const f = apRoutes({ begin: beginWith({ keep_samples: true }) });
+      const r = await run(noteW(fields), f);
+      assertOk(r, k);
+      assert.equal(f.callsTo('svc_auto_claim').length, 1, k);
+      assert.deepEqual(r.logs, [AP_OTP_LOG], k);
+      assertCleanLogs(r.logs, k, AP_OTP_NEVER);
+    }
+    // 同一则重送（claim 回 dup）、gone、claim 出错 → 没有这行
+    for (const [claim, what, want] of [
+      [() => jsonRes(200, { status: 'dup' }), 'dup', []],
+      [() => jsonRes(200, { status: 'gone', why: 'paused' }), 'gone', []],
+      [() => jsonRes(500, { code: '55P03' }), '出错', null],
+    ]) {
+      const f = apRoutes({ claim });
+      const r = await run(noteW(yes[0]), f);
+      assert.equal(f.callsTo('svc_auto_claim').length, 1, what);
+      assert.ok(!r.logs.includes(AP_OTP_LOG), what);
+      if (want !== null) assert.deepEqual(r.logs, want, what);
+    }
+    // 像验证码但拆不出像钱的东西（只写 event 'otp'）→ 没有这行
+    for (const fields of [{ ti: AP_CARD, t: OTP }, { ti: AP_CARD, st: 'OTP 123456', t: '' }]) {
+      assert.equal(wpParse(fields).type, 'none');
+      const f = apRoutes();
+      const r = await run(noteW(fields), f);
+      assert.deepEqual(eventKinds(f), ['otp']);
+      assert.deepEqual(r.logs, []);
+    }
+    // 一般付款、先问、退款／外币／看不懂（不像验证码）→ 没有这行
+    for (const fields of [AP_FIELDS, AP_UNSURE, ...AP_NOTICES.map(([, x]) => x)]) {
+      const r = await run(noteW(fields), apRoutes());
+      assert.deepEqual(r.logs, [], JSON.stringify(fields));
+    }
+    // TNG 验证码（照旧只写 event 'otp'）、来源不认得带 ti／st 又像验证码 → 没有这行
+    const fT = routes();
+    const rT = await run(note(OTP), fT);
+    assert.deepEqual(eventKinds(fT), ['otp']);
+    assert.deepEqual(rT.logs, []);
+    const fU = routes({ begin: beginWith({ keep_samples: true }) });
+    const rU = await run(noteW(yes[0], { src: 'FakeBank' }), fU);
+    assert.deepEqual(eventKinds(fU), ['unsupported']);
+    assert.deepEqual(rU.logs, []);
+  });
+
   // 审核 I-3：没带 at（或不带秒、看不懂、太旧）→ 跟 TNG 一样：30 秒、hash 不含时间、日期用现在的马来西亚当天
   test(`${label}：Apple Pay：没带 at、at 不带秒、看不懂、太旧 → p_window_sec 30、hash 不含时间（autoDedupeHash(…, null)）、日期用现在的马来西亚当天；先问、提醒的 claim 也一样`, async () => {
     const noAtHash = await autoDedupeHash(wpDedupeText(AP_FIELDS), null);

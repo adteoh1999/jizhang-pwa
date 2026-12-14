@@ -470,6 +470,10 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
   const claim = await anClaim(s, tg, hash, window);
   if (claim === null || claim === 'dup') return;            // 出错已写 'error'；dup 由 claim 写 event
   if (claim !== 'new') return await anGone(s, claim.why);
+  // 像验证码、又拆得出像钱的东西（none 在上面已经只写 event 'otp' 走掉了）：日志记一行固定字，方便以后查为什么没记
+  // （用户 12-14 答第 16 题）。放在 claim 回 new 之后：一则通知只写一行，快捷指令重送（dup）不写。
+  // 不带任何内容（原文、店名、卡名、金额、数字都不记）；字里不能有「验证码」「OTP」「TAC」「KOD」（测试会挡）。不是错误，用 console.log
+  if (otpish) console.log('[auto-notify] applepay: 像一次性密码，不记');
   if (sampleText !== null) await anSample(s, sampleText, atSec, parsed.type);
   // 像验证码的一律发「看不懂」（不发退款那句、不带金额）
   let job: AnJob;
