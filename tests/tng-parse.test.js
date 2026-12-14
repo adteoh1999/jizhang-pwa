@@ -732,6 +732,9 @@ const QR_PAY = [
   ['FAKECHA: RM1,024.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 102430, 'FAKECHA', '千分位 RM1,024.30'],
   ['FAKECHA: RM24 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2400, 'FAKECHA', '金额没有小数'],
   ['FAKE CHA TEA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', 2430, 'FAKE CHA TEA', '店名有空格照留'],
+  // Task 1b：2026-12-14 只读查到的真原文写法（店名编号换假的）：冒号半形、冒号后与金额后各一个空格，
+  // 「您的TNG」「eWallet中」「编号tdw…」都没空格，「扣除」后是全形「。」、编号后没有句号；快捷指令只送正文、没有标题
+  ['FAKECHA: RM24.30 已从您的TNG eWallet中扣除。商家参考编号tdw00000000001', 2430, 'FAKECHA', 'S1 查到的原文写法（2026-12-14）'],
 ];
 
 for (const [t, amount, merchant, why] of QR_PAY) {
@@ -777,7 +780,7 @@ const QR_BACK = [
   ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。', unknown(2430, false), '句尾没有「商家参考编号＋编号」'],
   ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号', unknown(2430, false), '有「商家参考编号」、没有编号'],
   ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001 FAKE', unknown(2430, false), '编号后面还有别的字'],
-  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw-0000000001', unknown(2430, false), '编号含连字号（只认英数；Task 1b 查到原文再定）'],
+  ['FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw-0000000001', unknown(2430, false), '编号含连字号（只认英数；S1 查到的原文编号没有连字号，照旧）'],
   ['FAKECHA: RM0.00 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(null, false), '金额 0'],
   ['FAKECHA: rm24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '小写 rm（整句规则只认大写 RM）'],
   ['您好 FAKE: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001', unknown(2430, false), '商家含「您」'],
