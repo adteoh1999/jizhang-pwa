@@ -713,6 +713,24 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertCleanLogs(r.logs, 'RFID 扣款', [RFID, '扣除', '通行费', 'RFID']);
   });
 
+  // 整条分支审核（服务器）Minor 8：没带 src 当 TNG；TNG 不看 ti／st（只有 Apple Pay 与不认得的来源会用）
+  test(`${label}：没带 src、又带了 ti／st（标题、副标题）→ 照 TNG 走：begin 的 p_src 'tng'，记账、样本跟只带正文的完全一样（样本只存正文）`, async () => {
+    const f0 = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(note(PAY2, { src: undefined }), f0);
+    const f = routes({ begin: beginWith({ keep_samples: true }) });
+    const r = await run(note(PAY2, { src: undefined, ti: 'FAKE TITLE', st: 'FAKE SUBTITLE' }), f);
+    assertOk(r, '没带 src、带 ti／st');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_begin'), [{ p_key_hash: sha256(AKEY), p_test: false, p_src: 'tng' }]);
+    const rec = bodiesOf(f, 'svc_auto_record');
+    assert.equal(rec.length, 1, '直接记一笔');
+    assert.equal(rec[0].p_src, 'tng');
+    assert.deepEqual(rec, bodiesOf(f0, 'svc_auto_record'), '跟没带 ti／st 的同一笔一模一样');
+    const samples = bodiesOf(f, 'svc_auto_sample');
+    assert.equal(samples.length, 1, '试用期照存一份样本');
+    assert.equal(samples[0].p_text, PAY2, '样本只存正文（不接标题、副标题）');
+    assert.deepEqual(samples, bodiesOf(f0, 'svc_auto_sample'));
+  });
+
   test(`${label}：同意 AI 也照记 auto_tng（付款不叫 AI）；新分类回 deleted 而且「其他」也删掉 → 第一个支出分类（zz）；「已记」工作只带固定几项（没有原文、关键词）`, async () => {
     const f = routes({ begin: beginWith({ ai_ok: true }) });
     const r = await run(note(PAY2), f);
