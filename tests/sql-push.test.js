@@ -410,8 +410,9 @@ test('09：权限——8 个函数各 revoke public／anon／authenticated、gra
   const s = s09();
   inOrder(s, [...FN_REVOKES, ...FN_GRANTS]);
   assert.deepEqual(s.match(/\bgrant [^;]*;/g), FN_GRANTS);
-  const firstRevoke = s.indexOf(FN_REVOKES[0]);
-  for (const k of ORDER) assert.ok(s.indexOf(`create or replace function ${SIG[k]}`) < firstRevoke, `${k} 要在权限之前建好`);
+  // 位置一律用 at1 取（刚好出现一次）：找不到时 indexOf 是 -1，「< firstRevoke」会空过（审核 S5）
+  const firstRevoke = at1(s, FN_REVOKES[0]);
+  for (const k of ORDER) assert.ok(at1(s, `create or replace function ${SIG[k]}`) < firstRevoke, `${k} 要在权限之前建好`);
 });
 
 test('09：只新增——不 drop、不改旧表旧函数、不碰 lww_guard 与 Realtime；写入只碰这三张新表；不提旧的 svc_card_remind_targets(；没有动态 SQL', () => {
@@ -568,15 +569,28 @@ test('verify PS2、PS3：第一次存（连了 Telegram → both）、同一个�
     "if ch is distinct from 'app' or ch2 is distinct from 'app' or ch3 is distinct from 'both' or n2 <> 1 then"], 'PS3');
 });
 
-test('verify PS4：第 11 个删最旧——直接建 10 列（e10 最旧）→ 存 e11 → 还是 10 列、e10 不在、e9 与 e11 在；满 10 列时再存已有的 e1 → 还是 10 列、e9 还在', () => {
-  seq(item(sv(), 'PS4'), [
+test('verify PS4：第 11 个删最旧——直接建 10 列（e10 最旧）→ 存 e11 → 还是 10 列、e10 不在、e9 与 e11 在；满 10 列时再存已有的 e1 → 还是 10 列、e9 还在；只删 E 自己的（别人的订阅列数前后不变、W5 那列一天前的还在）', () => {
+  const i4 = item(sv(), 'PS4');
+  // 别人的（测试用户里不是 E 的）订阅：存第 11 个之前、之后、再存已有的之后各数一次（审核 S1）
+  const OTHERS = 'from private.push_subs s where s.user_id = any (array[a, b, d, u1, u2, w1, w2, w3, w4, w5]);';
+  seq(i4, [
     'insert into private.push_subs (user_id, endpoint, p256dh, auth, created_at, fail_count)',
     `select e, '${EP_HEAD}e' || gs.i, pk1, au1, now() - gs.i * interval '1 minute', 2 from generate_series(1, 10) as gs(i);`,
+    // 别人一列比 E 的都旧（一天前）：删最旧要是没限定这个人，它一定排在第 9 个之后、会被删
+    `insert into private.push_subs (user_id, endpoint, p256dh, auth, created_at) values (w5, ${EP('w5old')}, pk1, au1, now() - interval '1 day');`,
+    `select count(*) into o0 ${OTHERS}`,
     `ch := svc.svc_push_subscribe(e, ${EP('e11')}, pk1, au1, 'card_remind');`,
+    `select count(*) into o1 ${OTHERS}`,
     `s.endpoint = ${EP('e10')};`, `s.endpoint in (${EP('e9')}, ${EP('e11')});`,
     `ch2 := svc.svc_push_subscribe(e, ${EP('e1')}, pk2, au2, 'card_remind');`,
+    `select count(*) into o2 ${OTHERS}`,
+    `select count(*) into n6 from private.push_subs s where s.endpoint = ${EP('w5old')};`,
     "if n <> 10 or n2 <> 0 or n3 <> 2 or n4 <> 10 or n5 <> 1 or ch is distinct from 'app' or ch2 is distinct from 'app' then",
+    'if o0 < 1 or o1 is distinct from o0 or o2 is distinct from o0 or n6 <> 1 then',
+    "v := v || format('删到别人的订阅(",
+    'ok := v = \'\';',
   ], 'PS4');
+  assert.equal(count(i4, OTHERS), 3, '别人的订阅要数 3 次（前、存第 11 个后、再存已有的后）');
 });
 
 test('verify PS5：偏好——U1（连了）：telegram → both、app 不动；U2（没连）：没选过 → app、both 不动、telegram → app', () => {

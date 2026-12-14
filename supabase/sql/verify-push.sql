@@ -71,6 +71,9 @@ declare
   n4  int;
   n5  int;
   n6  int;
+  o0  int;   -- PS4：别人的（测试用户里不是 E 的）订阅列数，存第 11 个之前
+  o1  int;   --      存第 11 个之后
+  o2  int;   --      再存已有的之后
   v   text;
   v2  text;
   ch  text;
@@ -331,13 +334,20 @@ begin
 
   -- PS4. 第 11 个删最旧（E 没连 Telegram）：先直接建 10 列（QFAKE9e1 … e10，e10 最旧；fail_count 都是 2，PS9 用），
   --      E 再存 QFAKE9e11 → 还是 10 列、e10 不在、e9 与 e11 在；满 10 列时同一个人再存已有的 e1（换金钥）→ 还是 10 列、e9 还在
+  --      只删 E 自己的：W5 另有一列一天前的（比 E 的都旧；删最旧要是没限定这个人，它一定排在第 9 个之后、会被删），
+  --      别人的（测试用户里不是 E 的）订阅列数在存第 11 个之前、之后、再存已有的之后都一样，W5 那列还在
+  --      （只数测试用户：服务器上同时有真用户存订阅也不会误判；W5 没有该提醒的卡，多一列不影响 PS12、PS13）
   total := total + 1;
   begin
     v := '';
     insert into private.push_subs (user_id, endpoint, p256dh, auth, created_at, fail_count)
     select e, 'https://web.push.apple.com/QFAKE9e' || gs.i, pk1, au1, now() - gs.i * interval '1 minute', 2
       from generate_series(1, 10) as gs(i);
+    insert into private.push_subs (user_id, endpoint, p256dh, auth, created_at)
+    values (w5, 'https://web.push.apple.com/QFAKE9w5old', pk1, au1, now() - interval '1 day');
+    select count(*) into o0 from private.push_subs s where s.user_id = any (array[a, b, d, u1, u2, w1, w2, w3, w4, w5]);
     ch := svc.svc_push_subscribe(e, 'https://web.push.apple.com/QFAKE9e11', pk1, au1, 'card_remind');
+    select count(*) into o1 from private.push_subs s where s.user_id = any (array[a, b, d, u1, u2, w1, w2, w3, w4, w5]);
     select count(*) into n from private.push_subs s where s.user_id = e;
     select count(*) into n2 from private.push_subs s where s.endpoint = 'https://web.push.apple.com/QFAKE9e10';
     select count(*) into n3 from private.push_subs s
@@ -345,9 +355,15 @@ begin
     ch2 := svc.svc_push_subscribe(e, 'https://web.push.apple.com/QFAKE9e1', pk2, au2, 'card_remind');
     select count(*) into n4 from private.push_subs s where s.user_id = e;
     select count(*) into n5 from private.push_subs s where s.endpoint = 'https://web.push.apple.com/QFAKE9e9';
+    select count(*) into o2 from private.push_subs s where s.user_id = any (array[a, b, d, u1, u2, w1, w2, w3, w4, w5]);
+    select count(*) into n6 from private.push_subs s where s.endpoint = 'https://web.push.apple.com/QFAKE9w5old';
     if n <> 10 or n2 <> 0 or n3 <> 2 or n4 <> 10 or n5 <> 1 or ch is distinct from 'app' or ch2 is distinct from 'app' then
       v := v || format('删最旧不对(存第 11 个后 %s 列、最旧的还在 %s 列、e9＋e11 %s 列；再存已有的后 %s 列、e9 %s 列；回传 %s、%s) ',
                        n, n2, n3, n4, n5, coalesce(ch, 'null'), coalesce(ch2, 'null'));
+    end if;
+    if o0 < 1 or o1 is distinct from o0 or o2 is distinct from o0 or n6 <> 1 then
+      v := v || format('删到别人的订阅(别人的：存第 11 个前 %s 列、后 %s 列、再存已有的后 %s 列；W5 一天前那列 %s 列) ',
+                       o0, o1, o2, n6);
     end if;
     ok := v = '';
     if ok then pass := pass + 1; else fails := array_append(fails, ('PS4 删最旧不对:' || v)); end if;
