@@ -253,6 +253,19 @@ test('0 元：有整行 0 元，但别行有不是 0 的行内马币金额（没
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP', t: 'MYR 0.00\nFAKE TOPUP RM 5' }), UNCLEAR);
 });
 
+test('0 元：整行 0 元没写小数（RM0、MYR 0），别行的行内马币金额有一个不是 0（也没写小数、超上限也算）→ 一样看不懂、要提醒（审核 5b M-1，主控定）', () => {
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP RM43', t: 'RM0' }), UNCLEAR);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP', t: 'MYR 0\nFAKE TOPUP RM 5' }), UNCLEAR);
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP', t: 'RM0\nFAKE RM 100000000' }), UNCLEAR);
+});
+
+test('0 元（护栏，照旧）：没有「整行金额以外的别行行内金额」时，只有超上限、没写小数 → 照旧略过', () => {
+  const g = (t) => wpParse({ ti: 'FAKEBANK', st: 'FAKE SHOP', t });
+  assert.deepEqual(g('MYR 100000000'), NONE);         // 只有整行、超上限、没小数
+  assert.deepEqual(g('RM0\nMYR 100000000'), NONE);    // 两行都是整行金额
+  assert.deepEqual(g('FAKE MYR 100000000'), NONE);    // 只有行内、超上限、没小数
+});
+
 // ---------- wpLines ----------
 test('wpLines：标题、副标题、正文依序；各自按 \\r\\n、\\n、单独 \\r、U+2028、U+2029 拆，每行正规化、丢空行', () => {
   assert.deepEqual(

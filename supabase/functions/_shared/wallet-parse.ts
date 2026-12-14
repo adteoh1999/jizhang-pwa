@@ -213,15 +213,16 @@ export function wpParse(f: WpFields): WpResult {
   // 没有合格的马币金额：只有外币整行 → 外币（照旧排第一）；
   // 所有马币金额（MYR 0.00、RM0、-MYR 0.00；整行、行内都算：有整行金额时，别行的行内金额也一起算，审核 4b M-2、M-3）
   // 每一个都正好是 0，而且把这些 0 元金额本身拿掉之后别的地方再没有像钱的数字 → 默默略过
-  // （加卡验证那种 0 元通知；用户 12-14 答第 12 题「0.00 的直接静静略过，不用提醒」，Task 4b）；只要有一个不是 0 → 照下面的旧判断；
+  // （加卡验证那种 0 元通知；用户 12-14 答第 12 题「0.00 的直接静静略过，不用提醒」，Task 4b）；只要有一个不是 0 → 不略过：
+  // 有整行金额、而别行的行内马币金额有一个不是 0（没写小数、超上限也算）→ 看不懂（审核 5b M-1，主控定：有一个不是 0 就提醒）；
   // 有带两位小数的数字（点或逗号当小数点；含 0＋超上限、只有超上限）→ 看不懂（不能默默漏掉认不出的真付款，审核 I-3）；
-  // 完全没有像钱的数字（卡片加好了、票券…）→ 默默略过
+  // 完全没有像钱的数字（卡片加好了、票券、只有超上限又没写小数…）→ 默默略过（照旧）
   const foreignLine = lines.find((l) => WP_FOREIGN.test(l));
   if (foreignLine !== undefined) return { type: 'foreign', amountText: foreignLine };
-  const allMyr = found.length > 0 && found[0].whole
-    ? found.concat(wpInlineAmounts(lines, new Set(found.map((a) => a.line))))
-    : found;
+  const extra = found.length > 0 && found[0].whole ? wpInlineAmounts(lines, new Set(found.map((a) => a.line))) : [];
+  const allMyr = found.concat(extra);
   if (allMyr.length > 0 && allMyr.every((a) => a.zero) && !wpWithoutAmounts(lines, allMyr).some(wpMoneyish)) return { type: 'none' };
+  if (extra.some((a) => !a.zero)) return { type: 'unclear' };
   if (lines.some(wpMoneyish)) return { type: 'unclear' };
   return { type: 'none' };
 }
