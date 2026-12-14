@@ -612,11 +612,10 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     confirm: confirmDialog,
     message: messageDialog,
     // 第二批 Task 10：「设定」「暂停」成功的提示。子页面开着（三列还登记着；关页会清登记，不看浮层深度——主控裁定）时，
-    // 提示条被子页面盖住，另外在页上写状态字＋读屏念；提示条照旧叫（tests/tg-bot-page.test.js:576 锁着，要不要拿掉待用户决定）
+    // 在页上写状态字＋读屏念。Task 12（用户答复）：不叫提示条（会被子页面盖住）；关着时做完的，哪里都不显示（同提醒页）
     toast: (text) => {
       const open = Object.values(tgAdminRows).find((row) => row.page);
       if (open) open.page.say(text);
-      showToast(text);
     },
     onBusy: (kind, busy) => {
       tgBusy = busy ? kind : null;

@@ -1,7 +1,7 @@
 // 第二批 Task 10（用户 12-14 22:51 答复第 5 条＋主控裁定）：Telegram bot 子页面上「设定」「暂停」成功的结果。
 // 提示条（showToast）被子页面盖住（css/app.css .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert；无头 Chrome 量过），
 // 所以子页面开着时另外在三列那组下面写一行状态字（p.settings-footer.tg-bot-msg，同提醒页的做法）＋读屏念（announce）；
-// showToast 照旧叫（tests/tg-bot-page.test.js:576 锁着，没得到用户同意不拿掉）。
+// 第二批 Task 12（用户答复）：提示条拿掉、不再叫 showToast——子页面开着只有这行字；关着时做完的，哪里都不显示（同提醒页）。
 // - 下一个动作一按就清掉（挂在三列的 click，不挂 onBusy：「暂停」先开确认框才叫 onBusy）；一次只一句。
 // - 「子页面开着」看 tgAdminRows 有没有登记那三列（关页会清登记），不看浮层深度。
 // - 子页面关了就不写、不念。「检查」、失败照旧走对话框，不写状态字。
@@ -460,7 +460,7 @@ test('Task 10：openTgBotPage 回 { close, say, clear }：say 在三列那组下
 });
 
 // ---------------- 设置页接线（个人页「Telegram bot ›」→ 子页面） ----------------
-test('Task 10：子页面开着，「设定」成功 → 三列那组下面一行状态字「已设定 Telegram bot」＋读屏念同一句；提示条照旧出现；三列那组照旧只有三列', async (t) => {
+test('Task 10／12：子页面开着，「设定」成功 → 三列那组下面一行状态字「已设定 Telegram bot」＋读屏念同一句；不出提示条（Task 12）；三列那组照旧只有三列', async (t) => {
   announced();
   assert.equal(TG_ADMIN_TEXT.ok['tg-setup'], SETUP_OK, '字只用 TG_ADMIN_TEXT.ok 现有的句子');
   const net = fakeAdminFetch(t);
@@ -474,7 +474,8 @@ test('Task 10：子页面开着，「设定」成功 → 三列那组下面一�
     assert.deepEqual(net.calls, [{ action: 'setup' }]);
     assert.equal(msgOf(dom), null, '还在等：没有状态字');
     net.gates[0](OK);
-    await until(() => toastTexts(dom).includes(SETUP_OK), '提示条照旧（showToast 照叫）');
+    await until(() => msgOf(dom) === SETUP_OK, '「设定」的状态字');
+    assert.deepEqual(toastTexts(dom), [], 'Task 12：不出提示条，只有那行字');
     assert.equal(msgOf(dom), SETUP_OK);
     assert.deepEqual(announced(), [SETUP_OK]);
     assert.deepEqual(pageRows(dom), rows, '三列那组照旧只有三列');
@@ -501,7 +502,7 @@ test('Task 10：「暂停」确认后成功 → 状态字换成「已暂停 Tele
     net.gates[1](OK);
     await until(() => msgOf(dom) === PAUSE_OK, '「暂停」的状态字');
     assert.deepEqual(announced(), [PAUSE_OK]);
-    assert.ok(toastTexts(dom).includes(PAUSE_OK), '提示条照旧');
+    assert.deepEqual(toastTexts(dom), [], 'Task 12：不出提示条（「设定」「暂停」都没有）');
   });
 });
 
@@ -565,7 +566,7 @@ test('Task 10：「设定」失败 → 照旧跳「没能设定 Telegram bot」�
   });
 });
 
-test('Task 10：子页面关了就不写、不念（提示条照旧出现）；再开的新页也没有旧句子', async (t) => {
+test('Task 10／12：子页面关了就不写、不念，也不出提示条（Task 12：关着时做完的哪里都不显示）；再开的新页也没有旧句子', async (t) => {
   announced();
   const net = fakeAdminFetch(t);
   await withPages(t, async ({ dom, meRoot }) => {
@@ -575,22 +576,22 @@ test('Task 10：子页面关了就不写、不念（提示条照旧出现）；�
     await until(() => net.calls.length === 1, '叫 tg-admin setup');
     fire(one(onePage(dom), '.nav-back'), 'click'); // 返回键关页（退场中，页面还在 body 里）
     assert.equal(depth(), 0);
-    net.gates[0](OK);
-    await until(() => toastTexts(dom).includes(SETUP_OK), '提示条照旧');
+    // 「做完了」的讯号（同 tests/tg-bot-page.test.js 关着时结束那段）：回应的 json() 被读就立旗标，之后只剩微任务，再 flush 一轮就走完
+    let read = false;
+    net.gates[0]({ status: 200, json: async () => { read = true; return { ok: true }; } });
+    await until(() => read, '「设定」的回应被读');
+    await flush();
+    assert.deepEqual(toastTexts(dom), [], 'Task 12：关着时做完，不出提示条');
     assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '关着的页不写');
     assert.deepEqual(announced(), [], '不念');
-    // 再开：不靠「退场 450ms 后拿掉旧页」——整档一起跑时 tick(450) 后旧页还在，单跑这条会拿掉。Task 9 查证（Node 26.13.1）：
-    // 前面测试的提示条（js/ui/toast.js 模组状态 current）到那条测试结束、假计时器还原时还没到期；这条「设定」成功叫 showToast，
-    // 先清它的旧计时器。node:test 假计时器清计时器只照计时器物件记的队列位置删、不管是不是这一轮的；量到旧计时器记的位置
-    // 正是这条 450ms 那个计时器的位置，所以它被删掉。在 withPages 的 finally、还原计时器前先 tick 让提示条到期收掉，整档跑
-    // 旧页就会拿掉（量过；这段清理没留下）。所以这里直接数整个 body 里的状态字（旧页、新页都算）
+    // 再开：没等退场的 450ms（假计时器没 tick），旧页还在 body 里，所以直接数整个 body 里的状态字（旧页、新页都算）
     press(row);
     assert.equal(depth(), 1, '再开了一页');
     assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '再开的新页没有旧句子');
   });
 });
 
-test('Task 10（主控裁定）：「子页面开着」看三列有没有登记、不看浮层深度——成功回来时上面还多一层（提示条被设 inert），状态字照写、照念；那一层关掉后照样在', async (t) => {
+test('Task 12（用户答复）：子页面开着时做完 → 只有那行字＋读屏念、body 没有提示条；「开着」看三列有没有登记、不看浮层深度（主控裁定）——成功回来时上面还多一层也照写、照念，那一层关掉后照样在', async (t) => {
   announced();
   const net = fakeAdminFetch(t);
   await withPages(t, async ({ dom, meRoot }) => {
@@ -603,14 +604,14 @@ test('Task 10（主控裁定）：「子页面开着」看三列有没有登记�
     assert.equal(depth(), 2, '前提：子页面上面还有一层');
     assert.equal(onePage(dom).inert, true, '前提：子页面不在最上层（nav.js 设 inert）');
     net.gates[0](OK);
-    await until(() => toastTexts(dom).includes(SETUP_OK), '提示条照旧');
-    assert.equal(dom.doc.body.querySelectorAll('.toast').at(-1).inert, true, '前提：提示条被设 inert（看不到）');
-    assert.equal(msgOf(dom), SETUP_OK, '状态字照写');
+    await until(() => msgOf(dom) === SETUP_OK, '状态字照写');
     assert.deepEqual(announced(), [SETUP_OK], '照念');
+    assert.equal(dom.doc.body.querySelectorAll('.toast').length, 0, 'body 没有提示条（只有那行字）');
     layer.close();
     extra.remove();
     assert.equal(depth(), 1);
     assert.equal(msgOf(dom), SETUP_OK, '那一层关掉后照样在');
+    assert.equal(dom.doc.body.querySelectorAll('.toast').length, 0, '还是没有提示条');
   });
 });
 

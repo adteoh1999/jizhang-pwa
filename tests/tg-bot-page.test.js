@@ -572,8 +572,13 @@ test('关页后再开：忙碌状态（aria-disabled）照 createTgAdminActions 
     // （登记表以 kind 为键，再开会盖掉旧的；只有「关着时结束」看得出关页有没有清掉登记）
     popLayer();
     assert.equal(depth(), 0);
-    net.gates[1]({ status: 200, json: async () => ({ ok: true }) });
-    await until(() => dom.doc.body.querySelectorAll('.toast-message').some((m) => m.textContent === '已设定 Telegram bot'), '「设定」结束的提示');
+    // 第二批 Task 12（用户答复）：关着时做完不出提示条。「设定做完了」的讯号不靠登记、不靠再开页（再开会盖掉登记）：
+    // 回应的 json() 被读就立旗标；之后只剩微任务，再 flush 一轮（setImmediate，没被假计时器接管）就走完
+    let read = false;
+    net.gates[1]({ status: 200, json: async () => { read = true; return { ok: true }; } });
+    await until(() => read, '「设定」的回应被读');
+    await flush();
+    assert.deepEqual(dom.doc.body.querySelectorAll('.toast-message').map((m) => m.textContent), [], '关着时做完：不出提示条（没有「已设定 Telegram bot」）');
     assert.deepEqual(ariaOf(third), ['true', 'true', 'true'], '关页时已清掉登记：关着时结束，onBusy 不再改这批');
     assert.equal(labelOf(third[0]), '正在设定…');
     t.mock.timers.tick(450);
@@ -581,6 +586,17 @@ test('关页后再开：忙碌状态（aria-disabled）照 createTgAdminActions 
     const fourth = pageRows(dom);
     assert.deepEqual(ariaOf(fourth), [null, null, null], '结束了：再开的新列不停用');
     assert.deepEqual(fourth.map(labelOf), TG_LABELS);
+    // 那行字：关着时做完的，新开的页是空的、也没念（announce.js 第一次念才在当下的 document 建 .live-region；这档前面都没念过）
+    assert.equal(onePage(dom).querySelectorAll('.tg-bot-msg').length, 0, '新开的页没有那行字');
+    assert.equal(dom.doc.body.querySelectorAll('.live-region').length, 0, '没有读屏念');
+    // 忙碌已放掉：按「检查」真的叫了 tg-admin（第 3 次）
+    fire(fourth[1], 'click');
+    await until(() => net.calls.length === 3, '再开后按「检查」叫 tg-admin');
+    assert.deepEqual(net.calls[2], { action: 'status' });
+    net.gates[2](STATUS_OK);
+    await until(() => dom.doc.body.querySelectorAll('.alert').length === 1, '「检查」的对话框');
+    fire(one(dom.doc.body, '.alert .alert-button'), 'click');
+    await flush();
   });
 });
 
