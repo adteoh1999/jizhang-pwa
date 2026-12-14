@@ -87,15 +87,17 @@ const TX = {
   test: '发一则测试通知',
   off: '关掉这台手机的通知',
   note: '只有从主屏幕打开的记账 App 收得到。换手机、删掉图标重加，要再开一次。',
-  onNote: '手机关机、或在 iPhone 设定里关掉通知，就收不到。',
+  onNote: '手机关机、或在 iPhone 设置里关掉通知，就收不到。',
   needHome: '要从主屏幕的记账 App 打开才能开通知',
-  denied: '通知被关掉了，到 iPhone 设定 › 记账 打开',
+  denied: '通知被关掉了，到 iPhone 设置 › 记账 打开',
   unsupported: '这台手机收不到 App 通知（要 iOS 16.4 以上）。',
   loadFail: '暂时连不上，稍后再试。',
   saveFail: '没存到，稍后再试。',
-  testSent: '测试通知送出了。几秒内没收到，看看 iPhone 设定里通知有没有开。',
+  noKey: '暂时开不了，稍后再试。', // Task 10：用户 12-14 22:51 逐字定稿（金钥还没设好）
+  testSent: '测试通知送出了。几秒内没收到，看看 iPhone 设置里通知有没有开。',
   limited: '测试太多次了，一小时后再试。',
   testFail: '测试通知没送出，稍后再试。',
+  testGone: '这台手机的通知失效了，再开一次就好。', // Task 10：用户 12-14 22:51 逐字定稿（测试回 404＋none／410＋gone）
   appInTg: '主屏幕的记账 App',
   noDevice: '还没有手机开通知，App 收不到提醒。',
   loading: '正在读取…',
@@ -989,7 +991,7 @@ test('开启被拒：系统对话框选「不允许」（权限变 denied）→ 
   });
 });
 
-test("开启失败：服务器存不进（503）→ 「这台手机」下面状态字 saveFail＋读屏念、回到开启按钮；金钥是空的（pushEnable 回 unsupported）→ 不问权限、一样 saveFail（主控裁定 1）", async (t) => {
+test("开启失败：服务器存不进（503）→ 「这台手机」下面状态字 saveFail＋读屏念、回到开启按钮；金钥是空的（pushEnable 回 unsupported）→ 不问权限、状态字 noKey（用户 12-14 22:51，取代主控裁定 1）", async (t) => {
   await withEnv(t, {}, async (env) => {
     const pw = pushWin({ permission: 'default', hasSub: false, ask: 'granted' });
     const net = fakeNet({ status: [ok(ST())], subscribe: [{ status: 503, body: { error: 'x' } }] });
@@ -1011,7 +1013,7 @@ test("开启失败：服务器存不进（503）→ 「这台手机」下面状�
     await settle();
     assert.equal(count(pw.log, 'requestPermission'), 0);
     assert.deepEqual(deviceLines(pg), [T.enable]);
-    assert.deepEqual(msgs(pg), [null, T.saveFail]);
+    assert.deepEqual(msgs(pg), [null, TX.noKey]);
     assert.ok(!deviceLines(pg).includes(T.unsupported), '不说「要 iOS 16.4」');
   });
 });
@@ -1023,7 +1025,7 @@ const TEST_CASES = [
   ['429＋error', { status: 429, body: { error: '测试太多次了，一小时后再试。' } }, 'limited', false],
   ['429 没有 error（网关）', { status: 429, body: { message: 'x' } }, 'testFail', false],
   ['429 不是 JSON', { status: 429, body: null }, 'testFail', false],
-  ['404＋none', { status: 404, body: { code: 'none' } }, null, true],
+  ['404＋none', { status: 404, body: { code: 'none' } }, 'testGone', true], // Task 10：重读成功后 testGone（用户 12-14 22:51）
   ['404 没有 code（网关）', { status: 404, body: { message: 'x' } }, 'testFail', false],
   ['410 没有 code', { status: 410, body: {} }, 'testFail', false],
   ['502＋push', { status: 502, body: { code: 'push' } }, 'testFail', false],
@@ -1031,7 +1033,7 @@ const TEST_CASES = [
   ['连不上（0）', 'net', 'testFail', false],
 ];
 for (const [what, reply, msgKey, reload] of TEST_CASES) {
-  test(`测试通知：${what} → ${msgKey ? `「这台手机」下面状态字 ${msgKey}` : '重新读 status'}${reload ? '' : '，不重新读 status'}`, async (t) => {
+  test(`测试通知：${what} → ${reload ? '重新读 status（成功）后' : ''}${msgKey ? `「这台手机」下面状态字 ${msgKey}` : ''}${reload ? '' : '，不重新读 status'}`, async (t) => {
     await withEnv(t, {}, async (env) => {
       const pw = pushWin();
       const net = fakeNet({ status: [ok(ON), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], test: [reply] });
@@ -1097,7 +1099,7 @@ test('测试通知：时限 25 秒（假计时器拨到 24.999 秒还在等，�
   });
 });
 
-test('测试通知：410＋gone → 先取消本机订阅（只叫 1 次，在重新读 status 之前），再读 status；取消丢错、1 秒不回也照样往下', async (t) => {
+test('测试通知：410＋gone → 先取消本机订阅（只叫 1 次，在重新读 status 之前），再读 status（成功后状态字 testGone）；取消丢错、1 秒不回也照样往下', async (t) => {
   const variants = [
     ['取消成功', undefined, false],
     ['取消丢错', () => Promise.reject(new Error('测试：取消失败')), false],
@@ -1119,7 +1121,7 @@ test('测试通知：410＋gone → 先取消本机订阅（只叫 1 次，在�
       assert.deepEqual(net.keys(), ['status', 'test', 'status'], what);
       const at = pw.log.indexOf('unsubscribe');
       assert.ok(at > pw.log.indexOf('fetch:test') && at < pw.log.lastIndexOf('fetch:status'), `${what}：取消在 test 之后、重新读 status 之前`);
-      assert.deepEqual(msgs(pg), [null, null], what);
+      assert.deepEqual(msgs(pg), [null, TX.testGone], what);
       assert.deepEqual(deviceLines(pg), [T.enable], what);
     });
   }
@@ -1659,4 +1661,88 @@ test('审核修正 5：页面开着时从 iPhone 设定回来（visibilitychange
     await settle();
     assert.deepEqual(net.keys(), ['status', 'status', 'set-channel'], '关页后不再读');
   });
+});
+
+// ---------------- Task 10：用户 12-14 22:51 答复（改字、noKey、testGone） ----------------
+test('Task 10：讲 iPhone 设置页的三句写「设置」（onNote、denied、testSent 逐字）；REMIND_TEXT 每一句、remind-page.js（含注释）都不再写「设定」', () => {
+  const RT = need('REMIND_TEXT');
+  assert.equal(RT.onNote, '手机关机、或在 iPhone 设置里关掉通知，就收不到。');
+  assert.equal(RT.denied, '通知被关掉了，到 iPhone 设置 › 记账 打开');
+  assert.equal(RT.testSent, '测试通知送出了。几秒内没收到，看看 iPhone 设置里通知有没有开。');
+  for (const [k, v] of Object.entries(RT)) assert.ok(!v.includes('设定'), `REMIND_TEXT.${k} 不写「设定」：${v}`);
+  assert.ok(!read('../js/ui/remind-page.js').includes('设定'), 'remind-page.js（含注释）不再写「设定」');
+});
+
+test('Task 10：开启时金钥还没设好（pushEnable 回 unsupported）→ 「这台手机」下面状态字 noKey＋读屏念 noKey（不是 saveFail）、不叫服务器、回到开启按钮；服务器存不进（error）照旧 saveFail＋读屏念', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST())] });
+    const pg = await open(env, { pw, net, publicKey: '' });
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    assert.deepEqual(msgs(pg), [null, TX.noKey]);
+    assert.deepEqual(announced(), [TX.noKey]);
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+    assert.deepEqual(net.keys(), ['status'], '金钥没设好：不叫服务器');
+  });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ask: 'granted' });
+    const net = fakeNet({ status: [ok(ST())], subscribe: [{ status: 503, body: { error: 'x' } }] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    assert.deepEqual(msgs(pg), [null, TX.saveFail]);
+    assert.deepEqual(announced(), [TX.saveFail]);
+  });
+});
+
+const GONE_CASES = [['404＋none', { status: 404, body: { code: 'none' } }], ['410＋gone', { status: 410, body: { code: 'gone' } }]];
+
+test('Task 10：测试回 404＋none／410＋gone → 重新读 status 读到之后才出 testGone（读的时候还没有、还没念）；只念一次；410 照旧先取消本机订阅', async (t) => {
+  for (const [what, reply] of GONE_CASES) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin();
+      const gate = deferred();
+      const net = fakeNet({ status: [ok(ON), () => gate.promise], test: [reply] }, pw.log);
+      const pg = await open(env, { pw, net });
+      fire(act(pg, 'test'), 'click');
+      await settle();
+      assert.deepEqual(net.keys(), ['status', 'test', 'status'], `${what}：在重读`);
+      assert.deepEqual(msgs(pg), [null, null], `${what}：重读还没回来，还没有状态字`);
+      assert.deepEqual(announced(), [], `${what}：还没念`);
+      gate.resolve({ status: 200, json: async () => ST({ channel: 'both', device: 'none', subs: 0 }) });
+      await settle();
+      assert.deepEqual(msgs(pg), [null, TX.testGone], what);
+      assert.deepEqual(announced(), [TX.testGone], `${what}：念一次`);
+      assert.deepEqual(deviceLines(pg), [T.enable], `${what}：回到开启`);
+      assert.equal(count(pw.log, 'unsubscribe'), reply.status === 410 ? 1 : 0, `${what}：只有 410 取消本机订阅`);
+    });
+  }
+});
+
+test('Task 10（主控裁定）：测试回 404＋none／410＋gone，重新读 status 没读到（503 → loadFail、登录过期 → relogin、换了账号 → switched）→ 「这台手机」那区照页面的失败字，不显示也不念 testGone', async (t) => {
+  const fresh = ok({ access_token: 'tok-A2', refresh_token: 'ref-A2', expires_in: 3600, user: { id: 'u-A', email: 'me@x.com' } });
+  for (const [what, reply] of GONE_CASES) {
+    for (const fail of ['loadFail', 'relogin', 'switched']) {
+      await withEnv(t, {}, async (env) => {
+        const k = `${what}｜${fail}`;
+        const pw = pushWin();
+        const store = fakeStore();
+        const routes = { status: [ok(ON), { status: 503, body: {} }], test: [reply] };
+        if (fail === 'relogin') Object.assign(routes, { status: [ok(ON), { status: 401, body: { error: 'x' } }], refresh: [fresh] });
+        // 换了账号：测试的回应回来之前，别的分页换成另一个人（重读时 remindCall 核对账号 → switched）
+        if (fail === 'switched') routes.test = [async () => { otherUser(store); return { status: reply.status, json: async () => reply.body }; }];
+        const net = fakeNet(routes);
+        const pg = await open(env, { pw, net, store });
+        fire(act(pg, 'test'), 'click');
+        await settle();
+        assert.equal(net.of('test').length, 1, k);
+        assert.deepEqual(deviceLines(pg), [TX[fail]], `${k}：这台手机那区写失败字`);
+        assert.deepEqual(msgs(pg), [null, null], `${k}：没有 testGone 状态字`);
+        assert.deepEqual(announced(), [], `${k}：不念 testGone`);
+        assert.equal(count(pw.log, 'unsubscribe'), reply.status === 410 ? 1 : 0, k);
+        assert.deepEqual(net.unexpected, [], k);
+      });
+    }
+  }
 });

@@ -5,7 +5,7 @@
 // - 结果提示写在那一区下面的状态字（p.remind-msg）＋读屏朗读（announce）：子页面盖住 toast（app.css .toast z-index 80 <
 //   .nav-page 100；toast.js 有浮层就 inert），所以这页不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉；
 //   排在那一区说明小字前面、主要文字色，出来时捲到看得到（审核修正 1）。
-// - 页面开着时从 iPhone 设定回来（visibilitychange → visible）就重读 status（审核修正 5）。
+// - 页面开着时从 iPhone 设置回来（visibilitychange → visible）就重读 status（审核修正 5）。
 // - 同时只做一件事（存选项、开启、测试、关掉）：做的时候选项与按钮都停用（aria-disabled，焦点不会被丢掉），按了不做事。
 //   开启最坏约 63 秒、关掉约 27 秒（Task 6 复审建议 2），按钮写「正在开启…」「正在关闭…」。
 // - 叫 push-sub 照 tng-page.js 的 autoCall：离线先挡 → getValidSession（等锁最多 3 秒）核对账号 → 叫 → 401 换新一次再叫 →
@@ -44,15 +44,17 @@ export const REMIND_TEXT = Object.freeze({
   test: '发一则测试通知',
   off: '关掉这台手机的通知',
   note: '只有从主屏幕打开的记账 App 收得到。换手机、删掉图标重加，要再开一次。',
-  onNote: '手机关机、或在 iPhone 设定里关掉通知，就收不到。',
+  onNote: '手机关机、或在 iPhone 设置里关掉通知，就收不到。',
   needHome: '要从主屏幕的记账 App 打开才能开通知',
-  denied: '通知被关掉了，到 iPhone 设定 › 记账 打开',
+  denied: '通知被关掉了，到 iPhone 设置 › 记账 打开',
   unsupported: '这台手机收不到 App 通知（要 iOS 16.4 以上）。',
   loadFail: '暂时连不上，稍后再试。',
   saveFail: '没存到，稍后再试。',
-  testSent: '测试通知送出了。几秒内没收到，看看 iPhone 设定里通知有没有开。',
+  noKey: '暂时开不了，稍后再试。',
+  testSent: '测试通知送出了。几秒内没收到，看看 iPhone 设置里通知有没有开。',
   limited: '测试太多次了，一小时后再试。',
   testFail: '测试通知没送出，稍后再试。',
+  testGone: '这台手机的通知失效了，再开一次就好。',
   appInTg: '主屏幕的记账 App',
   noDevice: '还没有手机开通知，App 收不到提醒。',
   loading: '正在读取…',
@@ -385,7 +387,9 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
       if (closed) return;
       if (r === 'ok') await load();
       // denied：重画时重读权限——还是 default（没回答系统对话框）就回到开启按钮，是 denied 才显示那句
-      else if (r !== 'denied') say('device', T.saveFail); // error；unsupported（金钥还没填）也当 error（主控裁定 1）
+      // unsupported（金钥还没设好）→ noKey；error → saveFail（用户 12-14 定稿，取代主控裁定 1）
+      else if (r === 'unsupported') say('device', T.noKey);
+      else if (r !== 'denied') say('device', T.saveFail);
     });
   }
 
@@ -403,11 +407,13 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
       const code = r.body && typeof r.body.code === 'string' ? r.body.code : null;
       if (r.status === 200) say('device', T.testSent);
       else if (r.status === 429 && r.body && typeof r.body.error === 'string') say('device', T.limited);
-      else if (r.status === 404 && code === 'none') await load();
-      else if (r.status === 410 && code === 'gone') {
-        // 服务器那列已删：本机失效的订阅也取消，不然下次开启可能拿回同一个、形成「开启 → 测试 → 410」的循环
-        await remindWithin(() => mine.unsubscribe(), REMIND_LOCAL_MS);
+      else if ((r.status === 404 && code === 'none') || (r.status === 410 && code === 'gone')) {
+        // 410：服务器那列已删：本机失效的订阅也取消，不然下次开启可能拿回同一个、形成「开启 → 测试 → 410」的循环
+        if (r.status === 410) await remindWithin(() => mine.unsubscribe(), REMIND_LOCAL_MS);
         await load();
+        // 重读读到了（页面回到开启按钮那样）才说这台的通知失效了（用户 12-14 定稿、主控裁定）；
+        // 没读到（loadFail、relogin、switched）就只留页面上的失败字，不说 testGone
+        if (isObj(status)) say('device', T.testGone);
       } else say('device', T.testFail);
     });
   }
@@ -423,7 +429,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     });
   }
 
-  // 从 iPhone 设定（打开／关掉通知）回来：页面变成看得到就重读 status（审核 Minor 2，主控 12-14 裁定）；正在做事时不读
+  // 从 iPhone 设置（打开／关掉通知）回来：页面变成看得到就重读 status（审核 Minor 2，主控 12-14 裁定）；正在做事时不读
   function onVisible() {
     if (closed || busy) return;
     if (document.visibilityState !== 'visible') return;

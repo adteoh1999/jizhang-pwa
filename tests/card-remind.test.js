@@ -115,7 +115,7 @@ function assertCleanLogs(logs, what) {
 const UA_PUB = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4';
 const UA_PRIV = 'q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94';
 const UA_AUTH = 'BTBZMqHH6r4Tts7J_aSIgg';
-const APP_GONE = '这台手机的 App 通知失效了，到设定重新开';
+const APP_GONE = '主屏幕的记账 App 收不到通知了，打开它，到「设置 › 卡包到期提醒」再开一次就好。';
 const PUSH_URL = 'https://jizhang.adteoh.com/?tab=cards';
 const sid = (n) => `d0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ep = (n) => `https://${PUSH_FAKE_HOST}/QFAKE-sub-${n}`;
@@ -844,10 +844,10 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     }
   });
 
-  test(`${label}：（P4）只要 App、没有订阅、有 Telegram → 一开始就发 Telegram，最后一行逐字「这台手机的 App 通知失效了，到设定重新开」；有订阅但推送金钥不能用（没设、跟公钥配不上）→ 发 Telegram、没有那行`, async () => {
+  test(`${label}：（P4）只要 App、没有订阅、有 Telegram → 一开始就发 Telegram，最后一行逐字「主屏幕的记账 App 收不到通知了，打开它，到「设置 › 卡包到期提醒」再开一次就好。」；有订阅但推送金钥不能用（没设、跟公钥配不上）→ 发 Telegram、没有那行`, async () => {
     let f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [] })] });
     await runP(f);
-    assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期\n这台手机的 App 通知失效了，到设定重新开']);
+    assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期\n主屏幕的记账 App 收不到通知了，打开它，到「设置 › 卡包到期提醒」再开一次就好。']);
     assert.equal(textsOf(f)[0].split('\n').at(-1), APP_GONE);
     // 多张：那句在最后（「还了的话…」之后）；按钮照旧
     f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 11 }), card(2, { name: 'CIMB', due_day: 12 })], { channel: 'app', subs: [] })] });

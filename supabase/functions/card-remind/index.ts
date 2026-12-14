@@ -68,8 +68,8 @@ const CR_PUSH_MS = 5000;         // 推送一次的时限
 const CR_PUSH_TTL = 21600;       // 推送服务 6 小时内送不到手机就不送了
 const CR_PUSH_TITLE = '卡包提醒';
 const CR_PUSH_TAG = 'card-remind';
-// P4：只要 App 的人订阅没了（没订阅、或这一轮订阅全部失效）改发 Telegram 时，最后加这一行（草稿，用户定稿再改）
-const CR_APP_GONE = '这台手机的 App 通知失效了，到设定重新开';
+// P4：只要 App 的人订阅没了（没订阅、或这一轮订阅全部失效）改发 Telegram 时，最后加这一行（用户 12-14 逐字定稿：发在 Telegram 里）
+const CR_APP_GONE = '主屏幕的记账 App 收不到通知了，打开它，到「设置 › 卡包到期提醒」再开一次就好。';
 // 推送内容太长时截短的最后一行
 const CR_PUSH_MORE = (n: number) => `…还有 ${n} 张，打开卡包看`;
 // 「打开卡包」按钮：网域同 bot-reply 的 App 网址；App 读 ?tab=cards 直接开卡包（js/app.js）
