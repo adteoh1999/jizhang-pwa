@@ -127,23 +127,32 @@ self.addEventListener('message', (event) => {
 });
 
 // 推送：声明式推送（event.notification 有值）Safari 已经显示了，这里不再叫 showNotification（叫了只会改那一则）。
-// 其他推送一定要显示一则：看不懂的内容（旧格式、坏 JSON、空内容）显示通用那则，不然 Safari 会收回推送权限。
+// 其他推送一定要显示一则：看不懂的内容（旧格式、坏 JSON、空内容）或合格那则显示失败，都改显示通用那则，不然 Safari 会收回推送权限。
+// 整段包成 async 函数交给 waitUntil（派发当下就叫），同步丢错也接得住；通用那则再失败就让它 reject。
 self.addEventListener('push', (event) => {
   if (event.notification) return;
-  let note = null;
-  try {
-    const p = event.data ? event.data.json() : null;
-    const n = p && p.web_push === 8030 ? p.notification : null;
-    if (n && typeof n === 'object' && typeof n.title === 'string' && n.title !== '') note = n;
-  } catch {
-    note = null; // json() 读不了：显示通用那则
-  }
-  event.waitUntil(note
-    ? self.registration.showNotification(note.title, { body: note.body, tag: note.tag, lang: note.lang, data: { url: note.navigate } })
-    : self.registration.showNotification('记账有新提醒', { data: { url: './' } }));
+  event.waitUntil((async () => {
+    let note = null;
+    try {
+      const p = event.data ? event.data.json() : null;
+      const n = p && p.web_push === 8030 ? p.notification : null;
+      if (n && typeof n === 'object' && typeof n.title === 'string' && n.title !== '') note = n;
+    } catch {
+      note = null; // json() 读不了：显示通用那则
+    }
+    if (note) {
+      try {
+        await self.registration.showNotification(note.title, { body: note.body, tag: note.tag, lang: note.lang, data: { url: note.navigate } });
+        return;
+      } catch {
+        // 合格那则显示不了：改显示通用那则
+      }
+    }
+    await self.registration.showNotification('记账有新提醒', { data: { url: './' } });
+  })());
 });
 
-// 按通知：只开同来源的网址（外站、解析不了、没有网址一律开卡包），有视窗就切过去，切不过去就开新视窗
+// 按通知：只开同来源、同协定的网址（外站、blob: 等、解析不了、没有网址一律开卡包），有视窗就切过去，切不过去或找不到视窗就开新视窗
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data;
@@ -152,13 +161,18 @@ self.addEventListener('notificationclick', (event) => {
   if (raw) {
     try {
       const u = new URL(raw, self.location.href);
-      if (u.origin === self.location.origin) url = u.href;
+      if (u.origin === self.location.origin && u.protocol === self.location.protocol) url = u.href;
     } catch {
       // 解析不了：照旧开卡包
     }
   }
   event.waitUntil((async () => {
-    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    let wins = [];
+    try {
+      wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    } catch {
+      wins = []; // 找视窗失败：当成没有视窗，开新视窗
+    }
     if (wins.length) {
       try {
         await wins[0].focus();

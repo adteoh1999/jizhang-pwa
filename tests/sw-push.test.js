@@ -21,7 +21,9 @@ const plain = (v) => {
 };
 
 // windows：每个视窗的 focus 是 'ok'／'reject'／'throw'，navigate 是 'ok'／'reject'
-function load({ windows = [] } = {}) {
+// show：第 i 次 showNotification 的结果 'ok'／'reject'／'throw'（没写的都是 'ok'）；不管成功失败都先记进 shown
+// matchAllFails：clients.matchAll 回 reject
+function load({ windows = [], show = [], matchAllFails = false } = {}) {
   const listeners = {};
   const log = [];
   const shown = [];
@@ -53,15 +55,17 @@ function load({ windows = [] } = {}) {
     },
     registration: {
       showNotification(title, options) {
+        const how = show[shown.length] || 'ok';
         shown.push({ title, options: plain(options) });
-        return Promise.resolve();
+        if (how === 'throw') throw new TypeError('假的：showNotification 同步丢错');
+        return how === 'reject' ? Promise.reject(new TypeError('假的：显示不了')) : Promise.resolve();
       },
     },
     clients: {
       matchAll(opts) {
         log.push('matchAll');
         matchAllArgs.push(plain(opts));
-        return Promise.resolve(wins);
+        return matchAllFails ? Promise.reject(new TypeError('假的：找不到视窗')) : Promise.resolve(wins);
       },
       openWindow(url) {
         log.push(`open ${url}`);
@@ -149,6 +153,51 @@ for (const [name, payload] of [['卡包提醒（tag card-remind）', CARD_PUSH],
   });
 }
 
+test('合格的推送、事件上 notification 是 null（不是声明式）→ 照样显示合格那则，waitUntil 1 次', async () => {
+  const sw = load();
+  const r = await fire(sw.only('push'), { notification: null, data: msgOf(CARD_PUSH) });
+  assert.equal(r.waits, 1, '要 waitUntil 一次');
+  assert.deepEqual(r.settled, ['fulfilled']);
+  const n = CARD_PUSH.notification;
+  assert.deepEqual(sw.shown, [{ title: n.title, options: { body: n.body, tag: n.tag, lang: n.lang, data: { url: n.navigate } } }]);
+});
+
+test('合格那则 showNotification 回 reject → 改显示通用那则；waitUntil 派发当下叫 1 次、promise 是 fulfilled', async () => {
+  const sw = load({ show: ['reject'] });
+  const r = await fire(sw.only('push'), { data: msgOf(CARD_PUSH) });
+  assert.equal(r.waits, 1, '要 waitUntil 一次');
+  assert.deepEqual(r.settled, ['fulfilled']);
+  assert.equal(sw.shown.length, 2, '先试合格那则、再试通用那则');
+  assert.equal(sw.shown[0].title, CARD_PUSH.notification.title);
+  assert.deepEqual(sw.shown.at(-1), GENERIC);
+});
+
+test('合格那则 showNotification 同步丢错 → 一样改显示通用那则；丢错不会跑出监听', async () => {
+  const sw = load({ show: ['throw'] });
+  const r = await fire(sw.only('push'), { data: msgOf(CARD_PUSH) });
+  assert.equal(r.waits, 1, '要 waitUntil 一次');
+  assert.deepEqual(r.settled, ['fulfilled']);
+  assert.equal(sw.shown.length, 2, '先试合格那则、再试通用那则');
+  assert.equal(sw.shown[0].title, CARD_PUSH.notification.title);
+  assert.deepEqual(sw.shown.at(-1), GENERIC);
+});
+
+test('通用那则也显示不了 → waitUntil 的 promise reject（不吞掉、不重试）', async () => {
+  const cases = [
+    ['合格那则、通用那则都 reject', { show: ['reject', 'reject'] }, { data: msgOf(CARD_PUSH) }, 2],
+    ['看不懂的推送、通用那则 reject', { show: ['reject'] }, { data: msg('卡包提醒') }, 1],
+    ['看不懂的推送、通用那则同步丢错', { show: ['throw'] }, { data: null }, 1],
+  ];
+  for (const [name, opts, fields, tries] of cases) {
+    const sw = load(opts);
+    const r = await fire(sw.only('push'), fields);
+    assert.equal(r.waits, 1, `${name}：要 waitUntil 一次`);
+    assert.deepEqual(r.settled, ['rejected'], name);
+    assert.equal(sw.shown.length, tries, `${name}：showNotification 叫几次`);
+    assert.deepEqual(sw.shown.at(-1), GENERIC, `${name}：最后试的是通用那则`);
+  }
+});
+
 test('合格的推送只有 title（其他选填都没有）→ 照样显示那个标题；body、tag、lang、data.url 都是 undefined', async () => {
   const sw = load();
   const r = await fire(sw.only('push'), { data: msgOf({ web_push: 8030, notification: { title: '卡包提醒' } }) });
@@ -165,6 +214,7 @@ test('合格的推送只有 title（其他选填都没有）→ 照样显示那�
 const BAD = [
   ['没有内容（event.data 是 null）', { data: null }],
   ['事件上没有 data', {}],
+  ['事件上 notification 是 null、内容不是 JSON', { notification: null, data: msg('卡包提醒') }],
   ['空内容（json() 丢 SyntaxError）', { data: msg('') }],
   ['不是 JSON（json() 丢 SyntaxError）', { data: msg('卡包提醒') }],
   ['json() 丢别的错', { data: { json() { throw new TypeError('假的：读不了'); } } }],
@@ -217,7 +267,12 @@ test('按通知：有两个视窗 → 只用第一个', async () => {
   assert.deepEqual(sw.log, ['close', 'matchAll', 'focus win0', `navigate win0 ${CARDS}`]);
 });
 
-test('按通知：不是同来源的网址（外站、协定不同、port 不同、javascript:、data:、// 开头）→ 改成 ./?tab=cards', async () => {
+test('按通知：不是同来源同协定的网址（外站、协定不同、port 不同、javascript:、data:、// 开头、origin 跟本站一样的 blob:）→ 改成 ./?tab=cards', async () => {
+  const blob = `blob:${ORIGIN}/7d2c0a4e-0000-4000-8000-000000000001`;
+  // 前提：blob: 网址的 origin 跟本站一样，只有协定不同（不然这条测不到协定检查）
+  const bu = new URL(blob, `${ORIGIN}/sw.js`);
+  assert.equal(bu.origin, ORIGIN, 'blob 网址的 origin 要跟本站一样');
+  assert.equal(bu.protocol, 'blob:');
   const bad = [
     'https://evil.example/?tab=cards',
     '//evil.example/?tab=cards',
@@ -225,6 +280,7 @@ test('按通知：不是同来源的网址（外站、协定不同、port 不同
     'https://app.jizhang.test:8443/?tab=cards',
     'javascript:alert(1)',
     'data:text/html,hi',
+    blob,
   ];
   for (const url of bad) {
     const sw = load({ windows: [{}] });
@@ -235,6 +291,8 @@ test('按通知：不是同来源的网址（外站、协定不同、port 不同
 });
 
 test('按通知：网址解析丢错 → 改成 ./?tab=cards', async () => {
+  // 前提：用 sw 网址当基准解析这个字串真的会丢错（不然这条测不到 catch 那条路）
+  assert.throws(() => new URL('https://[', `${ORIGIN}/sw.js`), TypeError);
   const sw = load({ windows: [{}] });
   const r = await fire(sw.only('notificationclick'), clickEvent({ url: 'https://[' }, sw.log));
   assert.deepEqual(r.settled, ['fulfilled']);
@@ -259,6 +317,14 @@ test('按通知：没有视窗 → openWindow 那个网址（同来源照用、�
     assert.deepEqual(r.settled, ['fulfilled']);
     assert.deepEqual(sw.log, ['close', 'matchAll', `open ${want}`], url);
   }
+});
+
+test('按通知：clients.matchAll 回 reject → 当成没有视窗，照样 openWindow；waitUntil 的 promise 是 fulfilled', async () => {
+  const sw = load({ windows: [{}], matchAllFails: true });
+  const r = await fire(sw.only('notificationclick'), clickEvent({ url: CARDS }, sw.log));
+  assert.equal(r.waits, 1, '要 waitUntil 一次');
+  assert.deepEqual(r.settled, ['fulfilled']);
+  assert.deepEqual(sw.log, ['close', 'matchAll', `open ${CARDS}`]);
 });
 
 test('按通知：navigate 丢错（视窗没被这个 worker 控制）→ 改 openWindow 同一个网址', async () => {
