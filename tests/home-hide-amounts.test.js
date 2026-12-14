@@ -138,3 +138,14 @@ test('左滑删除：显示版那句原样、另算遮住版，两句都在滑�
   assert.ok(m.index > iSlide && m.index < iShow, '换句子在滑出之后、showToast 之前（出提示条那一刻才看眼睛）');
   assert.equal(del.split('showToast(').length - 1, 1, 'deleteRow 只有一个 showToast');
 });
+
+// ---------- 第一批 Task 6f（用户 12-14 答第 9 题）：编辑面板按「删除」的提示条也跟着眼睛 ----------
+// 首页点一列开的编辑面板（唯一有「删除」的）把眼睛交进去：amountsHidden: () => hidden（面板删完、出提示条那一刻才读）。
+// 「＋ 新增」那颗没有删除、不传（tests/tg-chrome-wiring.test.js:85 逐字锁它）。
+test('点列开编辑面板：传 amountsHidden: () => hidden（首页当下的眼睛）；「新增」那颗不传', () => {
+  const click = slice(js, 'function onRowClick(rec) {', '\n  }\n');
+  has(click, /openEntrySheet\(store, \{ transaction: rec\.tx, onAddCategory, amountsHidden: \(\) => hidden \}\);/,
+    '点列开面板要传 amountsHidden: () => hidden');
+  assert.equal(js.split('openEntrySheet(').length - 1, 2, 'home.js 只有两处开面板（新增、点列编辑）');
+  assert.equal(js.split('amountsHidden').length - 1, 1, '只有点列编辑那一处传 amountsHidden');
+});

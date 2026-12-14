@@ -92,7 +92,7 @@ test('编辑面板删除：提示条用 deletedToastText（打开面板时的那
   const es = src('js/ui/entry-sheet.js');
   has(es, /\nimport \{ showToast, deletedToastText \} from '\.\/toast\.js';/, "entry-sheet.js 要 import { showToast, deletedToastText } from './toast.js'");
   const del = code(slice(es, 'async function confirmDelete()', '\n  // ---------- 打开'));
-  has(del, /showToast\(deletedToastText\(tx, store\.categoryById\(tx\.category_id\)\), \{\s*actionLabel: '撤销',/,
+  has(del, /showToast\(deletedToastText\(tx, store\.categoryById\(tx\.category_id\)(?:, hiddenNow\(amountsHidden\))?\), \{\s*actionLabel: '撤销',/,
     "confirmDelete 要 showToast(deletedToastText(tx, store.categoryById(tx.category_id)), { actionLabel: '撤销', …");
   hasNot(del, /showToast\('已删除'/, "confirmDelete 还有 showToast('已删除'");
 });
@@ -154,4 +154,27 @@ test('toast.js 的遮住常数 HIDDEN_AMOUNT 等于首页的 `RM ${MASK}`；toas
     assert.ok(t.includes(w), `去注释后 toast.js 还读得到 ${w}（没被切空）`);
   }
   hasNot(t, /home\.js|cards-view\.js/, 'toast.js 不能引用 home.js、cards-view.js（底层档；含折成多行的 import、动态 import()）');
+});
+
+// ---------- 第一批 Task 6f（用户 12-14 答第 9 题）：编辑面板按「删除」的提示条也跟着眼睛藏金额 ----------
+// openEntrySheet 多收 amountsHidden()（首页传 () => hidden）；面板关掉之后组句子那一刻才读（hiddenNow，照 card-pay.js 的写法：
+// 没给＝不遮、读的时候丢错＝当藏着）。行为在 tests/entry-sheet-prefill.test.js 用假 DOM 真的按删除测，这里锁形状。
+test('编辑面板删除：sheet.close() 之后才组句子，第 3 个参数是当下的眼睛 hiddenNow(amountsHidden)；只有一个 showToast', () => {
+  const del = code(slice(src('js/ui/entry-sheet.js'), 'async function confirmDelete()', '\n  // ---------- 打开'));
+  assert.equal(del.split('sheet.close();').length - 1, 1, 'confirmDelete 只关一次面板');
+  assert.equal(del.split('showToast(').length - 1, 1, 'confirmDelete 只有一个 showToast');
+  const iClose = del.indexOf('sheet.close();');
+  const iToast = del.indexOf('showToast(deletedToastText(tx, store.categoryById(tx.category_id), hiddenNow(amountsHidden)), {');
+  assert.ok(iToast >= 0, '提示条要带第 3 个参数 hiddenNow(amountsHidden)（出提示条那一刻的眼睛）');
+  assert.ok(iToast > iClose, '句子在 sheet.close() 之后才组（不是开面板时、也不是按删除之前）');
+});
+
+test('entry-sheet.js 自己写 hiddenNow（不 import card-pay.js：编辑面板不依赖卡包模组）', () => {
+  // 先去 /* */、再去 // 注释：注释里提到 card-pay.js 不算（前提：entry-sheet.js 的字串里没有 // 与 /*）
+  const es = code(src('js/ui/entry-sheet.js').replace(/\/\*[\s\S]*?\*\//g, ''));
+  for (const w of ["import { showToast, deletedToastText } from './toast.js';", 'export function openEntrySheet(', 'async function confirmDelete()']) {
+    assert.ok(es.includes(w), `去注释后 entry-sheet.js 还读得到 ${w}（没被切空）`);
+  }
+  has(es, /\nfunction hiddenNow\(\w+\) \{/, 'entry-sheet.js 要有自己的 function hiddenNow(…)');
+  hasNot(es, /card-pay\.js/, 'entry-sheet.js 不能引用 card-pay.js（card-pay.js 反过来 import entry-sheet.js）');
 });

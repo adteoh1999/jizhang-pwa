@@ -521,3 +521,79 @@ test('编辑既有记录：prefill、id 都不管（照那笔的内容与 id）'
     assert.deepEqual(pressed().map((b) => b.getAttribute('data-cat')), ['food']);
   });
 });
+
+// =====================================================================
+// 第一批 Task 6f（用户 12-14 答第 9 题；圆环眼睛设计二）：编辑面板按「删除」的提示条跟着眼睛藏金额
+// openEntrySheet 多收 amountsHidden()（首页传 () => hidden）：面板关掉、组提示条那一刻才读（不是开面板时）；
+// 照 card-pay.js 的 hiddenNow——回真值 → 金额「RM ••••」；回假值或没给 → 照旧完整金额；读的时候丢错 → 当成藏着，
+// console 只记一次错误种类（不记内容）。提示条照旧有「撤销」。
+// =====================================================================
+const EDIT_ID = U(9);
+// 面板打开的那笔（照 store 存进去的样子）；withEntry 的 store 在里面才建，按删除之前才把同一笔存进去
+const EDIT_TX = Object.freeze({ id: EDIT_ID, kind: 'expense', amount_minor: 1500, category_id: 'food', occurred_on: '2026-12-10', note: '午餐' });
+const SHOWN = '删掉了 午餐 RM 15.00';
+const MASKED = '删掉了 午餐 RM ••••';
+
+/** 开编辑面板（EDIT_TX）→ 按「删除这笔」→ 跳出确认时先跑 whileAsking()（例如换眼睛）→ 按「删除」；回画面上的提示条 [{ text, action }]。
+ * amountsHidden：openEntrySheet 的选项（undefined＝不给这个选项）。 */
+async function deleteInEdit(t, { amountsHidden, whileAsking } = {}) {
+  const opts = amountsHidden === undefined ? { transaction: EDIT_TX } : { transaction: EDIT_TX, amountsHidden };
+  return withEntry(t, () => opts, async ({ dom, store, one, click, sheets, isOpen }) => {
+    const saved = await store.saveTransaction({ id: EDIT_ID, kind: 'expense', amountMinor: 1500, categoryId: 'food', occurredOn: '2026-12-10', note: '午餐' });
+    for (const k of Object.keys(EDIT_TX)) assert.equal(saved[k], EDIT_TX[k], `存进去的跟面板打开的是同一笔：${k}`);
+    await settle();
+    click(one('.entry-delete'), '删除这笔');
+    await settle();
+    assert.equal(sheets().length, 1, '跳出「删除这笔记录？」');
+    if (whileAsking) whileAsking();
+    const del = sheets()[0].querySelectorAll('.sheet-button.is-destructive');
+    assert.equal(del.length, 1, '确认里有一颗「删除」');
+    click(del[0], '删除');
+    await settle();
+    assert.equal(store.transactions().length, 0, '那笔删掉了');
+    assert.equal(isOpen(), false, '面板关了');
+    return dom.doc.querySelectorAll('.toast').map((el) => ({
+      text: el.querySelector('.toast-message')?.textContent ?? null,
+      action: el.querySelector('.toast-action')?.textContent ?? null,
+    }));
+  });
+}
+
+test('Task 6f：眼睛藏着（amountsHidden 回 true）→ 提示条「删掉了 午餐 RM ••••」、整句没有数字、「撤销」照旧；面板关掉之后才读一次眼睛', async (t) => {
+  const reads = [];
+  const toasts = await deleteInEdit(t, { amountsHidden: () => { reads.push(depth()); return true; } });
+  assert.equal(toasts.length, 1, '出一个提示条');
+  assert.doesNotMatch(toasts[0].text, /\d/, '藏着时整句没有数字');
+  assert.deepEqual(toasts, [{ text: MASKED, action: '撤销' }]);
+  assert.deepEqual(reads, [0], '只读一次、而且是在面板关掉之后（没有任何浮层）');
+});
+
+test('Task 6f：眼睛显示（amountsHidden 回 false）、或没给 amountsHidden → 照旧完整金额「删掉了 午餐 RM 15.00」', async (t) => {
+  assert.deepEqual(await deleteInEdit(t, { amountsHidden: () => false }), [{ text: SHOWN, action: '撤销' }], '回 false');
+  assert.deepEqual(await deleteInEdit(t), [{ text: SHOWN, action: '撤销' }], '没给');
+});
+
+test('Task 6f：amountsHidden 回的不是布尔——看真假值（同卡包提示条）：1 → 遮；0、null → 不遮', async (t) => {
+  assert.deepEqual(await deleteInEdit(t, { amountsHidden: () => 1 }), [{ text: MASKED, action: '撤销' }], '回 1');
+  assert.deepEqual(await deleteInEdit(t, { amountsHidden: () => 0 }), [{ text: SHOWN, action: '撤销' }], '回 0');
+  assert.deepEqual(await deleteInEdit(t, { amountsHidden: () => null }), [{ text: SHOWN, action: '撤销' }], '回 null');
+});
+
+test('Task 6f：读眼睛丢错 → 当成藏着（金额遮起来）、提示条与「撤销」照出；console 只记一次错误种类（不记内容）', async (t) => {
+  const errs = t.mock.method(console, 'error', () => {});
+  const toasts = await deleteInEdit(t, { amountsHidden: () => { throw new TypeError('午餐 RM 15.00'); } });
+  assert.deepEqual(toasts, [{ text: MASKED, action: '撤销' }]);
+  assert.equal(errs.mock.callCount(), 1, 'console.error 只记一次');
+  const logged = errs.mock.calls[0].arguments.map(String).join(' ');
+  assert.match(logged, /TypeError/, '记错误种类');
+  assert.doesNotMatch(logged, /午餐|15\.00/, '不记错误讯息的内容');
+});
+
+test('Task 6f：看删完那一刻的眼睛、不是开面板时的——跳出确认时眼睛换了，提示条照新的', async (t) => {
+  let eye = false;
+  assert.deepEqual(await deleteInEdit(t, { amountsHidden: () => eye, whileAsking: () => { eye = true; } }),
+    [{ text: MASKED, action: '撤销' }], '开的时候显示、删之前变藏 → 遮');
+  eye = true;
+  assert.deepEqual(await deleteInEdit(t, { amountsHidden: () => eye, whileAsking: () => { eye = false; } }),
+    [{ text: SHOWN, action: '撤销' }], '开的时候藏、删之前变显示 → 不遮');
+});

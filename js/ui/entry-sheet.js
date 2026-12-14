@@ -49,8 +49,22 @@ function messageFor(field, { amountText, date }, categoryMissing) {
   }
 }
 
+// 删掉之后出提示条「当下」的眼睛（第一批 Task 6f；照 card-pay.js 的 hiddenNow 自己写一份，编辑面板不依赖卡包模组）：
+// amountsHidden 由呼叫者给（首页点列开编辑面板时传 () => hidden＝首页当下的眼睛）；没给＝不遮。
+// 看真假值、跟画面一样。读的时候丢错 → 当成藏着（宁可遮），只记错误种类（不记讯息内容）
+const NOT_HIDDEN = () => false;
+const errName = (err) => (err && typeof err.name === 'string' && err.name !== '' ? err.name : '未知');
+function hiddenNow(amountsHidden) {
+  try {
+    return Boolean(amountsHidden());
+  } catch (err) {
+    console.error(`[entry] 读不到眼睛，提示条金额先遮起来：${errName(err)}`);
+    return true;
+  }
+}
+
 /**
- * openEntrySheet(store, { transaction?, onAddCategory?, prefill?, id?, saveTx?, onSaved?, onClosed? }) → { close }
+ * openEntrySheet(store, { transaction?, onAddCategory?, prefill?, id?, saveTx?, onSaved?, onClosed?, amountsHidden? }) → { close }
  * onAddCategory({ kind, select, refocus })：有给才显示「＋ 新增」。kind 是目前的类型；
  * select(category) 由呼叫者在新增分类成功后呼叫 → 切到该分类的类型并选中它（网格由 store.subscribe 重画）；
  * refocus() 把焦点放回目前的「＋ 新增」格（网格重画后原本的按钮已不在 DOM 时用）。
@@ -58,9 +72,11 @@ function messageFor(field, { amountText, date }, categoryMissing) {
  * prefill { kind, categoryId, date, note }：初始值（金额空；isDirty 跟它比）。id：新增那笔的 id（预设新的 uuid）。
  * saveTx(input)：取代 store.saveTransaction（回 Promise）；丢 name 是 'SaveAborted' 的错 → 面板直接关、不弹窗。
  * onSaved(input)：存好、面板关掉之后呼叫一次。onClosed()：面板任何途径关掉之后呼叫一次。
+ * amountsHidden()（第一批 Task 6f，只对编辑既有记录的「删除」有用）：删掉、面板关掉之后出提示条那一刻，眼睛有没有藏金额
+ * （藏 →「删掉了 午餐 RM ••••」；没给＝不遮；读的时候丢错＝当藏着）。首页点列开编辑面板时传 () => hidden。
  */
 export function openEntrySheet(store, {
-  transaction, onAddCategory, prefill, id: newId, saveTx, onSaved, onClosed,
+  transaction, onAddCategory, prefill, id: newId, saveTx, onSaved, onClosed, amountsHidden = NOT_HIDDEN,
 } = {}) {
   const tx = transaction || null;
   const id = tx ? tx.id : (newId || uuid()); // 打开时就决定 id：连点储存只会覆盖同一笔
@@ -374,8 +390,9 @@ export function openEntrySheet(store, {
       return;
     }
     sheet.close();
-    // sheet 关闭后才显示（浮层下的 toast 会被设为 inert）；写出删了哪一笔（㉑）：打开面板时的那笔（没存的改动不算）
-    showToast(deletedToastText(tx, store.categoryById(tx.category_id)), {
+    // sheet 关闭后才显示（浮层下的 toast 会被设为 inert）；写出删了哪一笔（㉑）：打开面板时的那笔（没存的改动不算）。
+    // 金额遮不遮看出提示条这一刻的眼睛（第一批 Task 6f；同首页左滑删除、卡包提示条的做法，不在打开面板时读）
+    showToast(deletedToastText(tx, store.categoryById(tx.category_id), hiddenNow(amountsHidden)), {
       actionLabel: '撤销',
       onAction: () => {
         markUndo(id);   // 还原后若不在首页正在看的月份，首页会跳过去（v3.8）

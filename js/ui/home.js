@@ -914,7 +914,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     if (now < rec.suppressClickUntil) return;                // 刚拖动过
     if (closingGesture || now < swallowClickUntil) return;   // 这一下是用来关闭别列的
     if (openRow) { closeOpenRow(); return; } // 有列滑开时，点一下只是关闭它
-    openEntrySheet(store, { transaction: rec.tx, onAddCategory }); // 同步呼叫
+    // 编辑面板删掉这笔时，提示条遮不遮看出提示条那一刻首页的眼睛（第一批 Task 6f）
+    openEntrySheet(store, { transaction: rec.tx, onAddCategory, amountsHidden: () => hidden }); // 同步呼叫
   }
 
   // 左滑删除：整列先往左滑出＋淡出，播完才真的删除；之后 render 移除节点，下面的列由 FLIP 补位
