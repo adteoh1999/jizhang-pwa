@@ -2626,6 +2626,8 @@ button.inset-row:active { background: var(--press-bg); }
 /* 打勾格（20 宽，没勾时是空的）不放进可换行的 flex 列：不然「标签＋小字」刚好放得下时，它会被单独挤到第二行、列底多一块空白（375 宽 28px 截图）。
    改成贴着列定位，列右边 padding 换成 16＋12＋20＝48 留出它的位置：小字右缘照样离打勾 12，跟其他列对齐；两行时打勾在两行中间 */
 .remind-body .inset-row.has-long-detail > .appearance-check { position: absolute; right: 16px; top: 0; bottom: 0; margin: auto 0; }
+/* 第二批 Task 9 修正 4：Telegram bot 子页面的结果状态字（js/ui/tg-bot-page.js say）跟提醒页一致，用主要文字色 */
+.nav-page-body .tg-bot-msg { color: var(--label); }
 
 /* 第 6 件 Task 9：View Transitions（js/view-fx.js；设计 §6，数值照手机样品 docs/nav-theme/sample/index.html）。
    动画全部由 JS 控制：这里只关掉浏览器预设的淡入淡出，而且只在 <html> 有动效 class 时生效。

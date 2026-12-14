@@ -9,6 +9,7 @@
 // fetch 一律换成假的（只认 tg-admin，其他网址直接丢错），绝不连网。资料全是假的。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mountSettings } from '../js/ui/settings.js';
 import { depth, popLayer, pushLayer } from '../js/ui/nav.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
@@ -578,8 +579,11 @@ test('Task 10：子页面关了就不写、不念（提示条照旧出现）；�
     await until(() => toastTexts(dom).includes(SETUP_OK), '提示条照旧');
     assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '关着的页不写');
     assert.deepEqual(announced(), [], '不念');
-    // 再开：不靠「退场 450ms 后拿掉旧页」——整档一起跑时 tick(450) 后旧页还在（单跑这条会拿掉；原因没查明，
-    // 可能跟前面测试留下的模组状态有关）。直接数整个 body 里的状态字（旧页、新页都算）
+    // 再开：不靠「退场 450ms 后拿掉旧页」——整档一起跑时 tick(450) 后旧页还在，单跑这条会拿掉。Task 9 查证（Node 26.13.1）：
+    // 前面测试的提示条（js/ui/toast.js 模组状态 current）到那条测试结束、假计时器还原时还没到期；这条「设定」成功叫 showToast，
+    // 先清它的旧计时器。node:test 假计时器清计时器只照计时器物件记的队列位置删、不管是不是这一轮的；量到旧计时器记的位置
+    // 正是这条 450ms 那个计时器的位置，所以它被删掉。在 withPages 的 finally、还原计时器前先 tick 让提示条到期收掉，整档跑
+    // 旧页就会拿掉（量过；这段清理没留下）。所以这里直接数整个 body 里的状态字（旧页、新页都算）
     press(row);
     assert.equal(depth(), 1, '再开了一页');
     assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '再开的新页没有旧句子');
@@ -607,5 +611,82 @@ test('Task 10（主控裁定）：「子页面开着」看三列有没有登记�
     extra.remove();
     assert.equal(depth(), 1);
     assert.equal(msgOf(dom), SETUP_OK, '那一层关掉后照样在');
+  });
+});
+
+// ---------------- Task 9 修正 4（Task 10 Minor 2）：状态字跟提醒页一致（主要文字色、出来时捲到看得到） ----------------
+// CSS 照提醒页 css/app.css「.remind-body .remind-msg { color: var(--label); }」的写法；读 CSS 的辅助照 tests/remind-page.test.js
+const TG_MSG_SEL = '.nav-page-body .tg-bot-msg';
+const stripCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+// 最外层的区块（规则、@media…）：{ head, body }；@media 里面的规则不会出现在这里
+function topRules(css) {
+  const src = stripCss(css);
+  const out = [];
+  let level = 0;
+  let headStart = 0;
+  let bodyStart = 0;
+  let head = '';
+  for (let i = 0; i < src.length; i += 1) {
+    const c = src[i];
+    if (c === '{') {
+      if (level === 0) { head = src.slice(headStart, i).trim(); bodyStart = i + 1; }
+      level += 1;
+    } else if (c === '}') {
+      level -= 1;
+      if (level === 0) { out.push({ head, body: src.slice(bodyStart, i) }); headStart = i + 1; }
+    } else if (c === ';' && level === 0) headStart = i + 1;
+  }
+  return out;
+}
+const declsOf = (body) => Object.fromEntries(body.split(';').map((d) => d.trim()).filter(Boolean).map((d) => {
+  const k = d.indexOf(':');
+  return [d.slice(0, k).trim(), d.slice(k + 1).trim()];
+}));
+
+test('Task 9 修正 4：CSS——状态字用主要文字色（.nav-page-body .tg-bot-msg：最外层、不在 @media 里、排在共用 .settings-footer 后面）；选择器套得到子页面上真的那一行', async (t) => {
+  const rules = topRules(readFileSync(new URL('../css/app.css', import.meta.url), 'utf8'));
+  const mine = rules.map((r, i) => [r, i]).filter(([r]) => r.head === TG_MSG_SEL);
+  assert.equal(mine.length, 1, `${TG_MSG_SEL}：最外层要刚好一条（现在 ${mine.length} 条）`);
+  const [rule, at] = mine[0];
+  assert.equal(declsOf(rule.body).color, 'var(--label)', '主要文字色（同提醒页 .remind-body .remind-msg）');
+  const footers = rules.map((r, i) => [r, i]).filter(([r]) => r.head === '.settings-footer');
+  assert.equal(footers.length, 1, '共用 .settings-footer 最外层刚好一条');
+  assert.ok(footers[0][1] < at, '排在共用 .settings-footer 后面（颜色盖得过）');
+  for (const r of rules.filter((x) => x.head.startsWith('@'))) assert.doesNotMatch(r.body, /\.tg-bot-msg/, `${r.head} 里不准有 .tg-bot-msg`);
+  await withEnv(t, ({ dom }) => {
+    announced();
+    const ui = openTgBotPage({ rows: fakeRows(dom, TG_LABELS) });
+    ui.say('假句子甲');
+    const p = one(onePage(dom), '.tg-bot-msg');
+    assert.ok(matches(p, TG_MSG_SEL), `${TG_MSG_SEL} 套得到子页面上的状态字`);
+    assert.ok(matches(p, '.settings-footer'), '前提：它也是 settings-footer（所以要盖过它的次要色）');
+    announced();
+  });
+});
+
+test('Task 9 修正 4：say 之后把那一行捲到看得到（有 scrollIntoView 才叫，block nearest；捲的是画面上那一行、每说一句捲一次）；开页、关页后不捲；没有这个方法的环境照常不出错（上面几条）', async (t) => {
+  await withEnv(t, ({ dom }) => {
+    announced();
+    const calls = [];
+    // 假 DOM 本来没有 scrollIntoView（其他测试＝没有这个方法的环境）；这条测试临时装上，finally 拿掉（照 tests/remind-page.test.js 审核修正 1）
+    FakeNode.prototype.scrollIntoView = function scrollIntoView(o) { calls.push({ el: this, o }); };
+    try {
+      const ui = openTgBotPage({ rows: fakeRows(dom, TG_LABELS) });
+      assert.equal(calls.length, 0, '开页不捲');
+      ui.say('假句子甲');
+      assert.equal(calls.length, 1, '说一句捲一次');
+      assert.deepEqual(calls[0].o, { block: 'nearest' });
+      assert.equal(calls[0].el, one(onePage(dom), '.tg-bot-msg'), '捲的是画面上那一行');
+      ui.say('假句子乙');
+      assert.equal(calls.length, 2, '再说一句再捲一次');
+      assert.equal(calls[1].el, one(onePage(dom), '.tg-bot-msg'));
+      assert.equal(calls[1].el.textContent, '假句子乙');
+      ui.close();
+      ui.say('假句子丙');
+      assert.equal(calls.length, 2, '关页后不捲');
+    } finally {
+      delete FakeNode.prototype.scrollIntoView;
+    }
+    announced();
   });
 });

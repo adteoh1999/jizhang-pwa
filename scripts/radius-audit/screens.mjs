@@ -82,6 +82,7 @@ const waitUntil = async (S, expr, ms, what, why) => {
 // 第二批 Task 7：卡包到期提醒页的「这台手机」区要画「通知已开」（一列状态＋测试、关掉两颗按钮＋两句小字，这页元件最多的状态），
 // 要有：权限 granted、serviceWorker 注册、本机订阅。无头 Chrome 都没有 → 打开前在页面里换成假的（只在这一页、只在本机，不连网；订阅网址是假的）。
 // 假后端 push-sub status 回 device 'mine'（env.mjs），三样齐了 remindView 才会给 'on'
+// 换掉 navigator.serviceWorker、Notification.permission 后不还原：每个情境都会先 b.goto 重新开页（app.mjs:109），假环境带不到下一个情境
 const REMIND_PUSH_STUB = `(() => {
   const sub = { endpoint: 'https://web.push.apple.com/QFAKE-radius-audit', unsubscribe: () => Promise.resolve(true) };
   const reg = { active: {}, pushManager: { getSubscription: () => Promise.resolve(sub), subscribe: () => Promise.resolve(sub) } };

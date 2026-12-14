@@ -9,6 +9,7 @@
 // - 第二批 Task 10：回 say(text)／clear()——三列那组下面一行状态字（p.settings-footer.tg-bot-msg，同提醒页的做法）＋读屏念。
 //   提示条（toast）被子页面盖住（app.css .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert），设置页在这页开着时
 //   另外叫 say。一次一句（新的盖旧的）；关页后 say 不写、不念。不放进 inset-group（那组只放传进来的三列）。
+//   Task 9 修正 4：跟提醒页一致——主要文字色（app.css .nav-page-body .tg-bot-msg）、出来时捲到看得到。
 import { h } from './dom.js';
 import { pushLayer } from './nav.js';
 import { trapFocus } from './dialogs.js';
@@ -70,6 +71,8 @@ export function openTgBotPage({ rows = [], restoreFocus, onClosed } = {}) {
     clear();
     msgEl = h('p', { class: 'settings-footer tg-bot-msg' }, text);
     section.append(msgEl);
+    // 捲到看得到（同提醒页 remind-page.js 的状态字；旧浏览器、测试的假 DOM 没有 scrollIntoView 就不捲）
+    if (typeof msgEl.scrollIntoView === 'function') msgEl.scrollIntoView({ block: 'nearest' });
     announce(text);
   }
 
