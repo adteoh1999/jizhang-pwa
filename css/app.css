@@ -697,6 +697,8 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .alert-button.is-destructive { color: var(--red-text); }
 .alert-button:disabled { color: var(--tertiary-label); }
 .alert-button:active:not(:disabled) { background: var(--fill); }
+/* 红色按钮按下：底用较淡的 --ink-tint，红字对比不比换暖色前淡（同底部选单 6c；第一批 6h，tests/alert-press-contrast.test.js） */
+.alert-button.is-destructive:active:not(:disabled) { background: var(--ink-tint); }
 /* 焦点框画在按钮里，对话框的圆角与 overflow 才不会切掉它。.alert 圆角 24：外缘内缩（offset 减框宽 2）要 ≥ 24×(1−1/√2)≈7.03，
    所以至少 10px（无头 Chrome 量过：-9px 起底部两角才完整，取 -10 多 1px 余量）。改圆角要重算 */
 .alert-button:focus-visible { outline-offset: -10px; }
