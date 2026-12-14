@@ -93,7 +93,7 @@ test('编辑面板删除：提示条用 deletedToastText（打开面板时的那
   has(es, /\nimport \{ showToast, deletedToastText \} from '\.\/toast\.js';/, "entry-sheet.js 要 import { showToast, deletedToastText } from './toast.js'");
   const del = code(slice(es, 'async function confirmDelete()', '\n  // ---------- 打开'));
   has(del, /showToast\(deletedToastText\(tx, store\.categoryById\(tx\.category_id\)(?:, hiddenNow\(amountsHidden\))?\), \{\s*actionLabel: '撤销',/,
-    "confirmDelete 要 showToast(deletedToastText(tx, store.categoryById(tx.category_id)), { actionLabel: '撤销', …");
+    "confirmDelete 要 showToast(deletedToastText(tx, store.categoryById(tx.category_id), hiddenNow(amountsHidden)), { actionLabel: '撤销', …");
   hasNot(del, /showToast\('已删除'/, "confirmDelete 还有 showToast('已删除'");
 });
 
