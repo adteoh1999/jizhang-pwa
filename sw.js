@@ -124,3 +124,49 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
+
+// 推送：声明式推送（event.notification 有值）Safari 已经显示了，这里不再叫 showNotification（叫了只会改那一则）。
+// 其他推送一定要显示一则：看不懂的内容（旧格式、坏 JSON、空内容）显示通用那则，不然 Safari 会收回推送权限。
+self.addEventListener('push', (event) => {
+  if (event.notification) return;
+  let note = null;
+  try {
+    const p = event.data ? event.data.json() : null;
+    const n = p && p.web_push === 8030 ? p.notification : null;
+    if (n && typeof n === 'object' && typeof n.title === 'string' && n.title !== '') note = n;
+  } catch {
+    note = null; // json() 读不了：显示通用那则
+  }
+  event.waitUntil(note
+    ? self.registration.showNotification(note.title, { body: note.body, tag: note.tag, lang: note.lang, data: { url: note.navigate } })
+    : self.registration.showNotification('记账有新提醒', { data: { url: './' } }));
+});
+
+// 按通知：只开同来源的网址（外站、解析不了、没有网址一律开卡包），有视窗就切过去，切不过去就开新视窗
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data;
+  const raw = data && typeof data.url === 'string' ? data.url : '';
+  let url = new URL('./?tab=cards', self.location.href).href;
+  if (raw) {
+    try {
+      const u = new URL(raw, self.location.href);
+      if (u.origin === self.location.origin) url = u.href;
+    } catch {
+      // 解析不了：照旧开卡包
+    }
+  }
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.length) {
+      try {
+        await wins[0].focus();
+        await wins[0].navigate(url);
+        return;
+      } catch {
+        // 没被这个 worker 控制的视窗 navigate 会 reject：改开新视窗
+      }
+    }
+    await self.clients.openWindow(url);
+  })());
+});
