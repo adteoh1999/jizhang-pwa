@@ -81,6 +81,20 @@ async function pendingTimersAfter(fn, waitMs = 30) {
     globalThis.clearTimeout = origClear;
   }
 }
+// 等 p 最多 ms：还没回就回「测试：一直没回」（RED 时看得清楚，不会卡到整档逾时）；计时器一定清掉
+async function orHang(p, ms = 1000) {
+  let t = null;
+  const hang = new Promise((r) => { t = setTimeout(() => r('测试：一直没回'), ms); });
+  try {
+    return await Promise.race([p, hang]);
+  } finally {
+    clearTimeout(t);
+  }
+}
+// 一直不回、只靠 signal 中断的假 fetch（不另开保底计时器：用在 orHang 里，orHang 自己有 1 秒保底；也才不会算进挂着的计时器）
+const abortOnly = (url, init) => new Promise((_, reject) => {
+  init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+});
 async function timed(fn) {
   const t = performance.now();
   const v = await fn();
@@ -91,15 +105,15 @@ async function timed(fn) {
 // 预设：主屏幕模式、三样都在、权限 granted、本机已有订阅；各方法可换成自订的（例如永远不回、丢错）
 function fakeWin({
   standalone = true, navStandalone, sw = true, pm = true, notif = true,
-  permission = 'granted', ask = 'granted', hasSub = true,
+  permission = 'granted', ask = 'granted', hasSub = true, endpoint = EP,
   getRegistration, getSubscription, unsubscribe, ready, subscribe,
 } = {}) {
   const log = [];
   const subOpts = [];
   const state = { sub: null };
   const sub = {
-    endpoint: EP,
-    toJSON: () => ({ endpoint: EP, expirationTime: null, keys: { p256dh: P256, auth: AUTH } }),
+    endpoint,
+    toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: P256, auth: AUTH } }),
     unsubscribe() {
       log.push('unsubscribe');
       if (unsubscribe) return unsubscribe(state);
@@ -408,12 +422,88 @@ test('pushEnable：publicKey 空字串、格式不对、没有 Notification → 
   assert.deepEqual(log, []);
 });
 
-test('pushEnable：同意了但注册是 null（等不到 service worker）→ unsupported，不 subscribe、不连服务器', async () => {
-  const { win, log } = fakeWin({ hasSub: false });
+test('pushEnable：regPromise 回 null、再等一次 ready 也是 null → error（不说手机太旧），不 subscribe、不连服务器', async () => {
+  const { win, log } = fakeWin({ hasSub: false, ready: () => Promise.resolve(undefined) });
   const f = fakeFetch([]);
-  assert.equal(await pushEnable({ win, regPromise: Promise.resolve(null), fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB }), 'unsupported');
-  assert.deepEqual(log, ['requestPermission']);
+  assert.equal(await pushEnable({ win, regPromise: Promise.resolve(null), fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB }), 'error');
+  assert.deepEqual(log, ['requestPermission', 'ready']);
   assert.equal(f.calls.length, 0);
+});
+
+test('pushEnable：regPromise 回 null（冷启动慢）→ 再等一次 ready（10 秒）拿到注册 → 照样 subscribe → ok', async () => {
+  const { win, log } = fakeWin({ hasSub: false });
+  const f = fakeFetch([res(200, { ok: true, channel: 'app' })]);
+  let r;
+  const seen = await delaysOf(async () => {
+    r = await pushEnable({ win, regPromise: Promise.resolve(null), fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB });
+  });
+  assert.equal(r, 'ok');
+  assert.deepEqual(log, ['requestPermission', 'ready', 'subscribe']);
+  assert.ok(seen.includes(10000), String(seen));
+  assert.equal(f.calls.length, 1);
+});
+
+test('pushEnable：没传 regPromise → 同意之后才读 ready（顺序 requestPermission → ready → subscribe）；拒绝时没读 ready', async () => {
+  const a = fakeWin({ hasSub: false });
+  assert.equal(await pushEnable({ win: a.win, fetchFn: fakeFetch([res(200, { ok: true, channel: 'app' })]), getToken: async () => 'tok-A', publicKey: PUB }), 'ok');
+  assert.deepEqual(a.log, ['requestPermission', 'ready', 'subscribe']);
+  const b = fakeWin({ hasSub: false, ask: 'denied' });
+  assert.equal(await pushEnable({ win: b.win, fetchFn: fakeFetch([]), getToken: async () => 'tok-A', publicKey: PUB }), 'denied');
+  assert.deepEqual(b.log, ['requestPermission']);
+});
+
+test('pushEnable：没有 serviceWorker 或 PushManager → unsupported，而且不叫 requestPermission（同步检查）', async () => {
+  for (const o of [{ sw: false }, { pm: false }]) {
+    const { win, log, reg } = fakeWin({ hasSub: false, ...o });
+    const f = fakeFetch([]);
+    assert.equal(await pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB }), 'unsupported', JSON.stringify(o));
+    assert.deepEqual(log, [], JSON.stringify(o));
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('pushEnable：subscribe() 一直不回 → subscribeMs 到了回 error，不连服务器、回来后没有挂着的计时器', async () => {
+  const { win, reg } = fakeWin({ hasSub: false, subscribe: never });
+  const f = fakeFetch([]);
+  let r;
+  const live = await pendingTimersAfter(async () => {
+    r = await orHang(pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB, subscribeMs: 50 }));
+  });
+  assert.equal(r, 'error');
+  assert.equal(f.calls.length, 0);
+  assert.equal(live, 0);
+});
+
+test('pushEnable：getToken() 一直不回 → tokenMs 到了回 error，不连服务器、回来后没有挂着的计时器', async () => {
+  const { win, reg, state, sub } = fakeWin({ hasSub: false });
+  const f = fakeFetch([]);
+  let r;
+  const live = await pendingTimersAfter(async () => {
+    r = await orHang(pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: f, getToken: never, publicKey: PUB, tokenMs: 50 }));
+  });
+  assert.equal(r, 'error');
+  assert.equal(f.calls.length, 0);
+  assert.equal(live, 0);
+  assert.equal(state.sub, sub, '本机订阅留着（下次按会重用）');
+});
+
+test('pushEnable：预设 subscribe 20 秒、getToken 15 秒（另一个 15 秒是 push-sub）；等 requestPermission 时不开计时器', async () => {
+  const permD = deferred();
+  const { win, reg } = fakeWin({ hasSub: false, ask: () => permD.promise });
+  const orig = globalThis.setTimeout;
+  const seen = [];
+  globalThis.setTimeout = (cb, ms, ...a) => { seen.push(ms); return orig(cb, ms, ...a); };
+  try {
+    const p = pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: fakeFetch([res(200, { ok: true, channel: 'app' })]), getToken: async () => 'tok-A', publicKey: PUB });
+    await tick();
+    assert.deepEqual([...seen], [], '用户还在看系统对话框：不计时');
+    permD.resolve('granted');
+    assert.equal(await p, 'ok');
+  } finally {
+    globalThis.setTimeout = orig;
+  }
+  assert.ok(seen.includes(20000), String(seen));
+  assert.equal(seen.filter((x) => x === 15000).length, 2, String(seen));
 });
 
 test('pushEnable：服务器失败（503、连不上、400）→ error，本机订阅留着（不叫 unsubscribe，下次按会重用）', async () => {
@@ -445,7 +535,10 @@ test('pushEnable：getToken 回 null → error、不连服务器；subscribe 丢
   }
 });
 
-test('pushEnable：没传 publicKey＝用 config 的 VAPID_PUBLIC_KEY（结果、叫过什么都跟明传一样）', async () => {
+// 注意：金钥填入前（VAPID_PUBLIC_KEY 是空字串）这条没有鉴别力——拿掉预设值时 publicKey 是 undefined，
+// 跟空字串一样回 unsupported、什么都不叫，两边照样相等。金钥那一步把公钥填进 config.js 之后要重跑这条，
+// 并做一次「拿掉 publicKey 预设值」的变异，确认会红（那时明传会叫 requestPermission、没传不会）。
+test('pushEnable：没传 publicKey＝用 config 的 VAPID_PUBLIC_KEY（结果、叫过什么都跟明传一样；金钥填入前没有鉴别力，填完要重跑＋变异）', async () => {
   const run = async (withKey) => {
     const { win, log, reg } = fakeWin({ hasSub: false, ask: 'denied' });
     const opts = { win, regPromise: Promise.resolve(reg), fetchFn: fakeFetch([]), getToken: async () => 'tok-A' };
@@ -495,6 +588,47 @@ test('pushDisable：本来就没订阅 → ok、不连服务器；查不到（�
   assert.equal(await pushDisable({ reg: null, fetchFn: fakeFetch([]), getToken: async () => 'tok-A' }), 'error');
   const c = fakeWin({ unsubscribe: () => Promise.reject(new Error('x')) });
   assert.equal(await pushDisable({ reg: c.reg, fetchFn: fakeFetch([res(200, { ok: true })]), getToken: async () => 'tok-A' }), 'error');
+});
+
+test('pushDisable：getToken() 一直不回 → tokenMs 到了当没 token：不叫服务器、照样本机取消 → ok', async () => {
+  const { reg, log, state } = fakeWin();
+  const f = fakeFetch([]);
+  let r;
+  const live = await pendingTimersAfter(async () => {
+    r = await orHang(pushDisable({ reg, fetchFn: f, getToken: never, tokenMs: 50 }));
+  });
+  assert.equal(r, 'ok');
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual(log, ['getSubscription', 'unsubscribe']);
+  assert.equal(state.sub, null);
+  assert.equal(live, 0);
+});
+
+test('pushDisable：服务器卡住 → serverMs 到了照样本机取消 → ok；本机 unsubscribe() 一直不回 → localMs 到了回 error', async () => {
+  const a = fakeWin();
+  const fa = fakeFetch([abortOnly], a.log);
+  let ra;
+  const liveA = await pendingTimersAfter(async () => {
+    ra = await orHang(pushDisable({ reg: a.reg, fetchFn: fa, getToken: async () => 'tok-A', serverMs: 50 }));
+  });
+  assert.equal(ra, 'ok');
+  assert.equal(fa.calls[0].init.signal.aborted, true, '服务器那步被中断');
+  assert.deepEqual(a.log, ['getSubscription', 'fetch:unsubscribe', 'unsubscribe']);
+  assert.equal(liveA, 0);
+  const b = fakeWin({ unsubscribe: never });
+  let rb;
+  const liveB = await pendingTimersAfter(async () => {
+    rb = await orHang(pushDisable({ reg: b.reg, fetchFn: fakeFetch([res(200, { ok: true })]), getToken: async () => 'tok-A', localMs: 50 }));
+  });
+  assert.equal(rb, 'error');
+  assert.equal(liveB, 0);
+});
+
+test('pushDisable：预设 getToken 15 秒、服务器 8 秒、本机取消 3 秒（取订阅 1 秒）', async () => {
+  const { reg } = fakeWin();
+  const seen = await delaysOf(() => pushDisable({ reg, fetchFn: fakeFetch([res(200, { ok: true })]), getToken: async () => 'tok-A' }));
+  for (const ms of [15000, 8000, 3000, 1000]) assert.ok(seen.includes(ms), `${ms}：${seen}`);
+  assert.equal(seen.filter((x) => x === 15000).length, 1, `15 秒只有 getToken 那步（服务器那步是 8 秒，不是 callPushSub 的预设）：${seen}`);
 });
 
 // ---------------- pushDetach ----------------
@@ -603,6 +737,14 @@ test('pushDetach：回来之后没有挂着的计时器（每一步的时限不�
   assert.equal(await pendingTimersAfter(() => pushDetach({ win: c.win, fetchFn: fakeFetch([res(200, { ok: true })]), token: 'tok-A' })), 0, '做完马上回：整体 3 秒的计时器也清掉');
   // 对照：量法抓得到挂着的计时器
   assert.equal(await pendingTimersAfter(async () => { setTimeout(() => {}, 300); }), 1);
+});
+
+test('pushDetach：不带参数（pushDetach()）也不丢错', async () => {
+  // 不带参数＝读真的 globalThis（Node 有 navigator、没有 serviceWorker）：只读、马上回，不开计时器
+  let r = 'x';
+  const seen = await delaysOf(async () => { r = await pushDetach(); });
+  assert.equal(r, undefined);
+  assert.deepEqual(seen, []);
 });
 
 test('pushDetach：预设整体 3 秒；取注册、取订阅、本机取消各 1 秒，服务器 2 秒', async () => {
@@ -739,4 +881,36 @@ test('pushCheckOnOpen：device other 但关掉后本机订阅还在、或再查�
   const fb = fakeFetch([res(200, { ...ST_MINE, device: 'other' }), res(200, { ok: true })]);
   assert.equal(await pushCheckOnOpen({ win: b.win, fetchFn: fb, getToken: okToken }), 'retry');
   assert.equal(n, 3, '第三次 getSubscription 是关掉之后的再查');
+});
+
+test('pushCheckOnOpen：getToken() 一直不回 → tokenMs 到了 retry、不连服务器、没有挂着的计时器；预设 15 秒（另一个 15 秒是 status）', async () => {
+  const { win } = fakeWin();
+  const f = fakeFetch([]);
+  let r;
+  const live = await pendingTimersAfter(async () => {
+    r = await orHang(pushCheckOnOpen({ win, fetchFn: f, getToken: never, tokenMs: 50 }));
+  });
+  assert.equal(r, 'retry');
+  assert.equal(f.calls.length, 0);
+  assert.equal(live, 0);
+  const b = fakeWin();
+  const seen = await delaysOf(() => pushCheckOnOpen({ win: b.win, fetchFn: fakeFetch([res(200, ST_MINE)]), getToken: okToken }));
+  assert.equal(seen.filter((x) => x === 15000).length, 2, String(seen));
+});
+
+test('pushCheckOnOpen：本机订阅的 endpoint 不是非空字串 → retry，不叫 getToken、不连服务器', async () => {
+  const subs = [];
+  for (const endpoint of ['', null, 123]) subs.push([String(endpoint), fakeWin({ endpoint })]);
+  const gone = fakeWin();
+  delete gone.sub.endpoint;
+  subs.push(['没有这个属性', gone]);
+  for (const [label, { win, log }] of subs) {
+    const f = fakeFetch([res(200, ST_MINE)]);
+    let asked = 0;
+    const getToken = async () => { asked += 1; return 'tok-A'; };
+    assert.equal(await pushCheckOnOpen({ win, fetchFn: f, getToken }), 'retry', label);
+    assert.equal(asked, 0, label);
+    assert.equal(f.calls.length, 0, label);
+    assert.ok(!log.includes('unsubscribe'), label);
+  }
 });

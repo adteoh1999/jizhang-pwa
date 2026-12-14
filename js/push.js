@@ -14,6 +14,11 @@ const PUSH_READY_MS = 3000;          // serviceWorker.ready
 const PUSH_STEP_MS = 1000;           // getRegistration、getSubscription、pushDetach 的本机 unsubscribe
 const PUSH_DETACH_SERVER_MS = 2000;  // pushDetach 的服务器 unsubscribe
 const PUSH_DETACH_TOTAL_MS = 3000;   // pushDetach 整体（它在登出的锁里被等）
+const PUSH_READY_RETRY_MS = 10_000;  // pushEnable：开页时的 ready 回 null（多半只是冷启动慢）→ 再等一次
+const PUSH_SUBSCRIBE_MS = 20_000;    // pushEnable 的 subscribe()（要连 Apple）
+const PUSH_TOKEN_MS = 15_000;        // getToken()（getValidSession：等锁＋刷新凭证）
+const PUSH_DISABLE_SERVER_MS = 8000; // pushDisable 的服务器 unsubscribe
+const PUSH_DISABLE_LOCAL_MS = 3000;  // pushDisable 的本机 unsubscribe()
 const PUSH_STANDALONE = '(display-mode: standalone)';
 const PUSH_PERMS = ['default', 'granted', 'denied'];
 
@@ -146,26 +151,39 @@ export function pushSubJson(sub) {
 
 /**
  * 开启这台手机的通知（要在按钮的点按里直接叫，前面不能有 await）。
- * 同步检查：publicKey 不是合格的 87 字 base64url、没有 Notification → unsupported（都不叫 requestPermission）。
- * 第一个非同步呼叫就是 requestPermission；不是 granted → denied；granted 才等 regPromise（开页时就开始的 pushReady；
- * 没传就现在才等 pushReady）→ null → unsupported → subscribe → getToken（null → error）→ push-sub subscribe → 200 才 ok。
- * 服务器失败时本机订阅留着（下次按 subscribe 会拿回同一个）。
+ * 同步检查：publicKey 不是合格的 87 字 base64url、没有 Notification、没有 serviceWorker 或 PushManager → unsupported
+ * （都不叫 requestPermission）。第一个非同步呼叫就是 requestPermission（不加时限：用户可以看着系统对话框很久）；
+ * 不是 granted → denied；granted 才等 regPromise（开页时就开始的 pushReady；没传就现在才等 pushReady）；
+ * 回 null（多半只是冷启动慢）→ 再等一次 pushReady 10 秒，还是 null → error（不回 unsupported，免得对新手机说太旧）
+ * → subscribe（subscribeMs，逾时 → error）→ getToken（tokenMs，逾时、丢错、null → error）→ push-sub subscribe → 200 才 ok。
+ * 服务器失败时本机订阅留着（下次按 subscribe 会拿回同一个）。最坏约 20＋15＋15 秒（加上等注册）。
  */
-export async function pushEnable({ win = globalThis, regPromise, fetchFn, getToken, publicKey = VAPID_PUBLIC_KEY } = {}) {
+export async function pushEnable({
+  win = globalThis, regPromise, fetchFn, getToken, publicKey = VAPID_PUBLIC_KEY,
+  subscribeMs = PUSH_SUBSCRIBE_MS, tokenMs = PUSH_TOKEN_MS,
+} = {}) {
   const key = pushKeyBytes(publicKey);
   if (!key) return 'unsupported';
   let n = null;
-  try { n = win.Notification; } catch { n = null; }
-  if (!n || typeof n.requestPermission !== 'function') return 'unsupported';
+  let can = false;
+  try {
+    n = win.Notification;
+    can = !!(win.navigator && win.navigator.serviceWorker && win.PushManager);
+  } catch {
+    n = null;
+  }
+  if (!can || !n || typeof n.requestPermission !== 'function') return 'unsupported';
   try {
     const perm = await n.requestPermission();
     if (perm !== 'granted') return 'denied';
-    const reg = await (regPromise === undefined ? pushReady(win) : regPromise);
-    if (!reg) return 'unsupported';
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-    const token = await getToken();
-    if (!token) return 'error';
-    const r = await callPushSub(fetchFn, token, 'subscribe', pushSubJson(sub));
+    let reg = await (regPromise === undefined ? pushReady(win) : regPromise);
+    if (!reg) reg = await pushReady(win, { timeoutMs: PUSH_READY_RETRY_MS });
+    if (!reg) return 'error';
+    const s = await pushWithin(() => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), subscribeMs);
+    if (!s.ok || !s.value) return 'error';
+    const t = await pushWithin(() => getToken(), tokenMs);
+    if (!t.ok || !t.value) return 'error';
+    const r = await callPushSub(fetchFn, t.value, 'subscribe', pushSubJson(s.value));
     return r.status === 200 ? 'ok' : 'error';
   } catch {
     return 'error';
@@ -173,24 +191,24 @@ export async function pushEnable({ win = globalThis, regPromise, fetchFn, getTok
 }
 
 /**
- * 关掉这台手机的通知：有订阅 → 服务器 unsubscribe（失败、没 token 也继续）→ 本机 unsubscribe()；本机取消成功就算 ok。
+ * 关掉这台手机的通知：有订阅 → getToken（tokenMs；逾时、丢错当没 token）→ 有 token 才叫服务器 unsubscribe
+ * （serverMs；失败也继续）→ 本机 unsubscribe()（localMs）：resolve 就算 ok，逾时、丢错 → error。
  * 本来就没订阅 → ok；查不到 → error。偏好不动。
  */
-export async function pushDisable({ reg, fetchFn, getToken } = {}) {
+export async function pushDisable({
+  reg, fetchFn, getToken,
+  tokenMs = PUSH_TOKEN_MS, serverMs = PUSH_DISABLE_SERVER_MS, localMs = PUSH_DISABLE_LOCAL_MS,
+} = {}) {
   const l = await pushLocalSub(reg);
   if (!l.ok) return 'error';
   if (!l.sub) return 'ok';
   const sub = l.sub;
   try {
-    const token = await getToken();
-    if (token) await callPushSub(fetchFn, token, 'unsubscribe', { endpoint: sub.endpoint });
+    const t = await pushWithin(() => getToken(), tokenMs);
+    if (t.ok && t.value) await callPushSub(fetchFn, t.value, 'unsubscribe', { endpoint: sub.endpoint }, { timeoutMs: serverMs });
   } catch { /* 服务器那步失败也继续：本机取消了就收不到 */ }
-  try {
-    await sub.unsubscribe();
-    return 'ok';
-  } catch {
-    return 'error';
-  }
+  const u = await pushWithin(() => sub.unsubscribe(), localMs);
+  return u.ok ? 'ok' : 'error';
 }
 
 /**
@@ -240,12 +258,13 @@ export function pushDetach({ win = globalThis, fetchFn, token = null, totalMs = 
 /**
  * 开 App 核对这台手机的订阅是不是现在这个人的：
  *   不是主屏幕 App、权限不是 granted、确定没注册、确定没订阅 → skip（不用再试）；
- *   取注册、取订阅查不到（逾时、丢错）、getToken 给 null、status 连不上或不是 200、回的 device 看不懂 → retry；
+ *   取注册、取订阅查不到（逾时、丢错）、订阅的 endpoint 不是非空字串、getToken 逾时（tokenMs）或给 null、
+ *   status 连不上或不是 200、回的 device 看不懂 → retry；
  *   device other → pushDetach（带 token）→ 再查一次本机订阅：确定没了 → dropped，还在或查不到 → retry；
  *   device mine、none → kept；任何意外 → retry。
  * getToken：给 access_token 字串或 null（呼叫的人照 getValidSession 转：只有 { session } 才给 token）。
  */
-export async function pushCheckOnOpen({ win = globalThis, fetchFn, getToken, telegram = null } = {}) {
+export async function pushCheckOnOpen({ win = globalThis, fetchFn, getToken, telegram = null, tokenMs = PUSH_TOKEN_MS } = {}) {
   try {
     if (pushEnv({ telegram, win }) !== 'ok' || pushPermission(win) !== 'granted') return 'skip';
     const g = await pushGetReg(win);
@@ -255,8 +274,10 @@ export async function pushCheckOnOpen({ win = globalThis, fetchFn, getToken, tel
     if (!l.ok) return 'retry';
     if (!l.sub) return 'skip';
     const endpoint = l.sub.endpoint;
-    const token = await getToken();
-    if (!token) return 'retry';
+    if (typeof endpoint !== 'string' || endpoint === '') return 'retry';
+    const t = await pushWithin(() => getToken(), tokenMs);
+    if (!t.ok || !t.value) return 'retry';
+    const token = t.value;
     const r = await callPushSub(fetchFn, token, 'status', { endpoint });
     if (r.status !== 200 || !r.body) return 'retry';
     const device = r.body.device;
