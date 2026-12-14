@@ -14,6 +14,7 @@ const ASSETS = [
   './js/auto-api.js',
   './js/ui/tng-page.js',
   './js/ui/applepay-page.js',
+  './js/ui/remind-page.js',
   './js/app.js',
   './js/appearance.js',
   './js/auth.js',

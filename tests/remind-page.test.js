@@ -1,0 +1,1411 @@
+// 第二批 Task 7：设置页「提醒」区与「卡包到期提醒」子页面（js/ui/remind-page.js）。
+// - remindView 是纯函数：各种组合直接比对（顺序照简报：环境 → 权限 → 读取中／读不到 → 已开 → 注册还没好 → 开启）。
+// - 子页面：假 DOM（照 tests/tg-no-back.test.js）、假 win（主屏幕模式、serviceWorker、PushManager、Notification，照 tests/push-client.test.js）、
+//   假 fetch（只认 push-sub 与换新登录；没准备的网址、动作记下来，结束时断言是空的）；全域 fetch 换成会丢错的假函数，绝不连网。
+//   计时器用 node:test 的假计时器（只有测时限的几条会往前拨）。
+// - 结果提示：子页面盖住 toast（css/app.css 的 .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert），所以写在那一区下面的
+//   状态字（p.remind-msg）＋读屏朗读（announce）；页面不叫 showToast（主控 12-14 裁定）。
+// - 返回键与焦点照 tests/tg-no-back.test.js 的检查（那档的 PAGES 是写死的，新页在这档自己测，审核 M10）。
+// - 测试资料全是假的：订阅网址 https://web.push.apple.com/QFAKE…、假金钥字串、假 token、假 user id；VAPID 公钥测试当场产生。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { depth, popLayer, canPop, onDepthChange } from '../js/ui/nav.js';
+import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
+import { initAnnouncer } from '../js/ui/announce.js';
+import { TNG_COPY } from '../js/ui/tng-page.js';
+import { mountSettings } from '../js/ui/settings.js';
+import { OWNER_FLAG_KEY } from '../js/owner-check.js';
+import { SUPABASE_URL } from '../js/config.js';
+import { loadBoth } from './helpers/edge-fn.js';
+
+// 读屏朗读区（announce.js 的模组单例；照 tests/applepay-page.test.js）：先用一个只够 createAnnouncer 用的假 document、
+// 不排计时器的 schedule 建好，之后每条测试换的假 DOM 都不影响它。say() 排的 fn 收在 spoken，跑一次就知道念了什么。
+const spoken = [];
+const region = { className: '', textContent: '', isConnected: true, setAttribute() {} };
+{
+  const keep = [globalThis.setTimeout, globalThis.clearTimeout];
+  globalThis.document = { createElement: () => region, body: { append() {} } };
+  globalThis.setTimeout = (fn) => { spoken.push(fn); return spoken.length; };
+  globalThis.clearTimeout = () => {};
+  try {
+    initAnnouncer();
+  } finally {
+    [globalThis.setTimeout, globalThis.clearTimeout] = keep;
+    delete globalThis.document;
+  }
+}
+// 把排着的朗读跑一轮（只跑放字那层，不跑「5 秒后清空」），回念出来的字
+function announced() {
+  const out = [];
+  for (const fn of spoken.splice(0)) {
+    fn();
+    if (region.textContent) out.push(region.textContent);
+  }
+  spoken.length = 0;
+  return out;
+}
+
+// 还没写 remind-page.js 之前：整档照样载得进来，各条红在「功能缺失」（不是 import 失败）
+const mod = await import('../js/ui/remind-page.js').catch(() => ({}));
+const need = (name) => {
+  assert.ok(mod[name] !== undefined, `js/ui/remind-page.js 要 export ${name}`);
+  return mod[name];
+};
+const remindView = (...a) => need('remindView')(...a);
+const openRemindPage = (...a) => need('openRemindPage')(...a);
+const T = mod.REMIND_TEXT ?? {};
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+const URL_PS = `${SUPABASE_URL}/functions/v1/push-sub`;
+const URL_REFRESH = `${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`;
+const EP = 'https://web.push.apple.com/QFAKE000000000000000000000007';
+const P256 = `B${'F'.repeat(86)}`;          // 87 字假金钥（只原样传给服务器）
+const AUTH = 'FAKEauthFAKEauthFAKEau';       // 22 字假 auth
+
+// 测试当场产生的 VAPID 公钥（raw 65 bytes → base64url 87 字；config 的 VAPID_PUBLIC_KEY 现在是空字串，要注入）
+const KP = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+const PUB = Buffer.from(new Uint8Array(await crypto.subtle.exportKey('raw', KP.publicKey))).toString('base64url');
+
+// ---------------- 文字 ----------------
+// 简报 REMIND_TEXT 逐字（草稿用户 12-14 答「全部照用」）；relogin、switched 照抄 tng-page.js:69-70（主控裁定）
+const TX = {
+  section: '提醒',
+  row: '卡包到期提醒',
+  title: '卡包到期提醒',
+  back: '设置',
+  groupTitle: '发到哪里',
+  telegram: 'Telegram',
+  app: '这个 App',
+  both: '两个都要',
+  needTg: '先连 Telegram',
+  deviceTitle: '这台手机',
+  enable: '开启这台手机的通知',
+  enabling: '正在开启…',
+  disabling: '正在关闭…',
+  on: '这台手机：通知已开',
+  test: '发一则测试通知',
+  off: '关掉这台手机的通知',
+  note: '只有从主屏幕打开的记账 App 收得到。换手机、删掉图标重加，要再开一次。',
+  onNote: '手机关机、或在 iPhone 设定里关掉通知，就收不到。',
+  needHome: '要从主屏幕的记账 App 打开才能开通知',
+  denied: '通知被关掉了，到 iPhone 设定 › 记账 打开',
+  unsupported: '这台手机收不到 App 通知（要 iOS 16.4 以上）。',
+  loadFail: '暂时连不上，稍后再试。',
+  saveFail: '没存到，稍后再试。',
+  testSent: '测试通知送出了。几秒内没收到，看看 iPhone 设定里通知有没有开。',
+  limited: '测试太多次了，一小时后再试。',
+  testFail: '测试通知没送出，稍后再试。',
+  appInTg: '主屏幕的记账 App',
+  noDevice: '还没有手机开通知，App 收不到提醒。',
+  loading: '正在读取…',
+  relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。',
+  switched: '账号已更换，请重新整理。',
+};
+
+test('REMIND_TEXT：简报的字逐字（含草稿）、冻结；relogin、switched 跟 TNG 页那两句一字不差', () => {
+  const RT = need('REMIND_TEXT');
+  assert.deepEqual({ ...RT }, TX);
+  assert.equal(Object.isFrozen(RT), true);
+  assert.equal(RT.relogin, TNG_COPY.relogin);
+  assert.equal(RT.switched, TNG_COPY.switched);
+});
+
+for (const [label, ps] of await loadBoth('push-sub')) {
+  test(`REMIND_TEXT.limited 跟 push-sub（${label}）的 PS_TEXT.limited 逐字相等（服务器 429 的句子与 App 显示的是同一句）`, () => {
+    assert.equal(need('REMIND_TEXT').limited, ps.PS_TEXT.limited);
+  });
+}
+
+// ---------------- remindView（纯函数） ----------------
+const ALL = ['telegram', 'app', 'both'];
+const ST = (o = {}) => ({ channel: null, tg: true, device: 'none', subs: 0, ...o });
+const BASE = { env: 'ok', permission: 'default', status: ST(), local: false, regReady: true };
+const view = (o) => remindView({ ...BASE, ...o });
+
+test("remindView：status 'loading' → 三个都停用、都不勾、没有小字、device loading（审核 I10：状态未知不能按）", () => {
+  assert.deepEqual(view({ status: 'loading' }), { checked: null, disabled: ALL, note: null, device: 'loading' });
+  assert.deepEqual(view({ status: 'loading', permission: 'granted', local: true, regReady: false }),
+    { checked: null, disabled: ALL, note: null, device: 'loading' });
+  // 环境、权限排在读取中前面（复审 S5 的顺序）
+  assert.equal(view({ status: 'loading', env: 'telegram' }).device, 'needHome');
+  assert.equal(view({ status: 'loading', permission: 'denied' }).device, 'denied');
+});
+
+test("remindView：status 'fail' → 三个都停用、都不勾、device fail；env 不是 ok 照样 needHome／unsupported，权限 denied 照样 denied", () => {
+  assert.deepEqual(view({ status: 'fail' }), { checked: null, disabled: ALL, note: null, device: 'fail' });
+  assert.deepEqual(view({ status: 'fail', env: 'telegram' }), { checked: null, disabled: ALL, note: null, device: 'needHome' });
+  assert.deepEqual(view({ status: 'fail', env: 'browser' }), { checked: null, disabled: ALL, note: null, device: 'needHome' });
+  assert.deepEqual(view({ status: 'fail', env: 'unsupported' }), { checked: null, disabled: ALL, note: null, device: 'unsupported' });
+  assert.equal(view({ status: 'fail', permission: 'denied' }).device, 'denied');
+});
+
+test('remindView：checked——channel 有值就勾它（Telegram 解除连接后存的 telegram／both 照勾）；channel null → 有 Telegram 勾 telegram、没有都不勾', () => {
+  const cases = [
+    [{ channel: 'telegram', tg: true }, 'telegram'],
+    [{ channel: 'app', tg: true }, 'app'],
+    [{ channel: 'both', tg: true }, 'both'],
+    [{ channel: 'app', tg: false }, 'app'],
+    [{ channel: 'telegram', tg: false }, 'telegram'],
+    [{ channel: 'both', tg: false }, 'both'],
+    [{ channel: null, tg: true }, 'telegram'],
+    [{ channel: null, tg: false }, null],
+  ];
+  for (const [s, want] of cases) assert.equal(view({ status: ST(s) }).checked, want, JSON.stringify(s));
+});
+
+test('remindView：disabled——没 Telegram → telegram、both 停用（存的是它们也一样）；有 Telegram → 都能选', () => {
+  for (const channel of [null, 'telegram', 'app', 'both']) {
+    assert.deepEqual(view({ status: ST({ channel, tg: false }) }).disabled, ['telegram', 'both'], `没 Telegram、channel ${channel}`);
+    assert.deepEqual(view({ status: ST({ channel, tg: true }) }).disabled, [], `有 Telegram、channel ${channel}`);
+  }
+});
+
+test('remindView：note——勾的是 app／both 而且 subs 是 0 → noDevice；subs 不是 0、或勾 telegram、或都不勾 → null', () => {
+  const cases = [
+    [{ channel: 'app', subs: 0 }, 'noDevice'],
+    [{ channel: 'both', subs: 0 }, 'noDevice'],
+    [{ channel: 'both', subs: 0, tg: false }, 'noDevice'],
+    [{ channel: 'app', subs: 1 }, null],
+    [{ channel: 'both', subs: 2 }, null],
+    [{ channel: 'telegram', subs: 0 }, null],
+    [{ channel: null, subs: 0, tg: true }, null],
+    [{ channel: null, subs: 0, tg: false }, null],
+  ];
+  for (const [s, want] of cases) assert.equal(view({ status: ST(s) }).note, want, JSON.stringify(s));
+});
+
+test('remindView：device 照顺序第一个成立的（复审 S5）：环境 → 权限 denied → 读取中／读不到 → mine＋本机有订阅＋granted → 注册还没好 → 开启', () => {
+  const MINE = ST({ device: 'mine', subs: 1 });
+  const cases = [
+    // ① 环境
+    [{ env: 'telegram', permission: 'denied', status: MINE, local: true }, 'needHome'],
+    [{ env: 'browser', permission: 'granted', status: MINE, local: true }, 'needHome'],
+    [{ env: 'unsupported', permission: 'denied' }, 'unsupported'],
+    // ② 权限 denied
+    [{ permission: 'denied', status: MINE, local: true }, 'denied'],
+    [{ permission: 'denied', regReady: false }, 'denied'],
+    // ④ 已开：三个条件都要
+    [{ permission: 'granted', status: MINE, local: true }, 'on'],
+    [{ permission: 'granted', status: MINE, local: true, regReady: false }, 'on'],
+    [{ permission: 'default', status: MINE, local: true }, 'enable'],
+    [{ permission: 'granted', status: MINE, local: false }, 'enable'],
+    [{ permission: 'granted', status: ST({ device: 'other', subs: 1 }), local: true }, 'enable'],
+    [{ permission: 'granted', status: ST({ device: 'none' }), local: true }, 'enable'],
+    // ⑤ 注册还没好
+    [{ permission: 'default', regReady: false }, 'loading'],
+    [{ permission: 'granted', status: MINE, local: false, regReady: false }, 'loading'],
+    // ⑥ 其他
+    [{ permission: 'default' }, 'enable'],
+    [{ permission: 'granted' }, 'enable'],
+  ];
+  for (const [o, want] of cases) assert.equal(view(o).device, want, JSON.stringify(o));
+});
+
+// ---------------- 假 DOM（照 tests/tg-no-back.test.js） ----------------
+class FakeNode {}
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+function splitTop(s, ch) {
+  const out = [];
+  let depthB = 0;
+  let quote = null;
+  let cur = '';
+  for (const c of s) {
+    if (quote) { if (c === quote) quote = null; cur += c; continue; }
+    if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+    if (c === '[') depthB += 1;
+    if (c === ']') depthB -= 1;
+    if (c === ch && depthB === 0) { out.push(cur); cur = ''; continue; }
+    cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+function parseCompound(str) {
+  const out = { tag: null, id: null, classes: [], attrs: [], nots: [] };
+  let i = 0;
+  const t = /^(\*|[a-zA-Z][\w-]*)/.exec(str);
+  if (t) { out.tag = t[1] === '*' ? null : t[1].toUpperCase(); i = t[0].length; }
+  while (i < str.length) {
+    const rest = str.slice(i);
+    let m;
+    if ((m = /^\.([\w-]+)/.exec(rest))) out.classes.push(m[1]);
+    else if ((m = /^#([\w-]+)/.exec(rest))) out.id = m[1];
+    else if ((m = /^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]/.exec(rest))) out.attrs.push({ name: m[1], value: m[2] ?? m[3] ?? m[4] });
+    else if ((m = /^:not\(\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]\)/.exec(rest))) out.nots.push({ name: m[1], value: m[2] ?? m[3] ?? m[4] });
+    else throw new Error(`假 DOM 不认得的选择器：${str}`);
+    i += m[0].length;
+  }
+  return out;
+}
+function parseComplex(sel) {
+  const tokens = splitTop(sel.replace(/\s*>\s*/g, ' > ').trim(), ' ').filter((x) => x !== '');
+  const parts = [];
+  let comb = null;
+  for (const tok of tokens) {
+    if (tok === '>') { comb = '>'; continue; }
+    parts.push({ comb: parts.length === 0 ? null : (comb || ' '), compound: parseCompound(tok) });
+    comb = null;
+  }
+  if (parts.length === 0) throw new Error(`空的选择器：${sel}`);
+  return parts;
+}
+function matchCompound(el, c) {
+  if (c.tag && el.tagName !== c.tag) return false;
+  if (c.id && el.getAttribute('id') !== c.id) return false;
+  for (const k of c.classes) if (!el.classList.contains(k)) return false;
+  for (const a of c.attrs) {
+    if (!el.hasAttribute(a.name)) return false;
+    if (a.value !== undefined && el.getAttribute(a.name) !== a.value) return false;
+  }
+  for (const a of c.nots) {
+    if (el.hasAttribute(a.name) && (a.value === undefined || el.getAttribute(a.name) === a.value)) return false;
+  }
+  return true;
+}
+function matchFrom(el, parts, idx) {
+  if (!matchCompound(el, parts[idx].compound)) return false;
+  if (idx === 0) return true;
+  if (parts[idx].comb === '>') return el.parent instanceof FakeNode && matchFrom(el.parent, parts, idx - 1);
+  for (let p = el.parent; p instanceof FakeNode; p = p.parent) if (matchFrom(p, parts, idx - 1)) return true;
+  return false;
+}
+const matches = (el, sel) => splitTop(sel, ',').map(parseComplex).some((parts) => matchFrom(el, parts, parts.length - 1));
+const kebab = (k) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+function fakeDom() {
+  const doc = {};
+  let active = null;
+  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : String(n));
+  const adopt = (parent, c, at) => {
+    if (c instanceof FakeNode) {
+      if (c.parent) {
+        const old = c.parent.children.indexOf(c);
+        c.parent.children.splice(old, 1);
+        if (c.parent === parent && old < at) at -= 1;
+      }
+      c.parent = parent;
+    } else c = String(c);
+    parent.children.splice(at, 0, c);
+  };
+  const all = (root) => {
+    const out = [];
+    const walk = (n) => { for (const c of n.children) if (c instanceof FakeNode) { out.push(c); walk(c); } };
+    walk(root);
+    return out;
+  };
+  const rootOf = (n) => { let r = n; while (r.parent) r = r.parent; return r; };
+  const mk = (tag) => {
+    const el = new FakeNode();
+    let cls = [];
+    const dataset = new Proxy({}, {
+      get: (t, k) => (typeof k === 'string' && el.hasAttribute(`data-${kebab(k)}`) ? el.getAttribute(`data-${kebab(k)}`) : undefined),
+      set: (t, k, v) => { el.setAttribute(`data-${kebab(String(k))}`, String(v)); return true; },
+      deleteProperty: (t, k) => { el.removeAttribute(`data-${kebab(String(k))}`); return true; },
+      has: (t, k) => typeof k === 'string' && el.hasAttribute(`data-${kebab(k)}`),
+    });
+    Object.assign(el, {
+      tagName: tag.toUpperCase(), attrs: {}, children: [], parent: null, listeners: [], inert: false, disabled: false,
+      dataset, focusCalls: [],
+      style: { setProperty(k, v) { this[k] = String(v); }, removeProperty(k) { delete this[k]; } },
+      setAttribute(k, v) { el.attrs[k] = String(v); },
+      getAttribute(k) { return has(el.attrs, k) ? el.attrs[k] : null; },
+      hasAttribute(k) { return has(el.attrs, k); },
+      removeAttribute(k) { delete el.attrs[k]; },
+      append(...cs) { for (const c of cs) adopt(el, c, el.children.length); },
+      appendChild(c) { el.append(c); return c; },
+      prepend(...cs) { cs.forEach((c, i) => adopt(el, c, i)); },
+      before(...cs) {
+        const p = el.parent;
+        if (!p) return;
+        for (const c of cs) adopt(p, c, p.children.indexOf(el));
+      },
+      after(...cs) {
+        const p = el.parent;
+        if (!p) return;
+        cs.forEach((c, i) => adopt(p, c, p.children.indexOf(el) + 1 + i));
+      },
+      replaceChildren(...cs) {
+        for (const c of el.children) if (c instanceof FakeNode) c.parent = null;
+        el.children = [];
+        el.append(...cs);
+      },
+      replaceWith(n) {
+        const p = el.parent;
+        assert.ok(p, 'replaceWith：元素不在任何父元素里');
+        adopt(p, n, p.children.indexOf(el));
+        el.remove();
+      },
+      remove() {
+        if (el.parent) el.parent.children = el.parent.children.filter((c) => c !== el);
+        el.parent = null;
+      },
+      contains(n) {
+        for (let p = n; p; p = p.parent) if (p === el) return true;
+        return false;
+      },
+      compareDocumentPosition(other) {
+        if (other === el) return 0;
+        const r = rootOf(el);
+        if (rootOf(other) !== r) return 1;
+        if (el.contains(other)) return 16 | 4;
+        if (other.contains(el)) return 8 | 2;
+        const order = [r, ...all(r)];
+        return order.indexOf(other) > order.indexOf(el) ? 4 : 2;
+      },
+      classList: {
+        add: (...ns) => { for (const n of ns) if (!cls.includes(n)) cls.push(n); },
+        remove: (...ns) => { cls = cls.filter((c) => !ns.includes(c)); },
+        toggle: (n, on = !cls.includes(n)) => { if (on) el.classList.add(n); else el.classList.remove(n); return on; },
+        contains: (n) => cls.includes(n),
+      },
+      addEventListener(type, fn) { el.listeners.push({ type, fn }); },
+      removeEventListener(type, fn) { el.listeners = el.listeners.filter((l) => !(l.type === type && l.fn === fn)); },
+      querySelectorAll(sel) { return all(el).filter((n) => matches(n, sel)); },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] ?? null; },
+      closest(sel) {
+        for (let n = el; n instanceof FakeNode; n = n.parent) if (matches(n, sel)) return n;
+        return null;
+      },
+      // 同浏览器：藏起来（hidden）、inert、disabled、不在文件里的元素 focus() 不会成功
+      focus(opts) { el.focusCalls.push(opts); if (reachable(el)) active = el; },
+      blur() { if (active === el) active = null; },
+    });
+    Object.defineProperty(el, 'className', { get: () => cls.join(' '), set: (v) => { cls = String(v).split(/\s+/).filter(Boolean); } });
+    Object.defineProperty(el, 'hidden', {
+      get: () => el.hasAttribute('hidden'),
+      set: (v) => { if (v) el.attrs.hidden = ''; else delete el.attrs.hidden; },
+    });
+    Object.defineProperty(el, 'tabIndex', {
+      get: () => (el.hasAttribute('tabindex') ? Number(el.getAttribute('tabindex')) : -1),
+      set: (v) => { el.setAttribute('tabindex', String(v)); },
+    });
+    Object.defineProperty(el, 'textContent', { get: () => textOf(el), set: (v) => { el.replaceChildren(String(v)); } });
+    Object.defineProperty(el, 'isConnected', { get: () => rootOf(el) === doc.body });
+    return el;
+  };
+  const reachable = (el) => {
+    if (!el.isConnected || el.disabled) return false;
+    for (let n = el; n instanceof FakeNode; n = n.parent) if (n.hidden || n.inert) return false;
+    return true;
+  };
+  const body = mk('body');
+  const html = mk('html');
+  Object.assign(doc, {
+    body, documentElement: html, hidden: false,
+    createElement: (t) => mk(t),
+    createElementNS: (ns, t) => mk(t),
+    addEventListener() {}, removeEventListener() {},
+    contains: (n) => body.contains(n),
+    querySelector: (s) => body.querySelector(s),
+    querySelectorAll: (s) => body.querySelectorAll(s),
+  });
+  // 同浏览器：有焦点的元素被拿掉（不在文件里了）→ activeElement 回到 body
+  Object.defineProperty(doc, 'activeElement', {
+    get: () => (active && active.isConnected ? active : body),
+    set: (v) => { active = v; },
+  });
+  return { doc, mk };
+}
+
+// 事件从 target 冒泡到它「当下」的祖先
+function fire(target, type, extra = {}) {
+  const ev = {
+    type, target, defaultPrevented: false, stopped: false, isComposing: false, keyCode: 0, ...extra,
+    preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() { this.stopped = true; },
+  };
+  for (let n = target; n instanceof FakeNode && !ev.stopped; n = n.parent) {
+    for (const l of [...n.listeners]) if (l.type === type) { ev.currentTarget = n; l.fn(ev); }
+  }
+  return ev;
+}
+
+function fakeWindow() {
+  const on = [];
+  return {
+    innerHeight: 844,
+    addEventListener(type, fn) { on.push({ type, fn }); },
+    removeEventListener(type, fn) { const i = on.findIndex((l) => l.type === type && l.fn === fn); if (i >= 0) on.splice(i, 1); },
+    dispatchEvent(e) { for (const l of [...on]) if (l.type === e.type) l.fn(e); return true; },
+    matchMedia: (q) => ({ media: q, matches: false, addEventListener() {}, removeEventListener() {} }),
+    getComputedStyle: () => ({ colorScheme: 'light' }),
+  };
+}
+
+// 假的 Telegram（照 tests/tg-no-back.test.js）：记下 BackButton 的显示／隐藏，接住按返回的处理函数
+function cmp(a, b) {
+  const x = String(a).split('.').map(Number);
+  const y = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+function fakeTelegram(version) {
+  const state = { shown: null, onClick: null };
+  const wa = {
+    version, colorScheme: 'light',
+    isVersionAtLeast: (v) => cmp(version, v) >= 0,
+    setHeaderColor() {}, setBackgroundColor() {}, disableVerticalSwipes() {},
+    onEvent() {},
+    BackButton: {
+      show() { state.shown = true; },
+      hide() { state.shown = false; },
+      onClick(fn) { state.onClick = fn; },
+    },
+  };
+  return {
+    wa,
+    shown: () => state.shown,
+    back() { assert.equal(typeof state.onClick, 'function', 'tg-chrome 有接 BackButton.onClick'); state.onClick(); },
+  };
+}
+
+const one = (root, sel) => {
+  const found = root.querySelectorAll(sel);
+  assert.equal(found.length, 1, `${sel} 要刚好一个（现在 ${found.length} 个）`);
+  return found[0];
+};
+const flush = () => new Promise((r) => setImmediate(r));
+async function until(cond, what) {
+  for (let i = 0; i < 80 && !cond(); i += 1) await flush();
+  assert.ok(cond(), `等不到：${what}`);
+}
+async function settle() {
+  for (let i = 0; i < 30; i += 1) await flush();
+}
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+};
+
+// ---------------- 假 push 环境（照 tests/push-client.test.js 的 fakeWin） ----------------
+// log 记下 requestPermission、ready、getRegistration、getSubscription、subscribe、unsubscribe（fakeNet 给同一个 log 就记「fetch:动作」，比先后）。
+// 预设：主屏幕模式、三样都在、权限 granted、本机已有订阅。requestPermission 的答案照真的浏览器：granted／denied 会改掉
+// Notification.permission，default（没回答就关掉）不改。ready、unsubscribe 可以换成自订的（永远不回、丢错）。
+function pushWin({
+  standalone = true, sw = true, pm = true, notif = true, permission = 'granted', ask = 'granted', hasSub = true,
+  ready, unsubscribe, onLine,
+} = {}) {
+  const log = [];
+  const state = { sub: null };
+  const sub = {
+    endpoint: EP,
+    toJSON: () => ({ endpoint: EP, expirationTime: null, keys: { p256dh: P256, auth: AUTH } }),
+    unsubscribe() {
+      log.push('unsubscribe');
+      if (unsubscribe) return unsubscribe(state);
+      state.sub = null;
+      return Promise.resolve(true);
+    },
+  };
+  if (hasSub) state.sub = sub;
+  const pushManager = {
+    getSubscription() { log.push('getSubscription'); return Promise.resolve(state.sub); },
+    subscribe() { log.push('subscribe'); state.sub = sub; return Promise.resolve(sub); },
+  };
+  const reg = { active: {}, pushManager };
+  const navigator = {};
+  if (onLine !== undefined) navigator.onLine = onLine;
+  if (sw) {
+    navigator.serviceWorker = {
+      getRegistration() { log.push('getRegistration'); return Promise.resolve(reg); },
+      get ready() { log.push('ready'); return ready ? ready(reg) : Promise.resolve(reg); },
+    };
+  }
+  const win = { navigator, matchMedia: (q) => ({ media: q, matches: q === '(display-mode: standalone)' && standalone }) };
+  if (pm) win.PushManager = function PushManager() {};
+  if (notif) {
+    win.Notification = {
+      permission,
+      requestPermission() {
+        log.push('requestPermission');
+        return Promise.resolve(typeof ask === 'function' ? ask() : ask).then((v) => {
+          if (v === 'granted' || v === 'denied') win.Notification.permission = v;
+          return v;
+        });
+      },
+    };
+  }
+  return { win, log, sub, state };
+}
+const count = (log, x) => log.filter((v) => v === x).length;
+
+// ---------------- 假后端 ----------------
+// routes 的键是 push-sub 的动作（另有 refresh＝换新登录）；每个是回应的阵列，依序用、用到最后一个就一直回它。
+// 回应：{ status, body }｜'net'（丢错＝连不上）｜'abort'（一直不回，只有 signal 中断才 reject；测时限那条用假计时器拨到）｜
+// 函数（收到 init，回 promise）。没准备的网址、动作记进 unexpected（结束时断言是空的）。log 有给就记「fetch:动作」。
+const ok = (body) => ({ status: 200, body });
+function fakeNet(routes = {}, log = null) {
+  const calls = [];
+  const unexpected = [];
+  const queues = Object.fromEntries(Object.entries(routes).map(([k, v]) => [k, [...v]]));
+  const fetchFn = async (url, init = {}) => {
+    const u = String(url);
+    let key;
+    let body = null;
+    if (u === URL_REFRESH) key = 'refresh';
+    else if (u === URL_PS) {
+      body = JSON.parse(init.body);
+      key = body.action;
+    } else {
+      unexpected.push(u);
+      throw new Error('测试：没设定的网址');
+    }
+    calls.push({ key, body, token: init.headers && init.headers.Authorization, init });
+    if (log) log.push(`fetch:${key}`);
+    const q = queues[key];
+    if (!q || q.length === 0) {
+      unexpected.push(key);
+      throw new Error(`测试：没准备 ${key} 的回应`);
+    }
+    const r = q.length > 1 ? q.shift() : q[0];
+    if (r === 'net') throw new TypeError('测试：连不上');
+    if (r === 'abort') {
+      return new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    }
+    if (typeof r === 'function') return r(init);
+    return { status: r.status, json: async () => r.body };
+  };
+  return { fetchFn, calls, unexpected, of: (key) => calls.filter((c) => c.key === key), keys: () => calls.map((c) => c.key) };
+}
+
+// ---------------- 假资料 ----------------
+const S = { user_id: 'u-A', email: 'me@x.com' };
+// session 一小时后才到期（不会去换新）；invalid：登录已失效；userId：现在存的是谁（不是 u-A＝换了账号）
+function fakeStore({ invalid = false, userId = 'u-A', owner = false } = {}) {
+  const meta = new Map();
+  meta.set('session', {
+    access_token: 'tok-A', refresh_token: 'ref-A', expires_at: Date.now() + 3600_000, user_id: userId, email: 'me@x.com',
+    ...(invalid ? { invalid: true } : {}),
+  });
+  meta.set(OWNER_FLAG_KEY, { userId: 'u-A', value: owner, checkedAt: Date.now() });
+  return {
+    meta,
+    getMeta: async (k) => meta.get(k) ?? null,
+    setMeta: async (k, v) => { meta.set(k, v); return v; },
+    keywords: () => [],
+    subscribe: () => () => {},
+  };
+}
+const ON = ST({ channel: 'both', device: 'mine', subs: 1 });
+const NAV = { depth, canPop, popLayer, onDepthChange };
+
+/**
+ * 换上假 DOM、假 window、假 localStorage，装上（或不装）假 Telegram，跑 fn；结束关掉所有层、拆掉 tg-chrome、还原全域。
+ * tg：null＝不在 Telegram；'6.1'／'6.0'＝Telegram 的版本（只影响返回键）。
+ */
+async function withEnv(t, { tg = null } = {}, fn) {
+  const keys = ['document', 'Node', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage'];
+  const keep = Object.fromEntries(keys.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  const dom = fakeDom();
+  const win = fakeWindow();
+  const storage = new Map();
+  globalThis.document = dom.doc;
+  globalThis.Node = FakeNode;
+  globalThis.window = win;
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true, get: () => ({ getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, String(v)); } }),
+  });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const stray = [];
+  const fetchSpy = t.mock.method(globalThis, 'fetch', (url) => { stray.push(String(url)); throw new Error(`测试不准连网：${url}`); });
+  _resetTgChrome();
+  announced(); // 清掉前一条测试留下的朗读
+  try {
+    assert.equal(depth(), 0, '前提：没有浮层');
+    let tele = null;
+    if (tg) {
+      tele = fakeTelegram(tg);
+      assert.equal(installTgChrome(tele.wa, { root: dom.doc.documentElement, win, nav: NAV, defer: (f) => f() }), true, '装上假 Telegram');
+    }
+    const top = () => {
+      const pages = dom.doc.body.querySelectorAll('.nav-page');
+      assert.ok(pages.length > 0, '有子页面');
+      return pages.at(-1);
+    };
+    await fn({ dom, doc: dom.doc, win, tg: tele, top, fetchSpy, stray });
+    assert.deepEqual(stray, [], '没有用全域 fetch 连网');
+  } finally {
+    for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
+    _resetTgChrome();
+    fetchSpy.mock.restore();
+    t.mock.timers.reset();
+    for (const k of keys) {
+      if (keep[k]) Object.defineProperty(globalThis, k, keep[k]);
+      else delete globalThis[k];
+    }
+  }
+}
+
+// 开页：openRemindPage(store, S, …)，等它读完（settle）；回最上面那一页
+async function open(env, { pw, net, store = fakeStore(), telegram = false, publicKey = PUB, wait = true }) {
+  openRemindPage(store, S, { telegram, fetchFn: net.fetchFn, win: pw.win, publicKey });
+  if (wait) await settle();
+  return env.top();
+}
+
+// 页面的两区：第 1 区「发到哪里」（选项）、第 2 区「这台手机」
+const sectionsOf = (pg) => one(pg, '.nav-page-body').children.filter((c) => c instanceof FakeNode && c.tagName === 'SECTION');
+const groupSec = (pg) => sectionsOf(pg)[0];
+const deviceSec = (pg) => sectionsOf(pg)[1];
+const headerOf = (sec) => one(sec, '.settings-header').textContent;
+const radios = (pg) => pg.querySelectorAll('[role="radio"]');
+const labelOf = (row) => one(row, '.inset-row-label').textContent;
+const detailOf = (row) => { const d = row.querySelectorAll('.inset-row-detail'); return d.length ? d.map((x) => x.textContent).join('|') : null; };
+const checkedOf = (pg) => radios(pg).filter((r) => r.getAttribute('aria-checked') === 'true').map(labelOf);
+const disabledOf = (pg) => radios(pg).filter((r) => r.getAttribute('aria-disabled') === 'true').map(labelOf);
+const deviceLines = (pg) => one(deviceSec(pg), '.inset-group').querySelectorAll('.inset-row-label').map((l) => l.textContent);
+const acts = (pg) => pg.querySelectorAll('[data-act]').map((b) => b.getAttribute('data-act'));
+const act = (pg, name) => one(pg, `[data-act="${name}"]`);
+const notesOf = (sec) => sec.querySelectorAll('.settings-footer').filter((p) => !p.classList.contains('remind-msg')).map((p) => p.textContent);
+const msgOf = (sec) => {
+  const m = sec.querySelectorAll('.remind-msg');
+  assert.ok(m.length <= 1, '状态字最多一行');
+  return m.length ? m[0].textContent : null;
+};
+const msgs = (pg) => [msgOf(groupSec(pg)), msgOf(deviceSec(pg))];
+const LABELS = () => [T.telegram, T.app, T.both];
+const OPTS = { telegram: 0, app: 1, both: 2 };
+
+// ---------------- 开页 ----------------
+test('开页（主屏幕 App、已开）：标题、返回「设置」、焦点在返回键；「发到哪里」一组三个 radio（打勾、tabindex）；「这台手机」三列＋两句小字；status 带本机订阅网址', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const net = fakeNet({ status: [ok(ON)] }, pw.log);
+    openRemindPage(fakeStore(), S, { fetchFn: net.fetchFn, win: pw.win, publicKey: PUB });
+    // 开页马上开始等注册（regPromise，不等它），再取本机订阅
+    assert.deepEqual(pw.log.slice(0, 2), ['ready', 'getRegistration'], '开页同步就叫了 serviceWorker.ready，再取注册');
+    await settle();
+    assert.equal(depth(), 1, '推入一层');
+    const pg = env.top();
+    assert.equal(pg.getAttribute('role'), 'dialog');
+    const title = one(pg, '.nav-page-title');
+    assert.equal(title.textContent, T.title);
+    assert.equal(pg.getAttribute('aria-labelledby'), title.getAttribute('id'));
+    const back = one(pg, '.nav-back');
+    assert.equal(back.textContent, T.back);
+    assert.equal(env.doc.activeElement, back, '焦点在返回键');
+    assert.ok(one(pg, '.nav-page-body').classList.contains('remind-body'));
+    // 第 1 区：发到哪里
+    const secs = sectionsOf(pg);
+    assert.equal(secs.length, 2);
+    assert.deepEqual(secs.map(headerOf), [T.groupTitle, T.deviceTitle]);
+    const group = one(groupSec(pg), '[role="radiogroup"]');
+    assert.ok(group.classList.contains('inset-group'));
+    assert.equal(group.getAttribute('aria-labelledby'), one(groupSec(pg), '.settings-header').getAttribute('id'), '这一组的名字＝区标题');
+    const rows = radios(pg);
+    assert.deepEqual(rows.map(labelOf), LABELS());
+    for (const r of rows) {
+      assert.equal(r.tagName, 'BUTTON');
+      assert.equal(r.getAttribute('type'), 'button');
+      assert.ok(r.classList.contains('inset-row'));
+      assert.equal(r.getAttribute('aria-disabled'), null, '有 Telegram：三个都能选');
+      assert.equal(detailOf(r), null, '没有「先连 Telegram」');
+    }
+    assert.deepEqual(rows.map((r) => r.getAttribute('aria-checked')), ['false', 'false', 'true']);
+    assert.deepEqual(rows.map((r) => r.getAttribute('tabindex')), ['-1', '-1', '0'], '勾的那个 tabindex 0');
+    assert.equal(rows[2].querySelectorAll('.appearance-check svg').length, 1, '勾的那列有打勾');
+    assert.equal(rows[0].querySelectorAll('.appearance-check svg').length, 0);
+    assert.deepEqual(notesOf(groupSec(pg)), [], 'subs 1：没有 noDevice');
+    // 第 2 区：这台手机（已开）
+    assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off]);
+    assert.deepEqual(acts(pg), ['test', 'off']);
+    for (const a of ['test', 'off']) {
+      const b = act(pg, a);
+      assert.equal(b.tagName, 'BUTTON');
+      assert.ok(b.classList.contains('inset-row'));
+      assert.equal(b.getAttribute('aria-disabled'), null);
+    }
+    assert.deepEqual(notesOf(deviceSec(pg)), [T.onNote, T.note], '已开：先 onNote 再 note');
+    assert.deepEqual(msgs(pg), [null, null], '还没有状态字');
+    // status：带这台的订阅网址、用 session 的 token；只叫一次
+    assert.deepEqual(net.keys(), ['status']);
+    assert.deepEqual(net.of('status')[0].body, { endpoint: EP, action: 'status' });
+    assert.equal(net.of('status')[0].token, 'Bearer tok-A');
+    assert.deepEqual(net.unexpected, []);
+    assert.deepEqual(announced(), [], '开页不念');
+  });
+});
+
+test("读取中：status 还没回 → 三个选项都停用、都不勾、不显示开启按钮，这台手机那区写「正在读取…」", async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [() => new Promise(() => {})] });
+    const pg = await open(env, { pw, net });
+    assert.deepEqual(disabledOf(pg), LABELS());
+    assert.deepEqual(checkedOf(pg), []);
+    assert.deepEqual(radios(pg).map((r) => r.getAttribute('tabindex')), ['0', '-1', '-1'], '都停用时第一个 tabindex 0（读屏摸得到这一组）');
+    assert.deepEqual(deviceLines(pg), [T.loading]);
+    assert.deepEqual(acts(pg), []);
+    // 停用的选项按了不叫 set-channel
+    fire(radios(pg)[1], 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status']);
+  });
+});
+
+test('注册还没好（serviceWorker.ready 还没回）→ 不显示开启按钮（loading）；3 秒逾时回 null 也算有结果 → 开启按钮出现（审核建议 7）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ready: () => new Promise(() => {}) });
+    const net = fakeNet({ status: [ok(ST())] });
+    const pg = await open(env, { pw, net });
+    assert.deepEqual(deviceLines(pg), [T.loading]);
+    assert.deepEqual(acts(pg), []);
+    assert.deepEqual(disabledOf(pg), [], 'status 读到了：选项照常能选');
+    t.mock.timers.tick(3000);
+    await settle();
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+    assert.deepEqual(acts(pg), ['enable']);
+    assert.deepEqual(notesOf(deviceSec(pg)), [T.note], '开启：下面放 note');
+  });
+});
+
+test('没连 Telegram：Telegram、两个都要停用＋右边小字「先连 Telegram」；这个 App 照常；停用的按了不叫 set-channel；存的是 telegram 照勾', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST({ tg: false }))] });
+    const pg = await open(env, { pw, net });
+    const rows = radios(pg);
+    assert.deepEqual(disabledOf(pg), [T.telegram, T.both]);
+    assert.deepEqual(rows.map(detailOf), [T.needTg, null, T.needTg]);
+    // 有右边小字的列带 has-long-detail（app.css：标签不缩不换行、小字可缩可换行）：320 宽大字级时「Telegram」跟「先连 Telegram」不叠字（Step 7 截图发现）
+    assert.deepEqual(rows.map((r) => r.classList.contains('has-long-detail')), [true, false, true], '有小字的列才带 has-long-detail');
+    assert.deepEqual(checkedOf(pg), [], 'channel null、没 Telegram：都不勾');
+    assert.deepEqual(rows.map((r) => r.getAttribute('tabindex')), ['-1', '0', '-1'], '都不勾：第一个能选的 tabindex 0');
+    fire(rows[0], 'click');
+    fire(rows[2], 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status'], '停用的不叫 set-channel');
+  });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST({ tg: false, channel: 'telegram' }))] });
+    const pg = await open(env, { pw, net });
+    assert.deepEqual(checkedOf(pg), [T.telegram], '解除连接后存的 telegram 照勾');
+    assert.deepEqual(disabledOf(pg), [T.telegram, T.both]);
+    assert.equal(detailOf(radios(pg)[0]), T.needTg);
+    assert.deepEqual(radios(pg).map((r) => r.getAttribute('tabindex')), ['0', '-1', '-1'], '勾的那个 tabindex 0（停用也是）');
+  });
+});
+
+test('noDevice：选了这个 App／两个都要、subs 0 → 「发到哪里」下面小字 noDevice；选 Telegram 没有', async (t) => {
+  for (const [channel, want] of [['app', [TX.noDevice]], ['both', [TX.noDevice]], ['telegram', []]]) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin({ permission: 'default', hasSub: false });
+      const net = fakeNet({ status: [ok(ST({ channel, subs: 0 }))] });
+      const pg = await open(env, { pw, net });
+      assert.deepEqual(notesOf(groupSec(pg)), want, channel);
+    });
+  }
+});
+
+// ---------------- 选项 → set-channel ----------------
+test('选一项 → set-channel { topic: card_remind, channel }；送出时马上打勾、三个都停用（同时只做一件），再按别的不叫；成功后照新的勾、noDevice 跟着变', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ST({ channel: 'telegram' }))], 'set-channel': [() => gate.promise] });
+    const pg = await open(env, { pw, net });
+    const rows = radios(pg);
+    fire(rows[OPTS.app], 'click');
+    assert.deepEqual(checkedOf(pg), [T.app], '马上打勾');
+    assert.deepEqual(disabledOf(pg), LABELS(), '存的时候三个都停用');
+    await settle();
+    fire(rows[OPTS.both], 'click');
+    await settle();
+    assert.equal(net.of('set-channel').length, 1, '在存的时候再按不叫');
+    assert.deepEqual(net.of('set-channel')[0].body, { topic: 'card_remind', channel: 'app', action: 'set-channel' });
+    assert.equal(net.of('set-channel')[0].token, 'Bearer tok-A');
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    assert.deepEqual(checkedOf(pg), [T.app]);
+    assert.deepEqual(disabledOf(pg), []);
+    assert.deepEqual(notesOf(groupSec(pg)), [TX.noDevice], 'subs 0 选了 App：出现 noDevice');
+    assert.deepEqual(msgs(pg), [null, null]);
+    // 按已经勾的那个：不叫
+    fire(rows[OPTS.app], 'click');
+    await settle();
+    assert.equal(net.of('set-channel').length, 1);
+    assert.deepEqual(net.keys(), ['status', 'set-channel'], '选完不重新读 status');
+    assert.deepEqual(net.unexpected, []);
+  });
+});
+
+test('选项存失败（503、连不上、400）→ 打勾回原样；「发到哪里」下面状态字 saveFail＋读屏念；下一个动作开始时清掉', async (t) => {
+  for (const bad of [{ status: 503, body: { error: 'x' } }, 'net', { status: 400, body: { error: 'x' } }]) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin({ permission: 'default', hasSub: false });
+      const net = fakeNet({ status: [ok(ST({ channel: null, tg: true }))], 'set-channel': [bad, ok({ ok: true })] });
+      const pg = await open(env, { pw, net });
+      assert.deepEqual(checkedOf(pg), [T.telegram], 'channel null、有 Telegram：勾 Telegram');
+      fire(radios(pg)[OPTS.both], 'click');
+      await settle();
+      assert.deepEqual(checkedOf(pg), [T.telegram], `${JSON.stringify(bad)}：回原样`);
+      assert.deepEqual(disabledOf(pg), []);
+      assert.deepEqual(msgs(pg), [T.saveFail, null]);
+      assert.deepEqual(announced(), [T.saveFail]);
+      fire(radios(pg)[OPTS.app], 'click');
+      assert.deepEqual(msgs(pg), [null, null], '下一个动作开始就清掉');
+      await settle();
+      assert.deepEqual(checkedOf(pg), [T.app]);
+      assert.deepEqual(msgs(pg), [null, null]);
+    });
+  }
+});
+
+test('选项：401 → 换新登录一次再叫（新 token）→ 成功；换了还是 401 → 状态字 relogin；换了账号 → switched（都不叫 push-sub 第三次）', async (t) => {
+  const fresh = ok({ access_token: 'tok-A2', refresh_token: 'ref-A2', expires_in: 3600, user: { id: 'u-A', email: 'me@x.com' } });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST())], 'set-channel': [{ status: 401, body: { error: 'x' } }, ok({ ok: true })], refresh: [fresh] });
+    const pg = await open(env, { pw, net });
+    fire(radios(pg)[OPTS.app], 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'set-channel', 'refresh', 'set-channel']);
+    assert.deepEqual(net.of('set-channel').map((c) => c.token), ['Bearer tok-A', 'Bearer tok-A2']);
+    assert.deepEqual(checkedOf(pg), [T.app]);
+    assert.deepEqual(msgs(pg), [null, null]);
+  });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST())], 'set-channel': [{ status: 401, body: { error: 'x' } }], refresh: [fresh] });
+    const pg = await open(env, { pw, net });
+    fire(radios(pg)[OPTS.app], 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'set-channel', 'refresh', 'set-channel']);
+    assert.deepEqual(checkedOf(pg), [T.telegram], '回原样');
+    assert.deepEqual(msgs(pg), [T.relogin, null]);
+    assert.deepEqual(announced(), [T.relogin]);
+  });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const store = fakeStore();
+    const net = fakeNet({ status: [ok(ST())] });
+    const pg = await open(env, { pw, net, store });
+    store.meta.set('session', { ...store.meta.get('session'), user_id: 'u-B' }); // 别的分页换了账号
+    fire(radios(pg)[OPTS.app], 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status'], '换了账号：不送');
+    assert.deepEqual(checkedOf(pg), [T.telegram]);
+    assert.deepEqual(msgs(pg), [T.switched, null]);
+  });
+});
+
+test('方向键（radio 惯例）：上下左右在能选的项目间移动并选取、跳过停用的、头尾相接；都不能动就不叫', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST({ channel: 'telegram' }))], 'set-channel': [ok({ ok: true })] });
+    const pg = await open(env, { pw, net });
+    const rows = radios(pg);
+    const ev = fire(rows[0], 'keydown', { key: 'ArrowUp' });
+    assert.equal(ev.defaultPrevented, true);
+    assert.equal(env.doc.activeElement, rows[2], '头尾相接：Telegram 往上到两个都要');
+    await settle();
+    assert.deepEqual(net.of('set-channel').map((c) => c.body.channel), ['both']);
+    fire(rows[2], 'keydown', { key: 'ArrowRight' });
+    assert.equal(env.doc.activeElement, rows[0]);
+    await settle();
+    assert.deepEqual(net.of('set-channel').map((c) => c.body.channel), ['both', 'telegram']);
+  });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST({ channel: 'app', tg: false }))] });
+    const pg = await open(env, { pw, net });
+    const rows = radios(pg);
+    rows[1].focus();
+    for (const key of ['ArrowDown', 'ArrowUp']) {
+      const ev = fire(rows[1], 'keydown', { key });
+      assert.equal(ev.defaultPrevented, true);
+      assert.equal(env.doc.activeElement, rows[1], `${key}：另外两个都停用，留在原地`);
+    }
+    await settle();
+    assert.deepEqual(net.keys(), ['status']);
+  });
+});
+
+// ---------------- 开启 ----------------
+test('开启：派发点按后不等，马上检查 requestPermission 已叫 1 次（手势规则）；按钮停用写「正在开启…」、选项都停用；成功 → 重新读 status → 已开（服务器改的 both 照勾）；ready 只叫过开页那一次', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ask: 'granted' });
+    const net = fakeNet({
+      status: [ok(ST({ channel: null, tg: true })), ok(ST({ channel: 'both', device: 'mine', subs: 1 }))],
+      subscribe: [ok({ ok: true, channel: 'both' })],
+    }, pw.log);
+    const pg = await open(env, { pw, net });
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+    const btn = act(pg, 'enable');
+    fire(btn, 'click');
+    assert.equal(count(pw.log, 'requestPermission'), 1, '点按里同步就问了权限');
+    assert.equal(labelOf(act(pg, 'enable')), T.enabling);
+    assert.equal(act(pg, 'enable').getAttribute('aria-disabled'), 'true');
+    assert.deepEqual(disabledOf(pg), LABELS(), '开启中：选项也停用');
+    fire(radios(pg)[OPTS.app], 'click');
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    assert.equal(count(pw.log, 'requestPermission'), 1, '开启中再按不再问');
+    assert.equal(net.of('set-channel').length, 0, '开启中按选项不叫');
+    assert.deepEqual(net.keys(), ['status', 'subscribe', 'status']);
+    assert.deepEqual(net.of('subscribe')[0].body, { endpoint: EP, keys: { p256dh: P256, auth: AUTH }, action: 'subscribe' });
+    assert.deepEqual(net.of('status')[1].body, { endpoint: EP, action: 'status' }, '重新读 status 带新的订阅网址');
+    assert.equal(count(pw.log, 'ready'), 1, 'regPromise 只用开页那一个');
+    assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off]);
+    assert.deepEqual(checkedOf(pg), [T.both]);
+    assert.deepEqual(disabledOf(pg), []);
+    assert.deepEqual(msgs(pg), [null, null]);
+    assert.deepEqual(net.unexpected, []);
+  });
+});
+
+test('开启被拒：系统对话框选「不允许」（权限变 denied）→ 显示 denied 那句、没有按钮；没回答就关掉（还是 default）→ 回到开启按钮、不显示 denied', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ask: 'denied' });
+    const net = fakeNet({ status: [ok(ST())] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    assert.deepEqual(deviceLines(pg), [T.denied]);
+    assert.deepEqual(acts(pg), []);
+    assert.deepEqual(msgs(pg), [null, null]);
+    assert.deepEqual(net.keys(), ['status'], '没订阅、不叫服务器');
+  });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ask: 'default' });
+    const net = fakeNet({ status: [ok(ST())] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+    assert.equal(act(pg, 'enable').getAttribute('aria-disabled'), null, '按钮恢复');
+    assert.deepEqual(msgs(pg), [null, null]);
+  });
+});
+
+test("开启失败：服务器存不进（503）→ 「这台手机」下面状态字 saveFail＋读屏念、回到开启按钮；金钥是空的（pushEnable 回 unsupported）→ 不问权限、一样 saveFail（主控裁定 1）", async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ask: 'granted' });
+    const net = fakeNet({ status: [ok(ST())], subscribe: [{ status: 503, body: { error: 'x' } }] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+    assert.equal(labelOf(act(pg, 'enable')), T.enable);
+    assert.equal(act(pg, 'enable').getAttribute('aria-disabled'), null);
+    assert.deepEqual(msgs(pg), [null, T.saveFail]);
+    assert.deepEqual(announced(), [T.saveFail]);
+    assert.deepEqual(net.keys(), ['status', 'subscribe']);
+  });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST())] });
+    const pg = await open(env, { pw, net, publicKey: '' });
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    assert.equal(count(pw.log, 'requestPermission'), 0);
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+    assert.deepEqual(msgs(pg), [null, T.saveFail]);
+    assert.ok(!deviceLines(pg).includes(T.unsupported), '不说「要 iOS 16.4」');
+  });
+});
+
+// ---------------- 测试通知 ----------------
+const TEST_CASES = [
+  // [说明, test 的回应, 状态字, 有没有重新读 status]
+  ['200', ok({ ok: true }), 'testSent', false],
+  ['429＋error', { status: 429, body: { error: '测试太多次了，一小时后再试。' } }, 'limited', false],
+  ['429 没有 error（网关）', { status: 429, body: { message: 'x' } }, 'testFail', false],
+  ['429 不是 JSON', { status: 429, body: null }, 'testFail', false],
+  ['404＋none', { status: 404, body: { code: 'none' } }, null, true],
+  ['404 没有 code（网关）', { status: 404, body: { message: 'x' } }, 'testFail', false],
+  ['410 没有 code', { status: 410, body: {} }, 'testFail', false],
+  ['502＋push', { status: 502, body: { code: 'push' } }, 'testFail', false],
+  ['503', { status: 503, body: { error: 'x' } }, 'testFail', false],
+  ['连不上（0）', 'net', 'testFail', false],
+];
+for (const [what, reply, msgKey, reload] of TEST_CASES) {
+  test(`测试通知：${what} → ${msgKey ? `「这台手机」下面状态字 ${msgKey}` : '重新读 status'}${reload ? '' : '，不重新读 status'}`, async (t) => {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin();
+      const net = fakeNet({ status: [ok(ON), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], test: [reply] });
+      const pg = await open(env, { pw, net });
+      fire(act(pg, 'test'), 'click');
+      await settle();
+      assert.deepEqual(net.of('test')[0].body, { endpoint: EP, action: 'test' });
+      assert.deepEqual(net.keys(), reload ? ['status', 'test', 'status'] : ['status', 'test']);
+      assert.deepEqual(msgs(pg), [null, msgKey ? TX[msgKey] : null]);
+      assert.deepEqual(announced(), msgKey ? [TX[msgKey]] : []);
+      if (reload) assert.deepEqual(deviceLines(pg), [T.enable], '服务器说这台不是你的：回到开启');
+      else assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off]);
+      assert.equal(count(pw.log, 'unsubscribe'), 0, '只有 410＋gone 才取消本机订阅');
+    });
+  });
+}
+
+test('测试通知：送出时测试、关掉、选项都停用（同时只做一件），再按不叫；回来恢复；下一个动作开始时清掉状态字（一次一句）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise, ok({ ok: true })], 'set-channel': [{ status: 503, body: {} }] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'test'), 'click');
+    assert.equal(act(pg, 'test').getAttribute('aria-disabled'), 'true');
+    assert.equal(act(pg, 'off').getAttribute('aria-disabled'), 'true');
+    assert.deepEqual(disabledOf(pg), LABELS());
+    fire(act(pg, 'test'), 'click');
+    fire(act(pg, 'off'), 'click');
+    fire(radios(pg)[OPTS.app], 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'test']);
+    assert.equal(count(pw.log, 'unsubscribe'), 0);
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    assert.equal(act(pg, 'test').getAttribute('aria-disabled'), null);
+    assert.deepEqual(disabledOf(pg), []);
+    assert.deepEqual(msgs(pg), [null, T.testSent]);
+    // 下一个动作（选项存失败）：设备那句清掉，换成选项那句
+    fire(radios(pg)[OPTS.app], 'click');
+    assert.deepEqual(msgs(pg), [null, null]);
+    await settle();
+    assert.deepEqual(msgs(pg), [T.saveFail, null], '新的盖旧的：一次只一句');
+  });
+});
+
+test('测试通知：时限 25 秒（假计时器拨到 24.999 秒还在等，到 25 秒中断 → testFail；fetch 收到的 signal 已中断）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const net = fakeNet({ status: [ok(ON)], test: ['abort'] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'test'), 'click');
+    await settle();
+    assert.equal(net.of('test').length, 1);
+    t.mock.timers.tick(24_999);
+    await settle();
+    assert.deepEqual(msgs(pg), [null, null], '24.999 秒还在等');
+    assert.equal(act(pg, 'test').getAttribute('aria-disabled'), 'true');
+    t.mock.timers.tick(1);
+    await settle();
+    assert.equal(net.of('test')[0].init.signal.aborted, true);
+    assert.deepEqual(msgs(pg), [null, T.testFail]);
+  });
+});
+
+test('测试通知：410＋gone → 先取消本机订阅（只叫 1 次，在重新读 status 之前），再读 status；取消丢错、1 秒不回也照样往下', async (t) => {
+  const variants = [
+    ['取消成功', undefined, false],
+    ['取消丢错', () => Promise.reject(new Error('测试：取消失败')), false],
+    ['取消一直不回', () => new Promise(() => {}), true],
+  ];
+  for (const [what, unsubscribe, needTick] of variants) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin({ unsubscribe });
+      const net = fakeNet({ status: [ok(ON), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], test: [{ status: 410, body: { code: 'gone' } }] }, pw.log);
+      const pg = await open(env, { pw, net });
+      fire(act(pg, 'test'), 'click');
+      await settle();
+      if (needTick) {
+        assert.deepEqual(net.keys(), ['status', 'test'], `${what}：1 秒到之前还没重新读`);
+        t.mock.timers.tick(1000);
+        await settle();
+      }
+      assert.equal(count(pw.log, 'unsubscribe'), 1, what);
+      assert.deepEqual(net.keys(), ['status', 'test', 'status'], what);
+      const at = pw.log.indexOf('unsubscribe');
+      assert.ok(at > pw.log.indexOf('fetch:test') && at < pw.log.lastIndexOf('fetch:status'), `${what}：取消在 test 之后、重新读 status 之前`);
+      assert.deepEqual(msgs(pg), [null, null], what);
+      assert.deepEqual(deviceLines(pg), [T.enable], what);
+    });
+  }
+});
+
+test('测试通知：登录过期（401、换新还是 401）→ 状态字 relogin', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const fresh = ok({ access_token: 'tok-A2', refresh_token: 'ref-A2', expires_in: 3600, user: { id: 'u-A', email: 'me@x.com' } });
+    const net = fakeNet({ status: [ok(ON)], test: [{ status: 401, body: { error: 'x' } }], refresh: [fresh] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'test'), 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'test', 'refresh', 'test']);
+    assert.deepEqual(msgs(pg), [null, T.relogin]);
+  });
+});
+
+// ---------------- 关掉 ----------------
+test('关掉：按钮停用写「正在关闭…」、测试与选项也停用（按了不叫）；pushDisable（服务器、本机都取消）→ 重新读 status → 回到开启；偏好不动（不叫 set-channel）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ON), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], unsubscribe: [() => gate.promise] }, pw.log);
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'off'), 'click');
+    await settle();
+    assert.equal(labelOf(act(pg, 'off')), T.disabling);
+    assert.equal(act(pg, 'off').getAttribute('aria-disabled'), 'true');
+    assert.equal(act(pg, 'test').getAttribute('aria-disabled'), 'true');
+    assert.deepEqual(disabledOf(pg), LABELS());
+    fire(act(pg, 'test'), 'click');
+    fire(act(pg, 'off'), 'click');
+    fire(radios(pg)[OPTS.app], 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'unsubscribe'], '关掉中再按都不叫');
+    assert.deepEqual(net.of('unsubscribe')[0].body, { endpoint: EP, action: 'unsubscribe' });
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    assert.equal(count(pw.log, 'unsubscribe'), 1, '本机也取消');
+    assert.deepEqual(net.keys(), ['status', 'unsubscribe', 'status']);
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+    assert.deepEqual(checkedOf(pg), [T.both], '偏好不动（Q8）');
+    assert.deepEqual(msgs(pg), [null, null]);
+  });
+});
+
+test('关掉失败（本机取消丢错，pushDisable 回 error）→ 状态字 saveFail，照样重新读 status（主控裁定 2）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ unsubscribe: () => Promise.reject(new Error('测试：取消失败')) });
+    const net = fakeNet({ status: [ok(ON)], unsubscribe: [ok({ ok: true })] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'off'), 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'unsubscribe', 'status']);
+    assert.deepEqual(msgs(pg), [null, T.saveFail]);
+    assert.deepEqual(announced(), [T.saveFail]);
+    assert.equal(labelOf(act(pg, 'off')), T.off, '按钮恢复');
+    assert.equal(act(pg, 'off').getAttribute('aria-disabled'), null);
+  });
+});
+
+// ---------------- 环境：Telegram、Safari 分页、旧手机 ----------------
+test('Telegram 小程序里：「这个 App」那项叫「主屏幕的记账 App」；这台手机那区只有 needHome 那句、没有按钮；不碰 serviceWorker、status 不带网址；三个选项照常能选', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const net = fakeNet({ status: [ok(ST({ channel: 'app' }))], 'set-channel': [ok({ ok: true })] });
+    const pg = await open(env, { pw, net, telegram: true });
+    assert.deepEqual(radios(pg).map(labelOf), [T.telegram, T.appInTg, T.both]);
+    assert.deepEqual(deviceLines(pg), [T.needHome]);
+    assert.deepEqual(acts(pg), []);
+    assert.deepEqual(notesOf(deviceSec(pg)), []);
+    assert.deepEqual(pw.log, [], '没有叫 ready、getRegistration');
+    assert.deepEqual(net.of('status')[0].body, { action: 'status' });
+    assert.deepEqual(disabledOf(pg), []);
+    fire(radios(pg)[OPTS.both], 'click');
+    await settle();
+    assert.deepEqual(net.of('set-channel').map((c) => c.body.channel), ['both']);
+  });
+});
+
+test('Safari 分页（不是主屏幕模式）→ 只有 needHome 那句；缺 PushManager（旧手机）→ 只有 unsupported 那句；权限被关掉 → 只有 denied 那句；都没有按钮', async (t) => {
+  const cases = [
+    ['Safari 分页', { standalone: false }, TX.needHome],
+    ['缺 PushManager', { pm: false }, TX.unsupported],
+    ['缺 Notification', { notif: false }, TX.unsupported],
+    ['权限 denied', { permission: 'denied' }, TX.denied],
+  ];
+  for (const [what, o, line] of cases) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin(o);
+      const net = fakeNet({ status: [ok(ON)] });
+      const pg = await open(env, { pw, net });
+      assert.deepEqual(deviceLines(pg), [line], what);
+      assert.deepEqual(acts(pg), [], what);
+      assert.deepEqual(notesOf(deviceSec(pg)), [], what);
+    });
+  }
+});
+
+test('读不到 status：503、连不上、离线（不送）→ 「暂时连不上」；登录失效 → relogin；换了账号 → switched；三个选项都停用、没有按钮（主控裁定 3）', async (t) => {
+  const cases = [
+    ['503', { net: { status: [{ status: 503, body: { error: 'x' } }] } }, TX.loadFail, ['status']],
+    ['连不上', { net: { status: ['net'] } }, TX.loadFail, ['status']],
+    ['格式不对', { net: { status: [ok({ channel: 'x', tg: true, device: 'none', subs: 0 })] } }, TX.loadFail, ['status']],
+    ['离线', { net: { status: [ok(ON)] }, pw: { onLine: false } }, TX.loadFail, []],
+    ['登录失效', { net: { status: [ok(ON)] }, store: { invalid: true } }, TX.relogin, []],
+    ['换了账号', { net: { status: [ok(ON)] }, store: { userId: 'u-B' } }, TX.switched, []],
+  ];
+  for (const [what, o, line, keys] of cases) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin(o.pw);
+      const net = fakeNet(o.net);
+      const pg = await open(env, { pw, net, store: fakeStore(o.store) });
+      assert.deepEqual(deviceLines(pg), [line], what);
+      assert.deepEqual(disabledOf(pg), LABELS(), what);
+      assert.deepEqual(checkedOf(pg), [], what);
+      assert.deepEqual(acts(pg), [], what);
+      assert.deepEqual(net.keys(), keys, what);
+    });
+  }
+});
+
+test('登录锁被别的分页占住：拿 session 最多等 3 秒（不带 waitMs 会一直等）——2.999 秒还在「正在读取…」，3 秒放弃 → 「暂时连不上」；没拿到锁就不叫服务器', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const warns = [];
+    t.mock.method(console, 'warn', (m) => { warns.push(String(m)); });
+    let release;
+    const held = new Promise((r) => { release = r; });
+    let granted;
+    const got = new Promise((r) => { granted = r; });
+    const holder = navigator.locks.request('jizhang-auth', () => { granted(); return held; });
+    await got;
+    try {
+      const pw = pushWin();
+      const net = fakeNet({ status: [ok(ON)] });
+      const pg = await open(env, { pw, net });
+      assert.deepEqual(deviceLines(pg), [T.loading], '锁被占住：在等');
+      t.mock.timers.tick(2999);
+      await settle();
+      assert.deepEqual(deviceLines(pg), [T.loading], '2.999 秒还在等锁');
+      t.mock.timers.tick(1);
+      await settle();
+      assert.deepEqual(deviceLines(pg), [TX.loadFail], '等满 3 秒放弃');
+      assert.deepEqual(disabledOf(pg), LABELS());
+      assert.deepEqual(net.keys(), [], '没拿到锁就不叫 push-sub');
+      assert.ok(warns.some((w) => w.includes('拿锁失败')), warns.join('／'));
+    } finally {
+      release();
+      await holder;
+    }
+  });
+});
+
+// ---------------- 返回键与焦点（照 tests/tg-no-back.test.js） ----------------
+for (const tg of [null, '6.0']) {
+  test(`${tg ? 'Telegram 6.0（返回键不能用）' : '主屏幕 App'}：有 .nav-back「设置」、在第一格、焦点在返回键、标题不加 tabindex；按返回键关掉这一层`, async (t) => {
+    await withEnv(t, { tg }, async (env) => {
+      const pw = pushWin();
+      const net = fakeNet({ status: [ok(ON)] });
+      const pg = await open(env, { pw, net, telegram: !!tg });
+      const bar = one(pg, '.nav-page-bar');
+      assert.equal(bar.children.length, 3);
+      const back = one(pg, '.nav-back');
+      assert.equal(bar.children[0], back, '返回键在第一格');
+      assert.equal(back.tagName, 'BUTTON');
+      assert.equal(back.textContent, T.back);
+      assert.equal(env.doc.activeElement, back, '焦点在返回键');
+      assert.equal(bar.children[1].hasAttribute('tabindex'), false, '标题不加 tabindex');
+      if (tg) assert.equal(env.tg.shown(), null, '6.0：tg-chrome 不碰 Telegram 的返回键');
+      fire(back, 'click');
+      assert.equal(depth(), 0, '按返回键关掉');
+    });
+  });
+}
+
+test('Telegram 6.1（返回键能用）：没有 .nav-back、顶栏还是三格、标题在中间；焦点在标题（tabindex -1）；按 Telegram「返回」关掉这一层', async (t) => {
+  await withEnv(t, { tg: '6.1' }, async (env) => {
+    const pw = pushWin();
+    const net = fakeNet({ status: [ok(ON)] });
+    const pg = await open(env, { pw, net, telegram: true });
+    assert.equal(depth(), 1);
+    assert.equal(pg.querySelectorAll('.nav-back').length, 0, '页里没有 App 的返回键');
+    const bar = one(pg, '.nav-page-bar');
+    assert.equal(bar.children.length, 3, '还是三格');
+    const [lead, title, tail] = bar.children;
+    assert.equal(lead.tagName, 'SPAN');
+    assert.equal(lead.getAttribute('aria-hidden'), 'true');
+    assert.equal(lead.children.length, 0, '左上那格留空');
+    assert.equal(title.tagName, 'H2');
+    assert.equal(title.textContent, T.title);
+    assert.equal(pg.getAttribute('aria-labelledby'), title.getAttribute('id'));
+    assert.equal(tail.getAttribute('aria-hidden'), 'true');
+    assert.equal(env.doc.activeElement, title, '焦点在标题');
+    assert.equal(title.getAttribute('tabindex'), '-1');
+    assert.equal(env.tg.shown(), true, 'Telegram 的返回键显示');
+    env.tg.back();
+    assert.equal(depth(), 0, '按 Telegram「返回」关掉');
+  });
+});
+
+test('关页之后才回来的 status 不再画、不念（页面已经拿掉）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const gate = deferred();
+    const net = fakeNet({ status: [() => gate.promise] });
+    const pg = await open(env, { pw, net });
+    popLayer();
+    assert.equal(depth(), 0);
+    gate.resolve({ status: 200, json: async () => ON });
+    await settle();
+    assert.deepEqual(deviceLines(pg), [T.loading], '关页后不再重画');
+    assert.deepEqual(announced(), []);
+  });
+});
+
+// ---------------- 原始码 ----------------
+const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+test('remind-page.js：不叫 showToast、不 import toast.js（子页面盖住 toast，主控裁定）；结果改用 announce', () => {
+  const src = stripJs(read('../js/ui/remind-page.js'));
+  assert.ok(src.length > 0);
+  assert.ok(!src.includes('showToast'), '不叫 showToast');
+  assert.ok(!src.includes("from './toast.js'"), '不 import toast.js');
+  assert.ok(/import \{[^}]*\bannounce\b[^}]*\} from '\.\/announce\.js';/.test(src), 'import announce');
+});
+
+// ---------------- 设置页「提醒」区 ----------------
+const sections = (root) => root.children.filter((c) => c instanceof FakeNode && c.tagName === 'SECTION');
+const secHeader = (sec) => { const hd = sec.querySelector('.settings-header'); return hd ? hd.textContent : ''; };
+const TG_ENV = { platform: 'ios', version: '9.1', webApp: {} };
+async function mountWith(env, { session = S, owner = false, telegram = null } = {}) {
+  const root = env.dom.mk('div');
+  const meRoot = env.dom.mk('div');
+  env.doc.body.append(root, meRoot);
+  mountSettings(root, fakeStore({ owner }), { session, sync: null, telegram, meRoot });
+  await settle();
+  return root;
+}
+
+test('设置页：一般人（没有自动记账区）、Telegram 里也一样——「提醒」区排在自动记账后、分类前，看得到；只有一列「卡包到期提醒 ›」（按钮、有箭头、没有小字）', async (t) => {
+  for (const telegram of [null, TG_ENV]) {
+    await withEnv(t, {}, async (env) => {
+      const root = await mountWith(env, { owner: false, telegram });
+      const secs = sections(root);
+      assert.deepEqual(secs.map(secHeader), ['', '自动记账', TX.section, '分类', '数据', '关于']);
+      assert.equal(secs[1].hidden, true, '一般人：自动记账区藏起来');
+      const remind = secs[2];
+      assert.equal(remind.hidden, false, '提醒区看得到');
+      const rows = remind.querySelectorAll('.inset-row');
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].tagName, 'BUTTON');
+      assert.equal(one(rows[0], '.inset-row-label').textContent, TX.row);
+      assert.equal(rows[0].querySelectorAll('.inset-row-chevron').length, 1, '推入子页面的列有 ›');
+      assert.equal(rows[0].querySelectorAll('.inset-row-detail').length, 0);
+      assert.equal(remind.querySelectorAll('.settings-footer').length, 0);
+    });
+  }
+});
+
+test('设置页：没登录（没 session）→ 没有「提醒」区', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const root = await mountWith(env, { session: null });
+    const heads = sections(root).map(secHeader);
+    assert.ok(!heads.includes(TX.section), heads.join('、'));
+    assert.ok(!root.querySelectorAll('.inset-row-label').map((l) => l.textContent).includes(TX.row));
+  });
+});
+
+test('设置页：按「卡包到期提醒」→ 推入卡包到期提醒页（标题、返回「设置」），用设置页的 fetch 问 status（这里不是主屏幕模式：不带网址、显示 needHome）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const calls = [];
+    env.fetchSpy.mock.mockImplementation(async (url, init) => {
+      calls.push({ url: String(url), body: JSON.parse(init.body) });
+      if (String(url) === URL_PS) return { status: 200, json: async () => ST() };
+      throw new Error(`测试没准备这个网址：${url}`);
+    });
+    const root = await mountWith(env, { owner: false });
+    const remind = sections(root).find((s) => secHeader(s) === TX.section);
+    assert.ok(remind, '设置页有「提醒」区');
+    fire(one(remind, '.inset-row'), 'click');
+    assert.equal(depth(), 1, '推入一层');
+    await settle();
+    const pg = env.top();
+    assert.equal(one(pg, '.nav-page-title').textContent, TX.title);
+    assert.equal(one(pg, '.nav-back').textContent, TX.back);
+    assert.deepEqual(calls, [{ url: URL_PS, body: { action: 'status' } }]);
+    assert.deepEqual(deviceLines(pg), [TX.needHome]);
+  });
+});

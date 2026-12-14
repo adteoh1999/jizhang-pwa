@@ -664,12 +664,12 @@ test('个人页：管理区标题「管理」、小字「只有管理的人看�
   }
 });
 
-test('设置页：区的顺序＝外观、自动记账、分类、数据、关于；没有账号、登出、删除账号', async (t) => {
+test('设置页：区的顺序＝外观、自动记账、提醒、分类、数据、关于；没有账号、登出、删除账号', async (t) => {
   await withPages(t, { owner: true }, ({ root }) => {
     const secs = sections(root);
-    assert.deepEqual(secs.map(headerOf), ['', '自动记账', '分类', '数据', '关于']);
+    assert.deepEqual(secs.map(headerOf), ['', '自动记账', '提醒', '分类', '数据', '关于']);
     assert.deepEqual(labels(secs[0]), ['外观']);
-    assert.deepEqual(labels(root), ['外观', 'TNG 自动记账', 'Apple Pay 自动记账', '管理分类', '关键词', '导出 CSV', '导入 CSV', '版本', '环境', '隐私说明']);
+    assert.deepEqual(labels(root), ['外观', 'TNG 自动记账', 'Apple Pay 自动记账', '卡包到期提醒', '管理分类', '关键词', '导出 CSV', '导入 CSV', '版本', '环境', '隐私说明']);
     for (const gone of ['账号', 'Telegram', '管理']) assert.ok(!secs.map(headerOf).includes(gone), gone);
     assert.equal(root.querySelectorAll('.sync-row').length, 0, '没有同步列');
     assert.equal(root.querySelectorAll('.me-card').length, 0, '没有身份卡');

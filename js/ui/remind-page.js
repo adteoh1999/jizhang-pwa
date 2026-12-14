@@ -1,0 +1,440 @@
+// 第二批 Task 7：卡包到期提醒子页面（设置 ›「提醒」›「卡包到期提醒」）。两区：
+//   「发到哪里」：三个选项 Telegram／这个 App／两个都要（选择跟着账号走：Telegram 小程序里也能选），选了马上叫 push-sub set-channel；
+//   「这台手机」：开启这台手机的通知（只有主屏幕 App 有）、已开时「发一则测试通知」「关掉这台手机的通知」。
+// - 画什么由纯函数 remindView 决定；画面只做接线。骨架照 appearance-page.js：pageBar、nav-page、radiogroup／radio 打勾。
+// - 结果提示写在那一区下面的状态字（p.remind-msg）＋读屏朗读（announce）：子页面盖住 toast（app.css .toast z-index 80 <
+//   .nav-page 100；toast.js 有浮层就 inert），所以这页不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉。
+// - 同时只做一件事（存选项、开启、测试、关掉）：做的时候选项与按钮都停用（aria-disabled，焦点不会被丢掉），按了不做事。
+//   开启最坏约 63 秒、关掉约 27 秒（Task 6 复审建议 2），按钮写「正在开启…」「正在关闭…」。
+// - 叫 push-sub 照 tng-page.js 的 autoCall：离线先挡 → getValidSession（等锁最多 3 秒）核对账号 → 叫 → 401 换新一次再叫 →
+//   还是 401 或登录失效 → relogin；换了账号 → switched。
+// - 开页马上开始等注册（regPromise＝pushReady 回的那个 promise，Task 6 复审建议 1：开启时原样传给 pushEnable，不另外包）。
+// - 不记日志（订阅网址、token 都不能进日志）。import 时不碰 document／window（只在函数里用）。
+import { h } from './dom.js';
+import { icon } from './icons.js';
+import { pushLayer } from './nav.js';
+import { trapFocus } from './dialogs.js';
+import { announce } from './announce.js';
+import { pageBar, focusPageStart } from './page-bar.js';
+import { getValidSession } from '../auth.js';
+import { VAPID_PUBLIC_KEY } from '../config.js';
+import {
+  pushEnv, pushPermission, pushReady, pushGetReg, pushLocalSub, callPushSub, pushEnable, pushDisable,
+} from '../push.js';
+
+// 画面文字（简报 REMIND_TEXT；草稿用户 12-14 答「全部照用」）。
+// relogin、switched：照抄 tng-page.js:69-70（已定稿的两句，主控裁定不另外写）
+export const REMIND_TEXT = Object.freeze({
+  section: '提醒',
+  row: '卡包到期提醒',
+  title: '卡包到期提醒',
+  back: '设置',
+  groupTitle: '发到哪里',
+  telegram: 'Telegram',
+  app: '这个 App',
+  both: '两个都要',
+  needTg: '先连 Telegram',
+  deviceTitle: '这台手机',
+  enable: '开启这台手机的通知',
+  enabling: '正在开启…',
+  disabling: '正在关闭…',
+  on: '这台手机：通知已开',
+  test: '发一则测试通知',
+  off: '关掉这台手机的通知',
+  note: '只有从主屏幕打开的记账 App 收得到。换手机、删掉图标重加，要再开一次。',
+  onNote: '手机关机、或在 iPhone 设定里关掉通知，就收不到。',
+  needHome: '要从主屏幕的记账 App 打开才能开通知',
+  denied: '通知被关掉了，到 iPhone 设定 › 记账 打开',
+  unsupported: '这台手机收不到 App 通知（要 iOS 16.4 以上）。',
+  loadFail: '暂时连不上，稍后再试。',
+  saveFail: '没存到，稍后再试。',
+  testSent: '测试通知送出了。几秒内没收到，看看 iPhone 设定里通知有没有开。',
+  limited: '测试太多次了，一小时后再试。',
+  testFail: '测试通知没送出，稍后再试。',
+  appInTg: '主屏幕的记账 App',
+  noDevice: '还没有手机开通知，App 收不到提醒。',
+  loading: '正在读取…',
+  relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。',
+  switched: '账号已更换，请重新整理。',
+});
+const T = REMIND_TEXT;
+
+const REMIND_CHANNELS = ['telegram', 'app', 'both'];
+const REMIND_DEVICES = ['mine', 'other', 'none'];
+const REMIND_TOPIC = 'card_remind';
+const REMIND_TEST_MS = 25_000;   // 测试通知：push-sub 那边最坏约 20 秒
+const REMIND_LOCK_MS = 3000;     // getValidSession 等锁（不带会无限等）
+const REMIND_LOCAL_MS = 1000;    // 410 时取消本机订阅
+const STEP = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+// push-sub status 回的 { channel, tg, device, subs } 格式对不对（同服务器 psStatusOk）
+function statusOk(s) {
+  return isObj(s) && (s.channel === null || REMIND_CHANNELS.includes(s.channel)) && typeof s.tg === 'boolean'
+    && REMIND_DEVICES.includes(s.device) && Number.isInteger(s.subs) && s.subs >= 0;
+}
+
+/**
+ * 决定画什么（纯函数）。输入 { env, permission, status, local, regReady }：
+ *   env：pushEnv 的结果；permission：pushPermission 的结果；status：{ channel, tg, device, subs }｜'loading'｜'fail'；
+ *   local：本机有订阅；regReady：开页时的 regPromise 已经有结果（不管是注册还是 null）。
+ * 回 { checked, disabled, note, device }：
+ *   status 不是物件（读取中、读不到）→ 三个都停用、都不勾；
+ *   checked：channel 有值就勾它（Telegram 解除连接后存的 telegram／both 也照勾）；channel null → 有 Telegram 勾 telegram、没有都不勾；
+ *   disabled：没 Telegram → telegram、both；note：勾 app／both 而且 subs 是 0 → 'noDevice'；
+ *   device 照顺序第一个成立的（复审 S5）：① env telegram／browser → needHome，env 其他不是 ok → unsupported
+ *   ② 权限 denied → denied ③ 读取中 → loading、读不到 → fail ④ device mine＋本机有订阅＋权限 granted → on
+ *   ⑤ 注册还没好 → loading ⑥ 其他 → enable。
+ */
+export function remindView({ env, permission, status, local = false, regReady = false } = {}) {
+  const s = isObj(status) ? status : null;
+  let checked = null;
+  let disabled = [...REMIND_CHANNELS];
+  let note = null;
+  if (s) {
+    if (REMIND_CHANNELS.includes(s.channel)) checked = s.channel;
+    else if (s.tg) checked = 'telegram';
+    disabled = s.tg ? [] : ['telegram', 'both'];
+    if ((checked === 'app' || checked === 'both') && s.subs === 0) note = 'noDevice';
+  }
+  let device;
+  if (env === 'telegram' || env === 'browser') device = 'needHome';
+  else if (env !== 'ok') device = 'unsupported';
+  else if (permission === 'denied') device = 'denied';
+  else if (!s) device = status === 'loading' ? 'loading' : 'fail';
+  else if (s.device === 'mine' && local && permission === 'granted') device = 'on';
+  else if (!regReady) device = 'loading';
+  else device = 'enable';
+  return { checked, disabled, note, device };
+}
+
+// 跑 run()，最多等 ms；逾时、丢错都当做完（410 时取消本机订阅用）。计时器一定清掉
+function remindWithin(run, ms) {
+  return new Promise((resolve) => {
+    let timer = null;
+    const end = () => { clearTimeout(timer); resolve(); };
+    timer = setTimeout(end, ms);
+    new Promise((r) => r(run())).then(end, end);
+  });
+}
+
+/**
+ * 叫 push-sub（照 tng-page.js autoCall）：离线先挡（不送）→ 拿 session（等锁最多 3 秒；核对是不是开页的那个人）→ 叫 →
+ * 401 用 failedToken 换新一次再叫。回 { reason: 'relogin'｜'switched' } 或 callPushSub 的 { status, body }
+ * （离线、拿不到 session 当 { status: 0, body: null }）。不会 reject。
+ */
+async function remindCall({ store, fetchFn, userId, win }, action, args = {}, opts = {}) {
+  let online = true;
+  try { online = !(win.navigator && win.navigator.onLine === false); } catch { online = true; }
+  if (!online) return { status: 0, body: null };
+  let token = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let got;
+    try {
+      got = await getValidSession(store, fetchFn, { failedToken: token, waitMs: REMIND_LOCK_MS });
+    } catch {
+      return { status: 0, body: null };
+    }
+    if (!got || got.invalid) return { reason: 'relogin' };
+    if (!got.session) return { status: 0, body: null };
+    if (got.session.user_id !== userId) return { reason: 'switched' };
+    token = got.session.access_token;
+    const r = await callPushSub(fetchFn, token, action, args, opts);
+    if (r.status !== 401) return r;
+  }
+  return { reason: 'relogin' };
+}
+
+let seq = 0;
+
+/**
+ * 推入卡包到期提醒页。telegram：在 Telegram 小程序里（「这个 App」那项改叫「主屏幕的记账 App」、这台手机那区只写 needHome）；
+ * fetchFn：叫服务器用；win：推送相关的全域（预设 globalThis，测试注入假的）；publicKey：VAPID 公钥（预设 config 的，给测试注入）。
+ * 回 { close }。
+ */
+export function openRemindPage(store, session, { telegram = false, fetchFn, win = globalThis, publicKey = VAPID_PUBLIC_KEY } = {}) {
+  const opener = document.activeElement;
+  const uid = `remind-${++seq}`;
+  const userId = session.user_id;
+  const deps = { store, fetchFn, userId, win };
+  const env = pushEnv({ telegram: telegram ? true : null, win });
+  // 开启／关掉用的 token（计划 Task 6「getToken 的写法」）
+  const getToken = async () => {
+    try {
+      const r = await getValidSession(store, fetchFn, { waitMs: REMIND_LOCK_MS });
+      return r && r.session ? r.session.access_token : null;
+    } catch {
+      return null;
+    }
+  };
+
+  let closed = false;
+  let status = 'loading';
+  let failText = T.loadFail;
+  let reg = null;          // 取到的注册（关掉用）
+  let sub = null;          // 本机订阅（测试通知用它的网址；410 时取消它）
+  let local = false;
+  let regReady = false;
+  let busy = null;         // 正在做的事：'channel'｜'enable'｜'disable'｜'test'｜null
+  let msg = null;          // 状态字：{ where: 'group'｜'device', text }｜null
+  let loadSeq = 0;
+  let lastDevice = '';     // 这台手机那区上次画的是什么（状态、忙碌、读不到的那句）
+  let deviceNotes = [];    // 这台手机那区下面的小字
+
+  const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
+
+  // ---- 发到哪里：一组 radiogroup、三列 radio（打勾写法照外观页）----
+  const groupHeadId = `${uid}-group`;
+  const optLabel = (ch) => (ch === 'app' && telegram ? T.appInTg : T[ch]);
+  const checks = REMIND_CHANNELS.map(() => h('span', { class: 'appearance-check', 'aria-hidden': 'true' }));
+  const rows = REMIND_CHANNELS.map((ch) => h('button', {
+    type: 'button', class: 'inset-row appearance-option', role: 'radio', on: { click: () => onPick(ch) },
+  }));
+  const group = h('div', { class: 'inset-group', role: 'radiogroup', 'aria-labelledby': groupHeadId }, rows);
+  group.addEventListener('keydown', (e) => {
+    const step = STEP[e.key];
+    const at = rows.indexOf(e.target);
+    if (!step || at === -1) return;
+    e.preventDefault();
+    if (e.repeat || busy) return; // 按住不放不要一直存；在存的时候不动
+    const v = view();
+    for (let k = 1; k < rows.length; k += 1) {
+      const i = (((at + step * k) % rows.length) + rows.length) % rows.length;
+      if (!v.disabled.includes(REMIND_CHANNELS[i])) {
+        rows[i].focus();
+        onPick(REMIND_CHANNELS[i]);
+        return;
+      }
+    }
+  });
+  const groupFoot = h('div', { class: 'remind-foot' });
+  const groupSection = h('section', { class: 'settings-section', 'aria-labelledby': groupHeadId },
+    h('h2', { class: 'settings-header', id: groupHeadId }, T.groupTitle), group, groupFoot);
+
+  // ---- 这台手机 ----
+  const deviceHeadId = `${uid}-device`;
+  const deviceGroup = h('div', { class: 'inset-group' });
+  const deviceFoot = h('div', { class: 'remind-foot' });
+  const deviceSection = h('section', { class: 'settings-section', 'aria-labelledby': deviceHeadId },
+    h('h2', { class: 'settings-header', id: deviceHeadId }, T.deviceTitle), deviceGroup, deviceFoot);
+
+  const body = h('div', { class: 'nav-page-body remind-body' }, groupSection, deviceSection);
+  const el = h('div', { class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, top.bar, body);
+  trapFocus(el, el);
+
+  const view = () => remindView({ env, permission: pushPermission(win), status, local, regReady });
+  const footer = (text, extra = '') => h('p', { class: `settings-footer${extra}` }, text);
+  const textRow = (text) => h('div', { class: 'inset-row' }, h('span', { class: 'inset-row-label' }, text));
+  const actRow = (name, text, onClick) => h('button', {
+    type: 'button', class: 'inset-row is-action', 'data-act': name, 'aria-disabled': busy ? 'true' : null, on: { click: onClick },
+  }, h('span', { class: 'inset-row-label' }, text));
+
+  function render() {
+    if (closed) return;
+    const v = view();
+    const noTg = isObj(status) && !status.tg;
+    let first = v.checked ? REMIND_CHANNELS.indexOf(v.checked) : REMIND_CHANNELS.findIndex((c) => !v.disabled.includes(c));
+    if (first < 0) first = 0;
+    rows.forEach((r, i) => {
+      const ch = REMIND_CHANNELS[i];
+      const on = v.checked === ch;
+      r.setAttribute('aria-checked', String(on));
+      r.setAttribute('tabindex', i === first ? '0' : '-1');
+      if (busy || v.disabled.includes(ch)) r.setAttribute('aria-disabled', 'true');
+      else r.removeAttribute('aria-disabled');
+      checks[i].replaceChildren(...(on ? [icon('check', 20)] : []));
+      // 右边小字「先连 Telegram」：没连 Telegram 时 Telegram、两个都要那两列才有。
+      // 有小字的列加 has-long-detail（app.css 现成的：标签不缩不换行、小字可缩可换行），320 宽大字级时才不会叠字（Step 7 截图）
+      const needTg = noTg && ch !== 'app';
+      r.classList.toggle('has-long-detail', needTg);
+      r.replaceChildren(...[
+        h('span', { class: 'inset-row-label' }, optLabel(ch)),
+        needTg ? h('span', { class: 'inset-row-detail' }, T.needTg) : null,
+        checks[i],
+      ].filter(Boolean));
+    });
+    groupFoot.replaceChildren(...[
+      v.note === 'noDevice' ? footer(T.noDevice) : null,
+      msg && msg.where === 'group' ? footer(msg.text, ' remind-msg') : null,
+    ].filter(Boolean));
+    renderDevice(v.device);
+  }
+
+  // 这台手机那区：状态或忙碌有变才重建（焦点原本在这一区的话放回同一颗按钮；那颗不在了就放这一区第一列，读屏从状态念起）
+  function renderDevice(device) {
+    const sig = JSON.stringify([device, busy, failText]);
+    if (sig !== lastDevice) {
+      lastDevice = sig;
+      const a = document.activeElement;
+      const hadFocus = deviceGroup.contains(a);
+      const act = hadFocus && a.getAttribute ? a.getAttribute('data-act') : null;
+      let lines;
+      // 小字：开启 → note；已开 → 先 onNote 再 note（主控裁定 5）；其他状态没有
+      if (device === 'enable') {
+        lines = [actRow('enable', busy === 'enable' ? T.enabling : T.enable, onEnable)];
+        deviceNotes = [T.note];
+      } else if (device === 'on') {
+        lines = [textRow(T.on), actRow('test', T.test, onTest), actRow('off', busy === 'disable' ? T.disabling : T.off, onDisable)];
+        deviceNotes = [T.onNote, T.note];
+      } else {
+        const TEXT = { loading: T.loading, needHome: T.needHome, unsupported: T.unsupported, denied: T.denied, fail: failText };
+        lines = [textRow(TEXT[device])];
+        deviceNotes = [];
+      }
+      deviceGroup.replaceChildren(...lines);
+      if (hadFocus) {
+        const again = act ? deviceGroup.querySelector(`[data-act="${act}"]`) : null;
+        const target = again || lines[0];
+        if (!again && target.tagName !== 'BUTTON') target.setAttribute('tabindex', '-1');
+        target.focus({ preventScroll: true });
+      }
+    }
+    deviceFoot.replaceChildren(...[
+      ...deviceNotes.map((n) => footer(n)),
+      msg && msg.where === 'device' ? footer(msg.text, ' remind-msg') : null,
+    ].filter(Boolean));
+  }
+
+  // 状态字：新的盖旧的（一次只一句），读屏念
+  function say(where, text) {
+    if (closed) return;
+    msg = { where, text };
+    announce(text);
+  }
+
+  // 读本机订阅与 status（开页、开启成功、测试回 404／410、关掉之后）。只用最新一次的结果
+  async function load() {
+    const my = ++loadSeq;
+    status = 'loading';
+    render();
+    let nextReg = null;
+    let nextSub = null;
+    if (env === 'ok') {
+      const g = await pushGetReg(win);
+      if (g.ok && g.reg) {
+        nextReg = g.reg;
+        const l = await pushLocalSub(g.reg);
+        if (l.ok && l.sub) nextSub = l.sub;
+      }
+    }
+    const endpoint = nextSub && typeof nextSub.endpoint === 'string' && nextSub.endpoint ? nextSub.endpoint : null;
+    const r = await remindCall(deps, 'status', endpoint ? { endpoint } : {});
+    if (closed || my !== loadSeq) return;
+    reg = nextReg;
+    sub = nextSub;
+    local = !!nextSub;
+    if (r.reason) {
+      status = 'fail';
+      failText = T[r.reason];
+    } else if (r.status === 200 && statusOk(r.body)) {
+      status = { channel: r.body.channel, tg: r.body.tg, device: r.body.device, subs: r.body.subs };
+    } else {
+      status = 'fail';
+      failText = T.loadFail;
+    }
+    render();
+  }
+
+  // 做一件事：开始时清掉状态字、标忙碌、重画；做完（不管成败）恢复
+  function run(kind, work) {
+    busy = kind;
+    msg = null;
+    render();
+    Promise.resolve()
+      .then(work)
+      .catch(() => {})
+      .then(() => {
+        busy = null;
+        render();
+      });
+  }
+
+  // 选一项：马上打勾、存（set-channel）；存不进就打勾回原样
+  function onPick(ch) {
+    if (closed || busy) return;
+    const v = view();
+    if (!isObj(status) || v.disabled.includes(ch) || v.checked === ch) return;
+    const prev = status.channel;
+    status = { ...status, channel: ch };
+    run('channel', async () => {
+      const r = await remindCall(deps, 'set-channel', { topic: REMIND_TOPIC, channel: ch });
+      if (closed) return;
+      if (r.reason || r.status !== 200) {
+        if (isObj(status)) status = { ...status, channel: prev };
+        say('group', r.reason ? T[r.reason] : T.saveFail);
+      }
+    });
+  }
+
+  // 开启：点按里直接叫 pushEnable（前面不能有 await：iPhone 要「用户刚按过」才会问权限）
+  function onEnable() {
+    if (closed || busy || view().device !== 'enable') return;
+    const p = pushEnable({ win, regPromise, fetchFn, getToken, publicKey });
+    run('enable', async () => {
+      const r = await p;
+      if (closed) return;
+      if (r === 'ok') await load();
+      // denied：重画时重读权限——还是 default（没回答系统对话框）就回到开启按钮，是 denied 才显示那句
+      else if (r !== 'denied') say('device', T.saveFail); // error；unsupported（金钥还没填）也当 error（主控裁定 1）
+    });
+  }
+
+  function onTest() {
+    if (closed || busy || view().device !== 'on' || !sub) return;
+    const mine = sub;
+    run('test', async () => {
+      const r = await remindCall(deps, 'test', { endpoint: mine.endpoint }, { timeoutMs: REMIND_TEST_MS });
+      if (closed) return;
+      if (r.reason) {
+        say('device', T[r.reason]);
+        return;
+      }
+      // 网关、平台自己也会回 404／429／401：连 body 一起看才算是 push-sub 的答案（Task 3 审核建议 4）
+      const code = r.body && typeof r.body.code === 'string' ? r.body.code : null;
+      if (r.status === 200) say('device', T.testSent);
+      else if (r.status === 429 && r.body && typeof r.body.error === 'string') say('device', T.limited);
+      else if (r.status === 404 && code === 'none') await load();
+      else if (r.status === 410 && code === 'gone') {
+        // 服务器那列已删：本机失效的订阅也取消，不然下次开启可能拿回同一个、形成「开启 → 测试 → 410」的循环
+        await remindWithin(() => mine.unsubscribe(), REMIND_LOCAL_MS);
+        await load();
+      } else say('device', T.testFail);
+    });
+  }
+
+  // 关掉：偏好不动（关掉最后一台也不改回 Telegram，用户 12-14 答 Q8）
+  function onDisable() {
+    if (closed || busy || view().device !== 'on') return;
+    run('disable', async () => {
+      const r = await pushDisable({ reg, fetchFn, getToken });
+      if (closed) return;
+      if (r !== 'ok') say('device', T.saveFail);
+      await load();
+    });
+  }
+
+  const handle = pushLayer({
+    element: el,
+    onClose: () => {
+      closed = true;
+      el.classList.remove('is-visible');
+      const remove = () => el.remove();
+      el.addEventListener('transitionend', (e) => { if (e.target === el) remove(); });
+      setTimeout(remove, 450); // 后备
+      if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus({ preventScroll: true });
+    },
+  });
+  function close() { handle.close(); }
+
+  // 开页马上开始等注册（不等它）；只有主屏幕 App 用得到（Telegram、Safari 分页、旧手机不碰 serviceWorker）
+  const regPromise = env === 'ok' ? pushReady(win) : null;
+  if (regPromise) regPromise.then(() => { regReady = true; render(); });
+
+  render();
+  document.body.append(el);
+  focusPageStart(top);
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) el.classList.add('is-visible'); }));
+  load();
+  return { close };
+}

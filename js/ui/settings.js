@@ -1,5 +1,6 @@
 // 设置页与个人页（iOS inset grouped 列表；第 6 件 Task 5 拆成两页，设计 §4.2、§4.3）：
-//   设置页：外观（Task 3：最上面一区，推入外观子页面）、自动记账（Task 10：TNG；第一批 Task 5：Apple Pay；试用期只给站主）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）。
+//   设置页：外观（Task 3：最上面一区，推入外观子页面）、自动记账（Task 10：TNG；第一批 Task 5：Apple Pay；试用期只给站主）、
+//   提醒（第二批 Task 7：有登录才有，推入卡包到期提醒子页面）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）。
 //   个人页：身份卡（登录邮箱、同步与 Telegram 状态胶囊）、账号（同步列）、Telegram（3b-10：Telegram 列、解除连接；3f：在 Telegram 记账）、
 //   管理（2f-3：只有站主看得到；邀请朋友、Telegram bot）、登出（2d）、删除账号（2f，最下面）。
 // Telegram 模式没有「登出」，改成「解除连接」（spec §8.6、R2）。导出在 export-csv.js（提醒对话框也用）。
@@ -28,6 +29,7 @@ import { openTngPage } from './tng-page.js';
 import { openApplePayPage } from './applepay-page.js';
 import { openAppearancePage } from './appearance-page.js';
 import { openTgBotPage } from './tg-bot-page.js';
+import { openRemindPage, REMIND_TEXT } from './remind-page.js';
 import { readAppearance, appearanceLabel } from '../appearance.js';
 import { cardLabel } from '../cards.js';
 
@@ -740,10 +742,16 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     appearanceDetail,
     h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
 
-  // 设置页（设计 §4.3）：外观、自动记账（只有管理的人）、分类、数据、关于
+  // ---------- 提醒（第二批 Task 7）：有登录才有（不限管理的人；Telegram 里也有），只有一列「卡包到期提醒 ›」----------
+  const remindSection = session ? section(REMIND_TEXT.section, [
+    buttonRow(REMIND_TEXT.row, () => openRemindPage(store, session, { telegram: !!telegram, fetchFn }), { chevron: true }),
+  ]) : null;
+
+  // 设置页（设计 §4.3）：外观、自动记账（只有管理的人）、提醒（有登录才有）、分类、数据、关于
   root.replaceChildren(
     section('', [appearanceRow]),
     autoSection,
+    ...[remindSection].filter(Boolean),
     section('分类', [
       buttonRow('管理分类', () => openCategoriesPage(store, { from: 'settings' }), { chevron: true }),
       keywordsRow,

@@ -2611,6 +2611,13 @@ button.inset-row:active { background: var(--press-bg); }
 .appearance-mini.is-dark .appearance-mini-nav { background: #2A2B26; }
 .appearance-check { flex: none; display: flex; width: 20px; height: 20px; color: var(--ink); }
 
+/* 第二批 Task 7：卡包到期提醒子页面（js/ui/remind-page.js）。版面全用共用的 inset 列与上面外观页的打勾，这里只补「停用」：
+   没连 Telegram 的两项、读取中、正在存／开启／关闭时（aria-disabled，焦点不丢）——字与打勾改次要色（设计「灰掉」），按下不铺底；
+   不整列变淡，右边「先连 Telegram」小字（本来就是次要色）照样看得清 */
+.remind-body .inset-row[aria-disabled="true"] { color: var(--secondary-label); }
+.remind-body .inset-row[aria-disabled="true"] .appearance-check { color: var(--secondary-label); }
+.remind-body button.inset-row[aria-disabled="true"]:active { background: none; }
+
 /* 第 6 件 Task 9：View Transitions（js/view-fx.js；设计 §6，数值照手机样品 docs/nav-theme/sample/index.html）。
    动画全部由 JS 控制：这里只关掉浏览器预设的淡入淡出，而且只在 <html> 有动效 class 时生效。
    虚拟元素挂在根元素自己身上：class 与 :: 中间不能有空格（写成后代选择器会对不到）。
