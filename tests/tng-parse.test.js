@@ -6,6 +6,9 @@ import {
   TNG_DROP_WORDS, TNG_MONEY_WORDS, tngNormalize, tngParse, tngRmAmounts, tngSafeNote,
 } from '../supabase/functions/_shared/tng-parse.ts';
 import { SHARED_IMPORT_FORBIDDEN } from '../scripts/build-functions.mjs';
+// Task 11（TNG 充话费）新加的 export（用命名空间取：还没有的名字是 undefined，各条测试自己红，不会整档载入失败）
+import * as tngTopupMod from '../supabase/functions/_shared/tng-parse.ts';
+const { TNG_TOPUP_NAME, TNG_RELOAD_WORDS, TNG_DEDUCT_WORDS, TNG_REFUND_WORDS } = tngTopupMod;
 
 const pay = (amountMinor, merchant) => ({ type: 'pay', amountMinor, merchant });
 const unknown = (rmMinor, moneyish) => ({ type: 'unknown', rmMinor, moneyish });
@@ -941,6 +944,236 @@ test('效能：RFID 句型的刁难输入（500 字），每则 < 50 ms', () => 
     ('于' + '1'.repeat(500)).slice(0, 500),
     ('于1-Jan-2026 9:05 '.repeat(40)).slice(0, 500),
     ('于1-Jan-2026 ' + '9'.repeat(500)).slice(0, 500),
+  ];
+  for (const s of inputs) {
+    assert.equal(s.length, 500);
+    const t0 = performance.now();
+    tngParse(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
+  }
+});
+
+// ================= TNG 充话费（第二批 Task 11）=================
+// 话费句的写法（主控用打码脚本对过真样本的码位，数字没印）：
+// 「已从您的TNG eWallet中扣除 RM〈金额〉。如果您在 30 分钟内未收到充值款，请致电服务热线〈TNG 客服电话〉」
+// 「您的TNG」「eWallet中」之间没空格，「TNG eWallet」之间一个空格；「扣除」后一个空格；RM 与金额之间没空格；
+// 句号是全形「。」（U+3002）；「30」前后各一个空格；逗号是全形「，」（U+FF0C，正规化后变半形「,」）；
+// 电话＝「+」＋3 位＋「-」＋4 位＋空格＋4 位（全是 ASCII），句尾没有句号。测试里的电话一律是假的。
+// 整句对上 → 付款，名字「话费充值」（用户定；电话不进名字、备注）；
+// 对不上、但有充值字眼＋扣钱字眼＋RM 金额，又没有失败、退款、其他丢掉字眼，也不像付款 → topup_unsure（先问，取第一个 RM 金额）；
+// 其他照旧（例如没有扣钱字眼的充值照丢）。
+const TOPUP_STOP = String.fromCodePoint(0x3002);    // 全形句号「。」
+const TOPUP_COMMA = String.fromCodePoint(0xff0c);   // 全形逗号「，」
+const TOPUP_PHONE = '+600-0000 0000';               // 假电话（跟真样本同形）
+// 跟真样本逐字元同形的假句（电话是假的，金额换成 50.00）
+const TOPUP = '已从您的TNG eWallet中扣除 RM50.00' + TOPUP_STOP + '如果您在 30 分钟内未收到充值款' + TOPUP_COMMA
+  + '请致电服务热线' + TOPUP_PHONE;
+const TOPUP_IDEO_SPACE = String.fromCodePoint(0x3000);
+const topupUnsure = (amountMinor) => ({ type: 'topup_unsure', amountMinor });
+const TOPUP_FAIL = ['失败', 'failed', 'unsuccessful', 'gagal'];   // 同 tng-parse.ts 的失败字眼（没 export）
+
+test('充话费：词表一字不差（充值 7 个、扣钱 5 个、退款 4 个），名字「话费充值」；充值字眼都在丢掉字眼里、都是小写', () => {
+  assert.equal(TNG_TOPUP_NAME, '话费充值');
+  assert.deepEqual([...TNG_RELOAD_WORDS], ['充值', '储值', 'reload', 'top up', 'top-up', 'topup', 'tambah nilai']);
+  assert.deepEqual([...TNG_DEDUCT_WORDS], ['扣除', '扣款', 'deduct', 'deducted', 'deduction']);
+  assert.deepEqual([...TNG_REFUND_WORDS], ['退款', '退回', '退还', 'refund']);
+  for (const w of TNG_RELOAD_WORDS) assert.ok(TNG_DROP_WORDS.includes(w), w);
+  for (const w of TOPUP_FAIL) assert.ok(TNG_DROP_WORDS.includes(w), w);
+  for (const w of [...TNG_RELOAD_WORDS, ...TNG_DEDUCT_WORDS, ...TNG_REFUND_WORDS]) assert.equal(w, w.toLowerCase(), w);
+});
+
+test('充话费：测试的假句跟真样本逐字元同形（空格、全形句号、全形逗号、电话的形状）', () => {
+  assert.equal(TOPUP_STOP.codePointAt(0), 0x3002);
+  assert.equal(TOPUP_COMMA.codePointAt(0), 0xff0c);
+  // 空白只有 5 个、全是 U+0020：TNG␣eWallet、扣除␣RM、在␣30␣分钟、电话中间
+  assert.equal([...TOPUP].filter((c) => /\s/.test(c)).length, 5);
+  assert.equal([...TOPUP].filter((c) => c === ' ').length, 5);
+  assert.ok(TOPUP.startsWith('已从您的TNG eWallet中扣除 RM50.00' + TOPUP_STOP + '如果您在 30 分钟内未收到充值款' + TOPUP_COMMA + '请致电服务热线+'));
+  assert.equal(TOPUP.includes(','), false, '原文是全形逗号');
+  assert.match(TOPUP, /热线\+\d{3}-\d{4} \d{4}$/);   // 电话：+、3 位、-、4 位、空格、4 位；句尾没有句号
+  assert.match(TOPUP_PHONE, /^[+\d -]+$/);
+  // 正规化后：全形逗号变半形、全形句号不变
+  const n = tngNormalize(TOPUP);
+  assert.ok(n.includes('充值款,请致电'), n);
+  assert.ok(n.includes('50.00' + TOPUP_STOP + '如果'), n);
+});
+
+test('充话费：跟真样本同形的假句 → 付款 RM50.00、名字「话费充值」（名字里没有电话的数字）', () => {
+  const r = tngParse(TOPUP);
+  assert.deepEqual(r, pay(5000, '话费充值'));
+  assert.equal(/\d/.test(r.merchant), false);
+});
+
+// 整句的各种写法（空格有／没有、全形／半形逗号、句尾有／没有句号、电话带不带 +／空格／连字号）→ 付款「话费充值」
+const TOPUP_PAY = [
+  ['已从您的 TNG eWallet 中扣除 RM 50.00。 如果您在 30 分钟内未收到充值款， 请致电服务热线 +600-0000 0000。', 5000, '能有空格的地方全都有（句尾也有「。」）'],
+  ['已从您的TNGeWallet中扣除RM50.00。如果您在30分钟内未收到充值款，请致电服务热线+600-0000 0000', 5000, '能没空格的地方全都没有'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款,请致电服务热线+600-0000 0000', 5000, '半形逗号'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款请致电服务热线+600-0000 0000', 5000, '没有逗号'],
+  [TOPUP + '。', 5000, '句尾多一个全形「。」'],
+  [TOPUP + '.', 5000, '句尾多一个半形「.」'],
+  ['已从您的TNG eWallet中扣除 RM50.00如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', 5000, '金额后没有句号'],
+  ['已从您的TNG eWallet中扣除 RM50.00.如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', 5000, '金额后是半形「.」'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线 +600-0000 0000', 5000, '热线和电话之间有空格'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线600-0000 0000', 5000, '电话没有 +'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线+60000000000', 5000, '电话只有数字'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线+60 0000 0000', 5000, '电话只用空格分段'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000-0000', 5000, '电话只用连字号分段'],
+  ['已从您的TNG eWallet中扣除 RM12.30。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', 1230, '金额 12.30'],
+  ['已从您的TNG eWallet中扣除 RM1,234.50。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', 123450, '千分位 RM1,234.50'],
+  ['已从您的TNG eWallet中扣除 RM50。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', 5000, '金额没有小数'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 5 分钟内未收到充值款，请致电服务热线+600-0000 0000', 5000, '分钟是一位数'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 120 分钟内未收到充值款，请致电服务热线+600-0000 0000', 5000, '分钟是三位数'],
+  ['已从您的TNG eWallet中扣除 ＲＭ５０.００。如果您在 ３０ 分钟内未收到充值款，请致电服务热线＋６００－００００ ００００', 5000, '全形 RM、数字、＋、－（正规化成半形）'],
+  [TOPUP.replaceAll(' ', TOPUP_IDEO_SPACE), 5000, '空格换成全形空格'],
+];
+
+for (const [t, amount, why] of TOPUP_PAY) {
+  test(`充话费 → 付款「话费充值」：${why}`, () => {
+    assert.deepEqual(tngParse(t), pay(amount, TNG_TOPUP_NAME), t);
+  });
+}
+
+// 整句对不上 → 绝不是付款（不会自动记）；有充值＋扣钱字眼＋RM 金额的改成先问（topup_unsure），其他照旧
+const TOPUP_NOT_PAY = [
+  ['已从您的TNG eWallet中扣除 RM0.00。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', { type: 'drop' }, '金额 0：不算话费、也没有合格的 RM 金额 → 照旧丢掉（有「充值」）'],
+  ['已从您的TNG eWallet中扣除 RM100,000,000.00。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', { type: 'drop' }, '金额超过上限 → 照旧丢掉'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 000X', topupUnsure(5000), '电话里有英文字母 → 先问'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线(600) 0000 0000', topupUnsure(5000), '电话里有括号 → 先问'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线+6000', topupUnsure(5000), '电话太短 → 先问'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线', topupUnsure(5000), '没有电话 → 先问'],
+  ['FAKE ' + TOPUP, topupUnsure(5000), '前面多一段字（英文）→ 先问'],
+  ['提醒：' + TOPUP, topupUnsure(5000), '前面多一段字（中文）→ 先问'],
+  [TOPUP + ' FAKE', topupUnsure(5000), '后面多一段字（英文）→ 先问'],
+  [TOPUP + '。余额 RM120.00', topupUnsure(5000), '后面多一段字（余额）→ 先问，取第一个 RM 金额'],
+  [TOPUP + '。。', topupUnsure(5000), '句尾两个句号 → 先问'],
+  ['已从您的GO+中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', topupUnsure(5000), '开头不一样（不是 TNG eWallet）→ 先问'],
+  ['已从您的TNG eWallet中扣除 RM50.00。充值款 30 分钟内未到账，请致电服务热线+600-0000 0000', topupUnsure(5000), '中间不一样 → 先问'],
+  ['已从您的TNG eWallet中扣除 RM50.00。如果您在 1000 分钟内未收到充值款，请致电服务热线+600-0000 0000', topupUnsure(5000), '分钟是四位数 → 先问'],
+  ['已从您的TNG eWallet中扣除 rm50.00。如果您在 30 分钟内未收到充值款，请致电服务热线+600-0000 0000', topupUnsure(5000), '小写 rm（整句规则只认大写 RM）→ 先问'],
+  ['RM50.00 has been deducted from your TNG eWallet. If you do not receive your reload within 30 minutes, please call +600-0000 0000',
+    topupUnsure(5000), '英文版（没有样本，假句子）→ 先问'],
+];
+
+for (const [t, want, why] of TOPUP_NOT_PAY) {
+  test(`充话费对不上整句、不是付款：${why}`, () => {
+    const r = tngParse(t);
+    assert.notEqual(r.type, 'pay', t);
+    assert.deepEqual(r, want, t);
+  });
+}
+
+test('充话费：整句前面或后面多一段字 → 绝不是付款（整句规则锁住开头和结尾）', () => {
+  // （不放纯数字：接在电话后面只是电话变长，那还是同一种句子）
+  for (const extra of ['FAKE', '提醒', 'RM5', '。', '你好']) {
+    assert.notEqual(tngParse(extra + TOPUP).type, 'pay', '前面多：' + extra);
+    assert.notEqual(tngParse(extra + ' ' + TOPUP).type, 'pay', '前面多（空格）：' + extra);
+    assert.notEqual(tngParse(TOPUP + extra + '。').type, 'pay', '后面多：' + extra);
+    assert.notEqual(tngParse(TOPUP + ' ' + extra).type, 'pay', '后面多（空格）：' + extra);
+  }
+  assert.deepEqual(tngParse(TOPUP), pay(5000, TNG_TOPUP_NAME));   // 对照：原句是付款
+});
+
+// 分不出的充值 → topup_unsure（bot 先问）：有充值字眼＋扣钱字眼（扣除、扣款、deduct、deducted、deduction；英文要整个词）＋RM 金额
+const TOPUP_ASK = [
+  ['充值 RM50.00 已扣除', 5000, '中文「扣除」'],
+  ['储值扣款 RM12.30', 1230, '中文「扣款」（储值）'],
+  ['RM50.00 has been deducted for your reload', 5000, '英文 deducted（reload）'],
+  ['TOPUP RM50.00 DEDUCTED', 5000, '全大写 TOPUP、DEDUCTED'],
+  ['Top-up deduction RM12.30', 1230, 'top-up、deduction'],
+  ['top up: deduct RM50 from wallet', 5000, 'top up、deduct'],
+  ['Tambah nilai RM50.00 deducted', 5000, 'tambah nilai、deducted'],
+];
+
+for (const [t, amount, why] of TOPUP_ASK) {
+  test(`分不出的充值 → 先问（topup_unsure）：${why}`, () => {
+    assert.deepEqual(tngParse(t), topupUnsure(amount), t);
+  });
+}
+
+test('分不出的充值：两个 RM 金额时取第一个（「余额 RM120.00，已扣除 RM50.00 充值」→ 12000）——先问、不会自动记，用户看了金额不对会按［不用］', () => {
+  assert.deepEqual(tngParse('余额 RM120.00，已扣除 RM50.00 充值'), topupUnsure(12000));
+  assert.deepEqual(tngParse('已扣除 RM50.00 充值，余额 RM120.00'), topupUnsure(5000));
+});
+
+test('分不出的充值：英文扣钱字眼要整个词（DEDUCTEDX、DEDUCTS、XDEDUCT 不算 → 照旧丢掉）', () => {
+  assert.deepEqual(tngParse('Top up RM50.00 DEDUCTEDX'), { type: 'drop' });
+  assert.deepEqual(tngParse('Top up RM50.00 DEDUCTS'), { type: 'drop' });
+  assert.deepEqual(tngParse('Top up RM50.00 XDEDUCT'), { type: 'drop' });
+  assert.deepEqual(tngParse('Top up RM50.00 DEDUCTED'), topupUnsure(5000));   // 对照：整个词才算
+});
+
+test('分不出的充值：有失败字眼 → 照旧丢掉（中文、英文、马来文）', () => {
+  assert.deepEqual(tngParse('充值失败，已扣除 RM50.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('Reload failed, RM50.00 deducted'), { type: 'drop' });
+  assert.deepEqual(tngParse('Top up unsuccessful, RM50.00 deducted'), { type: 'drop' });
+  assert.deepEqual(tngParse('Tambah nilai gagal, RM50.00 deducted'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值成功，已扣除 RM50.00'), topupUnsure(5000));   // 对照：没有失败字眼就先问
+});
+
+test('分不出的充值：没有 RM 金额（或金额 0、超过上限）→ 照旧丢掉', () => {
+  assert.deepEqual(tngParse('充值已扣除'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值已扣除 50.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值已扣除 RM0.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值已扣除 RM100,000,000.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值已扣除 RM50.00'), topupUnsure(5000));   // 对照
+});
+
+test('分不出的充值：没有扣钱字眼 → 照旧丢掉（旧的「充值」「Top Up」「TOPUP」「Tambah nilai」写法不变）', () => {
+  assert.deepEqual(tngParse('Top Up RM50.00 berjaya'), { type: 'drop' });
+  assert.deepEqual(tngParse('TOPUP RM50'), { type: 'drop' });
+  assert.deepEqual(tngParse('Tambah nilai RM50 berjaya'), { type: 'drop' });
+  assert.deepEqual(tngParse('FAKE充值成功'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值 RM50.00 成功'), { type: 'drop' });
+  assert.deepEqual(tngParse('储值 RM50.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('FAKE RELOAD SHOP RM5 开张'), { type: 'drop' });
+});
+
+test('分不出的充值：有退款字眼（退款、退回、退还、refund）→ 照旧丢掉（例「充值未成功，已扣除的 RM50 已退回」）', () => {
+  assert.deepEqual(tngParse('充值未成功，已扣除的 RM50 已退回'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值已扣除 RM50.00，退款处理中'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值已扣除 RM50.00，将退还'), { type: 'drop' });
+  assert.deepEqual(tngParse('Reload RM50.00 deducted, refund in 3 days'), { type: 'drop' });
+  for (const w of TNG_REFUND_WORDS) {
+    assert.deepEqual(tngParse(`充值已扣除 RM50.00 ${w}`), { type: 'drop' }, w);
+  }
+  assert.deepEqual(tngParse('充值已扣除 RM50.00'), topupUnsure(5000));   // 对照：拿掉退款字眼就先问
+});
+
+test('分不出的充值：有充值以外的丢掉字眼（积分、优惠券、广告、promo、voucher…）→ 照旧丢掉；「其他丢掉字眼」＝丢掉字眼去掉充值、失败字眼', () => {
+  const others = TNG_DROP_WORDS.filter((w) => !TNG_RELOAD_WORDS.includes(w) && !TOPUP_FAIL.includes(w));
+  assert.deepEqual(others, [
+    'points', 'point', '积分', '优惠券', 'coupon', 'coupons', 'kupon', 'voucher', 'vouchers', 'baucar', '广告', 'promo', 'promos', 'promosi',
+  ]);
+  for (const w of others) {
+    assert.deepEqual(tngParse(`充值已扣除 RM50.00 ${w}`), { type: 'drop' }, w);
+  }
+  assert.deepEqual(tngParse('充值广告：已扣除 RM5 送 50 积分'), { type: 'drop' });
+  assert.deepEqual(tngParse('Reload promo: RM50.00 deducted'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值已扣除 RM50.00'), topupUnsure(5000));   // 对照
+});
+
+test('分不出的充值：像付款（支付＋RM、开头是「您已支付了」）→ 照旧认不出（像付款那条在前）', () => {
+  assert.deepEqual(tngParse('充值已扣除，支付 RM50.00'), unknown(5000, true));
+  assert.deepEqual(tngParse('您已支付了 RM50.00 充值 已扣除'), unknown(5000, true));
+});
+
+test('分不出的充值：像验证码 → 照旧是验证码（验证码比充值先）', () => {
+  assert.deepEqual(tngParse('充值验证码 123456，已扣除 RM50.00'), { type: 'otp' });
+});
+
+test('效能：话费句型的刁难输入（500 字），每则 < 50 ms', () => {
+  const head = '已从您的TNG eWallet中扣除 RM50.00。如果您在 30 分钟内未收到充值款，请致电服务热线';
+  const inputs = [
+    (head + '+' + '0 '.repeat(300)).slice(0, 500),
+    (head + '0-'.repeat(300)).slice(0, 500),
+    (head + '1'.repeat(500)).slice(0, 500),
+    (head + '1 -'.repeat(200) + 'X').slice(0, 500),
+    ('已从您的 TNG eWallet 中扣除 RM'.repeat(40)).slice(0, 500),
+    ('已从您的TNG eWallet中扣除 RM' + '1'.repeat(500)).slice(0, 500),
+    ('已从您的TNG eWallet中扣除 RM1,' + '111,'.repeat(200)).slice(0, 500),
+    ('充值已扣除 RM1 '.repeat(60)).slice(0, 500),
   ];
   for (const s of inputs) {
     assert.equal(s.length, 500);

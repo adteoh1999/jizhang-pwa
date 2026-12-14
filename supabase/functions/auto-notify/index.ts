@@ -41,7 +41,7 @@ type AnSrc = 'tng' | 'applepay';
 export type AnNoticeMsg = 'applepay_refund' | 'applepay_foreign' | 'applepay_unclear';
 
 // 交给背景的工作。'asked' 的 reason：'big'／'similar' 照 rpc；'income' 是转账、'unsure' 是 Apple Pay 排法对不上
-//（都是 Edge 自己定的显示值，rpc 存的是 'big'）。
+// 或 TNG 分不出的充值（第二批 Task 11）（都是 Edge 自己定的显示值，rpc 存的是 'big'）。
 // 'notice'：TNG 的只有 rmMinor、不带 msg（形状锁在测试里；背景看到没有 msg 就是 TNG）；
 // Apple Pay 的带 msg（退款 rmMinor＝退款金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
 export type AnJob =
@@ -95,7 +95,8 @@ const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-b
 const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
 const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
 const AN_SRC = 'tng';            // TNG 的来源代号（没带来源也当 TNG）
-// TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款）一律记进这个分类（2026-12-02）；AI 认出是付款的也记进来（2026-12-03 Q9）。
+// TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款、充话费）一律记进这个分类（2026-12-02）；AI 认出是付款的也记进来（2026-12-03 Q9）；
+// 分不出的充值（先问）也记进来（第二批 Task 11）。
 // 服务器第一次用到时替这个人建（svc_auto_category，05-auto-category.sql；同步段付款、背景 AI 判成付款时共用 anAutoCat），
 // 之后用户在 App 改名、换图示、删掉都照用户的。名字与图示只在第一次建时用。
 // 名字用户 2026-12-03 定「TNG 自动」（Q6）；要换只改 AN_CAT_NAME（测试 tests/auto-notify.test.js 的 CAT_NAME 跟着改）。
@@ -114,6 +115,8 @@ const AN_AP_TAIL = ' · Apple Pay 自动';
 type AnAutoDef = { id: string; name: string; icon: string };
 const AN_TNG_AUTO: AnAutoDef = { id: AN_CAT_ID, name: AN_CAT_NAME, icon: AN_CAT_ICON };
 const AN_AP_AUTO: AnAutoDef = { id: AN_AP_CAT_ID, name: AN_AP_CAT_NAME, icon: AN_AP_CAT_ICON };
+// TNG 分不出的充值（第二批 Task 11，用户定）：先问时的备注，也是问句括号里的字（原文的电话号码不进备注）
+const AN_TOPUP_UNSURE_NOTE = '充值';
 // 样本原文拿掉 Postgres 存不了的：NUL、落单的代理字元（成对的表情符号照留）
 const AN_SAMPLE_BAD = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -313,7 +316,7 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
   const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息与 AI 提示）
 
   if (parsed.type === 'pay') {
-    // TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类（跟 Apple Pay 共用 anPay）
+    // TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款、充话费）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类（跟 Apple Pay 共用 anPay）
     return await anPay(s, tg, {
       def: AN_TNG_AUTO, mode: 'auto', reason: null, amountMinor: parsed.amountMinor, note: tngSafeNote(parsed.merchant),
       hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'pay', atSec,
@@ -349,6 +352,16 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
     return;
   }
 
+  if (parsed.type === 'topup_unsure') {
+    // TNG 分不出的充值（第二批 Task 11）：一律先问（ask）、不叫 AI，记进 TNG 专用分类，备注 AN_TOPUP_UNSURE_NOTE；
+    // 问句沿用 'unsure' 的句型（anBgAsked）。一定要在下面的 claim 之前：anPay 不 claim、靠 record 的 p_hash 去重，
+    // 先 claim 的话去重表已经登记了，record 会把它当成重复、一次都不问
+    return await anPay(s, tg, {
+      def: AN_TNG_AUTO, mode: 'ask', reason: 'unsure', amountMinor: parsed.amountMinor, note: AN_TOPUP_UNSURE_NOTE,
+      hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'unsure', atSec,
+    });
+  }
+
   // ---- 认不出：先登记去重（claim），new 才往下 ----
   const claim = await anClaim(s, tg, hash, window);
   if (claim === null || claim === 'dup') return;            // 出错已写 'error'；dup 由 claim 写 event
@@ -377,14 +390,15 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 }
 
 // 付款（anPay 的参数）：def＝记进哪个专用分类；mode 'auto'（大额、相似由 SQL 决定先问）／'ask'（一律先问）；
-// reason＝交背景的问句要显示的原因（null＝照 rpc 的 big／similar）；note＝备注（也当 job 的 merchant／who）；
+// reason＝交背景的问句要显示的原因（null＝照 rpc 的 big／similar；'unsure'＝Apple Pay 排法对不上、TNG 分不出的充值）；
+// note＝备注（也当 job 的 merchant／who）；
 // sampleText＝试用期样本要存的字（null＝不存）、result＝样本的 p_result
 type AnPayIn = {
   def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | null; amountMinor: number; note: string;
   hash: string; window: number; day: string; today: string; sampleText: string | null; result: string; atSec: number | null;
 };
 
-// 付款（TNG 支付／汇款／扫码扣款／RFID 扣款、Apple Pay 直接记与先问）：只记支出、不套关键词、不叫 AI 猜分类。
+// 付款（TNG 支付／汇款／扫码扣款／RFID 扣款／充话费、TNG 分不出的充值（先问）、Apple Pay 直接记与先问）：只记支出、不套关键词、不叫 AI 猜分类。
 // TNG 与 Apple Pay 共用这一段（同步段拿专用分类只有这一个呼叫点，分类代号、名字、图示由 p.def 决定）。
 // 同时做两件事：拿专用分类（没有就替这个人建，逾时 4 秒）、读分类（bot 讯息用名字、判断有没有连 Telegram，逾时 2 秒）。
 // 最坏要等 4 秒（以前 2 秒）。专用分类在去重与记账之前就建：重复通知、记账出错、先问后按［不用］都可能留下空分类（无害）。
@@ -764,7 +778,7 @@ async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number): Promise<vo
   await anNotified(ctx, eventId, await anSend(ctx, text, botRecordedKeyboard(tx.id)));
 }
 
-// ---- 先问（大额、相似、转账；Apple Pay 的排法对不上）----
+// ---- 先问（大额、相似、转账；Apple Pay 的排法对不上、TNG 分不出的充值）----
 // 来源名照 ctx.src（第一批 Task 4，设计附录 A）：Apple Pay →「Apple Pay」，其他照旧「TNG」（TNG 的句子不变）
 async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Promise<void> {
   const p = job.pending;
@@ -785,7 +799,8 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
     text = `${day} ${srcName} 付款 ${amt}${who}。` + anSimilarText(job.similar, catName, ctx.today);
     markup = botAskKeyboard(p.id, 'similar');
   } else if (job.reason === 'unsure') {
-    // Apple Pay 排法对不上（一律先问）：照「AI 认出」问句的句型（日期和「有一则」之间没有空格）；按钮［要记］［不用］
+    // Apple Pay 排法对不上、TNG 分不出的充值（第二批 Task 11）（都一律先问）：照「AI 认出」问句的句型
+    //（日期和「有一则」之间没有空格；来源名照 ctx.src，TNG 的括号里是「充值」）；按钮［要记］［不用］
     text = `${day}有一则 ${srcName} 通知，看起来是付款 ${amt}${who}，要记吗？`;
     markup = botAskKeyboard(p.id, 'big');
   } else {

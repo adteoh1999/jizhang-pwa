@@ -55,6 +55,16 @@ const REMIT = 'RM 26.00已成功汇款到 FAKE PERSON。';                // 汇
 const QR = 'FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001';
 // TNG RFID 扣款（第一批 Task 1d）→ 付款；写法照只读查到的原文，日期时间换假的（账的日期照旧用通知的马来西亚当天）
 const RFID = '于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费';
+// TNG 充话费（第二批 Task 11）：句型跟真样本同形（主控核对过码位：全形「。」「，」、空格的位置），电话是假的、金额是假的。
+// 整句对上 → 照付款直接记（备注「话费充值」）；对不上的充值（有扣钱字眼＋RM 金额）→ 一律先问（备注「充值」）
+const TOPUP_PHONE = '+603-0000 0000';
+const topupText = (amt, phone = TOPUP_PHONE) => `已从您的TNG eWallet中扣除 RM${amt}` + String.fromCodePoint(0x3002)
+  + '如果您在 30 分钟内未收到充值款' + String.fromCodePoint(0xff0c) + '请致电服务热线' + phone;
+const TOPUP = topupText('50.00');
+const TOPUP_BIG = topupText('1,200.00');
+const TOPUP_ODD = topupText('50.00', '+603-0000 000X');   // 电话里有英文字母 → 对不上整句 → 分不出的充值（先问）
+// 电话的数字、句子里的字都不能出现在备注、日志、bot 讯息里
+const TOPUP_NEVER = [TOPUP_PHONE, '+603', '603', '0000', '000X', '热线', '致电', '30 分钟'];
 
 // TNG 付款一律记进这个分类（2026-12-02 方案 r2）。名字用户 2026-12-03 定「TNG 自动」（Q6）；
 // 要换名字 → 只改这里与 index.ts 的 AN_CAT_NAME
@@ -2313,5 +2323,165 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodiesOf(f2, 'svc_auto_record')[0].p_note, 'FAKE KOPI SDN BHD');
     assert.deepEqual(bodiesOf(f2, 'svc_auto_category'), [{ p_user: UID, p_id: CAT_ID, p_name: CAT_NAME, p_icon: CAT_ICON }]);
     assert.equal(r2.jobs[0].ctx.src, 'tng');
+  });
+
+  // ======================= TNG 充话费（第二批 Task 11）=======================
+  // 同步段交出去的 job 接着交给真的背景（mod.anBackground）跑，看 bot 讯息逐字：ctx 照同步段给的，只换 fetch（sendMessage、notified 假的）与 sleep
+  const topupBg = async ({ job, ctx }, send = () => jsonRes(200, { ok: true, result: { message_id: 77 } })) => {
+    const bf = fakeFetch([
+      ['/sendMessage', send],
+      ['/rpc/svc_auto_notified', () => jsonRes(204)],
+      ['/rpc/svc_auto_tg_blocked', () => jsonRes(204)],
+    ]);
+    const { r, logs } = await quiet(() => mod.anBackground(job, { ...ctx, fetch: bf, sleep: async () => {} }));
+    assert.equal(r, undefined);
+    return { sent: bf.callsTo('/sendMessage').map((c) => c.body), logs, bf };
+  };
+  const kbRec = { inline_keyboard: [[{ text: '改分类', callback_data: `c:${TXID}` }, { text: '撤销', callback_data: `u:${TXID}` }]] };
+  const kbYes = { inline_keyboard: [[{ text: '要记', callback_data: `y:${PID}` }, { text: '不用', callback_data: `n:${PID}` }]] };
+  const assertNoPhone = (s, what) => {
+    for (const x of TOPUP_NEVER) assert.ok(!String(s).includes(x), `${what}：不能含 ${x}`);
+  };
+
+  test(`${label}：TNG 充话费（整句对上）→ 照付款直接记（auto、支出、5000、auto_tng、tng、备注「话费充值」、马来西亚当天），不 claim；背景「已记」讯息逐字「✅ 已记：TNG 自动 RM 50.00（话费充值）」＋［改分类］［撤销］`, async () => {
+    assert.deepEqual(tngParse(TOPUP), { type: 'pay', amountMinor: 5000, merchant: '话费充值' });   // 对照：拆法是付款
+    const f = routes();
+    const r = await run(note(TOPUP), f);
+    assertOk(r, '充话费');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+      p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(TOPUP, AT_SEC), p_window_sec: 172800,
+      p_mode: 'auto', p_kind: 'expense', p_amount_minor: 5000, p_category_id: CAT_ID, p_occurred_on: '2026-12-01',
+      p_note: '话费充值', p_big_minor: 100000,
+    }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_category'), [{ p_user: UID, p_id: CAT_ID, p_name: CAT_NAME, p_icon: CAT_ICON }]);
+    assert.equal(f.callsTo('svc_auto_claim').length, 0);
+    assert.equal(f.callsTo('svc_auto_event').length, 0, '已记的 event 由 record 写');
+    assert.equal(r.jobs.length, 1);
+    const { job, ctx } = r.jobs[0];
+    assert.deepEqual(keysOf(job), REC_KEYS);
+    assert.equal(job.kind, 'recorded');
+    assert.equal(job.merchant, '话费充值');
+    assert.equal(job.tx.note, '话费充值');
+    assert.equal(ctx.src, 'tng');
+    assertCleanLogs(r.logs, '充话费', [TOPUP, ...TOPUP_NEVER, '扣除', '充值', '话费']);
+    const bg = await topupBg(r.jobs[0]);
+    assert.deepEqual(bg.sent, [{
+      chat_id: TG, text: '✅ 已记：TNG 自动 RM 50.00（话费充值）',
+      link_preview_options: { is_disabled: true }, reply_markup: kbRec,
+    }]);
+    assert.deepEqual(bodiesOf(bg.bf, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: true }]);
+    assertCleanLogs(bg.logs, '充话费（背景）', [TOPUP, ...TOPUP_NEVER]);
+  });
+
+  test(`${label}：TNG 充话费大额（RM 1,200.00）→ 照 TNG 付款：record 照 auto 送、SQL 回先问（big）→ job asked reason 'big'、备注「话费充值」；问句逐字「今天 TNG 付款 RM 1,200.00（话费充值），金额比较大，要记吗？」＋［要记］［不用］`, async () => {
+    const f = routes({ record: asked('big') });
+    const r = await run(note(TOPUP_BIG), f);
+    assertOk(r, '充话费大额');
+    const b = rec1(f);
+    assert.deepEqual([b.p_mode, b.p_kind, b.p_amount_minor, b.p_category_id, b.p_note, b.p_big_minor], ['auto', 'expense', 120000, CAT_ID, '话费充值', 100000]);
+    assert.equal(f.callsTo('svc_auto_claim').length, 0);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{
+      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'big',
+      pending: { id: PID, kind: 'expense', amount_minor: 120000, category_id: CAT_ID, occurred_on: '2026-12-01', note: '话费充值' },
+      similar: null, who: '话费充值',
+    }]);
+    const bg = await topupBg(r.jobs[0]);
+    assert.deepEqual(bg.sent, [{
+      chat_id: TG, text: '今天 TNG 付款 RM 1,200.00（话费充值），金额比较大，要记吗？',
+      link_preview_options: { is_disabled: true }, reply_markup: kbYes,
+    }]);
+  });
+
+  test(`${label}：分不出的充值（topup_unsure）→ record mode 'ask'（支出、5000、auto_tng、tng、备注「充值」）、不 claim、不叫 AI（同意 AI 也一样）；job asked reason 'unsure'；问句逐字「今天有一则 TNG 通知，看起来是付款 RM 50.00（充值），要记吗？」＋［要记］［不用］`, async () => {
+    assert.deepEqual(tngParse(TOPUP_ODD), { type: 'topup_unsure', amountMinor: 5000 });   // 对照：拆法是分不出的充值
+    for (const ai_ok of [false, true]) {
+      const f = routes({ begin: beginWith({ ai_ok }), record: asked('big') });
+      const r = await run(note(TOPUP_ODD), f);
+      assertOk(r, '分不出的充值');
+      assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+        p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(TOPUP_ODD, AT_SEC), p_window_sec: 172800,
+        p_mode: 'ask', p_kind: 'expense', p_amount_minor: 5000, p_category_id: CAT_ID, p_occurred_on: '2026-12-01',
+        p_note: '充值', p_big_minor: 100000,
+      }], `ai_ok ${ai_ok}`);
+      assert.equal(f.callsTo('svc_auto_claim').length, 0, '不 claim（record 自己去重）');
+      assert.equal(f.callsTo('svc_auto_event').length, 0, '先问的 event 由 record 写');
+      assert.deepEqual(r.jobs.map((j) => j.job), [{
+        kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'unsure',
+        pending: { id: PID, kind: 'expense', amount_minor: 5000, category_id: CAT_ID, occurred_on: '2026-12-01', note: '充值' },
+        similar: null, who: '充值',
+      }], `ai_ok ${ai_ok}`);
+      assert.equal(r.jobs[0].ctx.src, 'tng');
+      assertCleanLogs(r.logs, '分不出的充值', [TOPUP_ODD, ...TOPUP_NEVER, '扣除', '充值']);
+      const bg = await topupBg(r.jobs[0]);
+      assert.deepEqual(bg.sent, [{
+        chat_id: TG, text: '今天有一则 TNG 通知，看起来是付款 RM 50.00（充值），要记吗？',
+        link_preview_options: { is_disabled: true }, reply_markup: kbYes,
+      }], `ai_ok ${ai_ok}`);
+      assert.deepEqual(bodiesOf(bg.bf, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
+    }
+  });
+
+  test(`${label}：试用期样本——充话费存 result 'pay'、分不出的充值存 'unsure'（都在 record 之后）；record 回 dup 不存`, async () => {
+    for (const [t, result, record] of [[TOPUP, 'pay', recorded], [TOPUP_ODD, 'unsure', asked('big')]]) {
+      const f = routes({ begin: beginWith({ keep_samples: true }), record });
+      await run(note(t), f);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+        p_user: UID, p_src: 'tng', p_text: t, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: result, p_src_raw: SRC,
+      }], result);
+      const names = rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
+      assert.ok(names.indexOf('svc_auto_record') >= 0 && names.indexOf('svc_auto_record') < names.indexOf('svc_auto_sample'), names.join());
+      const f2 = routes({ begin: beginWith({ keep_samples: true }), record: () => jsonRes(200, { status: 'dup' }) });
+      await run(note(t), f2);
+      assert.equal(f2.callsTo('svc_auto_sample').length, 0, `${result}：dup 不存`);
+    }
+  });
+
+  test(`${label}：分不出的充值同一则重送（同 hash）→ 只问一次：不 claim（claim 跟 record 共用去重表，先 claim 的话 record 会当成重复、一次都不问）；record 两次同 hash、第二次 dup、只存一次样本`, async () => {
+    // 假服务器照 SQL：svc_auto_claim 与 svc_auto_record（p_hash 不是 null 时）共用同一张去重表（04-auto.sql 的 private.auto_recent）
+    const seen = new Set();
+    const dupOf = (h) => { if (seen.has(h)) return true; seen.add(h); return false; };
+    const f = routes({
+      begin: beginWith({ keep_samples: true }),
+      claim: (u, i, b) => jsonRes(200, { status: dupOf(b.p_hash) ? 'dup' : 'new' }),
+      record: (u, i, b) => (b.p_hash !== null && dupOf(b.p_hash) ? jsonRes(200, { status: 'dup' }) : asked('big')(u, i, b)),
+    });
+    const r1 = await run(note(TOPUP_ODD), f);
+    const r2 = await run(note(TOPUP_ODD), f);
+    assertOk(r1, '第一次');
+    assertOk(r2, '第二次');
+    assert.deepEqual(r1.jobs.map((j) => [j.job.kind, j.job.reason, j.job.who]), [['asked', 'unsure', '充值']], '第一次要问');
+    assert.equal(r2.jobs.length, 0, '第二次不再问');
+    const hs = bodiesOf(f, 'svc_auto_record').map((b) => b.p_hash);
+    assert.deepEqual(hs, [hashOf(TOPUP_ODD, AT_SEC), hashOf(TOPUP_ODD, AT_SEC)]);
+    assert.equal(f.callsTo('svc_auto_claim').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample').length, 1, '只有第一次存样本');
+  });
+
+  test(`${label}：充话费、分不出的充值：备注、job、bot 讯息、日志都没有电话的数字（出错路径的日志一起收）`, async () => {
+    const allLogs = [];
+    const scenarios = [
+      [TOPUP, {}], [TOPUP_BIG, { record: asked('big') }], [TOPUP_ODD, { record: asked('big') }],
+      [TOPUP, { record: () => jsonRes(500, {}) }], [TOPUP_ODD, { record: () => jsonRes(500, {}) }],
+      [TOPUP_ODD, { cat: () => jsonRes(500, {}), record: asked('big') }], [TOPUP, { sample: () => jsonRes(500, {}), begin: beginWith({ keep_samples: true }) }],
+    ];
+    for (const [t, o] of scenarios) {
+      const f = routes(o);
+      const r = await run(note(t), f);
+      assertOk(r, t);
+      allLogs.push(...r.logs);
+      for (const b of bodiesOf(f, 'svc_auto_record')) assertNoPhone(b.p_note, '备注');
+      for (const j of r.jobs) {
+        // 只查文字栏位（金额 120000 本身就含「0000」，不能整个 job 转字串查）
+        for (const s of [j.job.merchant, j.job.who, j.job.tx?.note, j.job.pending?.note]) if (s !== undefined) assertNoPhone(s, 'job');
+        const bg = await topupBg(j);
+        assert.equal(bg.sent.length, 1);
+        for (const m of bg.sent) assertNoPhone(m.text, 'bot 讯息');
+        allLogs.push(...bg.logs);
+        const bad = await topupBg(j, () => jsonRes(502, { ok: false, error_code: 502, description: 'FAKE' }));
+        allLogs.push(...bad.logs);
+      }
+    }
+    assert.ok(allLogs.length >= 4, '出错的路径要真的写了日志才算查过：' + allLogs.length);
+    assertCleanLogs(allLogs, '充话费全部路径', [TOPUP, TOPUP_ODD, ...TOPUP_NEVER, '扣除', '充值', '话费']);
   });
 }

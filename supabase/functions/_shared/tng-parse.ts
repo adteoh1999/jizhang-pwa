@@ -1,11 +1,13 @@
 // TNG eWallet 通知文字规则（自动记账）：纯函数、没有 I/O、不 throw。
-// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来「付款」页扫码扣款，再来 RFID 通行费／停车费扣款，再来汇款）→ 像验证码的 → 要丢的字眼（像付款的跳过）→ 认不出。
+// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来「付款」页扫码扣款，再来 RFID 通行费／停车费扣款，再来 TNG 充话费，再来汇款）→ 像验证码的 → 分不出的充值（先问；像付款的、有失败字眼的不算）→ 要丢的字眼（像付款的跳过）→ 认不出。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
 
+// topup_unsure（第二批 Task 11）：有充值、扣钱字眼和 RM 金额，但对不上充话费整句 → 分不出是充话费还是充进钱包，bot 先问
 export type TngResult =
   | { type: 'pay'; amountMinor: number; merchant: string }
   | { type: 'transfer_in'; amountMinor: number; name: string }
   | { type: 'otp' } | { type: 'drop' }
+  | { type: 'topup_unsure'; amountMinor: number }
   | { type: 'unknown'; rmMinor: number | null; moneyish: boolean };
 
 // 要丢的字眼（小写比对）：英文／马来文要整个词（前后不能接英文字母），中文照包含比对
@@ -22,6 +24,15 @@ export const TNG_MONEY_WORDS: readonly string[] = Object.freeze([
   '支付', '付款', '转账', '汇款', '退款', '回扣', '回赠', 'paid', 'payment', 'transfer', 'refund', 'cashback', 'rebate',
   'bayar', 'pembayaran', 'pindahan', 'terima', 'bayaran balik',
 ]);
+
+// 分不出的充值（第二批 Task 11，用户定）用的三个词表；比对照 tngHasWord（英文整个词、中文照包含）。
+// 充值字眼：从 TNG_DROP_WORDS 里挑出来的（TNG_DROP_WORDS 本身不改，测试锁着）；
+// 扣钱字眼：钱「从钱包扣出去」才会写；退款字眼：有它的照旧丢掉（例「充值未成功，已扣除的 RM50 已退回」）
+export const TNG_RELOAD_WORDS: readonly string[] = Object.freeze(['充值', '储值', 'reload', 'top up', 'top-up', 'topup', 'tambah nilai']);
+export const TNG_DEDUCT_WORDS: readonly string[] = Object.freeze(['扣除', '扣款', 'deduct', 'deducted', 'deduction']);
+export const TNG_REFUND_WORDS: readonly string[] = Object.freeze(['退款', '退回', '退还', 'refund']);
+// 充话费记进去的账名（＝备注，用户定）；原文的电话号码不进账名、备注
+export const TNG_TOPUP_NAME = '话费充值';
 
 const TNG_MAX_MINOR = 9999999999;   // 同资料库的金额上限（仙）
 const TNG_NOTE_MAX = 500;
@@ -50,6 +61,15 @@ const TNG_PAY_DEDUCT = new RegExp(String.raw`^(.+?):\s?RM\s?` + TNG_AMT
 // 汉字用 Unicode 文字属性 Script=Han，所以这条要 u 旗标（TNG_AMT、\s、\d 在 u 旗标下行为一样）。
 const TNG_PAY_RFID = new RegExp(String.raw`^于\s?\d{1,2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{4}\s\d{1,2}:\d{2}`
   + String.raw`\s?通过\s?RFID\s?扣除了\s?RM\s?` + TNG_AMT + String.raw`\s?(\p{Script=Han}{1,8}费)[。.]?$`, 'u');
+// 付款⑦（TNG 充话费，第二批 Task 11）：
+// 已从您的TNG eWallet中扣除 RM〈金额〉。如果您在 30 分钟内未收到充值款，请致电服务热线〈TNG 客服电话〉
+// 钱是从钱包扣出去、又说「未收到充值款」＝充手机话费（充进自己钱包不会写「从您的 TNG eWallet 中扣除」）。
+// 写法照真样本（主控核对过码位）；空格都可有可无，金额后、句尾的句号可有可无，逗号全形半形都认（正规化后已是半形）、也可以没有；
+// 分钟 1–3 位数。电话只准 +、数字、空格、连字号（6–26 个字，头尾是数字，+ 可有可无），电话不取值（不进账名、备注）。
+// 整句一定要从头对到尾：前后多一段字就不算（交给后面的「分不出的充值」先问）。名字一律 TNG_TOPUP_NAME。
+const TNG_TOPUP_PHONE = String.raw`\+?\d[\d -]{4,24}\d`;
+const TNG_PAY_TOPUP = new RegExp(String.raw`^已从您的\s?TNG\s?eWallet\s?中扣除\s?RM\s?` + TNG_AMT
+  + String.raw`[。.]?\s?如果您在\s?\d{1,3}\s?分钟内未收到充值款[,，]?\s?请致电服务热线\s?` + TNG_TOPUP_PHONE + String.raw`[。.]?$`);
 // 收到转账：〈名字〉已转账 RM〈金额〉 给您。
 const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
 // 付款④（汇款，只认往外付，2026-12-02）：RM〈金额〉已成功汇款到〈名字〉。只认「到」，不猜「至／给」（没有样本）。
@@ -96,6 +116,9 @@ const TNG_RM_ONE = new RegExp(TNG_RM_SRC, 'i');   // 只问「有没有」（不
 const TNG_PAYLIKE_START = /^您(?:已经|已)支付了/;
 const TNG_PAYLIKE_WORDS: readonly string[] = ['支付', 'paid', 'bayar', 'pembayaran', '已成功汇款'];
 const TNG_FAIL_WORDS: readonly string[] = ['失败', 'failed', 'unsuccessful', 'gagal'];
+// 「其他丢掉字眼」（分不出的充值用）：丢掉字眼去掉充值字眼与失败字眼（积分、优惠券、广告、promo、voucher…）。
+// 用两个表算出来、不另抄一份（丢掉字眼以后加字，这里自动跟着）
+const TNG_TOPUP_OTHER_DROP: readonly string[] = TNG_DROP_WORDS.filter((w) => !TNG_RELOAD_WORDS.includes(w) && !TNG_FAIL_WORDS.includes(w));
 
 // 看不见的字元：零宽、方向控制、BOM、软连字号（保留 U+200D：表情符号组合要用）
 const TNG_INVISIBLE = /[\u00AD\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
@@ -154,6 +177,14 @@ function tngHasWord(lower: string, word: string): boolean {
   return false;
 }
 
+// 分不出的充值的字眼（小写文字）：有充值字眼、有扣钱字眼，而且没有退款字眼、没有其他丢掉字眼（失败字眼由 tngParse 另外看）
+function tngTopupAsk(lower: string): boolean {
+  return TNG_RELOAD_WORDS.some((w) => tngHasWord(lower, w))
+    && TNG_DEDUCT_WORDS.some((w) => tngHasWord(lower, w))
+    && !TNG_REFUND_WORDS.some((w) => tngHasWord(lower, w))
+    && !TNG_TOPUP_OTHER_DROP.some((w) => tngHasWord(lower, w));
+}
+
 // 汇款的名字能不能当付款对象（规则见 TNG_REMIT_OUT 下面的说明）
 function tngRemitNameOk(name: string): boolean {
   if (TNG_REMIT_YOU.test(name) || TNG_REMIT_SELF_START.test(name)) return false;
@@ -167,7 +198,8 @@ function tngRemitNameOk(name: string): boolean {
 // 金额不合格（0、超过上限）、商家／名字是空的、商家在前但商家里有 RM 金额、汇款的名字不合格 → null（交给后面的规则）；
 // 扫码扣款对不上（同上，名字照汇款检查）→ 不回 null、接着比汇款（结果一样：扣款句里一定有「已从您的」，
 // 就算也对上汇款句型，汇款的名字会包到句尾、被「您」挡下）；
-// RFID 扣款金额不合格（0、超过上限）→ 也不回 null、接着比汇款（RFID 句以「于」开头、汇款句以 RM 开头，对不上 → 认不出）
+// RFID 扣款金额不合格（0、超过上限）→ 也不回 null、接着比汇款（RFID 句以「于」开头、汇款句以 RM 开头，对不上 → 认不出）；
+// 充话费金额不合格 → 同 RFID，不回 null、接着比汇款（充话费句以「已从」开头，对不上汇款 → 交给后面的规则）
 function tngWholeSentence(t: string): TngResult | null {
   let m = t.match(TNG_TRANSFER_IN);
   if (m) {
@@ -201,6 +233,12 @@ function tngWholeSentence(t: string): TngResult | null {
     const amountMinor = tngMinor(m[1]);
     if (amountMinor !== null) return { type: 'pay', amountMinor, merchant: 'RFID ' + m[2] };
   }
+  m = t.match(TNG_PAY_TOPUP);
+  if (m) {
+    // 金额不合格 → 这条不算、往下比；名字固定（电话不进名字）
+    const amountMinor = tngMinor(m[1]);
+    if (amountMinor !== null) return { type: 'pay', amountMinor, merchant: TNG_TOPUP_NAME };
+  }
   m = t.match(TNG_REMIT_OUT);
   if (m) {
     const amountMinor = tngMinor(m[1]);
@@ -228,6 +266,12 @@ export function tngParse(text: string): TngResult {
   const lower = t.toLowerCase();
   const failed = TNG_FAIL_WORDS.some((w) => tngHasWord(lower, w));
   const payLike = !failed && (TNG_PAYLIKE_START.test(t) || (TNG_RM_ONE.test(t) && TNG_PAYLIKE_WORDS.some((w) => lower.includes(w))));
+  // 分不出的充值（第二批 Task 11）：不像付款、没有失败字眼，又对上 tngTopupAsk、有合格的 RM 金额 → 先问（取第一个 RM 金额：
+  // 两个金额时可能取到余额，但一律先问、不会自动记错）。其他照旧（没有扣钱字眼的充值照丢）
+  if (!payLike && !failed && tngTopupAsk(lower)) {
+    const amountMinor = tngRmAmounts(t)[0];
+    if (amountMinor !== undefined) return { type: 'topup_unsure', amountMinor };
+  }
   if (!payLike && TNG_DROP_WORDS.some((w) => tngHasWord(lower, w))) return { type: 'drop' };
   return {
     type: 'unknown',
