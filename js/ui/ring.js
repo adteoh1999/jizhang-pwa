@@ -5,15 +5,20 @@ import { h } from './dom.js';
 import { animate, cancelAnims, fade, reducedMotion, DUR } from './motion.js';
 
 /**
- * 按上个月收入算时的字（第一批 Task 6d；草稿，等用户定稿，改字只改这里与测试）。
- * small：圆环中间小字（超支时照旧「超支」）；label：读屏一般那句（<1% 念「不到 1%」）；overLabel：读屏超支那句。
- * 卡上超支那行「支出已超过上月收入」在 home.js 的 overNoteText。
+ * 按上个月收入算时的字（第一批 Task 6d、6g；草稿，等用户定稿，改字只改这里与测试）。
+ * small：圆环中间小字（超支时照旧「超支」）；lead：读屏开头（本月 0「还没有收入」；本月有收入但不到上个月一半
+ * 「收入不到上个月一半」，Task 6g）；label：读屏一般那句（<1% 念「不到 1%」）；overLabel：读屏超支那句。
+ * 卡上超支那行「支出已超过上月收入」在 home.js 的 overNoteText（两种开头都用同一行）。
  */
 const PREV_TEXT = {
   small: '按上月',
-  label: (word, big) => `${word}还没有收入，按上个月收入算，已花掉${big === '<1%' ? '不到 1%' : ` ${big}`}`,
-  overLabel: (word) => `${word}还没有收入，支出已超过上个月收入`,
+  lead: (word, some) => (some ? `${word}收入不到上个月一半` : `${word}还没有收入`),
+  label: (lead, big) => `${lead}，按上个月收入算，已花掉${big === '<1%' ? '不到 1%' : ` ${big}`}`,
+  overLabel: (lead) => `${lead}，支出已超过上个月收入`,
 };
+
+/** 按上月的门槛（第一批 Task 6g，用户 12-14 答第 20 题）：上个月收入不到 RM 100（10000 仙）就不按上月，照以前算。 */
+const RING_PREV_MIN = 10000;
 
 /** 比例线文案（输入 spendMeter 的结果）。word：「本月」或「11 月」（v3.8：读屏在别的月份不再念「本月」）。 */
 export function meterText(m, word = '本月') {
@@ -30,17 +35,21 @@ export function meterText(m, word = '本月') {
  * 一般：大字用 formatPercent（<1%、99% 规则），读屏跟画面同一个字串，<1% 念「不到 1%」（用户 2026-12-02 同意）。
  * 超支：大字是实际百分比，整数先乘再除再四舍五入，最少 101%，超过 999% 写「999%+」。
  * 隐藏：一般／超支／收入 0 三种完全一样，不带任何数字，也看不出是哪一种。
- * prevIncome（第一批 Task 6d，圆环眼睛设计一）：上个月收入，只有首页看本月时才传。本月收入 0、上个月收入大于 0 →
+ * prevIncome（第一批 Task 6d、6g，圆环眼睛设计一）：上个月收入，只有首页看本月时才传。
+ * 上个月收入 ≥ RING_PREV_MIN（RM 100）而且本月收入 × 2 < 上个月收入（本月 0 也算；用户 12-14 答第 6、20 题）→
  * 改用上个月收入当分母（百分比、超支、999%+ 规则照旧），多一个 base: 'prev'，小字、读屏换成「按上月」那几句；
- * 其他情况（本月有收入、上个月没收入、隐藏）回传跟原本一模一样，不加任何栏位（旧测试 deepEqual 整个物件）。
+ * 刚好一半不算，上个月刚好 RM 100 算。本月收入不是数字（undefined、NaN）照旧当 0：条件写成「不是（本月 × 2 ≥ 上月）」，
+ * NaN 比大小一律 false，所以会按上月、念「还没有收入」。
+ * 其他情况（本月收入有上个月一半以上、上个月不到 RM 100、隐藏）回传跟原本一模一样，不加任何栏位（旧测试 deepEqual 整个物件）。
  */
 export function ringView(income, expense, hidden, word = '本月', prevIncome = 0) {
   if (hidden) return { mode: 'hidden', fill: 0, big: '••%', small: '已花', label: '花费比例已隐藏' };
-  if (!(income > 0) && prevIncome > 0) {
+  if (prevIncome >= RING_PREV_MIN && !(income * 2 >= prevIncome)) {
     const v = ringView(prevIncome, expense, false, word);   // 用上个月收入照一般规则算（不会是 zero）
+    const lead = PREV_TEXT.lead(word, income > 0);
     return v.mode === 'over'
-      ? { ...v, base: 'prev', label: PREV_TEXT.overLabel(word) }
-      : { ...v, small: PREV_TEXT.small, base: 'prev', label: PREV_TEXT.label(word, v.big) };
+      ? { ...v, base: 'prev', label: PREV_TEXT.overLabel(lead) }
+      : { ...v, small: PREV_TEXT.small, base: 'prev', label: PREV_TEXT.label(lead, v.big) };
   }
   const m = spendMeter(income, expense);
   if (m.state === 'none') return { mode: 'zero', fill: 0, big: '—', small: '还没收入', label: meterText(m, word) };

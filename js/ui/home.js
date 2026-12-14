@@ -128,7 +128,8 @@ export function playStackIn(wrap, { setTimer = setTimeout, clearTimer = clearTim
  * ring：右下圆环要画的内容（ringView 的结果，改版 C §5.4）；读屏句子是 ring.label。
  *   隐藏时一律是固定的隐藏圆环（「支出已超过收入」「还没有收入」本身就会透露结余正负），
  *   所以卡上「支出已超过收入」那行看 ring.mode === 'over'：只有超支且没隐藏才显示（字看 overNoteText）。
- *   s.prevIncome（可以没有，当 0）：上个月收入，updateCard 只在看本月时放；本月还没收入时圆环按它算（第一批 Task 6d）。
+ *   s.prevIncome（可以没有，当 0）：上个月收入，updateCard 只在看本月时放；上个月收入有 RM 100 以上、本月收入不到它的一半
+ *   （本月 0 也算）时圆环按它算（第一批 Task 6d、6g；门槛在 ring.js 的 ringView）。
  */
 export function cardView(s, hidden, word = '本月') {
   if (hidden) {
@@ -630,7 +631,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const all = store.transactions();
     view = viewMonth.resolve(all);
     lastSummary = summarizeMonth(all, view.month);
-    // 本月还没收入时圆环按上个月收入算（第一批 Task 6d）：只有看本月才放上个月收入（以前的月份照实「还没收入」，没有这个栏位＝0）；
+    // 本月收入不到上个月一半（含还没收入）时圆环按上个月收入算（第一批 Task 6d、6g；上个月不到 RM 100 不算，门槛在 ringView）：
+    // 只有看本月才放上个月收入（以前的月份照实算，没有这个栏位＝0）；
     // 存在 lastSummary 里，眼睛切换（setHidden → paintCard）也拿得到。shiftMonth 跨年对（2027-01 → 2026-12）
     if (view.month === view.cur) lastSummary.prevIncome = summarizeMonth(all, shiftMonth(view.month, -1)).income;
     cardLabel.textContent = cardLabelText(view.month, view.cur);

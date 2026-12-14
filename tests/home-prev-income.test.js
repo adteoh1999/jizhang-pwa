@@ -89,6 +89,22 @@ test('overNoteText：按上月 →「支出已超过上月收入」，否则「�
   assert.equal(home.overNoteText(ringView(100000, 107000, false)), '支出已超过收入', '跟骨架上一开始写的字一样');
 });
 
+test('6g：本月有收入但不到上个月一半也按上月；小字「按上月」、卡上「支出已超过上月收入」照旧；上个月不到 RM 100 照以前', () => {
+  const s = { income: 3000, expense: 3500, balance: -500, prevIncome: 10000 };
+  assert.equal(home.cardView(s, false).ring.base, 'prev');
+  assert.equal(home.cardView(s, false).ring.small, '按上月');
+  const over = home.cardView({ ...s, expense: 12000, balance: -9000 }, false).ring;
+  assert.equal(over.mode, 'over');
+  assert.equal(over.base, 'prev');
+  assert.equal(home.overNoteText(over), '支出已超过上月收入');
+  // 上个月不到 RM 100（9999 仙）：本月 0 照旧「还没收入」；本月有收入照本月算、卡上照旧「支出已超过收入」
+  assert.deepEqual(home.cardView({ income: 0, expense: 3500, balance: -3500, prevIncome: 9999 }, false).ring,
+    { mode: 'zero', fill: 0, big: '—', small: '还没收入', label: '本月还没有收入' });
+  const low = home.cardView({ income: 3000, expense: 12000, balance: -9000, prevIncome: 9999 }, false).ring;
+  assert.equal(low.base, undefined);
+  assert.equal(home.overNoteText(low), '支出已超过收入');
+});
+
 test('跨年：本月 2027-01 的上个月是 2026-12（现成的 shiftMonth，护栏）', () => {
   assert.equal(shiftMonth('2027-01', -1), '2026-12');
 });
