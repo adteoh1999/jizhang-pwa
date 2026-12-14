@@ -43,10 +43,12 @@ const TNG_PAY_DEDUCT = new RegExp(String.raw`^(.+?):\s?RM\s?` + TNG_AMT
 // 原文（只读查到）一行、只有正文、没有收费站名、句尾没有句号。日期时间只用来认句型、不取值（账的日期照旧＝通知的马来西亚当天）。
 // 费用名＝1–8 个汉字再接「费」（通行费、停车费）；名字＝「RFID 」＋费用名（用户 2026-12-14：原文没有收费站名，用原文最后的费用名）。
 // 空格（于后、时间后、RFID 前后、扣除了后、RM 后、金额后）可有可无；日期和时间之间照原文要一个空格；句尾「。」「.」可有可无。
-// 只认样本的写法（用户：没有样本的不先猜）：日、时、分都是两位数，月份是 Jan…Dec（首字大写），年四位；RFID、RM 只认大写
-// （正规化后全形已是半形）。英文版、日期别的写法、没有「于…」、费用名带英文／数字／标点／RM → 对不上 → 认不出、照旧提醒。
+// 只认样本的写法（用户：没有样本的不先猜）：分两位数，月份是 Jan…Dec（首字大写），年四位；RFID、RM 只认大写
+// （正规化后全形已是半形）。日、时一位或两位都认：样本的日、时都是两位数，看不出 TNG 在 1–9 号、早上 10 点前补不补 0
+// （用户 2026-12-14 答 A 放宽；日期时间不取值，放宽不会记错）。
+// 英文版、日期别的写法、没有「于…」、费用名带英文／数字／标点／RM → 对不上 → 认不出、照旧提醒。
 // 汉字用 Unicode 文字属性 Script=Han，所以这条要 u 旗标（TNG_AMT、\s、\d 在 u 旗标下行为一样）。
-const TNG_PAY_RFID = new RegExp(String.raw`^于\s?\d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{4}\s\d{2}:\d{2}`
+const TNG_PAY_RFID = new RegExp(String.raw`^于\s?\d{1,2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{4}\s\d{1,2}:\d{2}`
   + String.raw`\s?通过\s?RFID\s?扣除了\s?RM\s?` + TNG_AMT + String.raw`\s?(\p{Script=Han}{1,8}费)[。.]?$`, 'u');
 // 收到转账：〈名字〉已转账 RM〈金额〉 给您。
 const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
