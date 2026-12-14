@@ -73,7 +73,7 @@ const ST_ON = {
 // ---------------- 定稿文字（Global Constraints，逐字） ----------------
 
 test('TNG_COPY：未开启页、试用期、AI 同意三段定稿逐字', () => {
-  assert.equal(T.offIntro, '用 TNG 付完钱，账会自己记好，bot 也会跟你说一声记了什么；RM1,000 以上、同一天你已经自己记过一样金额的、或别人转钱给你，会先问你。iPhone 的快捷指令只会把 TNG 通知里有 RM 的那句、通知时间和来自哪个 App 传给记账服务器，服务器不会留着原文。要 iOS 27 以上，也要先连好 Telegram。');
+  assert.equal(T.offIntro, '用 TNG 付完钱，账会自己记好，bot 也会跟你说一声记了什么；RM 1,000 以上、同一天你已经自己记过一样金额的、或别人转钱给你，会先问你。iPhone 的快捷指令只会把 TNG 通知里有 RM 的那句、通知时间和来自哪个 App 传给记账服务器，服务器不会留着原文。要 iOS 27 以上，也要先连好 Telegram。');
   assert.equal(T.trial, '试用这段时间，你的通知原文会先留 14 天，拿来改进辨认，之后就删掉。');
   // 用户 2026-12-03：AI 不再选分类、也不再收到分类名称 → 拿掉「或认得出但猜不到分类」「和你的分类名称」（并进 v4.0，不另发 v3.9.1）
   assert.equal(T.aiConsent, '有的 TNG 通知认不出来，就会把那整句通知交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算在 bot 每人 24 小时 30 次 AI 记账里。');
@@ -88,8 +88,8 @@ test('TNG_COPY：状态句逐字（用户 2026-12-02 定稿）', () => {
   assert.equal(T.regenTitle, '重新产生密钥？');
   assert.equal(T.regenConfirm, '重新产生后，快捷指令里的旧密钥马上就不能用了，要把新的贴进去。');
   assert.equal(T.reminder, '不用了的话，记得也到快捷指令把自动化关掉。iPhone 偶尔会漏掉通知，发现漏了就截图传给 bot。');
-  // 用户自己按的暂停、不认得原因的暂停：同一句
-  assert.equal(T.paused, '暂停中，TNG 付款不会自动记。');
+  // 用户自己按的暂停、不认得原因的暂停：同一句（用户 12-14 答 3b：钥匙共用，两页都写 TNG、Apple Pay；句号是照这页其他句子补的）
+  assert.equal(T.paused, '暂停中，TNG、Apple Pay 付款都不会自动记。');
   assert.equal(T.noTg, '还没连接 Telegram，连好后会自动恢复。');
   assert.equal(T.pausedBlocked, '你把 bot 封锁了，到 Telegram 解除封锁，再回来按［继续］。');
   assert.equal(T.keyGone, '密钥只会显示一次。如果还没贴进快捷指令，按［重新产生密钥］。');
@@ -198,7 +198,7 @@ test('tngView paused：bot 被封锁有自己的句子；用户自己按的、�
   assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'user' }), { state: 'paused', lines: [T.paused], buttons: ['resume', 'regen', 'revoke'] });
   assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'tg_blocked' }), { state: 'paused', lines: [T.pausedBlocked], buttons: ['resume', 'regen', 'revoke'] });
   assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'x' }).lines, [T.paused]);
-  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: null }).lines, ['暂停中，TNG 付款不会自动记。']);
+  assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: null }).lines, ['暂停中，TNG、Apple Pay 付款都不会自动记。']);
   assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'tg_blocked' }).lines, ['你把 bot 封锁了，到 Telegram 解除封锁，再回来按［继续］。']);
   // 暂停中按了重新产生（reset 不动 paused）：密钥＋步骤＋原因＋［继续］
   assert.deepEqual(tngView({ ...ST_ON, state: 'paused', paused: 'user', tested_at: null }, { key: KEY }),

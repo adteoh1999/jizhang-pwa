@@ -18,8 +18,8 @@ import { readTgStatus, refreshTgStatus } from '../tg-status.js';
 export const TNG_COPY = Object.freeze({
   title: 'TNG 自动记账',
   back: '设置',
-  // ---- 用户 2026-12-01 夜定稿（Global Constraints，逐字；改字要先问用户）----
-  offIntro: '用 TNG 付完钱，账会自己记好，bot 也会跟你说一声记了什么；RM1,000 以上、同一天你已经自己记过一样金额的、或别人转钱给你，会先问你。iPhone 的快捷指令只会把 TNG 通知里有 RM 的那句、通知时间和来自哪个 App 传给记账服务器，服务器不会留着原文。要 iOS 27 以上，也要先连好 Telegram。',
+  // ---- 用户 2026-12-01 夜定稿（Global Constraints，逐字；改字要先问用户）；用户 12-14 答 3a：「RM1,000」→「RM 1,000」----
+  offIntro: '用 TNG 付完钱，账会自己记好，bot 也会跟你说一声记了什么；RM 1,000 以上、同一天你已经自己记过一样金额的、或别人转钱给你，会先问你。iPhone 的快捷指令只会把 TNG 通知里有 RM 的那句、通知时间和来自哪个 App 传给记账服务器，服务器不会留着原文。要 iOS 27 以上，也要先连好 Telegram。',
   trial: '试用这段时间，你的通知原文会先留 14 天，拿来改进辨认，之后就删掉。',
   // aiConsent：用户 2026-12-03 改定（AI 不再选分类、不再收到分类名称；并进 v4.0）
   aiConsent: '有的 TNG 通知认不出来，就会把那整句通知交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算在 bot 每人 24 小时 30 次 AI 记账里。',
@@ -37,7 +37,8 @@ export const TNG_COPY = Object.freeze({
   waiting: '连上了，等第一则 TNG 通知进来。',
   reminder: '不用了的话，记得也到快捷指令把自动化关掉。iPhone 偶尔会漏掉通知，发现漏了就截图传给 bot。',
   noTg: '还没连接 Telegram，连好后会自动恢复。',
-  paused: '暂停中，TNG 付款不会自动记。', // 用户自己按的、不认得原因的暂停都用这句
+  // 用户自己按的、不认得原因的暂停都用这句；用户 12-14 答 3b：钥匙共用，两页都写「TNG、Apple Pay」（Apple Pay 页暂停时也用这句；句号是照这页其他句子补的）
+  paused: '暂停中，TNG、Apple Pay 付款都不会自动记。',
   pausedBlocked: '你把 bot 封锁了，到 Telegram 解除封锁，再回来按［继续］。',
   seen: (when) => `最近收到通知：${when}`,
   recorded: (when) => `最近一次自动记：${when}`,

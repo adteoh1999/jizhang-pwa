@@ -11,6 +11,7 @@ import { TNG_COPY, TNG_BUTTONS, tngView } from '../js/ui/tng-page.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
 import { SUPABASE_URL } from '../js/config.js';
 import { initAnnouncer } from '../js/ui/announce.js';
+import { icon } from '../js/ui/icons.js';
 
 // 读屏朗读区（announce.js 的模组单例；照 tests/card-pay.test.js）：先用一个只够 createAnnouncer 用的假 document、
 // 不排计时器的 schedule 建好，之后每条测试换的假 DOM 都不影响它。say() 排的 fn 收在 spoken，跑一次就知道念了什么。
@@ -55,10 +56,11 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 
 // 设计附录 B（草稿）：第 1、3、4 句放说明段（逐字）；第 2 句不放（这页没有暂停、作废按钮，主控裁定）
-const B1 = '用 Apple Pay 付完钱，钱包会跳一则通知，快捷指令把它传给记账服务器，账就自己记好，bot 也会跟你说一声。RM1,000 以上、同一天已经有一样金额的、或看不太懂的，会先问你。';
+// 用户 12-14 答 3a：第 1 句「RM1,000」→「RM 1,000」；第 4 句（Apple Watch）改写（用户原文没有句号，照这页其他句子补「。」）
+const B1 = '用 Apple Pay 付完钱，钱包会跳一则通知，快捷指令把它传给记账服务器，账就自己记好，bot 也会跟你说一声。RM 1,000 以上、同一天已经有一样金额的、或看不太懂的，会先问你。';
 const B2 = '跟 TNG 自动记账用同一把密钥：在这里或 TNG 页暂停、作废，两边会一起停。';
 const B3 = '试用这段时间，你的付款通知原文会先留 14 天，拿来改进辨认，之后就删掉。';
-const B4 = '用 Apple Watch 付款的话，手机不会跳通知，这笔要自己记。';
+const B4 = '用 Apple Watch 付款的话，手机可能不会跳通知，没记到的话自己记一下。';
 // 状态段（主控裁定的句子）
 const NOKEY = '先到「TNG 自动记账」开启，两边用同一把密钥。';
 const RESUME = '要在 TNG 页恢复。';
@@ -66,8 +68,14 @@ const ON = '密钥跟 TNG 共用：在 TNG 页暂停、作废，这边会一起�
 // 审核 M-2：有密钥、但 TNG 快捷指令还没测通。复审 m-2（主控 12-14 草稿，等用户定稿）：不提「贴密钥」（那时 TNG 页已经看不到密钥）
 const SETUP = 'TNG 那边还没接通：先到「TNG 自动记账」照步骤接通（按 ▶ 测试，看到「✅ 连上了」），再照下面的步骤复制。';
 // 复审 B-I1（主控 12-14 草稿，等用户定稿）：服务器说 on、但没按过 ▶ 测试（tested_at 是空的）——分不出是刚重新产生密钥还是一直在正常用
-const UNTESTED = 'TNG 那边还没按 ▶ 测试过。如果刚重新产生过密钥，先到「TNG 自动记账」把新密钥接通；没换过就直接照下面的步骤复制。';
-const TO_TNG = '到 TNG 自动记账';
+// 用户 12-14 答 3e：句尾加「到 TNG 页按一次 ▶ 测试，这句就不会再出现。」（用户原文在括号里、没有句号，补「。」）
+const UNTESTED = 'TNG 那边还没按 ▶ 测试过。如果刚重新产生过密钥，先到「TNG 自动记账」把新密钥接通；没换过就直接照下面的步骤复制。到 TNG 页按一次 ▶ 测试，这句就不会再出现。';
+// 用户 12-14 答 3c（叫人到 TNG 页按［继续］）：bot 被封锁时这页自己的一句（主控照答复写），不接 TNG 页那句、也不接「要在 TNG 页恢复。」
+const PAUSED_BLOCKED = '你把 bot 封锁了，到 Telegram 解除封锁，再到「TNG 自动记账」按［继续］。';
+// 用户 12-14 答 3b：暂停句两页都写（TNG 页的 TNG_COPY.paused；这页直接用它）
+const PAUSED = '暂停中，TNG、Apple Pay 付款都不会自动记。';
+// 用户 12-14 答 3d：每种状态都放一个「TNG 自动记账 ›」入口（列＋右箭头；原本的深色大按钮拿掉是主控定的）
+const TO_TNG = 'TNG 自动记账';
 const STEPS = [
   '① 在「快捷指令」App 长按「TNG 记账」→「复制」，把复制出来的那个改名「Apple Pay 记账」。',
   '② 打开「Apple Pay 记账」→ 右上「编辑」，把第一格「的通知时」里的 App 从「TNG eWallet」改成「钱包」，再拿掉「信息 包含 RM」那个条件。',
@@ -77,7 +85,7 @@ const STEPS = [
 ];
 
 // ---------------- 文字 ----------------
-test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字）、状态句、按钮、步骤（草稿，用户定稿后跟着改）', () => {
+test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 句逐字，用户 12-14 改两处）、状态句、入口、步骤（草稿，用户定稿后跟着改）', () => {
   const A = need('APPLEPAY_COPY');
   assert.ok(Object.isFrozen(A) && Object.isFrozen(A.steps), '冻结');
   assert.equal(A.title, 'Apple Pay 自动记账');
@@ -87,8 +95,9 @@ test('APPLEPAY_COPY：标题、返回、说明三句（附录 B 第 1、3、4 �
   assert.equal(A.watch, B4);
   assert.equal(A.nokey, NOKEY);
   assert.equal(A.resumeAtTng, RESUME);
+  assert.equal(A.pausedBlocked, PAUSED_BLOCKED, 'bot 被封锁：这页自己的一句（用户 12-14 答 3c）');
   assert.equal(A.on, ON);
-  assert.equal(A.toTng, TO_TNG);
+  assert.equal(A.toTng, TO_TNG, '入口列的字（用户 12-14 答 3d）');
   assert.equal(A.tngBack, '返回', '从这页跳去的 TNG 页，返回键写「返回」（「Apple Pay 自动记账」在 320 宽＋最大字级放不下）');
   assert.equal(A.stepsTitle, '快捷指令怎么设');
   assert.deepEqual([...A.steps], STEPS);
@@ -113,66 +122,95 @@ test('applePayIntro：管理的人 → 附录 B 第 1、3、4 句（试用期那
 });
 
 // ---------------- 状态（applePayView） ----------------
-test('applePayView：没有密钥（off）→ nokey、要跳 TNG 页、「先到「TNG 自动记账」开启」那句', () => {
-  assert.deepEqual(applePayView({ state: 'off' }), { state: 'nokey', lines: [NOKEY], toTng: true });
+test('applePayView：没有密钥（off）→ nokey、「先到「TNG 自动记账」开启」那句', () => {
+  assert.deepEqual(applePayView({ state: 'off' }), { state: 'nokey', lines: [NOKEY] });
 });
 
-test('applePayView：暂停中 → paused、要跳 TNG 页；原因句跟 TNG 页同一个原因的句子一样，再加「要在 TNG 页恢复。」', () => {
-  for (const paused of ['user', 'tg_blocked', 'something_new']) {
+// 用户 12-14 答 3b、3c：用户自己按的（和不认得原因的）暂停 → TNG 页那句（两页都写「TNG、Apple Pay」）＋「要在 TNG 页恢复。」；
+// bot 被封锁 → 这页自己的一句（叫人到「TNG 自动记账」按［继续］），不用 TNG 页那句（「再回来按［继续］」这页没有）、不接「要在 TNG 页恢复。」
+test('applePayView：暂停中 → paused；用户自己按的、不认得的原因 → TNG 页那句＋「要在 TNG 页恢复。」；bot 被封锁 → 这页自己的一句', () => {
+  for (const paused of ['user', 'something_new', null]) {
     const st = { state: 'paused', paused, tg: true, tested_at: '2026-12-01T00:00:00Z', seen_at: '2026-12-02T00:00:00Z' };
     const v = applePayView(st);
-    assert.deepEqual(v, { state: 'paused', lines: [tngView(st).lines[0], RESUME], toTng: true }, paused);
+    assert.deepEqual(v, { state: 'paused', lines: [tngView(st).lines[0], RESUME] }, String(paused));
   }
   assert.equal(applePayView({ state: 'paused', paused: 'user' }).lines[0], T.paused);
-  assert.equal(applePayView({ state: 'paused', paused: 'tg_blocked' }).lines[0], T.pausedBlocked);
+  assert.equal(T.paused, PAUSED, '两页都写「暂停中，TNG、Apple Pay 付款都不会自动记。」');
+  const blocked = { state: 'paused', paused: 'tg_blocked', tg: true, tested_at: '2026-12-01T00:00:00Z', seen_at: '2026-12-02T00:00:00Z' };
+  assert.deepEqual(applePayView(blocked), { state: 'paused', lines: [PAUSED_BLOCKED] }, 'bot 被封锁：只有这页自己的一句');
+  assert.ok(!applePayView(blocked).lines.includes(T.pausedBlocked), '不用 TNG 页那句（「再回来按［继续］」）');
 });
 
-test('applePayView：没连 Telegram（tg）→ 当成暂停（paused、要跳 TNG 页），原因照 TNG 页那句；连好会自己恢复，所以不加「要在 TNG 页恢复。」', () => {
-  assert.deepEqual(applePayView({ state: 'tg', tg: false }), { state: 'paused', lines: [T.noTg], toTng: true });
+test('applePayView：没连 Telegram（tg）→ 当成暂停（paused），原因照 TNG 页那句；连好会自己恢复，所以不加「要在 TNG 页恢复。」', () => {
+  assert.deepEqual(applePayView({ state: 'tg', tg: false }), { state: 'paused', lines: [T.noTg] });
 });
 
 // 审核 M-2：setup（有密钥、TNG 快捷指令还没测通）另外一种状态，要跳 TNG 页先接通；waiting、on 照旧当 on
-test('applePayView：有密钥但 TNG 那边还没接通（setup）→ setup、要跳 TNG 页、「TNG 那边还没接通…」那句；不显示 TNG 的步骤、今天数字', () => {
+test('applePayView：有密钥但 TNG 那边还没接通（setup）→ setup、「TNG 那边还没接通…」那句；不显示 TNG 的步骤、今天数字', () => {
   assert.equal(need('APPLEPAY_COPY').setup, SETUP);
   for (const st of [{ state: 'setup', tg: true }, { state: 'setup', tg: true, today: { received: 0, unsupported: 2 } }]) {
-    assert.deepEqual(applePayView(st), { state: 'setup', lines: [SETUP], toTng: true });
+    assert.deepEqual(applePayView(st), { state: 'setup', lines: [SETUP] });
   }
 });
 
-test('applePayView：有密钥、没暂停、接通过（waiting／on）→ on、不跳 TNG 页、「密钥跟 TNG 共用」那句；不显示 TNG 的今天数字', () => {
+test('applePayView：有密钥、没暂停、接通过（waiting／on）→ on、「密钥跟 TNG 共用」那句；不显示 TNG 的今天数字', () => {
   // 接通过＝tested_at 有值（复审 m-1：服务器的 waiting 一定有 tested_at，见 supabase/functions/auto-key/index.ts 的 akState）
   for (const state of ['waiting', 'on']) {
     const st = { state, tg: true, tested_at: '2026-12-13T01:00:00Z', today: { received: 3, recorded: 2, asked: 0, dropped: 1, unsupported: 2, unnotified: 1 } };
-    assert.deepEqual(applePayView(st), { state: 'on', lines: [ON], toTng: false }, state);
+    assert.deepEqual(applePayView(st), { state: 'on', lines: [ON] }, state);
   }
 });
 
 // 复审 B-I1（改掉 m-1 的「on 而 tested_at 空 → setup」）：tested_at 只有按 ▶ 测试才写（supabase/sql/04-auto.sql 的 last_test_at），
 // 真的通知只写 seen_at；服务器把「没测过、但收过认得的通知」算 on。所以「on 而 tested_at 空」有两种人，画面分不出来：
 // 甲＝刚重新产生密钥、还没贴新密钥（真的还没接通）；乙＝贴好没测过就直接用、一直在正常记账（样本带 recorded_at、today.received）。
-// 不下结论：另一种状态 untested，先说密钥共用，再说没测过、两种情况各怎么办，放［到 TNG 自动记账］
-test('applePayView（复审 B-I1）：服务器说 on、但没按过测试（tested_at 空）→ untested：密钥共用＋「还没按 ▶ 测试过…」、要跳 TNG 页；服务器 setup 照旧 setup；接通过 → on', () => {
+// 不下结论：另一种状态 untested，先说密钥共用，再说没测过、两种情况各怎么办（用户 12-14 答 3e：句尾加「到 TNG 页按一次 ▶ 测试…」）
+test('applePayView（复审 B-I1）：服务器说 on、但没按过测试（tested_at 空）→ untested：密钥共用＋「还没按 ▶ 测试过…」；服务器 setup 照旧 setup；接通过 → on', () => {
   assert.equal(need('APPLEPAY_COPY').untested, UNTESTED);
   for (const tested_at of [null, undefined, '']) {
     const st = { state: 'on', tg: true, tested_at, seen_at: '2026-12-01T00:00:00Z', recorded_at: '2026-12-01T00:00:00Z', today: { received: 1, recorded: 1, asked: 0, dropped: 0 } };
-    assert.deepEqual(applePayView(st), { state: 'untested', lines: [ON, UNTESTED], toTng: true }, `tested_at=${JSON.stringify(tested_at)}`);
+    assert.deepEqual(applePayView(st), { state: 'untested', lines: [ON, UNTESTED] }, `tested_at=${JSON.stringify(tested_at)}`);
   }
-  assert.deepEqual(applePayView({ state: 'setup', tg: true, tested_at: null, seen_at: null }), { state: 'setup', lines: [SETUP], toTng: true }, '服务器的 setup 照旧');
+  assert.deepEqual(applePayView({ state: 'setup', tg: true, tested_at: null, seen_at: null }), { state: 'setup', lines: [SETUP] }, '服务器的 setup 照旧');
   const tested = { state: 'on', tg: true, tested_at: '2026-12-13T01:00:00Z', seen_at: '2026-12-13T01:00:00Z' };
-  assert.deepEqual(applePayView(tested), { state: 'on', lines: [ON], toTng: false });
-  assert.deepEqual(applePayView({ state: 'waiting', tg: true, tested_at: '2026-12-13T01:00:00Z' }), { state: 'on', lines: [ON], toTng: false }, 'waiting 照旧 on');
+  assert.deepEqual(applePayView(tested), { state: 'on', lines: [ON] });
+  assert.deepEqual(applePayView({ state: 'waiting', tg: true, tested_at: '2026-12-13T01:00:00Z' }), { state: 'on', lines: [ON] }, 'waiting 照旧 on');
   // 服务器的 waiting 一定有 tested_at（auto-key 的 akState）；万一没有，照主控裁定 2 也当 on，不归 untested、setup
-  assert.deepEqual(applePayView({ state: 'waiting', tg: true, tested_at: null }), { state: 'on', lines: [ON], toTng: false }, 'waiting 没 tested_at 也照旧 on');
+  assert.deepEqual(applePayView({ state: 'waiting', tg: true, tested_at: null }), { state: 'on', lines: [ON] }, 'waiting 没 tested_at 也照旧 on');
 });
 
-test('applePayView：读不到 → 照 TNG 页（error、服务器给的句子或「暂时连不上」）；载入中 → loading「正在载入…」；都不跳 TNG 页', () => {
-  assert.deepEqual(applePayView({ state: 'error', message: T.relogin }), { state: 'error', lines: [T.relogin], toTng: false });
-  assert.deepEqual(applePayView({ state: 'error' }), { state: 'error', lines: [T.net], toTng: false });
-  assert.deepEqual(applePayView({ state: 'weird' }), { state: 'error', lines: [T.net], toTng: false }, '不认得的 state 当读不到');
-  assert.deepEqual(applePayView(null), { state: 'loading', lines: [T.loading], toTng: false });
+test('applePayView：读不到 → 照 TNG 页（error、服务器给的句子或「暂时连不上」）；载入中 → loading「正在载入…」', () => {
+  assert.deepEqual(applePayView({ state: 'error', message: T.relogin }), { state: 'error', lines: [T.relogin] });
+  assert.deepEqual(applePayView({ state: 'error' }), { state: 'error', lines: [T.net] });
+  assert.deepEqual(applePayView({ state: 'weird' }), { state: 'error', lines: [T.net] }, '不认得的 state 当读不到');
+  assert.deepEqual(applePayView(null), { state: 'loading', lines: [T.loading] });
   for (const st of [{ state: 'error', message: '某句' }, { state: 'weird' }, null]) {
     assert.deepEqual(applePayView(st).lines, tngView(st).lines, '跟 TNG 页同一个结果');
   }
+});
+
+// 用户 12-14 答 3d：每种状态都有「TNG 自动记账 ›」入口，回传不再带 toTng（没用了）
+const ALL_STATES = [
+  [null, 'loading'],
+  [{ state: 'error' }, 'error'],
+  [{ state: 'off' }, 'nokey'],
+  [{ state: 'setup', tg: true }, 'setup'],
+  [{ state: 'on', tg: true, tested_at: null, seen_at: '2026-12-01T00:00:00Z' }, 'untested'],
+  [{ state: 'paused', paused: 'user', tg: true, tested_at: '2026-12-01T00:00:00Z' }, 'paused'],
+  [{ state: 'paused', paused: 'tg_blocked', tg: true, tested_at: '2026-12-01T00:00:00Z' }, 'paused'],
+  [{ state: 'tg', tg: false }, 'paused'],
+  [{ state: 'on', tg: true, tested_at: '2026-12-13T01:00:00Z' }, 'on'],
+  [{ state: 'waiting', tg: true, tested_at: '2026-12-13T01:00:00Z' }, 'on'],
+];
+test('applePayView（用户 12-14 答 3d）：七种状态的回传都只有 state、lines，没有 toTng 栏位', () => {
+  const seen = new Set();
+  for (const [st, state] of ALL_STATES) {
+    const v = applePayView(st);
+    assert.equal(v.state, state, JSON.stringify(st));
+    assert.deepEqual(Object.keys(v).sort(), ['lines', 'state'], `${state}：只有 state、lines`);
+    seen.add(v.state);
+  }
+  assert.deepEqual([...seen].sort(), ['error', 'loading', 'nokey', 'on', 'paused', 'setup', 'untested'], '七种状态都测到');
 });
 
 test('applepay-page.js：TNG 页的原因句、读不到的句子不另抄一份（从 TNG_COPY／tngView 取）', () => {
@@ -432,14 +470,50 @@ async function withEnv(t, fn) {
   }
 }
 
-// 页面上三张卡：说明（第 1 区）、状态（第 2 区，.tng-card）、步骤（第 3 区）
+// 页面上四区：说明（第 1 区）、状态（第 2 区，.tng-card＋读不到时的［重试］）、「TNG 自动记账 ›」入口（第 3 区）、步骤（第 4 区）
 const sectionsOf = (pg) => one(pg, '.nav-page-body').children.filter((c) => c instanceof FakeNode && c.tagName === 'SECTION');
 const parasOf = (el) => el.querySelectorAll('.info-para').map((p) => p.textContent);
 const statusLines = (pg) => parasOf(one(pg, '.tng-card'));
+const kids = (el) => el.children.filter((c) => c instanceof FakeNode);
+// 「TNG 自动记账 ›」入口（用户 12-14 答 3d；原本的深色大按钮拿掉是主控定的）：写法照 settings.js 的 buttonRow——
+// button.inset-row（type=button）＝span.inset-row-label「TNG 自动记账」＋span.inset-row-chevron（aria-hidden、chevron-right 16）；
+// 自己一个 section.settings-section、里面一组 div.inset-group，排在状态区之后、步骤区之前。全页刚好一颗，回传它
+function entryRow(pg) {
+  const btn = one(pg, '[data-act="to-tng"]');
+  assert.equal(btn.tagName, 'BUTTON');
+  assert.equal(btn.getAttribute('type'), 'button');
+  assert.ok(btn.classList.contains('inset-row'), '是一般的列（.inset-row）');
+  assert.ok(!btn.classList.contains('info-action') && !btn.classList.contains('tng-primary'), '不是深色大按钮');
+  assert.equal(btn.textContent, TO_TNG);
+  assert.equal(kids(btn).length, 2, '列里只有字和箭头');
+  const label = one(btn, 'span.inset-row-label');
+  assert.equal(label.textContent, TO_TNG);
+  const chev = one(btn, 'span.inset-row-chevron');
+  assert.equal(chev.getAttribute('aria-hidden'), 'true', '箭头读屏不念');
+  assert.equal(kids(btn)[0], label, '字在前');
+  assert.equal(kids(btn)[1], chev, '箭头在后');
+  const svg = one(chev, 'svg');
+  const ref = icon('chevron-right', 16);
+  assert.equal(svg.getAttribute('width'), '16', '箭头 16');
+  assert.deepEqual(kids(svg).map((p) => p.getAttribute('d')), kids(ref).map((p) => p.getAttribute('d')), '是 chevron-right 图示');
+  const group = btn.parent;
+  assert.ok(group.tagName === 'DIV' && group.classList.contains('inset-group'), '包在 div.inset-group 里');
+  assert.equal(kids(group).length, 1, '这组只有入口一列');
+  const sec = group.parent;
+  assert.ok(sec.tagName === 'SECTION' && sec.classList.contains('settings-section'), '自己一个 section.settings-section');
+  assert.equal(kids(sec).length, 1, '这区只有那组列');
+  const secs = sectionsOf(pg);
+  assert.equal(secs.length, 4, '四区');
+  assert.equal(secs.indexOf(sec), 2, '入口是第 3 区');
+  assert.ok(secs[1].contains(one(pg, '.tng-card')), '前一区是状态');
+  assert.equal(one(secs[3], '.settings-header').textContent, A_STEPS_TITLE, '后一区是快捷指令步骤');
+  return btn;
+}
+const A_STEPS_TITLE = '快捷指令怎么设';
 const akStatusCalls = (net) => net.calls.filter((c) => c.url === URL_AK && c.action === 'status').length;
 
 // ---------------- 画面 ----------------
-test('openApplePayPage：顶栏「‹ 设置」＋标题；由上到下＝说明（管理的人三句）、状态、快捷指令步骤（区标题＋五步）；开页只问一次 status、不轮询', async (t) => {
+test('openApplePayPage：顶栏「‹ 设置」＋标题；由上到下＝说明（管理的人三句）、状态、「TNG 自动记账 ›」入口、快捷指令步骤（区标题＋五步）；开页只问一次 status、不轮询', async (t) => {
   await withEnv(t, async ({ top }) => {
     const net = fakeNet([ok({ state: 'off' })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
@@ -451,12 +525,13 @@ test('openApplePayPage：顶栏「‹ 设置」＋标题；由上到下＝说明
     assert.equal(one(pg, '.nav-back').textContent, '设置');
     await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
     const secs = sectionsOf(pg);
-    assert.equal(secs.length, 3, '三区');
+    assert.equal(secs.length, 4, '四区');
     assert.deepEqual(parasOf(secs[0]), [B1, B3, B4], '说明：附录 B 第 1、3、4 句');
     assert.ok(secs[1].contains(one(pg, '.tng-card')), '第 2 区是状态卡');
-    assert.equal(one(secs[2], '.settings-header').textContent, '快捷指令怎么设');
-    assert.equal(secs[2].getAttribute('aria-labelledby'), one(secs[2], '.settings-header').getAttribute('id'), '步骤区以区标题命名');
-    assert.deepEqual(parasOf(secs[2]), STEPS);
+    assert.ok(secs[2].contains(one(pg, '[data-act="to-tng"]')), '第 3 区是「TNG 自动记账 ›」入口');
+    assert.equal(one(secs[3], '.settings-header').textContent, '快捷指令怎么设');
+    assert.equal(secs[3].getAttribute('aria-labelledby'), one(secs[3], '.settings-header').getAttribute('id'), '步骤区以区标题命名');
+    assert.deepEqual(parasOf(secs[3]), STEPS);
     assert.equal(akStatusCalls(net), 1, '开页问一次 status');
     // 不轮询：过 10 分钟还是只问过一次；也没问过别的动作
     t.mock.timers.tick(10 * 60 * 1000);
@@ -476,18 +551,15 @@ test('openApplePayPage：不是管理的人（快取说不是）→ 说明只有
   });
 });
 
-test('openApplePayPage：没有密钥 → 状态句＋［到 TNG 自动记账］大按钮；按了推入 TNG 页（fetchFn、telegram 照传，返回键写「返回」）；从 TNG 页回来再问一次状态、照新状态重画', async (t) => {
+test('openApplePayPage：没有密钥 → 状态句＋「TNG 自动记账 ›」入口列；按了推入 TNG 页（fetchFn、telegram 照传，返回键写「返回」）；从 TNG 页回来再问一次状态、照新状态重画', async (t) => {
   await withEnv(t, async ({ top, pages }) => {
     const net = fakeNet([ok({ state: 'off' })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
     const pg = top();
     await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
     assert.deepEqual(statusLines(pg), [NOKEY]);
-    const btn = one(pg, '[data-act="to-tng"]');
-    assert.equal(btn.tagName, 'BUTTON');
-    assert.equal(btn.getAttribute('type'), 'button');
-    assert.equal(btn.textContent, TO_TNG);
-    assert.ok(btn.classList.contains('info-action'), '跟 TNG 页的主要动作同一种大按钮');
+    const btn = entryRow(pg);
+    assert.equal(pg.querySelectorAll('.info-action').length, 0, '没有深色大按钮（主控定的：没密钥时原本的大按钮变成一般的列）');
     assert.equal(pg.querySelectorAll('[data-act="retry"]').length, 0);
     fire(btn, 'click');
     assert.equal(depth(), 2, '推入 TNG 页');
@@ -505,7 +577,7 @@ test('openApplePayPage：没有密钥 → 状态句＋［到 TNG 自动记账］
     assert.equal(pages().length >= 1, true);
     await until(() => statusLines(pg)[0] === ON, '回来后再问一次、照新状态重画');
     assert.equal(akStatusCalls(net), 3, '回来只多问一次');
-    assert.equal(pg.querySelectorAll('[data-act="to-tng"]').length, 0, '有密钥没暂停：没有按钮');
+    entryRow(pg); // 有密钥没暂停（on）也有入口（用户 12-14 答 3d）
     // 之后不再问（不轮询；监听已拿掉）
     t.mock.timers.tick(10 * 60 * 1000);
     for (let i = 0; i < 10; i += 1) await flush();
@@ -513,25 +585,26 @@ test('openApplePayPage：没有密钥 → 状态句＋［到 TNG 自动记账］
   });
 });
 
-test('openApplePayPage：暂停中（bot 被封锁）→ TNG 页那句原因＋「要在 TNG 页恢复。」＋同一个按钮', async (t) => {
+test('openApplePayPage：暂停中（bot 被封锁）→ 这页自己的一句（到「TNG 自动记账」按［继续］）＋入口列', async (t) => {
   await withEnv(t, async ({ top }) => {
     const net = fakeNet([ok({ state: 'paused', paused: 'tg_blocked', tg: true })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
     const pg = top();
-    await until(() => statusLines(pg)[0] === T.pausedBlocked, '状态载入');
-    assert.deepEqual(statusLines(pg), [T.pausedBlocked, RESUME]);
-    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
+    await until(() => statusLines(pg)[0] !== T.loading, '状态载入');
+    assert.deepEqual(statusLines(pg), [PAUSED_BLOCKED]);
+    entryRow(pg);
   });
 });
 
-test('openApplePayPage：有密钥、没暂停 → 「密钥跟 TNG 共用」那句，没有按钮', async (t) => {
+test('openApplePayPage：有密钥、没暂停 → 「密钥跟 TNG 共用」那句＋「TNG 自动记账 ›」入口（没有别的按钮）', async (t) => {
   await withEnv(t, async ({ top }) => {
     const net = fakeNet([ok({ state: 'waiting', tg: true, tested_at: '2026-12-13T01:00:00Z' })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
     const pg = top();
     await until(() => statusLines(pg)[0] === ON, '状态载入');
     assert.deepEqual(statusLines(pg), [ON]);
-    assert.equal(pg.querySelectorAll('button[data-act]').length, 0, '没有按钮');
+    const btn = entryRow(pg);
+    assert.deepEqual(pg.querySelectorAll('button[data-act]'), [btn], '只有入口那一颗');
   });
 });
 
@@ -544,7 +617,8 @@ test('openApplePayPage：读不到 → 「暂时连不上」＋［重试］（�
     const retry = one(pg, '[data-act="retry"]');
     assert.equal(retry.textContent, TNG_BUTTONS.retry);
     assert.ok(retry.classList.contains('info-action'));
-    assert.equal(pg.querySelectorAll('[data-act="to-tng"]').length, 0);
+    assert.ok(sectionsOf(pg)[1].contains(retry), '［重试］照旧在状态区（状态卡下面）');
+    entryRow(pg); // 读不到也有入口（用户 12-14 答 3d）
     retry.focus();
     fire(retry, 'click');
     assert.equal(retry.getAttribute('aria-disabled'), 'true', '问的时候先停用');
@@ -576,7 +650,7 @@ test('openApplePayPage：关页后晚到的回应不重画、不再问', async (
 });
 
 // ---------------- 审核修正（12-13 fable-reviewer；主控裁定） ----------------
-// 从这页按［到 TNG 自动记账］推入 TNG 页，等 TNG 页开页的 status 回来（第 2 次）；回传 TNG 页
+// 从这页按「TNG 自动记账 ›」入口推入 TNG 页，等 TNG 页开页的 status 回来（第 2 次）；回传 TNG 页
 async function openTngFrom(pg, net, top) {
   fire(one(pg, '[data-act="to-tng"]'), 'click');
   assert.equal(depth(), 2, '推入 TNG 页');
@@ -601,7 +675,7 @@ test('openApplePayPage（审核 I-1）：读到站主快取就先画说明三句
   });
 });
 
-test('openApplePayPage（审核 I-2）：从 TNG 页回来、再问状态失败（503）→ 保留原画面（原句＋原按钮），没有［重试］', async (t) => {
+test('openApplePayPage（审核 I-2）：从 TNG 页回来、再问状态失败（503）→ 保留原画面（原句＋入口），没有［重试］', async (t) => {
   await withEnv(t, async ({ top }) => {
     const net = fakeNet([ok({ state: 'off' })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
@@ -614,7 +688,7 @@ test('openApplePayPage（审核 I-2）：从 TNG 页回来、再问状态失败�
     await until(() => akStatusCalls(net) === 3, '回来再问一次');
     for (let i = 0; i < 20; i += 1) await flush();
     assert.deepEqual(statusLines(pg), [NOKEY], '问不到：保留原本那句');
-    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG, '原本的按钮还在');
+    entryRow(pg); // 入口还在
     assert.equal(pg.querySelectorAll('[data-act="retry"]').length, 0, '没有［重试］');
   });
 });
@@ -635,40 +709,40 @@ test('openApplePayPage（复审 m-3）：读站主快取丢错 → 说明照样�
     await until(() => statusLines(pg)[0] === NOKEY, '状态照常显示');
     assert.equal(akStatusCalls(net), 1, '照样问一次 status');
     assert.deepEqual(parasOf(sectionsOf(pg)[0]), [B1, B4], '说明照样两句（读不到快取当不是管理的人）');
-    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
+    entryRow(pg);
   });
 });
 
-test('openApplePayPage（复审 B-I1）：服务器说 on、但没按过测试 → 「密钥跟 TNG 共用」＋「还没按 ▶ 测试过…」两句＋［到 TNG 自动记账］', async (t) => {
+test('openApplePayPage（复审 B-I1）：服务器说 on、但没按过测试 → 「密钥跟 TNG 共用」＋「还没按 ▶ 测试过…」两句＋「TNG 自动记账 ›」入口', async (t) => {
   await withEnv(t, async ({ top }) => {
     const net = fakeNet([ok({ state: 'on', tg: true, tested_at: null, seen_at: '2026-12-01T00:00:00Z', recorded_at: '2026-12-01T00:00:00Z', today: { received: 1, recorded: 1, asked: 0, dropped: 0 } })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
     const pg = top();
     await until(() => statusLines(pg)[0] !== T.loading, '状态载入');
     assert.deepEqual(statusLines(pg), [ON, UNTESTED]);
-    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
+    entryRow(pg);
   });
 });
 
-test('openApplePayPage（审核 M-2）：有密钥但 TNG 那边还没接通（setup）→ 「TNG 那边还没接通…」＋［到 TNG 自动记账］', async (t) => {
+test('openApplePayPage（审核 M-2）：有密钥但 TNG 那边还没接通（setup）→ 「TNG 那边还没接通…」＋「TNG 自动记账 ›」入口', async (t) => {
   await withEnv(t, async ({ top }) => {
     const net = fakeNet([ok({ state: 'setup', tg: true })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
     const pg = top();
     await until(() => statusLines(pg)[0] !== T.loading, '状态载入');
     assert.deepEqual(statusLines(pg), [SETUP]);
-    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
+    entryRow(pg);
   });
 });
 
-test('openApplePayPage（审核 M-6）：没连 Telegram（tg）→ TNG 页那句＋［到 TNG 自动记账］；不加「要在 TNG 页恢复。」', async (t) => {
+test('openApplePayPage（审核 M-6）：没连 Telegram（tg）→ TNG 页那句＋「TNG 自动记账 ›」入口；不加「要在 TNG 页恢复。」', async (t) => {
   await withEnv(t, async ({ top }) => {
     const net = fakeNet([ok({ state: 'tg', tg: false })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
     const pg = top();
     await until(() => statusLines(pg)[0] === T.noTg, '状态载入');
     assert.deepEqual(statusLines(pg), [T.noTg]);
-    assert.equal(one(pg, '[data-act="to-tng"]').textContent, TO_TNG);
+    entryRow(pg);
   });
 });
 
@@ -725,22 +799,117 @@ test('openApplePayPage（复审 B-m1 对照）：状态变成 on（测过）、�
   });
 });
 
-test('openApplePayPage（审核 M-6）：焦点在［到 TNG 自动记账］、从 TNG 页回来按钮不在了 → 焦点落在状态卡，不另外念', async (t) => {
+// 读屏新规则（审核 I-3；用户 12-14 答 3d 之后入口一直在）：焦点照旧放回原本那颗（入口、［重试］）；
+// 状态变了就照念（第一句；untested 念第二句），只有「焦点落到状态卡」（原本那颗不见了）才不念
+test('openApplePayPage（审核 I-3）：焦点在「TNG 自动记账 ›」入口、从 TNG 页回来状态由暂停变 on → 焦点回入口、念 on 那句', async (t) => {
   await withEnv(t, async ({ top, doc }) => {
-    const net = fakeNet([ok({ state: 'off' })]);
+    const net = fakeNet([ok({ state: 'paused', paused: 'user', tg: true, tested_at: '2026-12-13T01:00:00Z' })]);
     openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
     const pg = top();
-    await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
-    const btn = one(pg, '[data-act="to-tng"]');
+    await until(() => statusLines(pg)[0] === T.paused, '状态载入');
+    const btn = entryRow(pg);
     btn.focus();
-    assert.equal(doc.activeElement, btn, '前提：焦点在按钮');
+    assert.equal(doc.activeElement, btn, '前提：焦点在入口');
     await openTngFrom(pg, net, top);
     announced();
     net.set(ok({ state: 'on', tg: true, tested_at: '2026-12-13T01:00:00Z', seen_at: '2026-12-13T01:00:00Z' }));
     popLayer();
     await until(() => statusLines(pg)[0] === ON, '回来照新状态重画');
-    assert.equal(pg.querySelectorAll('[data-act="to-tng"]').length, 0, '前提：按钮不在了');
-    assert.equal(doc.activeElement, one(pg, '.tng-card'), '焦点落在状态卡');
+    const again = entryRow(pg);
+    assert.notEqual(again, btn, '前提：整区重画过（是新的那颗）');
+    assert.equal(doc.activeElement, again, '焦点放回入口');
+    assert.deepEqual(announced(), [ON], '状态变了：念 on 那句');
+  });
+});
+
+test('openApplePayPage（审核 I-3）：焦点在入口、从 TNG 页回来状态没变（还是暂停、原因换了）→ 焦点回入口、不念', async (t) => {
+  await withEnv(t, async ({ top, doc }) => {
+    const net = fakeNet([ok({ state: 'paused', paused: 'user', tg: true, tested_at: '2026-12-13T01:00:00Z' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === T.paused, '状态载入');
+    const btn = entryRow(pg);
+    btn.focus();
+    await openTngFrom(pg, net, top);
+    announced();
+    net.set(ok({ state: 'paused', paused: 'tg_blocked', tg: true, tested_at: '2026-12-13T01:00:00Z' }));
+    popLayer();
+    await until(() => statusLines(pg)[0] === PAUSED_BLOCKED, '回来照新句子重画（状态还是暂停）');
+    const again = entryRow(pg);
+    assert.notEqual(again, btn, '前提：整区重画过');
+    assert.equal(doc.activeElement, again, '焦点放回入口');
+    assert.deepEqual(announced(), [], '状态没变：不念');
+  });
+});
+
+test('openApplePayPage（审核 I-3）：焦点在入口、从 TNG 页回来状态变成 untested → 焦点回入口、只念「还没按 ▶ 测试过…」那句', async (t) => {
+  await withEnv(t, async ({ top, doc }) => {
+    const net = fakeNet([ok({ state: 'off' })]);
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn: net.fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === NOKEY, '状态载入');
+    entryRow(pg).focus();
+    await openTngFrom(pg, net, top);
+    announced();
+    net.set(ok({ state: 'on', tg: true, tested_at: null, seen_at: '2026-12-01T00:00:00Z' }));
+    popLayer();
+    await until(() => statusLines(pg)[1] === UNTESTED, '回来照新状态重画');
+    assert.equal(doc.activeElement, entryRow(pg), '焦点放回入口');
+    assert.deepEqual(announced(), [UNTESTED], 'untested 念第二句');
+  });
+});
+
+test('openApplePayPage（审核 I-3）：焦点在［重试］、按了问到新状态 → ［重试］不在了、焦点落到状态卡、不念（照旧）；问的时候入口也先停用', async (t) => {
+  await withEnv(t, async ({ top, doc }) => {
+    let release;
+    const hold = new Promise((r) => { release = r; });
+    const net = fakeNet([{ status: 503, body: null }, ok({ state: 'off' })]);
+    let n = 0;
+    const fetchFn = async (url, init) => { n += 1; if (n === 2) await hold; return net.fetchFn(url, init); };
+    openApplePayPage(fakeStore(), S, { telegram: true, fetchFn });
+    const pg = top();
+    await until(() => statusLines(pg)[0] === T.net, '读不到');
+    const retry = one(pg, '[data-act="retry"]');
+    retry.focus();
+    announced();
+    fire(retry, 'click');
+    assert.equal(retry.getAttribute('aria-disabled'), 'true', '［重试］先停用');
+    assert.equal(entryRow(pg).getAttribute('aria-disabled'), 'true', '入口也先停用（markBusy 照旧）');
+    fire(entryRow(pg), 'click');
+    assert.equal(depth(), 1, '问的时候按入口不会推入 TNG 页');
+    release();
+    await until(() => statusLines(pg)[0] === NOKEY, '问到新状态');
+    assert.equal(pg.querySelectorAll('[data-act="retry"]').length, 0, '前提：［重试］不在了');
+    assert.equal(doc.activeElement, one(pg, '.tng-card'), '焦点落到状态卡');
+    assert.equal(entryRow(pg).getAttribute('aria-disabled'), null, '问完入口恢复');
     assert.deepEqual(announced(), [], '焦点已经带到状态卡，不另外念');
+  });
+});
+
+// 用户 12-14 答 3d：每种状态（loading、error、nokey、setup、untested、paused、on）都刚好一颗「TNG 自动记账 ›」入口列，
+// 在自己的 section、状态区之后、步骤区之前；没有深色大按钮的 to-tng（主控定的）；只有读不到时多一颗［重试］
+test('openApplePayPage（用户 12-14 答 3d）：七种状态都刚好一颗「TNG 自动记账 ›」入口列，位置、写法都一样', async (t) => {
+  await withEnv(t, async ({ top }) => {
+    const seen = new Set();
+    for (const [st, state] of ALL_STATES) {
+      const fetchFn = st === null
+        ? () => new Promise(() => {}) // 载入中：status 一直不回
+        : fakeNet([st.state === 'error' ? { status: 503, body: null } : ok(st)]).fetchFn;
+      openApplePayPage(fakeStore(), S, { telegram: true, fetchFn });
+      const pg = top();
+      if (st === null) for (let i = 0; i < 10; i += 1) await flush();
+      else await until(() => statusLines(pg)[0] !== T.loading, `${state} 状态载入`);
+      assert.deepEqual(statusLines(pg), applePayView(st).lines, `${state}：画面是这个状态`);
+      seen.add(applePayView(st).state);
+      const btn = entryRow(pg);
+      assert.equal(btn.getAttribute('aria-disabled'), null, `${state}：入口可以按`);
+      assert.equal(pg.querySelectorAll('.info-action[data-act="to-tng"]').length, 0, `${state}：没有深色大按钮的 to-tng`);
+      const acts = pg.querySelectorAll('button[data-act]').map((b) => b.getAttribute('data-act'));
+      assert.deepEqual(acts, state === 'error' ? ['retry', 'to-tng'] : ['to-tng'], `${state}：按钮只有这些（［重试］在入口之前）`);
+      popLayer();
+      assert.equal(depth(), 0, `${state}：关掉`);
+      t.mock.timers.tick(500); // 关页动画的后备计时器：把页面拿掉
+    }
+    assert.deepEqual([...seen].sort(), ['error', 'loading', 'nokey', 'on', 'paused', 'setup', 'untested'], '七种状态都测到');
   });
 });
