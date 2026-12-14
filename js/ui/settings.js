@@ -611,7 +611,13 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     },
     confirm: confirmDialog,
     message: messageDialog,
-    toast: showToast,
+    // 第二批 Task 10：「设定」「暂停」成功的提示。子页面开着（三列还登记着；关页会清登记，不看浮层深度——主控裁定）时，
+    // 提示条被子页面盖住，另外在页上写状态字＋读屏念；提示条照旧叫（tests/tg-bot-page.test.js:576 锁着，要不要拿掉待用户决定）
+    toast: (text) => {
+      const open = Object.values(tgAdminRows).find((row) => row.page);
+      if (open) open.page.say(text);
+      showToast(text);
+    },
     onBusy: (kind, busy) => {
       tgBusy = busy ? kind : null;
       for (const [k, row] of Object.entries(tgAdminRows)) {
@@ -627,9 +633,16 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
       case 'tg': {
         // 产生时照目前的忙碌状态画（同 onBusy：三颗都停用、只有忙的那颗改字）
         const label = h('span', { class: 'inset-row-label' }, tgBusy === r.kind ? TG_ADMIN_TEXT.busy[r.kind] : r.label);
+        // 一按就清掉子页面上的状态字（下一个动作开始；挂在 click、不挂 onBusy：「暂停」先开确认框才叫 onBusy——主控裁定）
         const btn = h('button', {
           type: 'button', class: 'inset-row is-action', 'aria-disabled': tgBusy ? 'true' : null,
-          on: { click: () => { tgAdmin.click(r.kind); } },
+          on: {
+            click: () => {
+              const mine = tgAdminRows[r.kind];
+              if (mine && mine.btn === btn && mine.page) mine.page.clear();
+              tgAdmin.click(r.kind);
+            },
+          },
         }, label);
         tgAdminRows[r.kind] = { btn, label, idle: r.label };
         return btn;
@@ -658,7 +671,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   // 之后 onBusy 不再碰它们；「Telegram bot」那列被藏起来（服务器说不是管理的人）时，关页焦点放到个人页大标题
   const onTgBot = () => {
     const rows = adminRowsTo('tg');
-    openTgBotPage({
+    const ui = openTgBotPage({
       rows,
       restoreFocus: () => {
         const t = meRoot.closest('.screen') && meRoot.closest('.screen').querySelector('.large-title');
@@ -668,6 +681,8 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
         for (const [k, row] of Object.entries(tgAdminRows)) if (rows.includes(row.btn)) delete tgAdminRows[k];
       },
     });
+    // Task 10：这一页的三列登记上页面（写状态字用）；关页清登记时一起清掉
+    for (const row of Object.values(tgAdminRows)) if (rows.includes(row.btn)) row.page = ui;
   };
   const adminSection = section('管理', [
     ...adminRowsTo('invites'),

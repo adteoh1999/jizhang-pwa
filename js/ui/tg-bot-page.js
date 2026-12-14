@@ -6,9 +6,13 @@
 // 骨架照 appearance-page：nav-page 推入、返回键、Esc／返回手势关、焦点留在页内、关掉后焦点回到打开它的那一列
 // （那一列不在了、或所在的区被藏起来〔服务器说不是管理的人〕，就叫 restoreFocus；同 invites-page 的判断）。
 // 顶栏用共用的 pageBar（Task 7）：Telegram 里没有 App 的返回键，焦点放标题。import 时不碰 document／window（只在函数里用）。
+// - 第二批 Task 10：回 say(text)／clear()——三列那组下面一行状态字（p.settings-footer.tg-bot-msg，同提醒页的做法）＋读屏念。
+//   提示条（toast）被子页面盖住（app.css .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert），设置页在这页开着时
+//   另外叫 say。一次一句（新的盖旧的）；关页后 say 不写、不念。不放进 inset-group（那组只放传进来的三列）。
 import { h } from './dom.js';
 import { pushLayer } from './nav.js';
 import { trapFocus } from './dialogs.js';
+import { announce } from './announce.js';
 import { pageBar, focusPageStart } from './page-bar.js';
 
 export const TG_BOT_PAGE_TEXT = Object.freeze({
@@ -20,7 +24,8 @@ let seq = 0;
 
 /**
  * 推入 Telegram bot 页。rows：要放进去的列（原样、照顺序）。
- * restoreFocus()：关页时打开它的那一列已经不在画面上，改由它放焦点。onClosed()：任何途径关页后叫一次。回 { close }。
+ * restoreFocus()：关页时打开它的那一列已经不在画面上，改由它放焦点。onClosed()：任何途径关页后叫一次。
+ * 回 { close, say, clear }：say(text) 在三列那组下面写一行状态字＋读屏念（新的盖旧的；关页后不做事）；clear() 拿掉。
  */
 export function openTgBotPage({ rows = [], restoreFocus, onClosed } = {}) {
   const T = TG_BOT_PAGE_TEXT;
@@ -29,9 +34,10 @@ export function openTgBotPage({ rows = [], restoreFocus, onClosed } = {}) {
 
   const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
 
-  const body = h('div', { class: 'nav-page-body' },
-    h('section', { class: 'settings-section' },
-      h('div', { class: 'inset-group' }, rows)));
+  const section = h('section', { class: 'settings-section' },
+    h('div', { class: 'inset-group' }, rows));
+  const body = h('div', { class: 'nav-page-body' }, section);
+  let msgEl = null; // 状态字（没有＝null）
   const el = h('div', {
     class: 'nav-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`,
   }, top.bar, body);
@@ -55,8 +61,20 @@ export function openTgBotPage({ rows = [], restoreFocus, onClosed } = {}) {
   });
   function close() { handle.close(); }
 
+  function clear() {
+    if (msgEl) msgEl.remove();
+    msgEl = null;
+  }
+  function say(text) {
+    if (closed) return;
+    clear();
+    msgEl = h('p', { class: 'settings-footer tg-bot-msg' }, text);
+    section.append(msgEl);
+    announce(text);
+  }
+
   document.body.append(el);
   focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) el.classList.add('is-visible'); }));
-  return { close };
+  return { close, say, clear };
 }
