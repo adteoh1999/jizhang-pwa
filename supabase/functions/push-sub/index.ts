@@ -266,11 +266,15 @@ async function psSubWhy(endpoint: string, p256dh: string, auth: string): Promise
 }
 
 // 标准写法：new URL 解析后一字不差，而且没有 # 片段（送出时片段会被拿掉，带不带都是同一台）。
-// 空片段（结尾只有 #）解析后 hash 也是空字串、网址里还留着 #，所以两样都看。查询字串不挡（Windows 的推送网址带 ?token=）
+// 空片段（结尾只有 #）解析后 hash 也是空字串、网址里还留着 #，所以两样都看。
+// 空的查询字串（结尾只有 ?）也挡：解析后 search 是空字串、原字串里却有 ?（跟没有 ? 的是同一台）；
+// 不用「结尾是 ?」判断：查询内容本身可以以 ? 结尾（?token=a?）。
+// 有内容的查询字串不挡（Windows 的推送网址带 ?token=）；任意查询字串的变体（例如 /Qx?a=1）没挡：
+// Windows 要留 ?token=，要完全挡得按主机定规则，不值得
 function psCanonical(endpoint: string): boolean {
   try {
     const u = new URL(endpoint);
-    return u.href === endpoint && u.hash === '' && !endpoint.includes('#');
+    return u.href === endpoint && u.hash === '' && !endpoint.includes('#') && !(u.search === '' && endpoint.includes('?'));
   } catch {
     return false;
   }

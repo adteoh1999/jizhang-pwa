@@ -515,21 +515,63 @@ for (const [label, mod] of await loadBoth('push-sub')) {
     assert.deepEqual(r.logs, []);
   });
 
-  test(`${label}：subscribe 的主机等深层检查在查身份之后：token 无效 → 401、不是邮箱账号 → 403（不是 400，也不记参数日志）`, async () => {
-    for (const [user, want, body] of [
-      [() => jsonRes(401, {}), 401, LOGIN],
-      [() => jsonRes(200, { id: UID, email: EMAIL, app_metadata: { kind: 'telegram' } }), 403, { error: '没有权限' }],
-    ]) {
-      for (const sub of [SUBSCRIBE({ endpoint: 'https://evil.com/QFAKE' }), SUBSCRIBE({ endpoint: 'https://WEB.push.apple.com/QFAKE-sub-1' }),
-        SUBSCRIBE({ keys: { p256dh: P256.slice(0, 86), auth: AUTH } }), SUBSCRIBE({ keys: { p256dh: OFF_CURVE, auth: AUTH } })]) {
-        const f = routes({ user });
-        const r = await run(sub, f);
-        assert.equal(r.status, want, String(want));
-        assert.deepEqual(r.body, body);
-        assert.deepEqual(f.names(), ['user']);
-        assert.deepEqual(r.logs.filter((l) => l.includes('subscribe 参数')), [], '查身份没过就不查参数');
-      }
+  test(`${label}：subscribe 的 endpoint 带空的查询字串（结尾只有 ?）→ 400 不是标准写法；对照：?token=x、?token=x?（查询内容以 ? 结尾）照存`, async () => {
+    const endpoint = 'https://web.push.apple.com/Qx?';
+    // 对照：主机合格、new URL 解析后一字不差、search 是空字串（只有「空的查询字串」那条规则挡得下）
+    assert.equal(pushHostOk(endpoint), true, '对照：主机合格');
+    assert.equal(new URL(endpoint).href, endpoint, '对照：解析后一样');
+    assert.equal(new URL(endpoint).search, '', '对照：search 是空字串');
+    const f = routes();
+    const r = await run(SUBSCRIBE({ endpoint }), f);
+    assert.equal(r.status, 400);
+    assert.deepEqual(r.body, BAD);
+    assert.deepEqual(f.names(), ['user'], '只查了身份、没叫 rpc');
+    assert.deepEqual(r.logs, ['[push-sub] subscribe 参数: 不是标准写法']);
+    // 对照：有内容的查询字串照存（Windows 的推送网址带 ?token=；内容本身以 ? 结尾也不能误挡）
+    for (const ok of ['https://wns2-par02p.notify.windows.com/w/?token=x', 'https://wns2-par02p.notify.windows.com/w/?token=x?']) {
+      assert.equal(new URL(ok).href, ok, '对照：解析后一样 ' + ok);
+      const f2 = routes();
+      const r2 = await run(SUBSCRIBE({ endpoint: ok }), f2);
+      assert.equal(r2.status, 200, ok);
+      assert.equal(bodyOf(f2, 'svc_push_subscribe').p_endpoint, ok);
+      assert.deepEqual(r2.logs, [], ok);
     }
+  });
+
+  test(`${label}：subscribe 的主机等深层检查在查身份之后：token 无效、账号已不在 → 401，查身份失败 → 503，不是邮箱账号 → 403（不是 400；不做试加密、不记参数日志）`, async () => {
+    // 数试加密：pushEncrypt 每次都用 crypto.subtle.generateKey 产生 ECDH 临时金钥（替换成计次版，finally 还原）
+    const orig = crypto.subtle.generateKey;
+    let ecdh = 0;
+    crypto.subtle.generateKey = function (alg, ...rest) {
+      if (alg?.name === 'ECDH') ecdh++;
+      return orig.call(this, alg, ...rest);
+    };
+    try {
+      for (const [user, want, body, logs] of [
+        [() => jsonRes(401, {}), 401, LOGIN, []],
+        [() => jsonRes(403, { error_code: 'user_not_found' }), 401, LOGIN, []],
+        [() => jsonRes(500, {}), 503, FAIL, ['[push-sub] 查身份: 失败']],
+        [() => jsonRes(200, { id: UID, email: EMAIL, app_metadata: { kind: 'telegram' } }), 403, { error: '没有权限' }, []],
+      ]) {
+        for (const sub of [SUBSCRIBE({ endpoint: 'https://evil.com/QFAKE' }), SUBSCRIBE({ endpoint: 'https://WEB.push.apple.com/QFAKE-sub-1' }),
+          SUBSCRIBE({ keys: { p256dh: P256.slice(0, 86), auth: AUTH } }), SUBSCRIBE({ keys: { p256dh: OFF_CURVE, auth: AUTH } })]) {
+          const f = routes({ user });
+          const r = await run(sub, f);
+          assert.equal(r.status, want, String(want));
+          assert.deepEqual(r.body, body);
+          assert.deepEqual(f.names(), ['user']);
+          assert.deepEqual(r.logs, logs, `${want}：只有查身份那步的日志，没有「subscribe 参数」`);
+        }
+      }
+      assert.equal(ecdh, 0, '查身份没过就不做试加密');
+      // 对照：计次真的数得到试加密（邮箱账号、点不在曲线上 → 试加密那关）
+      const r = await run(SUBSCRIBE({ keys: { p256dh: OFF_CURVE, auth: AUTH } }), routes());
+      assert.deepEqual(r.logs, ['[push-sub] subscribe 参数: 试加密']);
+      assert.ok(ecdh >= 1, '对照：试加密有被数到');
+    } finally {
+      delete crypto.subtle.generateKey;   // 拿掉自有属性，回到原本的方法
+    }
+    assert.equal(crypto.subtle.generateKey, orig, '已还原');
   });
 
   test(`${label}：subscribe 的金钥格式不合格（p256dh 少一字、第一 byte 不是 04、auth 15 bytes、带 =、带 +）→ 400，只查了身份、不叫 rpc，日志刚好一行「金钥格式」`, async () => {
