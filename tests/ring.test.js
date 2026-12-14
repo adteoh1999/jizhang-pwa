@@ -635,7 +635,7 @@ test('ringView 按上月：其他情况回传跟原本一模一样（没有 base
   assert.deepEqual(ringView(0, 3500, false, '本月', 0), ringView(0, 3500, false, '本月'));
   assert.deepEqual(ringView(0, 3500, false, '本月', 0), { mode: 'zero', fill: 0, big: '—', small: '还没收入', label: '本月还没有收入' });
   assert.deepEqual(ringView(0, 3500, false, '本月', -100), ringView(0, 3500, false, '本月'));
-  // 本月有收入：照本月算（一般、超支都一样）
+  // 本月有收入：照本月算（一般、超支都一样）。Task 6g 起：5000 刚好是上个月 10000 的一半，所以照本月；低于一半会改按上月
   assert.deepEqual(ringView(5000, 3500, false, '本月', 10000), ringView(5000, 3500, false, '本月'));
   assert.deepEqual(ringView(5000, 3500, false, '本月', 10000), { mode: 'ratio', fill: 0.7, big: '70%', small: '已花', label: '已花掉收入的 70%' });
   assert.deepEqual(ringView(5000, 12000, false, '本月', 10000), { mode: 'over', fill: 1, big: '240%', small: '超支', label: '支出已超过收入' });

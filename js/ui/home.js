@@ -414,7 +414,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   // 右下圆环（改版 C §5.4）：读屏念 ring.label（role=img）。大小用偶数：奇数会让半圆窗口落在半个像素上出细缝
   const ring = mountRing({ size: 108, stroke: 11, variant: 'home' });
   ring.set(ringView(0, 0, hidden), { anim: 'none' });   // 挂上就先画（第一次 set 之前没有 aria-label）；下面 render() 马上换成真的
-  // 超支那行：只有超支且没隐藏才显示；读屏由圆环念「支出已超过收入」，这行不重复念（字由 paintCard 照 overNoteText 换）
+  // 超支那行：只有超支且没隐藏才显示；读屏由圆环念超支那句（照本月或按上月，见 ring.js 的 ringView），这行不重复念（字由 paintCard 照 overNoteText 换）
   const overNote = h('p', { class: 'home-over-note', 'aria-hidden': 'true', hidden: true }, '支出已超过收入');
   // 眼睛：切换 aria-label（「隐藏金额 / 显示金额」），不另加 aria-pressed（两个一起读会混乱）
   // 按下走 setHiddenAll（写一次 storage、通知所有页）；首页自己也靠下面的 onHiddenChange 订阅收到、重画（设计 §6.4）
