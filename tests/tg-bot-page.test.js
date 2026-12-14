@@ -588,7 +588,7 @@ test('关页后再开：忙碌状态（aria-disabled）照 createTgAdminActions 
     assert.deepEqual(fourth.map(labelOf), TG_LABELS);
     // 那行字：关着时做完的，新开的页是空的、也没念（announce.js 第一次念才在当下的 document 建 .live-region；这档前面都没念过）
     assert.equal(onePage(dom).querySelectorAll('.tg-bot-msg').length, 0, '新开的页没有那行字');
-    assert.equal(dom.doc.body.querySelectorAll('.live-region').length, 0, '没有读屏念');
+    assert.equal(dom.doc.body.querySelectorAll('.live-region').length, 0, '没有读屏念（前提：本档前面的测试都没念过；前面加了会念的测试，这句会变空过）');
     // 忙碌已放掉：按「检查」真的叫了 tg-admin（第 3 次）
     fire(fourth[1], 'click');
     await until(() => net.calls.length === 3, '再开后按「检查」叫 tg-admin');

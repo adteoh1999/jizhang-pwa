@@ -7,8 +7,8 @@
 // （那一列不在了、或所在的区被藏起来〔服务器说不是管理的人〕，就叫 restoreFocus；同 invites-page 的判断）。
 // 顶栏用共用的 pageBar（Task 7）：Telegram 里没有 App 的返回键，焦点放标题。import 时不碰 document／window（只在函数里用）。
 // - 第二批 Task 10：回 say(text)／clear()——三列那组下面一行状态字（p.settings-footer.tg-bot-msg，同提醒页的做法）＋读屏念。
-//   提示条（toast）被子页面盖住（app.css .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert），设置页在这页开着时
-//   另外叫 say。一次一句（新的盖旧的）；关页后 say 不写、不念。不放进 inset-group（那组只放传进来的三列）。
+//   提示条（toast）被子页面盖住（app.css .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert），所以设置页
+//   不叫提示条（第二批 Task 12，用户答复），这页开着时只叫 say。一次一句（新的盖旧的）；关页后 say 不写、不念。不放进 inset-group（那组只放传进来的三列）。
 //   Task 9 修正 4：跟提醒页一致——主要文字色（app.css .nav-page-body .tg-bot-msg）、出来时捲到看得到。
 import { h } from './dom.js';
 import { pushLayer } from './nav.js';
