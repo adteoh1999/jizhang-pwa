@@ -7,8 +7,10 @@
 //   test        ：{ endpoint } → 推一则测试通知到这台：200 { ok: true }／404 { code: 'none' }（不是这个人的订阅）／
 //                 410 { code: 'gone' }（推送服务说失效，已删）／502 { code: 'push' }（其他失败）／429（一小时 5 次）／
 //                 503（没有推送金钥或资料库失败）
-// 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；action 或参数不对 → 400（一个服务器都不叫）；
-//   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；资料库失败（含 409 撞 unique）→ 503。
+// 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；action 或参数形状不对 → 400（一个服务器都不叫）；
+//   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；
+//   subscribe 的主机、标准写法、金钥格式、试加密不合格 → 400（查身份之后才查：只叫过查身份，记一行固定文字日志）；
+//   资料库失败（含 409 撞 unique）→ 503。
 // 时间预算（照 auto-key）：查身份 3＋rpc 4＝7 秒 < App 15 秒；test＝查身份 3＋限次 4＋取订阅 4＋推送 5＋写结果 4＝20 秒 < App 25 秒。
 // 叫 rpc 时每个参数的键都要传（PostgREST 照参数名找函数，少一个键就找不到）：没有 endpoint 也传 p_endpoint: null。
 // 日志只记「哪一步＋状态码／rpc 固定文字」，绝不记订阅网址、金钥、token、JWT、邮箱、user id、订阅 id、推送内容。
@@ -48,7 +50,8 @@ const PS_FAIL_MSG = '暂时无法连接，请稍后再试';
 const PS_BAD_MSG = '看不懂这个请求';
 const PS_LOGIN_MSG = '请重新登录后再试';
 // VAPID JWT 快取：同一个暖的执行环境里重用（一小时内不重签，测试通知一小时 5 次也不会每次重签）。
-// 一个 Map 只给一把金钥用；换金钥要设 secret，函数会重新部署、这个 Map 跟着清空
+// 快取只用 aud 当键、不分金钥，但不会跨金钥：pushVapidLoad 每次都核对私钥跟公钥配对，公钥是程式常数，
+// 所以同一个模组实例里能通过的私钥只有一把
 const PS_JWTS: Map<string, { jwt: string; exp: number }> = new Map();
 
 const psLog = (step: string, detail: string) => console.error(`[push-sub] ${step}: ${detail}`);
@@ -79,8 +82,8 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
   try { input = await req.json(); } catch { input = null; }
   const action = psIsObj(input) && typeof input.action === 'string' ? input.action : '';
   if (!PS_ACTIONS.includes(action)) return reply(400, { error: PS_BAD_MSG });
-  // 参数检查（不连网）放在查身份之前：不合格一个服务器都不叫
-  const args = await psArgs(action, input);
+  // 参数形状检查（不连网）放在查身份之前：形状不对一个服务器都不叫；subscribe 的深层检查在查身份之后（psSubWhy）
+  const args = psArgs(action, input);
   if (!args) return reply(400, { error: PS_BAD_MSG });
 
   let base: string;
@@ -122,6 +125,12 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
     }
 
     case 'subscribe': {
+      // 深层检查放在查身份之后：没登录的请求不会让函数做试加密；不合格只记是哪一关（不含任何内容）
+      const why = await psSubWhy(args.endpoint as string, args.p256dh, args.auth);
+      if (why) {
+        psLog('subscribe 参数', why);
+        return reply(400, { error: PS_BAD_MSG });
+      }
       let ch: unknown;
       try {
         ch = await call('svc_push_subscribe',
@@ -215,11 +224,8 @@ async function psTest(
   return reply(502, { code: 'push' });
 }
 
-// 各 action 的参数（不连网）；不合格回 null。
-// subscribe 照顺序检查：形状 → 主机白名单 → 标准写法 → 金钥格式 → 试加密一次：
-//   标准写法（new URL 解析后一字不差）：表用原字串去重，大写主机、带 :443 这种变体会变成两列、同一台收两则；
-//   试加密：p256dh 格式对、但点不在曲线上的订阅存进去后每次推送都失败（回 0）、永远删不掉
-async function psArgs(action: string, input: Record<string, any>): Promise<PsArgs | null> {
+// 各 action 的参数形状（不连网，查身份之前）；不合格回 null。subscribe 这里只查形状，深层检查在 psSubWhy
+function psArgs(action: string, input: Record<string, any>): PsArgs | null {
   const none: PsArgs = { endpoint: null, p256dh: '', auth: '', channel: '' };
   switch (action) {
     case 'status': {
@@ -237,23 +243,34 @@ async function psArgs(action: string, input: Record<string, any>): Promise<PsArg
       const ep = input.endpoint;
       const keys = input.keys;
       if (typeof ep !== 'string' || !psIsObj(keys) || typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string') return null;
-      if (!pushHostOk(ep)) return null;
-      if (!psCanonical(ep)) return null;
-      if (!pushKeysOk(keys.p256dh, keys.auth)) return null;
-      try {
-        await pushEncrypt(new Uint8Array(0), keys.p256dh, keys.auth);
-      } catch {
-        return null;
-      }
       return { ...none, endpoint: ep, p256dh: keys.p256dh, auth: keys.auth };
     }
   }
   return null;
 }
 
+// subscribe 的深层检查（查身份之后、叫 rpc 之前），照顺序：主机白名单 → 标准写法 → 金钥格式 → 试加密一次。
+// 回 null＝合格；不然回是哪一关（固定文字，给日志用）。
+//   标准写法：表用原字串去重，大写主机、带 :443 这种变体会变成两列、同一台收两则；
+//   试加密：p256dh 格式对、但点不在曲线上的订阅存进去后每次推送都失败（回 0）、永远删不掉
+async function psSubWhy(endpoint: string, p256dh: string, auth: string): Promise<string | null> {
+  if (!pushHostOk(endpoint)) return '主机不合格';
+  if (!psCanonical(endpoint)) return '不是标准写法';
+  if (!pushKeysOk(p256dh, auth)) return '金钥格式';
+  try {
+    await pushEncrypt(new Uint8Array(0), p256dh, auth);
+  } catch {
+    return '试加密';
+  }
+  return null;
+}
+
+// 标准写法：new URL 解析后一字不差，而且没有 # 片段（送出时片段会被拿掉，带不带都是同一台）。
+// 空片段（结尾只有 #）解析后 hash 也是空字串、网址里还留着 #，所以两样都看。查询字串不挡（Windows 的推送网址带 ?token=）
 function psCanonical(endpoint: string): boolean {
   try {
-    return new URL(endpoint).href === endpoint;
+    const u = new URL(endpoint);
+    return u.href === endpoint && u.hash === '' && !endpoint.includes('#');
   } catch {
     return false;
   }

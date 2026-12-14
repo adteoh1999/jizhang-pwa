@@ -449,7 +449,7 @@ for (const [label, mod] of await loadBoth('push-sub')) {
     }
   });
 
-  test(`${label}：subscribe 的 endpoint 主机不合格（http、外站、名单网域接在后面、IP、帐密、别的埠、超过 1024 字）→ 400，不叫 rpc`, async () => {
+  test(`${label}：subscribe 的 endpoint 主机不合格（http、外站、名单网域接在后面、IP、帐密、别的埠、超过 1024 字）→ 400，只查了身份、不叫 rpc，日志刚好一行「主机不合格」`, async () => {
     const hosts = [
       'http://web.push.apple.com/QFAKE-sub-1',
       'https://evil.com/QFAKE',
@@ -467,11 +467,13 @@ for (const [label, mod] of await loadBoth('push-sub')) {
       const r = await run(SUBSCRIBE({ endpoint }), f);
       assert.equal(r.status, 400, endpoint.slice(0, 40));
       assert.deepEqual(r.body, BAD);
-      assert.equal(f.calls.length, 0, endpoint.slice(0, 40));
+      assert.deepEqual(f.names(), ['user'], endpoint.slice(0, 40) + '：只查了身份、没叫 rpc');
+      assert.deepEqual(r.logs, ['[push-sub] subscribe 参数: 主机不合格'], endpoint.slice(0, 40));
+      assertCleanLogs(r.logs, '主机不合格');
     }
   });
 
-  test(`${label}：subscribe 的 endpoint 不是标准写法（大写主机、带 :443、没有路径、空白）→ 400，不叫 rpc`, async () => {
+  test(`${label}：subscribe 的 endpoint 不是标准写法（大写主机、带 :443、没有路径、空白）→ 400，只查了身份、不叫 rpc，日志刚好一行「不是标准写法」`, async () => {
     const variants = [
       'https://WEB.push.apple.com/QFAKE-sub-1',
       'https://web.push.apple.com:443/QFAKE-sub-1',
@@ -486,11 +488,51 @@ for (const [label, mod] of await loadBoth('push-sub')) {
       const r = await run(SUBSCRIBE({ endpoint }), f);
       assert.equal(r.status, 400, endpoint);
       assert.deepEqual(r.body, BAD);
-      assert.equal(f.calls.length, 0, endpoint);
+      assert.deepEqual(f.names(), ['user'], endpoint + '：只查了身份、没叫 rpc');
+      assert.deepEqual(r.logs, ['[push-sub] subscribe 参数: 不是标准写法'], endpoint);
+      assertCleanLogs(r.logs, '不是标准写法');
     }
   });
 
-  test(`${label}：subscribe 的金钥格式不合格（p256dh 少一字、第一 byte 不是 04、auth 15 bytes、带 =、带 +）→ 400，不叫 rpc`, async () => {
+  test(`${label}：subscribe 的 endpoint 带 # 片段（有内容、空的）→ 400 不是标准写法；对照：带查询字串的照存`, async () => {
+    for (const endpoint of ['https://web.push.apple.com/Qx#a', 'https://web.push.apple.com/Qx#']) {
+      // 对照：主机合格、new URL 解析后一字不差（只有「不准 # 片段」挡得下；空片段的 hash 也是空字串，要看网址里有没有 #）
+      assert.equal(pushHostOk(endpoint), true, '对照：主机合格 ' + endpoint);
+      assert.equal(new URL(endpoint).href, endpoint, '对照：解析后一样 ' + endpoint);
+      const f = routes();
+      const r = await run(SUBSCRIBE({ endpoint }), f);
+      assert.equal(r.status, 400, endpoint);
+      assert.deepEqual(r.body, BAD);
+      assert.deepEqual(f.names(), ['user'], endpoint + '：只查了身份、没叫 rpc');
+      assert.deepEqual(r.logs, ['[push-sub] subscribe 参数: 不是标准写法'], endpoint);
+    }
+    // 对照：查询字串不挡（Windows 的推送网址带 ?token=）
+    const wns = 'https://wns2-par02p.notify.windows.com/w/?token=x';
+    const f = routes();
+    const r = await run(SUBSCRIBE({ endpoint: wns }), f);
+    assert.equal(r.status, 200);
+    assert.deepEqual(bodyOf(f, 'svc_push_subscribe').p_endpoint, wns);
+    assert.deepEqual(r.logs, []);
+  });
+
+  test(`${label}：subscribe 的主机等深层检查在查身份之后：token 无效 → 401、不是邮箱账号 → 403（不是 400，也不记参数日志）`, async () => {
+    for (const [user, want, body] of [
+      [() => jsonRes(401, {}), 401, LOGIN],
+      [() => jsonRes(200, { id: UID, email: EMAIL, app_metadata: { kind: 'telegram' } }), 403, { error: '没有权限' }],
+    ]) {
+      for (const sub of [SUBSCRIBE({ endpoint: 'https://evil.com/QFAKE' }), SUBSCRIBE({ endpoint: 'https://WEB.push.apple.com/QFAKE-sub-1' }),
+        SUBSCRIBE({ keys: { p256dh: P256.slice(0, 86), auth: AUTH } }), SUBSCRIBE({ keys: { p256dh: OFF_CURVE, auth: AUTH } })]) {
+        const f = routes({ user });
+        const r = await run(sub, f);
+        assert.equal(r.status, want, String(want));
+        assert.deepEqual(r.body, body);
+        assert.deepEqual(f.names(), ['user']);
+        assert.deepEqual(r.logs.filter((l) => l.includes('subscribe 参数')), [], '查身份没过就不查参数');
+      }
+    }
+  });
+
+  test(`${label}：subscribe 的金钥格式不合格（p256dh 少一字、第一 byte 不是 04、auth 15 bytes、带 =、带 +）→ 400，只查了身份、不叫 rpc，日志刚好一行「金钥格式」`, async () => {
     const not04 = Buffer.concat([Buffer.from([5]), unb64(P256).subarray(1)]).toString('base64url');
     const bad = [
       [P256.slice(0, 86), AUTH],
@@ -505,11 +547,13 @@ for (const [label, mod] of await loadBoth('push-sub')) {
       const r = await run(SUBSCRIBE({ keys: { p256dh, auth } }), f);
       assert.equal(r.status, 400, `${p256dh.slice(0, 6)}…/${auth}`);
       assert.deepEqual(r.body, BAD);
-      assert.equal(f.calls.length, 0);
+      assert.deepEqual(f.names(), ['user'], '只查了身份、没叫 rpc');
+      assert.deepEqual(r.logs, ['[push-sub] subscribe 参数: 金钥格式']);
+      assertCleanLogs(r.logs, '金钥格式', [p256dh, auth]);
     }
   });
 
-  test(`${label}：subscribe 的 p256dh 格式对、但点不在曲线上（试加密失败）→ 400，不叫 rpc`, async () => {
+  test(`${label}：subscribe 的 p256dh 格式对、但点不在曲线上（试加密失败）→ 400，只查了身份、不叫 rpc，日志刚好一行「试加密」`, async () => {
     // 对照：格式检查过得了（只有试加密挡得下）
     assert.equal(pushKeysOk(OFF_CURVE, AUTH), true, '对照：格式是对的');
     assert.equal(unb64(OFF_CURVE).length, 65);
@@ -517,7 +561,9 @@ for (const [label, mod] of await loadBoth('push-sub')) {
     const r = await run(SUBSCRIBE({ keys: { p256dh: OFF_CURVE, auth: AUTH } }), f);
     assert.equal(r.status, 400);
     assert.deepEqual(r.body, BAD);
-    assert.equal(f.calls.length, 0);
+    assert.deepEqual(f.names(), ['user'], '只查了身份、没叫 rpc');
+    assert.deepEqual(r.logs, ['[push-sub] subscribe 参数: 试加密']);
+    assertCleanLogs(r.logs, '试加密', [OFF_CURVE]);
     // 对照：曲线上的点（RFC 手机端公钥）照存
     const f2 = routes();
     assert.equal((await run(SUBSCRIBE(), f2)).status, 200);
@@ -780,6 +826,21 @@ for (const [label, mod] of await loadBoth('push-sub')) {
     assert.equal(a2.raw, a1.raw);
     assert.deepEqual([...jwts.keys()], ['https://web.push.apple.com']);
     assert.equal(jwts.get('https://web.push.apple.com').exp, NOW_SEC + 43200);
+  });
+
+  // ---------- 意外错误 ----------
+
+  test(`${label}：意外错误（注入的 now 丢错，test 推送前会叫到）→ 500 暂时无法连接、带 CORS 与 no-store，日志只有一行意外错误`, async () => {
+    const f = routes();
+    const r = await run({ action: 'test', endpoint: EP }, f, { over: { now: () => { throw new Error('x-fake-boom ' + EP); } } });
+    assert.equal(r.status, 500);
+    assert.deepEqual(r.body, FAIL);
+    assert.equal(r.res.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+    assert.equal(r.res.headers.get('Cache-Control'), 'no-store');
+    // 推送前就丢了：查身份、限次、取订阅之后，没有推送、没有写结果
+    assert.deepEqual(f.names(), ['user', 'push_test_take', 'push_sub_get']);
+    assert.deepEqual(r.logs, ['[push-sub] 意外错误: 失败']);
+    assertCleanLogs(r.logs, '意外错误', ['x-fake-boom']);
   });
 
   // ---------- 逾时 ----------
