@@ -878,7 +878,8 @@ for (const [t, amount, merchant, why] of RFID_PAY) {
   });
 }
 
-// 认不出（照旧提醒）：结果照现在的「认不出」写（rmMinor＝第一个合格的 RM 金额；这些句子没有付款字眼 → moneyish false）
+// 认不出：结果照现在的「认不出」写（rmMinor＝第一个合格的 RM 金额；这些句子没有付款字眼 → moneyish false）。
+// 有合格金额的（rmMinor 不是 null）照旧发提醒；金额 0、超过上限没有合格金额 → 只写一笔 unknown event、不发提醒（同其他付款金额 0）
 const RFID_BACK = [
   ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90', unknown(90, false), '没有费用名'],
   ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行', unknown(90, false), '费用名不是「…费」（通行）'],
@@ -897,6 +898,9 @@ const RFID_BACK = [
   ['于1-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '日是一位数'],
   ['于01-Jan-2026 9:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '时是一位数'],
   ['于01-Jan-2026 09:05:30 通过RFID扣除了RM 0.90通行费', unknown(90, false), '时间带秒'],
+  ['于01-Jan-202609:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '日期和时间黏在一起（原文中间有一个空格）'],
+  ['于01-Jan-2026 09:5 通过RFID扣除了RM 0.90通行费', unknown(90, false), '分是一位数'],
+  ['于01-Jan-26 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '年是两位数'],
   ['通过RFID扣除了RM 0.90通行费', unknown(90, false), '没有「于…」'],
   ['01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '有日期时间、没有「于」'],
   ['于01-Jan-2026 09:05 通过rfid扣除了RM 0.90通行费', unknown(90, false), '小写 rfid'],

@@ -95,7 +95,7 @@ const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-b
 const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
 const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
 const AN_SRC = 'tng';            // TNG 的来源代号（没带来源也当 TNG）
-// TNG 付款（支付、汇款）一律记进这个分类（2026-12-02）；AI 认出是付款的也记进来（2026-12-03 Q9）。
+// TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款）一律记进这个分类（2026-12-02）；AI 认出是付款的也记进来（2026-12-03 Q9）。
 // 服务器第一次用到时替这个人建（svc_auto_category，05-auto-category.sql；同步段付款、背景 AI 判成付款时共用 anAutoCat），
 // 之后用户在 App 改名、换图示、删掉都照用户的。名字与图示只在第一次建时用。
 // 名字用户 2026-12-03 定「TNG 自动」（Q6）；要换只改 AN_CAT_NAME（测试 tests/auto-notify.test.js 的 CAT_NAME 跟着改）。
@@ -313,7 +313,7 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
   const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息与 AI 提示）
 
   if (parsed.type === 'pay') {
-    // TNG 付款（支付、汇款）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类（跟 Apple Pay 共用 anPay）
+    // TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类（跟 Apple Pay 共用 anPay）
     return await anPay(s, tg, {
       def: AN_TNG_AUTO, mode: 'auto', reason: null, amountMinor: parsed.amountMinor, note: tngSafeNote(parsed.merchant),
       hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'pay', atSec,
@@ -384,7 +384,7 @@ type AnPayIn = {
   hash: string; window: number; day: string; today: string; sampleText: string | null; result: string; atSec: number | null;
 };
 
-// 付款（TNG 支付／汇款、Apple Pay 直接记与先问）：只记支出、不套关键词、不叫 AI 猜分类。
+// 付款（TNG 支付／汇款／扫码扣款／RFID 扣款、Apple Pay 直接记与先问）：只记支出、不套关键词、不叫 AI 猜分类。
 // TNG 与 Apple Pay 共用这一段（同步段拿专用分类只有这一个呼叫点，分类代号、名字、图示由 p.def 决定）。
 // 同时做两件事：拿专用分类（没有就替这个人建，逾时 4 秒）、读分类（bot 讯息用名字、判断有没有连 Telegram，逾时 2 秒）。
 // 最坏要等 4 秒（以前 2 秒）。专用分类在去重与记账之前就建：重复通知、记账出错、先问后按［不用］都可能留下空分类（无害）。
