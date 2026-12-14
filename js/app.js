@@ -43,6 +43,7 @@ import { canShareCsv, createExporter } from './ui/export-csv.js';
 import { messageDialog, choiceDialog, confirmDialog } from './ui/dialogs.js';
 import { APP_VERSION } from './version.js';
 import { animate, fade, cancelAnims, reducedMotion, clipSupported, DUR, EASE_OUT } from './ui/motion.js';
+import { pushCheckLoop, pushCheckOnOpen } from './push.js';
 
 const TABS = [
   { id: 'home', label: '首页', icon: 'tab-home', title: '记账' }, // v3.8 起月份在首页内容里的切换器上
@@ -278,6 +279,13 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   if (!blockingShown) runClaim(false); // 阻挡画面出现过就不问「开始同步」（Task 12f；设置页查状态照旧）
   settings.enter(); // 站主判断：启动时、回前景时（S16）
   document.addEventListener('visibilitychange', () => { if (!document.hidden) settings.enter(); });
+
+  // 推送（第二批 Task 8）：开 App 核对这台手机的通知订阅是不是现在这个人的（别人的就关掉）；连不上就等回前景、连上网络再试。
+  // 也涵盖不经过 signOut 的两条路：forgetSession（重新登录）、wipeDevice（换账号）。Telegram 里收不到推送、阻挡画面出现过就不做
+  if (!telegram && !blockingShown) {
+    const getToken = async () => { try { const r = await getValidSession(store, fetchFn, { waitMs: 3000 }); return r && r.session ? r.session.access_token : null; } catch { return null; } };
+    pushCheckLoop({ check: () => pushCheckOnOpen({ fetchFn, getToken, telegram }), stopped: () => blockingShown });
+  }
 
   // Telegram：确认这个 Telegram 还连着这个账号（启动后一次；回前景时 ok 之后最多 30 分钟一次、skip 之后 1 分钟，r1-S11；
   // 连上网络时也检查）。initData 过 24 小时后 check 会回 init_stale → skip（要关掉重开才会再检查）。

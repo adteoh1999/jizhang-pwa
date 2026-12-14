@@ -389,16 +389,40 @@ export function bootTarget(session) {
   return session ? 'app' : 'login';
 }
 
+const BEFORE_LOGOUT_MS = 4000; // 登出前那一步（关掉这台手机的通知）最多等这么久
+
+// 登出前那一步：丢错吞掉、最多等 ms（到了就不等，没做完的放着）；结束一律清掉计时器
+async function beforeLogoutCapped(fn, token, ms) {
+  let timer = null;
+  try {
+    await Promise.race([
+      new Promise((r) => r(fn(token))).catch(() => {}),
+      new Promise((r) => { timer = setTimeout(r, ms); }),
+    ]);
+  } catch { /* 不影响登出 */ } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * 登出：清掉这台设备的账本（2f 用户决定 1，与删号共用 store.wipeLocal()：账、分类、全部 meta，
  * 连 session、pending、lastUserId 一起清，与全新安装相同）。
- * 顺序：先停同步 → 拿 jizhang-auth 锁（不与刷新同时进行）→ 在线且 session 还有效就通知服务器作废 token（最多 2 秒）
+ * 顺序：先停同步 → 拿 jizhang-auth 锁（不与刷新同时进行）→ 核对账号 → beforeServerLogout（关掉这台手机的通知，
+ * 有网络没网络都叫，最多 beforeServerLogoutMs，默认 4 秒）→ 在线且 session 还有效就通知服务器作废 token（最多 2 秒）
  * → 清本机。session 已失效或离线也照样清（删号后另一台设备只能靠登出离开）。
  * 等锁超过 waitMs（默认 5 秒）或拿锁失败 → 不用锁直接清。清成功才调 reload、回 true；失败回 false（资料不变，呼叫者显示「登出失败」）。
  * userId（设置页挂载时的账号）：锁里再核对一次，资料库已没有 session → 回 'gone'、已是别的账号 → 回 'switched'，都不清、不 reload。
  * 没给 fetchFn 就不通知服务器。
+ * beforeServerLogout(token)：第二批 Task 8（推送）。token 是 session 还有效时的 access token，否则 null；丢错吞掉、不影响登出。
+ *   它在 jizhang-auth 锁里跑，锁不能重入：绝不能叫 getValidSession／signOut（pushDetach 不会叫）。
+ *   已知限制：token 只看 session 有没有标失效、不刷新（锁不能重入）；过期的话服务器回 401、那列订阅留着 →
+ *   这台手机已取消，下次推送 Apple 回 410，card-remind 会删掉；同一台手机换人登录时还有开 App 核对（pushCheckOnOpen）。
  */
-export async function signOut(store, reload, { fetchFn, locks, stopSync, userId, waitMs = LOCK_WAIT_MS, isOnline = () => globalThis.navigator ? globalThis.navigator.onLine !== false : true } = {}) {
+export async function signOut(store, reload, {
+  fetchFn, locks, stopSync, userId, waitMs = LOCK_WAIT_MS,
+  isOnline = () => globalThis.navigator ? globalThis.navigator.onLine !== false : true,
+  beforeServerLogout = null, beforeServerLogoutMs = BEFORE_LOGOUT_MS,
+} = {}) {
   if (stopSync) {
     try { stopSync(); } catch { /* 停不了也照样登出 */ }
   }
@@ -412,6 +436,8 @@ export async function signOut(store, reload, { fetchFn, locks, stopSync, userId,
       if (!s) return 'gone';
       if (s.user_id !== userId) return 'switched';
     }
+    // 关掉这台手机的通知（离线也叫：本机取消不用网络）
+    if (beforeServerLogout) await beforeLogoutCapped(beforeServerLogout, s && !s.invalid ? s.access_token : null, beforeServerLogoutMs);
     if (fetchFn && isOnline() && s && !s.invalid) {
       try { await logoutServer(fetchFn, s.access_token); } catch { /* 尽力而为 */ }
     }

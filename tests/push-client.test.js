@@ -452,6 +452,20 @@ test('pushEnable：没传 regPromise → 同意之后才读 ready（顺序 reque
   assert.deepEqual(b.log, ['requestPermission']);
 });
 
+test('pushEnable：没传 regPromise、ready 两次都拿不到（先等 3 秒、再等 10 秒）→ error，不 subscribe、不连服务器（复审建议 3）', async () => {
+  const { win, log } = fakeWin({ hasSub: false, ready: () => Promise.resolve(null) });
+  const f = fakeFetch([]);
+  let r;
+  const seen = await delaysOf(async () => {
+    r = await pushEnable({ win, fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB });
+  });
+  assert.equal(r, 'error');
+  assert.deepEqual(log, ['requestPermission', 'ready', 'ready']);
+  assert.ok(seen.includes(3000), String(seen));
+  assert.ok(seen.includes(10000), String(seen));
+  assert.equal(f.calls.length, 0);
+});
+
 test('pushEnable：没有 serviceWorker 或 PushManager → unsupported，而且不叫 requestPermission（同步检查）', async () => {
   for (const o of [{ sw: false }, { pm: false }]) {
     const { win, log, reg } = fakeWin({ hasSub: false, ...o });

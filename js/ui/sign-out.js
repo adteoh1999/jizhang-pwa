@@ -1,6 +1,6 @@
 // 设置页「登出」（2f Task 10，spec §8.6）：登出会清掉这台设备的账本（用户决定 1）。
 // 都传上去了 → 一个确认框；还有没同步的 → 先同步／导出 CSV／仍要登出（红）／取消（焦点）。
-// 登出中挡住整个画面「正在登出…」（最长约 7 秒）。
+// 登出中挡住整个画面「正在登出…」（最长约 11 秒：等锁 5＋关这台手机的通知最多 4＋通知服务器 2）。
 // 「先同步」：还没归属先认领（审核 S12；按了就当同意、不再问），再跑一轮同步，之后重新判断（审核 S13：失败说明原因）。
 // 登录已过期、只剩无法同步、账本属于别的账号、离线时不提供「先同步」，改在内文说明。
 import { choiceDialog, confirmDialog, messageDialog, busyOverlay } from './dialogs.js';
@@ -8,6 +8,7 @@ import { createExporter, withCardsNote, TG_EXPORT_SIGNOUT_TEXT } from './export-
 import { HIDE_KEY } from './home.js';
 import { signOut, loadSession } from '../auth.js';
 import { announceLedgerReset } from '../ledger-channel.js';
+import { pushDetach } from '../push.js';
 
 export const SIGNOUT_TEXT = Object.freeze({
   rowLabel: '登出',
@@ -66,7 +67,7 @@ let running = false;
 /**
  * 跑一次登出流程。回 'done' | 'cancel' | 'fail'。正在跑时再叫直接回 'cancel'。
  * deps：store、userId（设置页挂载时的账号）、sync、realtime、onStartSync（认领，回 claimState 结果）、
- * fetchFn、isOnline、reload、onBusy(bool)；测试另可注入 dialogs、storage、announce、exportCsv、locks、block。
+ * fetchFn、isOnline、reload、onBusy(bool)；测试另可注入 dialogs、storage、announce、exportCsv、locks、block、detachPush。
  * 3b-10（Mini App「解除连接」用）：text 覆盖 SIGNOUT_TEXT 的部分键；beforeWipe() → boolean 在挡住画面之后、清除之前跑，
  * false（或丢错）→ 解除遮罩、回 'fail'、不清、不 reload。不给时行为不变。
  */
@@ -82,6 +83,8 @@ export async function runSignOut(deps) {
 
 async function flow({
   store, userId, sync = null, realtime = null, onStartSync = async () => 'unclaimed', fetchFn, reload,
+  // 第二批 Task 8：登出前关掉这台手机的通知（在 signOut 的锁里、通知服务器之前；没有推送订阅就马上回）
+  detachPush = (token) => pushDetach({ fetchFn, token }),
   isOnline = () => globalThis.navigator ? globalThis.navigator.onLine !== false : true,
   onBusy = () => {},
   dialogs = { choiceDialog, confirmDialog, messageDialog },
@@ -141,7 +144,7 @@ async function flow({
     // 不管结果如何都回到上面重新判断（传完了就变成一个确认框）
   }
 
-  // 等锁最多 5 秒＋通知服务器最多 2 秒：先挡住整个画面（审核 S-5，同删号；免得这段时间记的账被清掉）
+  // 等锁最多 5 秒＋关这台手机的通知最多 4 秒＋通知服务器最多 2 秒：先挡住整个画面（审核 S-5，同删号；免得这段时间记的账被清掉）
   onBusy(true);
   let unblock = block(T.busyLabel);
   const release = () => { if (unblock) { const u = unblock; unblock = null; try { u(); } catch { /* 忽略 */ } } };
@@ -158,6 +161,7 @@ async function flow({
       reload();
     }, {
       fetchFn, locks, isOnline, userId, // userId：锁里清除前再核对（审核 S-1）
+      beforeServerLogout: detachPush,
       stopSync: () => {
         try { if (sync) sync.stop(); } catch { /* 停不了也照样登出 */ }
         try { if (realtime) realtime.stop(); } catch { /* 同上 */ }

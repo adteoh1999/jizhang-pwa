@@ -2,7 +2,7 @@
 // 规格写 action sheet，这里刻意用 alert（choiceDialog）：「先导出 CSV」要在点击当下叫分享（keepOpen），action sheet 做不到。
 // 流程：离线先挡 → 两次确认 → 「正在删除…」并挡住整个画面（2f-2 审核 4）→ 拿可用的 session（拿不到就说明、不动资料；失效时重新整理）
 //      → 核对还是设置页挂载时的账号（审核 1）→ 停同步与 Realtime → 叫 delete-account（超时自动再叫一次，审核 3；
-//      401 刷新 token 再叫一次，审核 8）→ 成功：清本机（拿锁）、清隐藏金额、通知其他分页、告知已删除、重新整理（回登录页）
+//      401 刷新 token 再叫一次，审核 8）→ 成功：关掉这台手机的通知、清本机（拿锁）、清隐藏金额、通知其他分页、告知已删除、重新整理（回登录页）
 //      → 失败：说明原因、重新整理（同步重新开始，本机资料不动）。
 import { choiceDialog, confirmDialog, messageDialog, busyOverlay } from './dialogs.js';
 import { createExporter } from './export-csv.js';
@@ -10,6 +10,7 @@ import { HIDE_KEY } from './home.js';
 import { getValidSession, wipeLocalLocked, forgetSession, clearSession, LOCK_WAIT_MS } from '../auth.js';
 import { deleteAccount } from '../admin-api.js';
 import { announceLedgerReset } from '../ledger-channel.js';
+import { pushDetach } from '../push.js';
 
 export const DELETE_TEXT = Object.freeze({
   rowLabel: '删除账号和全部数据',
@@ -65,7 +66,8 @@ let running = false;
 /**
  * 跑一次删除账号流程。回 'done' | 'cancel' | 'fail'。正在跑时再叫直接回 'cancel'。
  * deps：store、userId（设置页挂载时的账号，必填）、sync、realtime、fetchFn、isOnline、reload、onBusy(bool)；
- * 测试另可注入 dialogs、storage、announce、exportCsv、locks、block（挡画面，回放开的函数）、deleteTimeoutMs、lockWaitMs。
+ * 测试另可注入 dialogs、storage、announce、exportCsv、locks、block（挡画面，回放开的函数）、deleteTimeoutMs、lockWaitMs、
+ * detachPush、detachMs。
  * 中途意外出错：复位、重新整理（同步可能已停）、回 'fail'。
  */
 export async function runDeleteAccount(deps) {
@@ -102,6 +104,9 @@ async function flow({
   block = () => busyOverlay(T.busyLabel),
   deleteTimeoutMs,
   lockWaitMs = LOCK_WAIT_MS, // 等 jizhang-auth 锁的上限：画面已挡住，别的分页卡住锁也不能一直等（复审 1）
+  // 第二批 Task 8：服务器已删之后关掉这台手机的通知。服务器删账号会连带删订阅，所以不叫服务器（token null）
+  detachPush = () => pushDetach({ token: null }),
+  detachMs = 4000, // 跟登出一样最多等 4 秒（到了就不等，照样清本机）
 }, ui) {
   if (!isOnline()) {
     await dialogs.messageDialog({ title: T.offlineTitle, message: T.offlineMessage });
@@ -181,7 +186,16 @@ async function flow({
     return 'fail';
   }
 
-  // 服务器已删：清本机（失败再试一次，审核 M6）
+  // 服务器已删：先关掉这台手机的通知（丢错吞掉、最多 detachMs，计时器一定清掉），再清本机（失败再试一次，审核 M6）
+  let detachTimer = null;
+  try {
+    await Promise.race([
+      new Promise((r) => r(detachPush())).catch(() => {}),
+      new Promise((r) => { detachTimer = setTimeout(r, detachMs); }),
+    ]);
+  } catch { /* 不影响删号 */ } finally {
+    clearTimeout(detachTimer);
+  }
   let wiped = await wipeLocalLocked(store, { locks, waitMs: lockWaitMs });
   if (!wiped) wiped = await wipeLocalLocked(store, { locks, waitMs: lockWaitMs });
   if (!wiped) {

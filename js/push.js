@@ -290,3 +290,48 @@ export async function pushCheckOnOpen({ win = globalThis, fetchFn, getToken, tel
     return 'retry';
   }
 }
+
+const PUSH_LOOP_DONE = ['kept', 'dropped', 'skip'];
+
+/**
+ * 开 App 核对要一直试到有结果（第二批 Task 8）：马上跑一次 check()；回 retry（或丢错、reject、看不懂的值）→
+ * 等 doc 的 visibilitychange（变成看得到）或 win 的 online 再跑；回 kept／dropped／skip → 移除监听、不再跑。
+ * 同时只跑一个（跑着时来的事件忽略）；监听只挂一次（第一次要重试时才挂）。
+ * 每次要跑之前（含第一次）stopped() 是 true（例如出现阻挡画面；丢错也当 true）→ 移除监听、不跑。
+ */
+export function pushCheckLoop({ check, doc = globalThis.document, win = globalThis, stopped = () => false } = {}) {
+  let running = false;
+  let done = false;
+  let listening = false;
+  const onVisible = () => { if (!doc.hidden) run(); };
+  const onOnline = () => { run(); };
+  const end = () => {
+    done = true;
+    if (!listening) return;
+    listening = false;
+    try { doc.removeEventListener('visibilitychange', onVisible); } catch { /* 忽略 */ }
+    try { win.removeEventListener('online', onOnline); } catch { /* 忽略 */ }
+  };
+  const listen = () => {
+    if (done || listening) return;
+    listening = true;
+    try { doc.addEventListener('visibilitychange', onVisible); } catch { /* 忽略 */ }
+    try { win.addEventListener('online', onOnline); } catch { /* 忽略 */ }
+  };
+  function run() {
+    if (done) return;
+    let halt = true;
+    try { halt = !!stopped(); } catch { halt = true; }
+    if (halt) { end(); return; }
+    if (running) return;
+    running = true;
+    new Promise((r) => r(check()))
+      .then((r) => r, () => 'retry')
+      .then((r) => {
+        running = false;
+        if (PUSH_LOOP_DONE.includes(r)) end();
+        else listen();
+      });
+  }
+  run();
+}
