@@ -2617,6 +2617,15 @@ button.inset-row:active { background: var(--press-bg); }
 .remind-body .inset-row[aria-disabled="true"] { color: var(--secondary-label); }
 .remind-body .inset-row[aria-disabled="true"] .appearance-check { color: var(--secondary-label); }
 .remind-body button.inset-row[aria-disabled="true"]:active { background: none; }
+/* 审核修正 1：结果状态字（存失败、测试送出了…）用主要文字色，跟次要色的说明小字分得出来（排在说明前面，见 remind-page.js render） */
+.remind-body .remind-msg { color: var(--label); }
+/* 审核修正 4：有「先连 Telegram」的列（has-long-detail）——放不下时整句小字落到第二行、靠右，不在字中间断开（「Telegra／m」）；
+   390 宽放得下就跟原来一样一行。只在这页，不动共用的 has-long-detail（邮箱、邀请码备注那几列还是可以在任何地方换行） */
+.remind-body .inset-row.has-long-detail { flex-wrap: wrap; row-gap: 2px; padding-right: 48px; }
+.remind-body .inset-row.has-long-detail > .inset-row-detail { margin-inline-start: auto; overflow-wrap: normal; word-break: keep-all; }
+/* 打勾格（20 宽，没勾时是空的）不放进可换行的 flex 列：不然「标签＋小字」刚好放得下时，它会被单独挤到第二行、列底多一块空白（375 宽 28px 截图）。
+   改成贴着列定位，列右边 padding 换成 16＋12＋20＝48 留出它的位置：小字右缘照样离打勾 12，跟其他列对齐；两行时打勾在两行中间 */
+.remind-body .inset-row.has-long-detail > .appearance-check { position: absolute; right: 16px; top: 0; bottom: 0; margin: auto 0; }
 
 /* 第 6 件 Task 9：View Transitions（js/view-fx.js；设计 §6，数值照手机样品 docs/nav-theme/sample/index.html）。
    动画全部由 JS 控制：这里只关掉浏览器预设的淡入淡出，而且只在 <html> 有动效 class 时生效。

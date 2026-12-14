@@ -3,7 +3,9 @@
 //   「这台手机」：开启这台手机的通知（只有主屏幕 App 有）、已开时「发一则测试通知」「关掉这台手机的通知」。
 // - 画什么由纯函数 remindView 决定；画面只做接线。骨架照 appearance-page.js：pageBar、nav-page、radiogroup／radio 打勾。
 // - 结果提示写在那一区下面的状态字（p.remind-msg）＋读屏朗读（announce）：子页面盖住 toast（app.css .toast z-index 80 <
-//   .nav-page 100；toast.js 有浮层就 inert），所以这页不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉。
+//   .nav-page 100；toast.js 有浮层就 inert），所以这页不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉；
+//   排在那一区说明小字前面、主要文字色，出来时捲到看得到（审核修正 1）。
+// - 页面开着时从 iPhone 设定回来（visibilitychange → visible）就重读 status（审核修正 5）。
 // - 同时只做一件事（存选项、开启、测试、关掉）：做的时候选项与按钮都停用（aria-disabled，焦点不会被丢掉），按了不做事。
 //   开启最坏约 63 秒、关掉约 27 秒（Task 6 复审建议 2），按钮写「正在开启…」「正在关闭…」。
 // - 叫 push-sub 照 tng-page.js 的 autoCall：离线先挡 → getValidSession（等锁最多 3 秒）核对账号 → 叫 → 401 换新一次再叫 →
@@ -159,11 +161,12 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
   const userId = session.user_id;
   const deps = { store, fetchFn, userId, win };
   const env = pushEnv({ telegram: telegram ? true : null, win });
-  // 开启／关掉用的 token（计划 Task 6「getToken 的写法」）
+  // 开启／关掉用的 token（计划 Task 6「getToken 的写法」）。session 不是开页的那个人（别的分页换了账号）→ null：
+  // 开启 → pushEnable 回 error（不会把这台手机订给别人）；关掉 → 跳过服务器、只取消本机（审核疑虑 2，主控 12-14 裁定）
   const getToken = async () => {
     try {
       const r = await getValidSession(store, fetchFn, { waitMs: REMIND_LOCK_MS });
-      return r && r.session ? r.session.access_token : null;
+      return r && r.session && r.session.user_id === userId ? r.session.access_token : null;
     } catch {
       return null;
     }
@@ -178,6 +181,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
   let regReady = false;
   let busy = null;         // 正在做的事：'channel'｜'enable'｜'disable'｜'test'｜null
   let msg = null;          // 状态字：{ where: 'group'｜'device', text }｜null
+  let scrollMsg = false;   // say() 之后第一次画出状态字时捲到看得到
   let loadSeq = 0;
   let lastDevice = '';     // 这台手机那区上次画的是什么（状态、忙碌、读不到的那句）
   let deviceNotes = [];    // 这台手机那区下面的小字
@@ -254,15 +258,22 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
         checks[i],
       ].filter(Boolean));
     });
+    // 状态字排在那一区说明小字的前面、紧贴那组列（审核 Important 1）；颜色是主要文字色（app.css .remind-body .remind-msg）
+    const msgEl = msg ? footer(msg.text, ' remind-msg') : null;
     groupFoot.replaceChildren(...[
+      msg && msg.where === 'group' ? msgEl : null,
       v.note === 'noDevice' ? footer(T.noDevice) : null,
-      msg && msg.where === 'group' ? footer(msg.text, ' remind-msg') : null,
     ].filter(Boolean));
-    renderDevice(v.device);
+    renderDevice(v.device, msg && msg.where === 'device' ? msgEl : null);
+    // 刚 say() 过：捲到看得到（旧浏览器、测试的假 DOM 没有 scrollIntoView 就不捲）
+    if (scrollMsg && msgEl) {
+      scrollMsg = false;
+      if (typeof msgEl.scrollIntoView === 'function') msgEl.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   // 这台手机那区：状态或忙碌有变才重建（焦点原本在这一区的话放回同一颗按钮；那颗不在了就放这一区第一列，读屏从状态念起）
-  function renderDevice(device) {
+  function renderDevice(device, msgEl) {
     const sig = JSON.stringify([device, busy, failText]);
     if (sig !== lastDevice) {
       lastDevice = sig;
@@ -290,16 +301,14 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
         target.focus({ preventScroll: true });
       }
     }
-    deviceFoot.replaceChildren(...[
-      ...deviceNotes.map((n) => footer(n)),
-      msg && msg.where === 'device' ? footer(msg.text, ' remind-msg') : null,
-    ].filter(Boolean));
+    deviceFoot.replaceChildren(...[msgEl, ...deviceNotes.map((n) => footer(n))].filter(Boolean));
   }
 
   // 状态字：新的盖旧的（一次只一句），读屏念
   function say(where, text) {
     if (closed) return;
     msg = { where, text };
+    scrollMsg = true;
     announce(text);
   }
 
@@ -414,10 +423,18 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     });
   }
 
+  // 从 iPhone 设定（打开／关掉通知）回来：页面变成看得到就重读 status（审核 Minor 2，主控 12-14 裁定）；正在做事时不读
+  function onVisible() {
+    if (closed || busy) return;
+    if (document.visibilityState !== 'visible') return;
+    load();
+  }
+
   const handle = pushLayer({
     element: el,
     onClose: () => {
       closed = true;
+      document.removeEventListener('visibilitychange', onVisible);
       el.classList.remove('is-visible');
       const remove = () => el.remove();
       el.addEventListener('transitionend', (e) => { if (e.target === el) remove(); });
@@ -433,6 +450,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
 
   render();
   document.body.append(el);
+  document.addEventListener('visibilitychange', onVisible);
   focusPageStart(top);
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) el.classList.add('is-visible'); }));
   load();

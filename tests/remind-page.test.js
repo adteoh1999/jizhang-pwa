@@ -1409,3 +1409,254 @@ test('设置页：按「卡包到期提醒」→ 推入卡包到期提醒页（�
     assert.deepEqual(deviceLines(pg), [TX.needHome]);
   });
 });
+
+// ================ 审核修正（Task 7 审核，主控 12-14 裁定 1–5） ================
+const footOf = (sec) => one(sec, '.remind-foot');
+const footTexts = (sec) => footOf(sec).children.map((p) => `${p.classList.contains('remind-msg') ? '［状态］' : ''}${p.textContent}`);
+const stripCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+// 最外层的区块（规则、@media…）：{ head, body }；@media 里面的规则不会出现在这里
+function topRules(css) {
+  const src = stripCss(css);
+  const out = [];
+  let depth = 0;
+  let headStart = 0;
+  let bodyStart = 0;
+  let head = '';
+  for (let i = 0; i < src.length; i += 1) {
+    const c = src[i];
+    if (c === '{') {
+      if (depth === 0) { head = src.slice(headStart, i).trim(); bodyStart = i + 1; }
+      depth += 1;
+    } else if (c === '}') {
+      depth -= 1;
+      if (depth === 0) { out.push({ head, body: src.slice(bodyStart, i) }); headStart = i + 1; }
+    } else if (c === ';' && depth === 0) headStart = i + 1;
+  }
+  return out;
+}
+const declsOf = (body) => Object.fromEntries(body.split(';').map((d) => d.trim()).filter(Boolean).map((d) => {
+  const k = d.indexOf(':');
+  return [d.slice(0, k).trim(), d.slice(k + 1).trim()];
+}));
+const topRule = (css, sel) => {
+  const r = topRules(css).filter((x) => x.head === sel);
+  assert.equal(r.length, 1, `${sel}：最外层要刚好一条（现在 ${r.length} 条）`);
+  return declsOf(r[0].body);
+};
+const otherUser = (store) => store.meta.set('session', { ...store.meta.get('session'), user_id: 'u-B', access_token: 'tok-B' });
+
+test('审核修正 1：状态字排在那一区说明小字的前面、紧贴那组列（foot 的第一个子元素）——「发到哪里」配 noDevice、「这台手机」配两句说明都一样', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const net = fakeNet({ status: [ok(ST({ channel: 'app' }))], 'set-channel': [{ status: 503, body: {} }] });
+    const pg = await open(env, { pw, net });
+    fire(radios(pg)[OPTS.telegram], 'click');
+    await settle();
+    assert.deepEqual(footTexts(groupSec(pg)), [`［状态］${T.saveFail}`, T.noDevice]);
+  });
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const net = fakeNet({ status: [ok(ON)], test: [ok({ ok: true })] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'test'), 'click');
+    await settle();
+    assert.deepEqual(footTexts(deviceSec(pg)), [`［状态］${T.testSent}`, T.onNote, T.note]);
+  });
+});
+
+test('审核修正 1：状态字出来时捲到看得到（scrollIntoView，block nearest；只在 say 之后那次、捲的是画面上那一句）；开页不捲', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const calls = [];
+    // 假 DOM 本来没有 scrollIntoView（其他测试＝没有这个方法的环境，程式要先判断有没有）；这条测试临时装上，finally 拿掉
+    FakeNode.prototype.scrollIntoView = function scrollIntoView(o) { calls.push({ el: this, o }); };
+    try {
+      const pw = pushWin();
+      const net = fakeNet({ status: [ok(ON)], test: [ok({ ok: true })] });
+      const pg = await open(env, { pw, net });
+      assert.equal(calls.length, 0, '开页不捲');
+      fire(act(pg, 'test'), 'click');
+      await settle();
+      assert.equal(calls.length, 1, '状态字出来捲一次');
+      assert.deepEqual(calls[0].o, { block: 'nearest' });
+      assert.equal(calls[0].el, one(deviceSec(pg), '.remind-msg'), '捲的是画面上那一句');
+      assert.equal(calls[0].el.textContent, T.testSent);
+    } finally {
+      delete FakeNode.prototype.scrollIntoView;
+    }
+  });
+});
+
+test('审核修正 1：CSS——状态字用主要文字色（.remind-body .remind-msg，最外层、不在 @media 里）', () => {
+  const css = read('../css/app.css');
+  assert.equal(topRule(css, '.remind-body .remind-msg').color, 'var(--label)');
+  for (const r of topRules(css).filter((x) => x.head.startsWith('@'))) assert.doesNotMatch(r.body, /\.remind-body/, `${r.head} 里不准有 .remind-body`);
+});
+
+test('审核修正 2：焦点在「发一则测试通知」→ 按下、忙碌重建后焦点在新的那颗测试按钮；做完还在', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise] });
+    const pg = await open(env, { pw, net });
+    const old = act(pg, 'test');
+    old.focus();
+    fire(old, 'click');
+    const now = act(pg, 'test');
+    assert.notEqual(now, old, '忙碌时整区重建（是新的按钮）');
+    assert.equal(env.doc.activeElement, now, '焦点跟到新的测试按钮');
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    assert.equal(env.doc.activeElement, act(pg, 'test'), '做完还在测试按钮');
+  });
+});
+
+test('审核修正 2：焦点在「关掉这台手机的通知」→ 做完（回到开启）焦点在「开启这台手机的通知」', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const net = fakeNet({ status: [ok(ON), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], unsubscribe: [ok({ ok: true })] });
+    const pg = await open(env, { pw, net });
+    act(pg, 'off').focus();
+    fire(act(pg, 'off'), 'click');
+    await settle();
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+    assert.equal(env.doc.activeElement, act(pg, 'enable'));
+  });
+});
+
+test('审核修正 2：焦点在「开启」、系统对话框选「不允许」→ 焦点在 denied 那列（tabindex -1：读屏从这句念起）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ask: 'denied' });
+    const net = fakeNet({ status: [ok(ST())] });
+    const pg = await open(env, { pw, net });
+    act(pg, 'enable').focus();
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    const row = one(deviceSec(pg), '.inset-group').children[0];
+    assert.equal(labelOf(row), T.denied);
+    assert.equal(env.doc.activeElement, row);
+    assert.equal(row.getAttribute('tabindex'), '-1');
+  });
+});
+
+test('审核修正 2：焦点在选项上时，「这台手机」那区重建不抢焦点', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ON)], 'set-channel': [() => gate.promise] });
+    const pg = await open(env, { pw, net });
+    const row = radios(pg)[OPTS.app];
+    const before = act(pg, 'test');
+    row.focus();
+    fire(row, 'click');
+    assert.notEqual(act(pg, 'test'), before, '忙碌：这台手机那区重建了');
+    assert.equal(env.doc.activeElement, row, '焦点留在选项');
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    assert.equal(env.doc.activeElement, row);
+  });
+});
+
+test('审核修正 3：开启时别的分页换了账号（session 不是开页的人）→ 不把订阅送给服务器（不会订给别人）、状态字 saveFail', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ask: 'granted' });
+    const net = fakeNet({ status: [ok(ST())], subscribe: [ok({ ok: true, channel: 'app' })] });
+    const store = fakeStore();
+    const pg = await open(env, { pw, net, store });
+    otherUser(store);
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    assert.equal(net.of('subscribe').length, 0, '不送给服务器');
+    assert.deepEqual(msgs(pg), [null, T.saveFail]);
+    assert.deepEqual(deviceLines(pg), [T.enable]);
+  });
+});
+
+test('审核修正 3：关掉时换了账号 → 不叫服务器 unsubscribe、只取消本机；照样重新读 status（→「账号已更换」那句）', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const net = fakeNet({ status: [ok(ON)], unsubscribe: [ok({ ok: true })] });
+    const store = fakeStore();
+    const pg = await open(env, { pw, net, store });
+    otherUser(store);
+    fire(act(pg, 'off'), 'click');
+    await settle();
+    assert.equal(net.of('unsubscribe').length, 0, '不叫服务器');
+    assert.equal(count(pw.log, 'unsubscribe'), 1, '本机取消了');
+    assert.deepEqual(msgs(pg), [null, null], '关掉本身成功，不显示 saveFail');
+    assert.deepEqual(deviceLines(pg), [T.switched]);
+  });
+});
+
+test('审核修正 4：CSS——有「先连 Telegram」的列（.remind-body 底下的 has-long-detail）可换行；小字不在字中间断开、「先连」也不拆、落到第二行时靠右；不动共用规则、不在 @media 里', () => {
+  const css = read('../css/app.css');
+  assert.equal(topRule(css, '.remind-body .inset-row.has-long-detail')['flex-wrap'], 'wrap');
+  const d = topRule(css, '.remind-body .inset-row.has-long-detail > .inset-row-detail');
+  assert.equal(d['overflow-wrap'], 'normal', '盖掉共用的 anywhere：Telegram 不在字中间断开');
+  assert.equal(d['word-break'], 'keep-all', '「先连」两个字也不拆开');
+  assert.equal(d['margin-inline-start'], 'auto', '落到第二行时靠右');
+  const shared = topRule(css, '.inset-row.has-long-detail > .inset-row-detail');
+  assert.equal(shared['overflow-wrap'], 'anywhere', '共用规则不动');
+  for (const r of topRules(css).filter((x) => x.head.startsWith('@'))) assert.doesNotMatch(r.body, /\.remind-body/, `${r.head} 里不准有 .remind-body`);
+});
+
+test('审核修正 4（截图追加）：有小字的列里，打勾格不参与换行——贴右、上下置中；列右边留出「间距＋打勾宽」，小字右缘照样离打勾 12（375 宽 28px：空的打勾格被单独挤到第二行，列底多一块空白）', () => {
+  const css = read('../css/app.css');
+  const px = (v) => {
+    const m = /^(\d+(?:\.\d+)?)px$/.exec(v || '');
+    assert.ok(m, `${v} 要是 px`);
+    return Number(m[1]);
+  };
+  // 数值从共用规则算，不写死：.inset-row 的右 padding、gap，.appearance-check 的宽
+  const row = topRule(css, '.inset-row');
+  assert.equal(row.position, 'relative', '共用列本来就是定位容器，打勾格才能贴着列定位');
+  const padR = row.padding.split(/\s+/)[1];
+  const room = px(padR) + px(row.gap) + px(topRule(css, '.appearance-check').width);
+  assert.equal(topRule(css, '.remind-body .inset-row.has-long-detail')['padding-right'], `${room}px`, '列右边留出 原 padding＋间距＋打勾宽');
+  const ck = topRule(css, '.remind-body .inset-row.has-long-detail > .appearance-check');
+  assert.equal(ck.position, 'absolute', '打勾格不在 flex 列里，不会被单独挤到第二行');
+  assert.equal(ck.right, padR, '贴在原来的位置（列的右 padding 里）');
+  assert.equal(ck.top, '0');
+  assert.equal(ck.bottom, '0');
+  assert.equal(ck.margin, 'auto 0', '上下置中（两行时在两行中间）');
+});
+
+test('审核修正 5：页面开着时从 iPhone 设定回来（visibilitychange → visible）就重读 status；变成看不到、忙的时候不读；关页后拿掉监听', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    // 假 DOM 的 document 监听本来是空函数：这条测试临时换成会记下来的（只在这个 env 里）
+    const docOn = [];
+    env.doc.addEventListener = (type, fn) => { docOn.push({ type, fn }); };
+    env.doc.removeEventListener = (type, fn) => {
+      const i = docOn.findIndex((l) => l.type === type && l.fn === fn);
+      if (i >= 0) docOn.splice(i, 1);
+    };
+    env.doc.visibilityState = 'visible';
+    const visOn = () => docOn.filter((x) => x.type === 'visibilitychange');
+    const vis = (state) => {
+      env.doc.visibilityState = state;
+      for (const l of visOn()) l.fn({ type: 'visibilitychange' });
+    };
+    const pw = pushWin({ permission: 'default', hasSub: false });
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ST()), ok(ST({ channel: 'app' }))], 'set-channel': [() => gate.promise] });
+    const pg = await open(env, { pw, net });
+    assert.equal(visOn().length, 1, '开页时挂上');
+    vis('hidden');
+    await settle();
+    assert.deepEqual(net.keys(), ['status'], '变成看不到：不读');
+    vis('visible');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'status'], '回来：重读');
+    assert.deepEqual(checkedOf(pg), [T.app], '画新的结果');
+    fire(radios(pg)[OPTS.both], 'click');
+    vis('visible');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'status', 'set-channel'], '忙的时候不读');
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    popLayer();
+    assert.equal(visOn().length, 0, '关页拿掉监听');
+    vis('visible');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'status', 'set-channel'], '关页后不再读');
+  });
+});
