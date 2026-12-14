@@ -1753,6 +1753,26 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(r.jobs.length, 0);
   });
 
+  // 第一批 Task 4b ①（用户 12-14 答第 12 题）：金额 0.00 的钱包通知（加卡验证）静静略过＝照 none；
+  // 来源不认得那条路（带 ti／st 的 unsupported 样本）也一样不存样本
+  test(`${label}：Apple Pay：金额 0.00（加卡验证）→ 照 none 只写 event 'unknown'（applepay）、不 claim、不记、不交背景、不存样本；来源不认得带 ti／st 的 0 元也不存样本（用户 12-14 第 12 题）`, async () => {
+    const zero = { ti: AP_CARD, st: 'FAKE SHOP', t: 'MYR 0.00' };
+    assert.equal(wpParse(zero).type, 'none');
+    const f = apRoutes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    const r = await run(noteW(zero), f);
+    assertOk(r, '0 元');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'unknown', p_src_raw: null }]);
+    assert.equal(f.callsTo('svc_auto_claim').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event']);
+    assert.equal(r.jobs.length, 0);
+    assert.deepEqual(r.logs, []);
+    const f2 = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(noteW(zero, { src: 'FakeBank' }), f2);
+    assert.deepEqual(eventKinds(f2), ['unsupported']);
+    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+  });
+
   test(`${label}：来源不认得但带了 ti／st（FakeBank）→ 照旧 'unsupported'；样本存「标题／副标题／正文」三段（result 'unsupported'）；拆出来没有像钱的数字、像验证码的不存；ti／st 不是字串当没带（照旧只存 t）`, async () => {
     const f = routes({ begin: beginWith({ keep_samples: true }) });
     const r = await run(noteW(AP_FIELDS, { src: 'FakeBank' }), f);

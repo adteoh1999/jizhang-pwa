@@ -1,7 +1,7 @@
 // Apple Pay（钱包 App）通知怎么拆（第一批 Task 2，设计 §5.4）：纯函数、没有 I/O、不 throw。
 // 还没看过真的钱包通知（设计 §10）：只有「卡名、店名、金额」三行这一种排法直接记（审核 I-6），其他有马币金额的一律先问。
 // 判断顺序：找整行金额（没有才看行内金额）→ 退款 → 三行直接记（前两行要像名字、不能有被拒／失败字眼）
-// → 有马币金额就先问 → 只有外币 → 有像钱的数字（看不懂）→ 没有。
+// → 有马币金额就先问 → 只有外币 → 找到的马币金额全是 0、拿掉后没有别的像钱的数字（没有，Task 4b）→ 有像钱的数字（看不懂）→ 没有。
 // 打包规则：这个档不能 import 别档；顶层名字一律 wp／Wp／WP_ 开头（打包后跟别的 _shared 档同一个档）。
 // 原始码里不写跳脱字元、也不放看不见的字元：特殊字元用 String.fromCodePoint 组，或用 \p{…} 类别。
 
@@ -15,8 +15,9 @@ export type WpResult =
   | { type: 'unclear' }   // 没认出马币金额、但有带两位小数的数字
   | { type: 'none' };
 
-// 找到的马币金额：第几行、仙数（0 或超过上限是 null＝当没有这个金额）、有没有负号、是不是整行金额
-type WpAmt = { line: number; minor: number | null; neg: boolean; whole: boolean };
+// 找到的马币金额：第几行、仙数（0 或超过上限是 null＝当没有这个金额）、有没有负号、是不是整行金额、
+// 原值是不是正好 0（wpMinor 对 0 与超上限都回 null，分不出来；Task 4b）、在那一行的哪一段（start–end，拿掉 0 元金额用）
+type WpAmt = { line: number; minor: number | null; neg: boolean; whole: boolean; zero: boolean; start: number; end: number };
 
 const WP_MAX_MINOR = 9999999999;   // 同资料库的金额上限（仙），同 tng-parse.ts 的 TNG_MAX_MINOR
 const WP_SAMPLE_MAX = 1000;        // 试用期样本：UTF-16 单位（资料库 auto_samples.text 是 char_length ≤ 1000，这样一定不超过）
@@ -119,22 +120,51 @@ function wpMinor(tok: string): number | null {
   return Number.isFinite(minor) && minor >= 1 && minor <= WP_MAX_MINOR ? minor : null;
 }
 
+// 金额字串的原值是不是正好 0（0、0.00、0,000.00 都算）
+function wpIsZero(tok: string): boolean {
+  return Number(tok.replace(/,/g, '')) === 0;
+}
+
 // 找马币金额：有整行金额时只认整行金额（别行里的「RM2.60」是店名的字，审核 I-2）；没有整行金额才看行内金额。
 // 不合格的金额（0、超过上限）也收进来：那一行还是金额行（不会被当店名、也占「刚好 1 个金额」的名额），只是金额不拿来用。
 function wpAmounts(lines: string[]): WpAmt[] {
   const whole: WpAmt[] = [];
   lines.forEach((line, i) => {
     const m = line.match(WP_WHOLE);
-    if (m) whole.push({ line: i, minor: wpMinor(m[3]), neg: m[1] !== undefined || m[2] !== undefined, whole: true });
+    if (m) {
+      whole.push({
+        line: i, minor: wpMinor(m[3]), neg: m[1] !== undefined || m[2] !== undefined, whole: true,
+        zero: wpIsZero(m[3]), start: 0, end: line.length,
+      });
+    }
   });
   if (whole.length > 0) return whole;
   const inline: WpAmt[] = [];
   lines.forEach((line, i) => {
     for (const m of line.matchAll(WP_INLINE)) {
-      inline.push({ line: i, minor: wpMinor(m[3]), neg: m[1] !== undefined || m[2] !== undefined, whole: false });
+      const start = m.index ?? 0;
+      inline.push({
+        line: i, minor: wpMinor(m[3]), neg: m[1] !== undefined || m[2] !== undefined, whole: false,
+        zero: wpIsZero(m[3]), start, end: start + m[0].length,
+      });
     }
   });
   return inline;
+}
+
+// 有没有像钱的数字（带两位小数；点或逗号当小数点）
+function wpMoneyish(line: string): boolean {
+  return WP_MONEYISH.test(line) || WP_MONEYISH_COMMA.test(line);
+}
+
+// 把找到的金额本身从各行拿掉（整行金额＝整行拿掉；行内金额只拿掉那一段，换成空格免得前后的字黏在一起）
+function wpWithoutAmounts(lines: string[], found: WpAmt[]): string[] {
+  return lines.map((line, i) => {
+    const mine = found.filter((a) => a.line === i).sort((a, b) => b.start - a.start);   // 从后面拿，前面的位置才不会跑掉
+    let out = line;
+    for (const a of mine) out = out.slice(0, a.start) + ' ' + out.slice(a.end);
+    return out;
+  });
 }
 
 // 像不像名字（卡名、店名）：整行是外币金额、或整行没有任何字母（12345、1234）→ 不像（审核修正 2）
@@ -174,11 +204,14 @@ export function wpParse(f: WpFields): WpResult {
     // 前两行不像名字、有被拒／失败字眼…）→ 先问
     return { type: 'unsure', amountMinor, merchant: wpGuessMerchant(lines, found) };
   }
-  // 没有马币金额：只有外币整行 → 外币；有带两位小数的数字（点或逗号当小数点）→ 看不懂
-  // （不能默默漏掉认不出的真付款，审核 I-3）；
+  // 没有合格的马币金额：只有外币整行 → 外币（照旧排第一）；
+  // 找到的马币金额每一个都正好是 0（MYR 0.00、RM0、-MYR 0.00，行内的也算），而且把这些 0 元金额本身拿掉之后
+  // 别的地方再没有像钱的数字 → 默默略过（加卡验证那种 0 元通知；用户 12-14 答第 12 题「0.00 的直接静静略过，不用提醒」，Task 4b）；
+  // 有带两位小数的数字（点或逗号当小数点；含 0＋超上限、只有超上限）→ 看不懂（不能默默漏掉认不出的真付款，审核 I-3）；
   // 完全没有像钱的数字（卡片加好了、票券…）→ 默默略过
   const foreignLine = lines.find((l) => WP_FOREIGN.test(l));
   if (foreignLine !== undefined) return { type: 'foreign', amountText: foreignLine };
-  if (lines.some((l) => WP_MONEYISH.test(l) || WP_MONEYISH_COMMA.test(l))) return { type: 'unclear' };
+  if (found.length > 0 && found.every((a) => a.zero) && !wpWithoutAmounts(lines, found).some(wpMoneyish)) return { type: 'none' };
+  if (lines.some(wpMoneyish)) return { type: 'unclear' };
   return { type: 'none' };
 }

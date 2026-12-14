@@ -278,7 +278,7 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 
   // 来源不认得：只记 event（不记、不比对、不送 AI）；试用期样本照存（像验证码的绝不存）。
   // 带了标题／副标题（ti、st 有一个是字串）→ 存「标题／副标题／正文」三段（iOS 送来的钱包名称跟 autoSrc 的清单不同时，
-  // 第一笔样本才看得到卡名、店名在哪一格，审核 I-4）；拆出来没有像钱的数字（none）的不存（用户答 A9：只留有金额的）。
+  // 第一笔样本才看得到卡名、店名在哪一格，审核 I-4）；拆出来没有像钱的数字（none，金额全是 0.00 的也是）的不存（用户答 A9：只留有金额的）。
   // 没带 → 照旧只存正文（TNG 旧快捷指令不变）。像不像验证码：带了的三格接起来看（anOtpish），没带的照旧只看正文
   if (s.src === null) {
     await anEvent(s, 'unsupported');
@@ -425,7 +425,7 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
 //   unsure → 一律先问（ask），备注只放猜的店名（排法对不上时卡名不可靠）
 //   （pay、unsure 都记进「Apple Pay 自动」分类、不 claim：record 自己去重）
 //   refund／foreign／unclear → 先 claim 去重，new 才交背景发提醒（notice 带 msg；外币另带 amountText）
-//   none（卡片加好了、票券…）→ 只写 event 'unknown'：不发讯息、不存样本
+//   none（卡片加好了、票券…；金额全是 0.00 的加卡验证也是，用户 12-14 第 12 题）→ 只写 event 'unknown'：不发讯息、不存样本
 //   三段像验证码（anOtpish）→ 一律不记、不存样本（第一批 Task 4 Step 0）：拆不出任何像钱的东西（none）→ 只写 event 'otp'（同 TNG）；
 //     拆出来不是 none（pay／unsure／refund／foreign／unclear）→ 先 claim、交背景「看不懂」提醒（审核修正 I-1＋df9a44c：验证码规则会误中真付款）
 // 去重 hash：所有行正规化后用换行接起来（wpDedupeText）＋通知时间；有秒 48 小时、没秒 30 秒（同 TNG）。
