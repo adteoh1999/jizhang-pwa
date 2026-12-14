@@ -237,11 +237,14 @@ const MODES = ['light', 'dark'].flatMap((t) => [
   [t, '降低透明度／增加对比度（对话框不透明）', ['--alert-material'], OPAQUE[t]],
 ]);
 for (const [t, what, under, ov] of MODES) {
-  test(`${t} ${what}：对话框红色钮按下时，红字对按下底色 ≥ 换暖色前 ${MIN[t]}；按下看得出来`, () => {
+  test(`${t} ${what}：对话框红色钮按下时，红字对按下底色 ≥ 换暖色前 ${MIN[t]}、也不比同叠法的换暖色前淡；按下看得出来`, () => {
     for (const pair of redPressPairs()) {
       const p = press(t, ov, under, pair);
       const r = ratio(p.fg.rgb, p.pressed);
       assert.ok(r >= MIN[t], `${t} ${what}：按下 ${r.toFixed(3)} < ${MIN[t]}（按下底 ${p.pressTok}）`);
+      // 审核 6h M-2：固定门槛之外，再比同叠法的换暖色前（降低透明度那行的换暖色前比固定门槛高，只比门槛会漏）
+      const pre = ratio(p.fg.rgb, p.prePressed);
+      assert.ok(r >= pre, `${t} ${what}：按下 ${r.toFixed(3)} < 同叠法的换暖色前 ${pre.toFixed(3)}（按下底 ${p.pressTok}）`);
       const seen = ratio(p.plain, p.pressed);
       assert.ok(seen >= SEEN_PRESS, `${t} ${what}：按下底 vs 没按下只差 ${seen.toFixed(3)}（要 ≥ ${SEEN_PRESS}）`);
     }
@@ -320,6 +323,14 @@ test('一般（不是红色）对话框按钮的按下样式不变：.alert-butt
   for (const sc of scenarios({ pressed: true, red: false })) {
     const w = winning('background|background-color', sc);
     assert.ok(w && w.sel === '.alert-button:active:not(:disabled)' && w.value === 'var(--fill)', `一般钮按下（${sc.name}）赢的是 ${w && w.sel} ${w && w.value}`);
+  }
+});
+
+test('对话框红钮停用时按着（例如删除账号第二步还没输入）：没有任何底色规则套到——红钮的按下规则要带 :not(:disabled)（审核 6h M-1）', () => {
+  for (const sc of scenarios({ pressed: true })) {
+    sc.target.disabled = true;
+    const w = winning('background|background-color', sc);
+    assert.equal(w, null, `停用的红钮按着（${sc.name}）不该有底色，现在赢的是 ${w && w.sel} ${w && w.value}`);
   }
 });
 
