@@ -30,6 +30,7 @@ const ASSETS = [
   './js/merge.js',
   './js/model.js',
   './js/money.js',
+  './js/push.js',
   './js/rest.js',
   './js/stats.js',
   './js/view-month.js',
