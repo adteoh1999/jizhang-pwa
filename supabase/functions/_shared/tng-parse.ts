@@ -36,6 +36,7 @@ const TNG_PAY_AMOUNT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s
 // 正规化后全形冒号已是半形「:」；截图看不准空格，冒号后、RM 后、金额后、「您的」后、TNG 后、eWallet 后、句号后、
 // 「商家参考编号」后的空格都可有可无；句号（扣除后、编号后）可有可无。句尾「商家参考编号＋编号」是必要的（审核 I-8）。
 // 商家＝RM 金额前那个冒号之前的整段；名字检查整个套用汇款的 tngRemitNameOk（含「商家里有 RM 金额就不算」）。
+// 商家结尾的半形「.」照原样留（tngCleanDeductName，用户 2026-12-14），跟付款①②③、汇款不同。
 const TNG_PAY_DEDUCT = new RegExp(String.raw`^(.+?):\s?RM\s?` + TNG_AMT
   + String.raw`\s?已从您的\s?TNG\s?eWallet\s?中扣除[。.]?\s?商家参考编号\s?[A-Za-z0-9]+[。.]?$`);
 // 收到转账：〈名字〉已转账 RM〈金额〉 给您。
@@ -123,6 +124,14 @@ function tngCleanName(raw: string): string {
   return s;
 }
 
+// 扫码扣款的商家（用户 2026-12-14）：照原样留结尾的半形「.」（「FAKE SDN. BHD.」不变成「FAKE SDN. BHD」）。
+// 结尾一个全形「。」照旧去掉（主控补的：不去的话 tngRemitNameOk 会因「。」整则挡掉）；去头尾空白；
+// 整串只有「.」和空白 → 空字串（当认不出，主控 2026-12-14 定）
+function tngCleanDeductName(raw: string): string {
+  const s = raw.trim().replace(/。$/, '').trim();
+  return /^[.\s]*$/.test(s) ? '' : s;
+}
+
 // 小写文字里有没有这个字眼：含英文字母的要整个词（前后不能接英文字母），中文照包含比对
 function tngHasWord(lower: string, word: string): boolean {
   if (!TNG_ASCII_LETTER.test(word)) return lower.includes(word);
@@ -171,7 +180,7 @@ function tngWholeSentence(t: string): TngResult | null {
   if (m) {
     // 金额不合格、商家是空的、商家名字不合格（含商家里有 RM 金额）→ 这条不算、往下比（对不上就退回认不出）
     const amountMinor = tngMinor(m[2]);
-    const merchant = tngCleanName(m[1]);
+    const merchant = tngCleanDeductName(m[1]);   // 结尾的「.」照留（用户 2026-12-14），不用 tngCleanName
     if (amountMinor !== null && merchant !== '' && tngRemitNameOk(merchant)) return { type: 'pay', amountMinor, merchant };
   }
   m = t.match(TNG_REMIT_OUT);

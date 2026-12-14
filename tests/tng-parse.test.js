@@ -797,6 +797,29 @@ for (const [t, want, why] of QR_BACK) {
   });
 }
 
+// Task 1c（用户 2026-12-14 答第 1 题）：扫码的店名照原样留结尾的半形「.」（「FAKE SDN. BHD.」不变成「FAKE SDN. BHD」）。
+// 结尾一个全形「。」照旧去掉（主控补的：不去的话名字检查会因「。」整则挡掉）；店名只有「.」和空格 → 认不出（主控 12-14 定）。
+// 付款①②③、汇款的名字照旧去结尾「.」（上面「FAKE SDN. BHD.」那几条）。句子用 S1 查到的原文写法。
+const QR_TAIL = ': RM24.30 已从您的TNG eWallet中扣除。商家参考编号tdw00000000001';
+const QR_DOT_PAY = [
+  ['FAKE SDN. BHD.', 'FAKE SDN. BHD.', '结尾的「.」照留'],
+  ['FAKECHA.', 'FAKECHA.', '一个字后面接「.」照留'],
+  ['FAKE SDN. BHD. ', 'FAKE SDN. BHD.', '「.」后面、冒号前有空格（去头尾空白，「.」照留）'],
+  ['FAKE CHA...', 'FAKE CHA...', '结尾是「...」照留'],
+  ['FAKECHA。', 'FAKECHA', '结尾的全形「。」照旧去掉'],
+  ['FAKECHA.。', 'FAKECHA.', '「.」后面再接「。」：只去「。」'],
+];
+for (const [name, merchant, why] of QR_DOT_PAY) {
+  test(`扫码扣款的店名（Task 1c）：${why}`, () => {
+    assert.deepEqual(tngParse(name + QR_TAIL), pay(2430, merchant), name);
+  });
+}
+for (const name of ['.', '..', '...', '. .', ' . ']) {
+  test(`扫码扣款的店名（Task 1c）：只有「.」和空格（${JSON.stringify(name)}）→ 认不出`, () => {
+    assert.deepEqual(tngParse(name + QR_TAIL), unknown(2430, false), name);
+  });
+}
+
 test('效能：扫码扣款句型的刁难输入（500 字），每则 < 50 ms', () => {
   const inputs = [
     ('FAKE: RM1,'.repeat(60)).slice(0, 500),
