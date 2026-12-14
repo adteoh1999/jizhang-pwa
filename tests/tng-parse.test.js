@@ -838,3 +838,99 @@ test('效能：扫码扣款句型的刁难输入（500 字），每则 < 50 ms',
     assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
   }
 });
+
+// ================= TNG RFID 扣款（通行费、停车费；2026-12-14 第一批 Task 1d）=================
+// 原文写法（只读查到）：「于〈日-英文月份三字母-四位年〉 〈时:分〉 通过RFID扣除了RM 〈金额〉〈费用名〉」，
+// 一行、只有正文、没有收费站名、句尾没有句号。日期时间一律换假的（01-Jan-2026 09:05），其他字、标点、空格照原文。
+// 名字＝「RFID 」＋原文最后的费用名（用户 12-14 答：原文没有收费站名）。空格（于后、时间后、RFID 前后、扣除了后、
+// RM 后、金额后）都可有可无；句尾「。」「.」可有可无。
+// 没有样本的写法一律不认、照旧认不出（用户答「不先猜」）：英文版、日期别的写法、没有「于…」、小写 rfid、
+// 费用名不是「…费」或带英文／数字／标点／RM。
+const RFID = '于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费';
+const RFID_IDEO_SPACE = String.fromCodePoint(0x3000);
+
+const RFID_PAY = [
+  [RFID, 90, 'RFID 通行费', '原文写法（假日期时间）'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 2.00停车费', 200, 'RFID 停车费', '停车费'],
+  [RFID + '。', 90, 'RFID 通行费', '句尾多一个全形「。」（名字不变）'],
+  [RFID + '.', 90, 'RFID 通行费', '句尾多一个半形「.」（名字不变）'],
+  ['于 01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', 90, 'RFID 通行费', '「于」后有空格'],
+  ['于01-Jan-2026 09:05通过RFID扣除了RM 0.90通行费', 90, 'RFID 通行费', '时间后没空格'],
+  ['于01-Jan-2026 09:05 通过 RFID扣除了RM 0.90通行费', 90, 'RFID 通行费', '「RFID」前有空格'],
+  ['于01-Jan-2026 09:05 通过RFID 扣除了RM 0.90通行费', 90, 'RFID 通行费', '「RFID」后有空格'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了 RM 0.90通行费', 90, 'RFID 通行费', '「扣除了」后有空格'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM0.90通行费', 90, 'RFID 通行费', 'RM 后没空格'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90 通行费', 90, 'RFID 通行费', '金额后有空格'],
+  ['于 01-Jan-2026 09:05 通过 RFID 扣除了 RM 0.90 通行费。', 90, 'RFID 通行费', '能有空格的地方全都有（句尾也有「。」）'],
+  ['于01-Jan-2026 09:05通过RFID扣除了RM0.90通行费', 90, 'RFID 通行费', '能没空格的地方全都没有（日期和时间之间照原文留一个）'],
+  [RFID.replaceAll(' ', RFID_IDEO_SPACE), 90, 'RFID 通行费', '空格换成全形空格'],
+  ['于01-Jan-2026 09:05 通过ＲＦＩＤ扣除了ＲＭ ０.９０通行费', 90, 'RFID 通行费', '全形 RFID、RM、数字（正规化成半形）'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM1,234.50通行费', 123450, 'RFID 通行费', '千分位 RM1,234.50'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 5停车费', 500, 'RFID 停车费', '金额没有小数'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 99,999,999.99通行费', 9999999999, 'RFID 通行费', '金额刚好上限'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90路费', 90, 'RFID 路费', '费用名最短：1 个汉字＋「费」'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90高速公路桥梁通行费', 90, 'RFID 高速公路桥梁通行费', '费用名最长：8 个汉字＋「费」'],
+];
+
+for (const [t, amount, merchant, why] of RFID_PAY) {
+  test(`RFID 扣款 → 付款：${why}`, () => {
+    assert.deepEqual(tngParse(t), pay(amount, merchant), t);
+  });
+}
+
+// 认不出（照旧提醒）：结果照现在的「认不出」写（rmMinor＝第一个合格的 RM 金额；这些句子没有付款字眼 → moneyish false）
+const RFID_BACK = [
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90', unknown(90, false), '没有费用名'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行', unknown(90, false), '费用名不是「…费」（通行）'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费用', unknown(90, false), '费用名不是「…费」（通行费用）'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行費', unknown(90, false), '费用名结尾是繁体「費」'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90费', unknown(90, false), '只有「费」、前面没有汉字'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90高速公路隧桥梁通行费', unknown(90, false), '费用名太长：9 个汉字＋「费」'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90 FAKE通行费', unknown(90, false), '费用名有英文'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行2费', unknown(90, false), '费用名有数字'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行，费', unknown(90, false), '费用名有标点（全形逗号）'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90RM通行费', unknown(90, false), '费用名有 RM'],
+  ['于2026-01-01 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '日期是「年-月-日」'],
+  ['于01/01/2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '日期是「日/月/年」'],
+  ['于01-JAN-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '月份全大写'],
+  ['于01-Abc-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '月份不是英文月份缩写'],
+  ['于1-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '日是一位数'],
+  ['于01-Jan-2026 9:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '时是一位数'],
+  ['于01-Jan-2026 09:05:30 通过RFID扣除了RM 0.90通行费', unknown(90, false), '时间带秒'],
+  ['通过RFID扣除了RM 0.90通行费', unknown(90, false), '没有「于…」'],
+  ['01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '有日期时间、没有「于」'],
+  ['于01-Jan-2026 09:05 通过rfid扣除了RM 0.90通行费', unknown(90, false), '小写 rfid'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了rm 0.90通行费', unknown(90, false), '小写 rm（整句规则只认大写 RM）'],
+  ['RM 0.90 toll fee was deducted via RFID on 01-Jan-2026 09:05', unknown(90, false), '英文版（没有样本，假句子）'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.00通行费', unknown(null, false), '金额 0'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 100,000,000.00通行费', unknown(null, false), '金额超过上限'],
+  ['FAKE 于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '前面多了别的字'],
+  [RFID + '。余额 RM 12.00', unknown(90, false), '费用名后面还有别的字（余额）'],
+  [RFID + ' FAKE', unknown(90, false), '费用名后面还有英文'],
+  [RFID + '。。', unknown(90, false), '句尾两个句号'],
+];
+
+for (const [t, want, why] of RFID_BACK) {
+  test(`RFID 扣款退回「认不出」：${why}`, () => {
+    assert.deepEqual(tngParse(t), want, t);
+  });
+}
+
+test('效能：RFID 句型的刁难输入（500 字），每则 < 50 ms', () => {
+  const head = '于01-Jan-2026 09:05 通过RFID扣除了RM ';
+  const inputs = [
+    (head + '1'.repeat(500)).slice(0, 500),
+    (head + '1' + ',111'.repeat(200)).slice(0, 500),
+    (head + '0.90' + '通'.repeat(500)).slice(0, 500),
+    (head + '0.90' + '通费'.repeat(250)).slice(0, 500),
+    (head + '0.90' + ' 通'.repeat(250)).slice(0, 500),
+    ('于 '.repeat(250)).slice(0, 500),
+  ];
+  for (const s of inputs) {
+    assert.equal(s.length, 500);
+    const t0 = performance.now();
+    tngParse(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
+  }
+});

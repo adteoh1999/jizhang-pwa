@@ -53,6 +53,8 @@ const AD_PAYLIKE = '用 TNG 支付满 RM50 送 FAKE 礼物';            // 像�
 const REMIT = 'RM 26.00已成功汇款到 FAKE PERSON。';                // 汇款（2026-12-02）→ 付款
 // TNG「付款」页扫码（2026-12-13 第一批 Task 1）→ 付款；句型照截图，店名、编号是假的
 const QR = 'FAKECHA: RM24.30 已从您的 TNG eWallet 中扣除。商家参考编号 tdw00000000001';
+// TNG RFID 扣款（第一批 Task 1d）→ 付款；写法照只读查到的原文，日期时间换假的（账的日期照旧用通知的马来西亚当天）
+const RFID = '于01-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费';
 
 // TNG 付款一律记进这个分类（2026-12-02 方案 r2）。名字用户 2026-12-03 定「TNG 自动」（Q6）；
 // 要换名字 → 只改这里与 index.ts 的 AN_CAT_NAME
@@ -689,6 +691,26 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(job.merchant, 'FAKECHA');
     assert.equal(job.tx.note, 'FAKECHA');
     assertCleanLogs(r.logs, '扫码扣款', [QR, 'tdw', '扣除', '商家参考编号']);
+  });
+
+  test(`${label}：TNG RFID 扣款（于〈日期〉 〈时间〉 通过RFID扣除了RM〈金额〉通行费）→ 照付款直接记（auto、支出、备注「RFID 通行费」、auto_tng、tng、日期＝通知的马来西亚当天），不 claim、交背景「已记」`, async () => {
+    const f = routes();
+    const r = await run(note(RFID), f);
+    assertOk(r, 'RFID 扣款');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+      p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(RFID, AT_SEC), p_window_sec: 172800,
+      p_mode: 'auto', p_kind: 'expense', p_amount_minor: 90, p_category_id: CAT_ID, p_occurred_on: '2026-12-01',
+      p_note: 'RFID 通行费', p_big_minor: 100000,
+    }]);
+    assert.equal(f.callsTo('svc_auto_claim').length, 0);
+    assert.equal(f.callsTo('svc_auto_event').length, 0, '已记的 event 由 record 写');
+    assert.equal(r.jobs.length, 1);
+    const { job } = r.jobs[0];
+    assert.deepEqual(keysOf(job), REC_KEYS);
+    assert.equal(job.kind, 'recorded');
+    assert.equal(job.merchant, 'RFID 通行费');
+    assert.equal(job.tx.note, 'RFID 通行费');
+    assertCleanLogs(r.logs, 'RFID 扣款', [RFID, '扣除', '通行费', 'RFID']);
   });
 
   test(`${label}：同意 AI 也照记 auto_tng（付款不叫 AI）；新分类回 deleted 而且「其他」也删掉 → 第一个支出分类（zz）；「已记」工作只带固定几项（没有原文、关键词）`, async () => {
