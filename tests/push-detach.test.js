@@ -438,6 +438,19 @@ test('删账号：detachPush 永远不回 → detachMs 到了照样清本机、�
   assert.ok(seen.includes(4000), String(seen));
 });
 
+test('删账号：detachPush 很快回来、detachMs 用预设 4 秒 → 流程结束后没有留下的计时器（封顶的计时器有清掉）', async () => {
+  const { log, deps } = await delSetup();
+  let called = 0;
+  let r;
+  const live = await pendingTimersAfter(async () => {
+    r = await runDeleteAccount({ ...deps, detachPush: async () => { called += 1; } });
+  });
+  assert.equal(r, 'done');
+  assert.equal(called, 1);
+  assert.ok(log.includes('wipe'));
+  assert.equal(live, 0);
+});
+
 test('原始码：delete-account.js 预设 detachPush = () => pushDetach({ token: null })（import 自 ../push.js：服务器删账号会连带删订阅，不叫服务器）', () => {
   const src = stripComments(readFileSync(new URL('../js/ui/delete-account.js', import.meta.url), 'utf8'));
   assert.match(src, /^import \{ pushDetach \} from '\.\.\/push\.js';$/m);
@@ -519,12 +532,13 @@ test('pushCheckLoop：retry → 连上网络（online）再跑；dropped → 移
   assert.ok(t.doc.log.includes('remove:visibilitychange') && t.win.log.includes('remove:online'));
 });
 
-test('pushCheckLoop：kept、dropped、skip 各自停（第一次就拿到 → 一个监听都不挂；retry 之后拿到 → 两个都移除）', async () => {
+test('pushCheckLoop：kept、dropped、skip 各自停（第一次就拿到 → 先挂好的两个监听马上移除；retry 之后拿到 → 两个都移除）', async () => {
   for (const end of ['kept', 'dropped', 'skip']) {
     const a = loop([end]);
     await flush();
     assert.equal(a.c.calls(), 1, end);
-    assert.deepEqual([...a.doc.log, ...a.win.log], [], `${end}：没挂监听`);
+    assert.equal(listening(a), 0, `${end}：监听都移除`);
+    assert.deepEqual([...a.doc.log, ...a.win.log], ['add:visibilitychange', 'remove:visibilitychange', 'add:online', 'remove:online'], `${end}：先挂好、拿到结果就移除`);
     const b = loop(['retry', end]);
     await flush();
     b.win.fire('online');
@@ -542,7 +556,7 @@ test('pushCheckLoop：check 同步丢错、reject、回看不懂的值 → 当 r
   const t = loop([() => { throw new Error('boom'); }, () => Promise.reject(new TypeError('x')), undefined, 'kept']);
   await flush();
   assert.equal(t.c.calls(), 1);
-  assert.equal(listening(t), 2, '丢错当 retry：挂上监听');
+  assert.equal(listening(t), 2, '丢错当 retry：监听还在');
   t.win.fire('online');
   await flush();
   t.doc.fire('visibilitychange');
@@ -557,7 +571,7 @@ test('pushCheckLoop：check 同步丢错、reject、回看不懂的值 → 当 r
   assert.equal(listening(t), 0);
 });
 
-test('pushCheckLoop：同时只跑一个（跑着时来的事件忽略，跑完 retry 之后的事件才再跑）', async () => {
+test('pushCheckLoop：同时只跑一个（跑着时来的事件不另开一轮；那一轮回 retry 才补跑一次）', async () => {
   const d = deferred();
   const t = loop(['retry', () => d.promise, 'kept']);
   await flush();
@@ -566,13 +580,81 @@ test('pushCheckLoop：同时只跑一个（跑着时来的事件忽略，跑完 
   t.win.fire('online');
   t.doc.fire('visibilitychange');
   await flush();
-  assert.equal(t.c.calls(), 2, '跑着时来的事件不跑');
+  assert.equal(t.c.calls(), 2, '跑着时来的事件不另开一轮');
   d.resolve('retry');
   await flush();
-  assert.equal(t.c.calls(), 2, '跑完不自己再跑');
+  assert.equal(t.c.calls(), 3, '跑着时来过事件 → 回 retry 后补跑一次');
+  assert.equal(listening(t), 0, '补跑那轮回 kept → 移除监听');
   t.doc.fire('visibilitychange');
   await flush();
   assert.equal(t.c.calls(), 3);
+});
+
+test('pushCheckLoop：第一次跑之前就挂好监听；跑着时来 online → 那一轮回 retry 后自动补跑一次（中间不再派事件）', async () => {
+  const d = deferred();
+  const t = loop([() => d.promise, 'kept']);
+  assert.equal(listening(t), 2, '第一次跑之前就挂好两个监听');
+  t.win.fire('online');
+  await flush();
+  assert.equal(t.c.calls(), 1, '跑着时不另开一轮');
+  d.resolve('retry');
+  await flush();
+  assert.equal(t.c.calls(), 2, '跑完马上补跑一次');
+  assert.equal(listening(t), 0);
+});
+
+test('pushCheckLoop：跑着时来的 visibilitychange 是看不见的（hidden）→ 不补跑，继续等事件', async () => {
+  const d = deferred();
+  const t = loop([() => d.promise, 'kept']);
+  assert.equal(listening(t), 2, '第一次跑之前就挂好两个监听');
+  t.doc.hidden = true;
+  t.doc.fire('visibilitychange');
+  d.resolve('retry');
+  await flush();
+  assert.equal(t.c.calls(), 1);
+  assert.equal(listening(t), 2, '还在等下一次事件');
+});
+
+test('pushCheckLoop：跑着时来 online，但那一轮回 kept → 不补跑、监听已移除', async () => {
+  const d = deferred();
+  const t = loop([() => d.promise, 'retry']);
+  t.win.fire('online');
+  d.resolve('kept');
+  await flush();
+  assert.equal(t.c.calls(), 1);
+  assert.equal(listening(t), 0);
+  assert.deepEqual(t.win.log, ['add:online', 'remove:online']);
+  assert.deepEqual(t.doc.log, ['add:visibilitychange', 'remove:visibilitychange']);
+});
+
+test('pushCheckLoop：跑着时来了好几个事件 → 只补跑一次（补跑那轮期间没事件就不再跑）', async () => {
+  const d1 = deferred();
+  const d2 = deferred();
+  const t = loop([() => d1.promise, () => d2.promise, 'kept']);
+  t.win.fire('online');
+  t.win.fire('online');
+  t.doc.fire('visibilitychange');
+  t.win.fire('online');
+  await flush();
+  assert.equal(t.c.calls(), 1);
+  d1.resolve('retry');
+  await flush();
+  assert.equal(t.c.calls(), 2, '只补跑一次');
+  d2.resolve('retry');
+  await flush();
+  assert.equal(t.c.calls(), 2, '补跑那轮期间没事件 → 不再跑');
+  assert.equal(listening(t), 2, '还在等下一次事件');
+});
+
+test('pushCheckLoop：跑着时来了事件、跑完前 stopped() 变 true → 补跑前看 stopped：不补跑、两个监听都移除', async () => {
+  let stop = false;
+  const d = deferred();
+  const t = loop([() => d.promise, 'kept'], { stopped: () => stop });
+  t.win.fire('online');
+  stop = true;
+  d.resolve('retry');
+  await flush();
+  assert.equal(t.c.calls(), 1, '补跑前看 stopped');
   assert.equal(listening(t), 0);
 });
 
@@ -593,6 +675,13 @@ test('pushCheckLoop：stopped() 变 true 之后（例如出现阻挡画面）→
 
 test('pushCheckLoop：一开始 stopped() 就是 true → 一次都不跑、不挂监听', async () => {
   const t = loop(['kept'], { stopped: () => true });
+  await flush();
+  assert.equal(t.c.calls(), 0);
+  assert.deepEqual([...t.doc.log, ...t.win.log], []);
+});
+
+test('pushCheckLoop：stopped() 一开始就丢错 → 当成 true：一次都不跑、不挂监听', async () => {
+  const t = loop(['kept'], { stopped: () => { throw new Error('boom'); } });
   await flush();
   assert.equal(t.c.calls(), 0);
   assert.deepEqual([...t.doc.log, ...t.win.log], []);

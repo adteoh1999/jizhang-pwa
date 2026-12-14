@@ -190,8 +190,8 @@ async function flow({
   let detachTimer = null;
   try {
     await Promise.race([
-      new Promise((r) => r(detachPush())).catch(() => {}),
-      new Promise((r) => { detachTimer = setTimeout(r, detachMs); }),
+      new Promise((resolve) => resolve(detachPush())).catch(() => {}),
+      new Promise((resolve) => { detachTimer = setTimeout(resolve, detachMs); }),
     ]);
   } catch { /* 不影响删号 */ } finally {
     clearTimeout(detachTimer);
