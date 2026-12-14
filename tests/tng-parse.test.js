@@ -973,11 +973,11 @@ const TOPUP_IDEO_SPACE = String.fromCodePoint(0x3000);
 const topupUnsure = (amountMinor) => ({ type: 'topup_unsure', amountMinor });
 const TOPUP_FAIL = ['失败', 'failed', 'unsuccessful', 'gagal'];   // 同 tng-parse.ts 的失败字眼（没 export）
 
-test('充话费：词表一字不差（充值 7 个、扣钱 5 个、退款 4 个），名字「话费充值」；充值字眼都在丢掉字眼里、都是小写', () => {
+test('充话费：词表一字不差（充值 7 个、扣钱 5 个、退款 6 个），名字「话费充值」；充值字眼都在丢掉字眼里、都是小写', () => {
   assert.equal(TNG_TOPUP_NAME, '话费充值');
   assert.deepEqual([...TNG_RELOAD_WORDS], ['充值', '储值', 'reload', 'top up', 'top-up', 'topup', 'tambah nilai']);
   assert.deepEqual([...TNG_DEDUCT_WORDS], ['扣除', '扣款', 'deduct', 'deducted', 'deduction']);
-  assert.deepEqual([...TNG_REFUND_WORDS], ['退款', '退回', '退还', 'refund']);
+  assert.deepEqual([...TNG_REFUND_WORDS], ['退款', '退回', '退还', 'refund', 'refunded', 'refunds']);   // Task 9 修正 8 加 refunded、refunds
   for (const w of TNG_RELOAD_WORDS) assert.ok(TNG_DROP_WORDS.includes(w), w);
   for (const w of TOPUP_FAIL) assert.ok(TNG_DROP_WORDS.includes(w), w);
   for (const w of [...TNG_RELOAD_WORDS, ...TNG_DEDUCT_WORDS, ...TNG_REFUND_WORDS]) assert.equal(w, w.toLowerCase(), w);
@@ -1139,6 +1139,21 @@ test('分不出的充值：有退款字眼（退款、退回、退还、refund�
     assert.deepEqual(tngParse(`充值已扣除 RM50.00 ${w}`), { type: 'drop' }, w);
   }
   assert.deepEqual(tngParse('充值已扣除 RM50.00'), topupUnsure(5000));   // 对照：拿掉退款字眼就先问
+});
+
+test('分不出的充值（Task 9 修正 8）：退款字眼也认英文变化形 refunded、refunds（整个词）→ 照旧丢掉；对照：拿掉退款字眼就先问', () => {
+  assert.deepEqual(tngParse('Reload RM50.00 deducted, refunded'), { type: 'drop' });
+  assert.deepEqual(tngParse('Reload RM50.00 deducted, refunds in 3 days'), { type: 'drop' });
+  assert.deepEqual(tngParse('TOP UP RM50.00 DEDUCTED, REFUNDED'), { type: 'drop' });
+  assert.deepEqual(tngParse('Reload RM50.00 deducted'), topupUnsure(5000));   // 对照
+});
+
+test('分不出的充值（Task 9 修正 9，对照）：有扣钱字眼、没有充值字眼（例「已从您的TNG eWallet中扣除 RM50.00。」）→ 不是先问（照现在：认不出）', () => {
+  for (const s of ['已从您的TNG eWallet中扣除 RM50.00' + TOPUP_STOP, 'RM50.00 has been deducted from your TNG eWallet.']) {
+    const r = tngParse(s);
+    assert.notEqual(r.type, 'topup_unsure', s);
+    assert.deepEqual(r, unknown(5000, false), s);
+  }
 });
 
 test('分不出的充值：有充值以外的丢掉字眼（积分、优惠券、广告、promo、voucher…）→ 照旧丢掉；「其他丢掉字眼」＝丢掉字眼去掉充值、失败字眼', () => {

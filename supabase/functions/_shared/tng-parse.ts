@@ -27,10 +27,11 @@ export const TNG_MONEY_WORDS: readonly string[] = Object.freeze([
 
 // 分不出的充值（第二批 Task 11，用户定）用的三个词表；比对照 tngHasWord（英文整个词、中文照包含）。
 // 充值字眼：从 TNG_DROP_WORDS 里挑出来的（TNG_DROP_WORDS 本身不改，测试锁着）；
-// 扣钱字眼：钱「从钱包扣出去」才会写；退款字眼：有它的照旧丢掉（例「充值未成功，已扣除的 RM50 已退回」）
+// 扣钱字眼：钱「从钱包扣出去」才会写；退款字眼：有它的照旧丢掉（例「充值未成功，已扣除的 RM50 已退回」）。
+// 英文整个词比对，所以变化形要另外列（Task 9 修正 8：refunded、refunds；马来文、reversed 不加）
 export const TNG_RELOAD_WORDS: readonly string[] = Object.freeze(['充值', '储值', 'reload', 'top up', 'top-up', 'topup', 'tambah nilai']);
 export const TNG_DEDUCT_WORDS: readonly string[] = Object.freeze(['扣除', '扣款', 'deduct', 'deducted', 'deduction']);
-export const TNG_REFUND_WORDS: readonly string[] = Object.freeze(['退款', '退回', '退还', 'refund']);
+export const TNG_REFUND_WORDS: readonly string[] = Object.freeze(['退款', '退回', '退还', 'refund', 'refunded', 'refunds']);
 // 充话费记进去的账名（＝备注，用户定）；原文的电话号码不进账名、备注
 export const TNG_TOPUP_NAME = '话费充值';
 
