@@ -4,7 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createECDH, createDecipheriv, hkdfSync } from 'node:crypto';
 import { loadBoth, fakeFetch, jsonRes, envOf } from './helpers/edge-fn.js';
+import { pushDeclarative } from '../supabase/functions/_shared/push.ts';
 
 // 全是假的测试资料（假 uuid、假 telegram id、假密钥）
 const BASE = 'https://p.supabase.co';
@@ -33,18 +35,44 @@ const cid = (n) => `c0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const card = (n, o = {}) => ({
   id: cid(n), name: 'Maybank', type: '信用卡', due_kind: 'monthly', due_month: null, due_day: 15, paid_through: '', start_on: '2026-01-01', ...o,
 });
-const row = (user, tg, cards) => ({ user_id: user, telegram_id: tg, cards });
+// extra 放第二批 targets2 多的栏位（channel、subs）；不给就跟以前一样
+const row = (user, tg, cards, extra = {}) => ({ user_id: user, telegram_id: tg, cards, ...extra });
 
 // reserve 预设：照收到的项目全部登记成功（回实际插进的项目，栏位同 07 档）
 const echoReserve = (u, i, b) => jsonRes(200, b.p_items.map(({ card_id, period, kind, due_on }) => ({ card_id, period, kind, due_on })));
 const tgOk = () => jsonRes(200, { ok: true, result: { message_id: 1 } });
-function routes({ targets = [], reserve = echoReserve, release = () => new Response(null, { status: 204 }), send = tgOk } = {}) {
-  return fakeFetch([
+// 假推送主机（订阅网址都用这个主机）
+const PUSH_FAKE_HOST = 'web.push.apple.com';
+// 第二批：推送的 body 是 Uint8Array，共用的 fakeFetch 会 JSON.parse 收不了 → 包一层：
+// 主机是假推送主机的由包装层自己接（原样记下 body、交给 push），其他网址交给原本的 fakeFetch；
+// 包装层自己维护一份合并的 calls（照实际呼叫顺序）与 callsTo，形状同 fakeFetch。没有推送时结果跟以前一模一样。
+function routes({
+  targets = [], reserve = echoReserve, release = () => new Response(null, { status: 204 }), send = tgOk,
+  results = () => new Response(null, { status: 204 }), push = () => new Response(null, { status: 201 }),
+} = {}) {
+  const inner = fakeFetch([
     ['/rpc/svc_card_remind_targets', typeof targets === 'function' ? targets : () => jsonRes(200, targets)],
     ['/rpc/svc_card_remind_reserve', reserve],
     ['/rpc/svc_card_remind_release', release],
+    ['/rpc/svc_push_results', results],
     ['https://api.telegram.org/bot', send],
   ]);
+  const calls = [];
+  const f = async (url, init = {}) => {
+    let host = '';
+    try { host = new URL(String(url)).hostname; } catch { host = ''; }
+    if (host === PUSH_FAKE_HOST) {
+      calls.push({ url: String(url), init, body: init.body });
+      return push(String(url), init);
+    }
+    const n = inner.calls.length;
+    const p = inner(url, init);   // fakeFetch 在第一个 await 之前就记下这次呼叫
+    if (inner.calls.length > n) calls.push(inner.calls[n]);
+    return p;
+  };
+  f.calls = calls;
+  f.callsTo = (part) => calls.filter((c) => c.url.includes(part));
+  return f;
 }
 
 async function quiet(fn) {
@@ -65,7 +93,7 @@ async function withTimeouts(fn) {
 
 // 每次呼叫的简称（看顺序用）
 const shortOf = (c) => {
-  if (c.url.includes('/rpc/')) return c.url.split('/rpc/')[1].replace('svc_card_remind_', '') + (c.body?.p_user ? `:${c.body.p_user.slice(0, 2)}` : '');
+  if (c.url.includes('/rpc/')) return c.url.split('/rpc/')[1].replace('svc_card_remind_', '').replace(/^targets2$/, 'targets') + (c.body?.p_user ? `:${c.body.p_user.slice(0, 2)}` : '');
   if (c.url.includes('api.telegram.org')) return `send:${String(c.body?.chat_id).slice(-3)}`;
   return c.url;
 };
@@ -81,6 +109,67 @@ function assertCleanLogs(logs, what) {
   assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(all), `${what}：日志不能含 uuid`);
 }
 
+// ---- 第二批 Task 4：App 推送用的测试工具 ----
+// 手机端测试金钥与 auth：RFC 8291 第 5 节的公开例子（不是我们的金钥），抄自 tests/push-shared.test.js:18-20
+//（出处 WebKit Tools/TestWebKitAPI/Tests/WebCore/PushMessageCrypto.cpp:53-55）
+const UA_PUB = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4';
+const UA_PRIV = 'q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94';
+const UA_AUTH = 'BTBZMqHH6r4Tts7J_aSIgg';
+const APP_GONE = '这台手机的 App 通知失效了，到设定重新开';
+const PUSH_URL = 'https://jizhang.adteoh.com/?tab=cards';
+const sid = (n) => `d0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ep = (n) => `https://${PUSH_FAKE_HOST}/QFAKE-sub-${n}`;
+// 一个订阅（targets2 的 subs 一项）；全部用同一组手机端金钥，测试才解得开
+const sub = (n, o = {}) => ({ id: sid(n), endpoint: ep(n), p256dh: UA_PUB, auth: UA_AUTH, ...o });
+
+// 解推送 body（aes128gcm，只用 node:crypto）：抄自 tests/push-shared.test.js:71-97 的 wpDecrypt
+function wpDecrypt(body, uaPrivB64u = UA_PRIV, authB64u = UA_AUTH) {
+  const unb64 = (s) => Buffer.from(s, 'base64url');
+  const buf = Buffer.from(body);
+  if (buf.length < 86 + 17) throw new Error('太短');
+  const salt = buf.subarray(0, 16);
+  const rs = buf.readUInt32BE(16);
+  const idlen = buf[20];
+  if (rs !== 4096) throw new Error('rs 不是 4096');
+  if (idlen !== 65) throw new Error('idlen 不是 65');
+  const asPub = buf.subarray(21, 86);
+  const ct = buf.subarray(86);
+  if (ct.length > rs) throw new Error('不是单一记录');
+  const ecdh = createECDH('prime256v1');
+  ecdh.setPrivateKey(unb64(uaPrivB64u));
+  const uaPub = ecdh.getPublicKey();
+  const shared = ecdh.computeSecret(asPub);
+  const zero = Buffer.from([0]);
+  const ikm = Buffer.from(hkdfSync('sha256', shared, unb64(authB64u), Buffer.concat([Buffer.from('WebPush: info'), zero, uaPub, asPub]), 32));
+  const cek = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.concat([Buffer.from('Content-Encoding: aes128gcm'), zero]), 16));
+  const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.concat([Buffer.from('Content-Encoding: nonce'), zero]), 12));
+  const d = createDecipheriv('aes-128-gcm', cek, nonce);
+  d.setAuthTag(ct.subarray(ct.length - 16));
+  const padded = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
+  let end = padded.length;
+  while (end > 0 && padded[end - 1] === 0) end--;
+  if (end === 0 || padded[end - 1] !== 2) throw new Error('padding 不对');
+  return padded.subarray(0, end - 1).toString('utf8');
+}
+
+// 测试用 VAPID 金钥（临时产生；抄自 tests/push-shared.test.js:100 的 newVapid）。V2 只拿来做「私钥跟公钥配不上」
+async function newVapid() {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  const pub = Buffer.from(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))).toString('base64url');
+  return { d: jwk.d, pub };
+}
+const V = await newVapid();
+const V2 = await newVapid();
+const ENV_PUSH_OBJ = { ...ENV_OBJ, VAPID_PRIVATE_KEY: V.d };
+const ENV_PUSH = envOf(ENV_PUSH_OBJ);
+// 整个推送 JSON 的 UTF-8 bytes（用 push.ts 的 pushDeclarative 实际算）
+const pushBytesOf = (body) => Buffer.byteLength(pushDeclarative('卡包提醒', body, PUSH_URL, 'card-remind'));
+const st = (s) => () => new Response(null, { status: s });
+const timedOut = () => Promise.reject(new DOMException('signal timed out', 'TimeoutError'));
+// 订阅 1 用 a、其他用 b
+const by1 = (a, b) => (u, i) => (u.endsWith('QFAKE-sub-1') ? a : b)(u, i);
+
 // ---- 原始码的形状（打包规则） ----
 const SRC_CODE = readFileSync(new URL('../supabase/functions/card-remind/index.ts', import.meta.url), 'utf8');
 
@@ -92,11 +181,11 @@ test('原始码：顶层名字一律 cr／Cr／CR_ 开头（打包后跟共用�
   assert.deepEqual(names.filter((n) => !/^(cr|Cr|CR_)/.test(n)), []);
 });
 
-test('原始码：含 _shared 的每一行都是单行 import（打包规则），用到 http、telegram、card-periods', () => {
+test('原始码：含 _shared 的每一行都是单行 import（打包规则），用到 http、telegram、card-periods、push', () => {
   const lines = SRC_CODE.split('\n').filter((l) => l.includes('_shared'));
   for (const l of lines) assert.match(l, /^import\s+\{[^}]*\}\s+from\s+'\.\.\/_shared\/[\w.-]+\.ts';$/, l);
   const files = lines.map((l) => l.match(/_shared\/([\w.-]+\.ts)/)[1]).sort();
-  assert.deepEqual(files, ['card-periods.ts', 'http.ts', 'telegram.ts']);
+  assert.deepEqual(files, ['card-periods.ts', 'http.ts', 'push.ts', 'telegram.ts']);
 });
 
 test('原始码：不碰 svc_auto_tg_blocked、bot 的锁，不带 parse_mode（对照：有叫 reserve）', () => {
@@ -234,7 +323,7 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     assert.deepEqual(t[0].body, {});
     assert.equal(t[0].init.headers.apikey, KEY);
     assert.equal(t[0].init.headers['Content-Profile'], 'svc');
-    assert.equal(t[0].url, `${BASE}/rest/v1/rpc/svc_card_remind_targets`);
+    assert.equal(t[0].url, `${BASE}/rest/v1/rpc/svc_card_remind_targets2`);
   });
 
   test(`${label}：先回 202、不等背景做完（targets 还没回，回应已经出去）`, async () => {
@@ -613,10 +702,10 @@ for (const [label, mod] of await loadBoth('card-remind')) {
   test(`${label}：targets 失败（500、连不上、回的不是阵列、空内容）→ 记日志、结束，不叫 reserve、不发`, async () => {
     // 每种情况日志该有的那句（rpc 抛的固定文字或「回传格式不对」）；而且没走到「完成」（提早结束）
     const fails = {
-      'HTTP 500': [() => jsonRes(500, {}), 'targets: rpc svc_card_remind_targets 失败：HTTP 500'],
-      '连不上': [() => { throw new TypeError('fetch failed'); }, 'targets: rpc svc_card_remind_targets 失败：TypeError'],
+      'HTTP 500': [() => jsonRes(500, {}), 'targets: rpc svc_card_remind_targets2 失败：HTTP 500'],
+      '连不上': [() => { throw new TypeError('fetch failed'); }, 'targets: rpc svc_card_remind_targets2 失败：TypeError'],
       '物件': [() => jsonRes(200, { user_id: U1 }), 'targets: 回传格式不对'],
-      '空内容': [() => new Response('', { status: 200 }), 'targets: rpc svc_card_remind_targets 失败：回传内容是空的'],
+      '空内容': [() => new Response('', { status: 200 }), 'targets: rpc svc_card_remind_targets2 失败：回传内容是空的'],
     };
     for (const [what, [targets, line]] of Object.entries(fails)) {
       const f = routes({ targets });
@@ -700,5 +789,460 @@ for (const [label, mod] of await loadBoth('card-remind')) {
       if (orig === undefined) delete process.env.TZ;
       else process.env.TZ = orig;
     }
+  });
+
+  // ======================= 第二批 Task 4：照每个人的选择发 Telegram／App 推送 =======================
+
+  // 跟 run 一样，但 env 预设有 VAPID_PRIVATE_KEY、多注入测试的 VAPID 公钥（push.ts 的 PUSH_VAPID_PUBLIC 现在是空字串）
+  const runP = async (f, { env = ENV_PUSH, pushPublic = V.pub, now = () => new Date(NOW) } = {}) => {
+    const waits = [];
+    const deps = { env, fetch: f, now, pushPublic, waitUntil: (p) => waits.push(p) };
+    const request = new Request(`${BASE}/functions/v1/card-remind`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-card-remind-secret': SECRET }, body: '{}',
+    });
+    const { r: res, logs } = await quiet(async () => {
+      const x = await mod.crHandle(request, deps);
+      await Promise.all(waits);
+      return x;
+    });
+    assert.equal(res.status, 202);
+    return { logs };
+  };
+  const pushesOf = (f) => f.callsTo(PUSH_FAKE_HOST);
+  const resultsOf = (f) => f.callsTo('svc_push_results').map((c) => c.body);
+  // 呼叫顺序：推送写成 push:<订阅编号>、svc_push_results 写成 results，其他同 shortOf
+  const seqOf = (f) => f.calls.map((c) => (c.url.includes(PUSH_FAKE_HOST) ? `push:${c.url.split('QFAKE-sub-')[1]}`
+    : c.url.includes('svc_push_results') ? 'results' : shortOf(c)));
+  const doneOf = (logs) => logs.find((l) => l.includes('[card-remind] 完成')) ?? '';
+
+  test(`${label}：管道表（channel null／telegram／app／both × 有没有 Telegram × 有没有订阅，12 种；bot 与金钥都能用、都送成功）→ 送了哪些、有没有登记、有推送才叫 svc_push_results`, async () => {
+    const cases = [
+      // [channel, 有 Telegram, 有订阅, Telegram 次数, 推送次数, 有没有登记]
+      [null, true, true, 1, 0, true],
+      [null, true, false, 1, 0, true],
+      [null, false, true, 0, 0, false],
+      ['telegram', true, true, 1, 0, true],
+      ['telegram', true, false, 1, 0, true],
+      ['telegram', false, true, 0, 0, false],
+      ['app', true, true, 0, 1, true],
+      ['app', true, false, 1, 0, true],
+      ['app', false, true, 0, 1, true],
+      ['both', true, true, 1, 1, true],
+      ['both', true, false, 1, 0, true],
+      ['both', false, true, 0, 1, true],
+    ];
+    for (const [channel, hasTg, hasSubs, nTg, nPush, reserved] of cases) {
+      const what = `${channel}｜${hasTg ? '有' : '没'} Telegram｜${hasSubs ? '有' : '没'}订阅`;
+      const f = routes({ targets: [row(U1, hasTg ? TG1 : null, [card(1, { due_day: 12 })], { channel, subs: hasSubs ? [sub(1)] : [] })] });
+      const { logs } = await runP(f);
+      assert.equal(f.callsTo('sendMessage').length, nTg, `${what}：Telegram 次数`);
+      assert.equal(pushesOf(f).length, nPush, `${what}：推送次数`);
+      assert.equal(f.callsTo('svc_card_remind_reserve').length, reserved ? 1 : 0, `${what}：登记`);
+      assert.equal(f.callsTo('svc_push_results').length, nPush > 0 ? 1 : 0, `${what}：有推送才叫 svc_push_results`);
+      assert.deepEqual(releasesOf(f), [], `${what}：都送成功，不 release`);
+      assert.match(doneOf(logs), new RegExp(`没有管道 ${reserved ? 0 : 1} 人`), `${what}：${doneOf(logs)}`);
+    }
+  });
+
+  test(`${label}：（P4）只要 App、没有订阅、有 Telegram → 一开始就发 Telegram，最后一行逐字「这台手机的 App 通知失效了，到设定重新开」；有订阅但推送金钥不能用（没设、跟公钥配不上）→ 发 Telegram、没有那行`, async () => {
+    let f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [] })] });
+    await runP(f);
+    assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期\n这台手机的 App 通知失效了，到设定重新开']);
+    assert.equal(textsOf(f)[0].split('\n').at(-1), APP_GONE);
+    // 多张：那句在最后（「还了的话…」之后）；按钮照旧
+    f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 11 }), card(2, { name: 'CIMB', due_day: 12 })], { channel: 'app', subs: [] })] });
+    await runP(f);
+    assert.deepEqual(textsOf(f), [[HEAD, 'Maybank Credit 昨天到期了', 'CIMB Credit 今天到期', HINT, APP_GONE].join('\n')]);
+    assert.deepEqual(f.callsTo('sendMessage')[0].body.reply_markup, KB);
+    // 有订阅、推送金钥不能用 → 一开始就发 Telegram、没有那行；不推、不叫 svc_push_results
+    for (const [what, env] of [['没设私钥', ENV], ['私钥跟公钥配不上', envOf({ ...ENV_OBJ, VAPID_PRIVATE_KEY: V2.d })]]) {
+      f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1)] })] });
+      const { logs } = await runP(f, { env });
+      assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期'], what);
+      assert.equal(pushesOf(f).length, 0, what);
+      assert.equal(f.callsTo('svc_push_results').length, 0, what);
+      assert.ok(logs.some((l) => l.includes('[card-remind] 设定: 没有推送金钥')), `${what}：${logs.join('｜')}`);
+    }
+  });
+
+  test(`${label}：推送请求：每个订阅一个 POST、header 逐字（TTL 21600、Urgency normal、aes128gcm、vapid t=…, k=<公钥>）；body 用手机端私钥解得开＝声明式 JSON，内文跟 Telegram 那则一字不差`, async () => {
+    const f = routes({ targets: [row(U1, null, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1), sub(2)] })] });
+    await runP(f);
+    const ps = pushesOf(f);
+    assert.deepEqual(ps.map((c) => c.url).sort(), [ep(1), ep(2)]);
+    for (const c of ps) {
+      assert.equal(c.init.method, 'POST');
+      const h = new Headers(c.init.headers);
+      assert.equal(h.get('TTL'), '21600');
+      assert.equal(h.get('Urgency'), 'normal');
+      assert.equal(h.get('Content-Encoding'), 'aes128gcm');
+      const a = h.get('Authorization') ?? '';
+      assert.ok(a.startsWith('vapid t='), 'Authorization 以 vapid t= 开头');
+      assert.ok(a.endsWith(`, k=${V.pub}`), 'Authorization 的 k＝测试公钥');
+      assert.ok(c.body instanceof Uint8Array, 'body 是 bytes');
+      assert.equal(wpDecrypt(c.body),
+        '{"web_push":8030,"notification":{"title":"卡包提醒","body":"⏰ Maybank Credit 今天到期","navigate":"https://jizhang.adteoh.com/?tab=cards","lang":"zh-CN","tag":"card-remind"}}');
+    }
+    // 两个都要、多张、有昨天到期（有「还了的话…」那行）：推送内文＝Telegram 那则
+    const g = routes({
+      targets: [row(U1, TG1, [card(1, { due_day: 11 }), card(2, { name: 'CIMB', due_day: 12 }), card(3, { name: '安信', due_day: 15 })], { channel: 'both', subs: [sub(1)] })],
+    });
+    await runP(g);
+    const [text] = textsOf(g);
+    assert.ok(text.endsWith(HINT), text);
+    assert.deepEqual(JSON.parse(wpDecrypt(pushesOf(g)[0].body)),
+      { web_push: 8030, notification: { title: '卡包提醒', body: text, navigate: PUSH_URL, lang: 'zh-CN', tag: 'card-remind' } });
+  });
+
+  test(`${label}：推送结果：201→ok、410→gone、404→gone、500→fail、逾时（丢 TimeoutError）→fail；svc_push_results 只叫一次、照订阅顺序（不照回来的先后）`, async () => {
+    const plan = { 1: 201, 2: 410, 3: 404, 4: 500, 5: 'timeout' };
+    const push = async (u) => {
+      const n = Number(u.split('QFAKE-sub-')[1]);
+      await new Promise((r) => setTimeout(r, (6 - n) * 5));   // 后面的订阅先回来
+      if (plan[n] === 'timeout') throw new DOMException('signal timed out', 'TimeoutError');
+      return new Response(null, { status: plan[n] });
+    };
+    const f = routes({ targets: [row(U1, null, [card(1, { due_day: 12 })], { channel: 'app', subs: [1, 2, 3, 4, 5].map((n) => sub(n)) })], push });
+    const { logs } = await runP(f);
+    assert.deepEqual(resultsOf(f), [{ p_results: [
+      { id: sid(1), r: 'ok' }, { id: sid(2), r: 'gone' }, { id: sid(3), r: 'gone' }, { id: sid(4), r: 'fail' }, { id: sid(5), r: 'fail' },
+    ] }]);
+    assert.deepEqual(releasesOf(f), [], '有一个成功 → 不 release');
+    // svc_push_results 回 204（空内容）算成功，不记失败
+    assert.ok(!logs.some((l) => l.includes('svc_push_results')), logs.join('｜'));
+  });
+
+  test(`${label}：release 表：只有全部管道都没成功才 release（改发的 Telegram 也算一个管道）`, async () => {
+    const tg403 = () => jsonRes(403, { ok: false });
+    const tg500 = () => jsonRes(500, { ok: false });
+    const cases = [
+      // [说明, telegram_id, channel, 订阅数, send, push, Telegram 次数, 要不要 release]
+      ['两个都要：Telegram 403＋推送 201', TG1, 'both', 1, tg403, undefined, 1, false],
+      ['两个都要：Telegram 成功＋推送全 500（Telegram 只送 1 次）', TG1, 'both', 2, undefined, st(500), 1, false],
+      ['两个都要：Telegram 500＋推送 500', TG1, 'both', 1, tg500, st(500), 1, true],
+      ['只要 App：推送全 500、有 Telegram 改发成功', TG1, 'app', 2, undefined, st(500), 1, false],
+      ['只要 App：推送全 500、改发也失败', TG1, 'app', 2, tg500, st(500), 1, true],
+      ['只要 App：推送全 500、没连 Telegram → 不改发', null, 'app', 2, undefined, st(500), 0, true],
+      ['只要 App：一个 410 一个 201 → 不改发', TG1, 'app', 2, undefined, by1(st(410), st(201)), 0, false],
+    ];
+    for (const [what, tg, channel, nSubs, send, push, nTg, released] of cases) {
+      const subs = Array.from({ length: nSubs }, (_, i) => sub(i + 1));
+      const f = routes({ targets: [row(U1, tg, [card(1, { due_day: 12 })], { channel, subs })], send, push });
+      await runP(f);
+      assert.equal(f.callsTo('sendMessage').length, nTg, `${what}：Telegram 次数`);
+      assert.equal(pushesOf(f).length, nSubs, `${what}：推送次数`);
+      assert.deepEqual(releasesOf(f), released ? [{ p_user: U1, p_day: TODAY }] : [], `${what}：release`);
+    }
+    // bot token 不合格（推送金钥能用）：只要 App、推送全 500、有 Telegram → 不改发、release
+    const f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1)] })], push: st(500) });
+    await runP(f, { env: envOf({ ...ENV_PUSH_OBJ, TELEGRAM_BOT_TOKEN: 'not-a-token' }) });
+    assert.equal(f.callsTo('api.telegram.org').length, 0, 'bot 不合格：不改发');
+    assert.equal(pushesOf(f).length, 1);
+    assert.deepEqual(releasesOf(f), [{ p_user: U1, p_day: TODAY }]);
+  });
+
+  test(`${label}：（Q6）只要 App、两个订阅都 500 → 两个推送都在 sendMessage 之前、svc_push_results 在之后；改发内文＝平常那则（没有 P4 那句）、chat_id、按钮逐字相同`, async () => {
+    const f = routes({
+      targets: [row(U1, TG1, [card(1, { due_day: 11 }), card(2, { name: 'CIMB', due_day: 12 })], { channel: 'app', subs: [sub(1), sub(2)] })],
+      push: st(500),
+    });
+    await runP(f);
+    const seq = seqOf(f);
+    assert.deepEqual(seq.slice(0, 2), ['targets', 'reserve:11']);
+    assert.deepEqual(seq.slice(2, 4).sort(), ['push:1', 'push:2'], '两个推送都在 sendMessage 之前（不锁两个之间的先后）');
+    assert.deepEqual(seq.slice(4), ['send:101', 'results']);
+    const sends = f.callsTo('sendMessage').map((c) => c.body);
+    assert.equal(sends.length, 1);
+    assert.deepEqual(Object.keys(sends[0]).sort(), ['chat_id', 'reply_markup', 'text']);
+    assert.equal(sends[0].chat_id, TG1);
+    assert.deepEqual(sends[0].reply_markup, KB);
+    assert.equal(sends[0].text, [HEAD, 'Maybank Credit 昨天到期了', 'CIMB Credit 今天到期', HINT].join('\n'));
+    assert.deepEqual(resultsOf(f), [{ p_results: [{ id: sid(1), r: 'fail' }, { id: sid(2), r: 'fail' }] }]);
+    assert.deepEqual(releasesOf(f), []);
+  });
+
+  test(`${label}：（Q6）改发那则什么时候加 P4 那句：全 410／全 404／410＋404 → 加；410＋500、两个都逾时、主机不合格＋500 → 不加；有一个 201 → 不改发`, async () => {
+    const BAD = sub(1, { endpoint: `http://${PUSH_FAKE_HOST}/QFAKE-sub-1` });   // 不是 https：主机不合格
+    const base = '⏰ Maybank Credit 今天到期';
+    const cases = [
+      ['全 410', [sub(1), sub(2)], st(410), base + '\n' + APP_GONE],
+      ['全 404', [sub(1), sub(2)], st(404), base + '\n' + APP_GONE],
+      ['410＋404', [sub(1), sub(2)], by1(st(410), st(404)), base + '\n' + APP_GONE],
+      ['410＋500', [sub(1), sub(2)], by1(st(410), st(500)), base],
+      ['两个都逾时', [sub(1), sub(2)], timedOut, base],
+      ['主机不合格＋500', [BAD, sub(2)], st(500), base],
+      ['一个 201＋一个 500', [sub(1), sub(2)], by1(st(201), st(500)), null],
+    ];
+    for (const [what, subs, push, want] of cases) {
+      const f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs })], push });
+      await runP(f);
+      assert.deepEqual(textsOf(f), want === null ? [] : [want], what);
+      assert.deepEqual(releasesOf(f), [], what);
+    }
+  });
+
+  test(`${label}：已存的订阅主机不合格（http、别的 port、带帐密）→ 不 fetch、svc_push_results 记 fail；没有成功的、没连 Telegram → release`, async () => {
+    const subs = [
+      sub(1, { endpoint: `http://${PUSH_FAKE_HOST}/QFAKE-sub-1` }),
+      sub(2, { endpoint: `https://${PUSH_FAKE_HOST}:8443/QFAKE-sub-2` }),
+      sub(3, { endpoint: `https://u:p@${PUSH_FAKE_HOST}/QFAKE-sub-3` }),
+      sub(4),
+    ];
+    const f = routes({ targets: [row(U1, null, [card(1, { due_day: 12 })], { channel: 'app', subs })], push: st(500) });
+    await runP(f);
+    assert.deepEqual(pushesOf(f).map((c) => c.url), [ep(4)], '只有合格的那个有 fetch');
+    assert.deepEqual(resultsOf(f), [{ p_results: [1, 2, 3, 4].map((n) => ({ id: sid(n), r: 'fail' })) }]);
+    assert.deepEqual(releasesOf(f), [{ p_user: U1, p_day: TODAY }]);
+  });
+
+  test(`${label}：（Q6）改发的 results 与 release：全 410＋没连 Telegram → 不发、svc_push_results 照叫（订阅要删）再 release；全 500＋改发也失败 → sendMessage → svc_push_results → release`, async () => {
+    let f = routes({ targets: [row(U1, null, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1), sub(2)] })], push: st(410) });
+    await runP(f);
+    let seq = seqOf(f);
+    assert.deepEqual(seq.slice(2, 4).sort(), ['push:1', 'push:2']);
+    assert.deepEqual([...seq.slice(0, 2), ...seq.slice(4)], ['targets', 'reserve:11', 'results', 'release:11']);
+    assert.deepEqual(resultsOf(f), [{ p_results: [{ id: sid(1), r: 'gone' }, { id: sid(2), r: 'gone' }] }]);
+    assert.equal(f.callsTo('api.telegram.org').length, 0);
+
+    f = routes({
+      targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1), sub(2)] })],
+      push: st(500), send: () => jsonRes(500, { ok: false }),
+    });
+    await runP(f);
+    seq = seqOf(f);
+    assert.deepEqual(seq.slice(2, 4).sort(), ['push:1', 'push:2']);
+    assert.deepEqual([...seq.slice(0, 2), ...seq.slice(4)], ['targets', 'reserve:11', 'send:101', 'results', 'release:11']);
+  });
+
+  test(`${label}：（Q7）两个都要不加 P4 那句：订阅全 410＋有 Telegram → Telegram 只 1 则、最后一行不是那句；没订阅＋有 Telegram → 没有那句`, async () => {
+    let f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'both', subs: [sub(1), sub(2)] })], push: st(410) });
+    await runP(f);
+    assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期']);
+    assert.notEqual(textsOf(f)[0].split('\n').at(-1), APP_GONE);
+    assert.deepEqual(resultsOf(f), [{ p_results: [{ id: sid(1), r: 'gone' }, { id: sid(2), r: 'gone' }] }]);
+    assert.deepEqual(releasesOf(f), []);
+    f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'both', subs: [] })] });
+    await runP(f);
+    assert.deepEqual(textsOf(f), ['⏰ Maybank Credit 今天到期']);
+    assert.ok(!textsOf(f)[0].includes(APP_GONE));
+  });
+
+  test(`${label}：「完成」日志：改发 Telegram 只算推了但全失败、同一轮改发的人（一开始就推不了的不算）；推送成功／失败／删掉、没有管道、坏订阅都有数字`, async () => {
+    const f = routes({
+      targets: [
+        row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1), sub(2)] }),          // 500＋410 → 改发
+        row(U2, TG2, [card(2, { due_day: 12 })], { channel: 'app', subs: [] }),                        // 一开始就发 Telegram
+        row(U3, null, [card(3, { due_day: 12 })], { channel: 'telegram', subs: [sub(3), { id: 'x' }] }), // 没有管道；坏订阅 1 个
+      ],
+      push: by1(st(500), st(410)),
+    });
+    const { logs } = await runP(f);
+    const done = doneOf(logs);
+    assert.match(done, /发出 2 则、失败 0 则/, done);
+    assert.match(done, /推送成功 0 个、失败 1 个、删掉 1 个订阅/, done);
+    assert.match(done, /改发 Telegram 1 人/, done);
+    assert.match(done, /没有管道 1 人/, done);
+    assert.match(done, /坏订阅 1 个/, done);
+    assert.equal(f.callsTo('sendMessage').length, 2);
+  });
+
+  test(`${label}：bot token 不合格、推送金钥能用 → 只有推送的人照推、只有 Telegram 的人不登记；日志记「bot token 不合格」`, async () => {
+    const f = routes({
+      targets: [
+        row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1)] }),
+        row(U2, TG2, [card(2, { due_day: 12 })]),                                       // 旧样子（没有 channel、subs）：只有 Telegram
+        row(U3, TG3, [card(3, { due_day: 12 })], { channel: 'both', subs: [sub(3)] }),
+      ],
+    });
+    const { logs } = await runP(f, { env: envOf({ ...ENV_PUSH_OBJ, TELEGRAM_BOT_TOKEN: 'not-a-token' }) });
+    assert.deepEqual(seqOf(f), ['targets', 'reserve:11', 'push:1', 'results', 'reserve:33', 'push:3', 'results']);
+    assert.equal(f.callsTo('api.telegram.org').length, 0);
+    assert.ok(logs.some((l) => l.includes('[card-remind] 设定: bot token 不合格')), logs.join('｜'));
+    assert.match(doneOf(logs), /没有管道 1 人/);
+  });
+
+  test(`${label}：截短：60 张 30 个中文字名的卡 → 推送 JSON ≤ 3000 bytes、第一行标题、最后一行「…还有 N 张，打开卡包看」、没有「还了的话…」、N＋显示的张数＝60、再多放一张就超过；Telegram 那则 60 张全在`, async () => {
+    const NAME30 = '测试长卡名字'.repeat(5);
+    assert.equal([...NAME30].length, 30);
+    const cards = Array.from({ length: 60 }, (_, i) => card(i + 1, { name: NAME30, due_day: i < 10 ? 11 : 12 }));
+    const f = routes({ targets: [row(U1, TG1, cards, { channel: 'both', subs: [sub(1)] })] });
+    await runP(f);
+    const tgLines = textsOf(f)[0].split('\n');
+    assert.equal(tgLines.length, 62, 'Telegram：标题＋60 张＋提示');
+    assert.equal(tgLines.at(-1), HINT);
+    assert.equal(pushesOf(f).length, 1, '有推送');
+    const plain = wpDecrypt(pushesOf(f)[0].body);
+    assert.ok(Buffer.byteLength(plain) <= 3000, `${Buffer.byteLength(plain)} bytes`);
+    const body = JSON.parse(plain).notification.body;
+    assert.equal(plain, pushDeclarative('卡包提醒', body, PUSH_URL, 'card-remind'));
+    const lines = body.split('\n');
+    assert.equal(lines[0], HEAD);
+    const m = lines.at(-1).match(/^…还有 (\d+) 张，打开卡包看$/);
+    assert.ok(m, lines.at(-1));
+    assert.ok(!lines.includes(HINT), '截短版不放「还了的话…」');
+    const shown = lines.slice(1, -1);
+    assert.ok(shown.length >= 1);
+    assert.equal(shown.length + Number(m[1]), 60);
+    assert.deepEqual(shown, tgLines.slice(1, 1 + shown.length), '显示的是排序后的前几张（跟 Telegram 那则同顺序）');
+    const more = [HEAD, ...tgLines.slice(1, 2 + shown.length), `…还有 ${60 - shown.length - 1} 张，打开卡包看`].join('\n');
+    assert.ok(pushBytesOf(more) > 3000, '再多放一张就超过（k 取最大）');
+  });
+
+  test(`${label}：截短的边界：整个推送 JSON 刚好 3000 bytes → 不截（内文＝Telegram 那则）；3001 → 截`, async () => {
+    const NAME10 = '测试长卡名字测试长卡';
+    // 先用 60 张拿到每张那一行，算出最多放得下几张（m）、离 3000 差几个 byte
+    const probe = routes({ targets: [row(U1, TG1, Array.from({ length: 60 }, (_, i) => card(i + 1, { name: NAME10, due_day: 12 })))] });
+    await runP(probe);
+    const lines = textsOf(probe)[0].split('\n').slice(1);
+    assert.equal(lines.length, 60);
+    let m = 0;
+    while (m < lines.length && pushBytesOf([HEAD, ...lines.slice(0, m + 1)].join('\n')) <= 3000) m++;
+    assert.ok(m >= 2 && m < 60, `放得下 ${m} 张`);
+    const delta = 3000 - pushBytesOf([HEAD, ...lines.slice(0, m)].join('\n'));
+    const pad = '长'.repeat(Math.floor(delta / 3)) + 'x'.repeat(delta % 3);
+    assert.ok([...(NAME10 + pad)].length <= 29, '最后一张加长后还在 30 字内、还能再加 1 个 x');
+    const runWith = async (lastName) => {
+      const cards = Array.from({ length: m }, (_, i) => card(i + 1, { name: i === m - 1 ? lastName : NAME10, due_day: 12 }));
+      const f = routes({ targets: [row(U1, TG1, cards, { channel: 'both', subs: [sub(1)] })] });
+      await runP(f);
+      assert.equal(pushesOf(f).length, 1, '有推送');
+      return { text: textsOf(f)[0], plain: wpDecrypt(pushesOf(f)[0].body) };
+    };
+    let r = await runWith(NAME10 + pad);
+    assert.equal(pushBytesOf(r.text), 3000, '刚好 3000');
+    assert.equal(Buffer.byteLength(r.plain), 3000);
+    assert.equal(JSON.parse(r.plain).notification.body, r.text, '3000：不截');
+    r = await runWith(NAME10 + pad + 'x');
+    assert.equal(pushBytesOf(r.text), 3001, '3001');
+    const body = JSON.parse(r.plain).notification.body;
+    assert.notEqual(body, r.text, '3001：截');
+    assert.match(body.split('\n').at(-1), /^…还有 1 张，打开卡包看$/);
+    assert.ok(Buffer.byteLength(r.plain) <= 3000);
+  });
+
+  test(`${label}：svc_push_results 失败（500、连不上）→ 只记日志、不影响 release 判断、下一个人照做；没有推送的人不叫 svc_push_results`, async () => {
+    const fails = { 'HTTP 500': () => jsonRes(500, {}), '连不上': () => { throw new TypeError('fetch failed'); } };
+    for (const [what, results] of Object.entries(fails)) {
+      const f = routes({
+        targets: [
+          row(U1, null, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1)] }),   // 201 → 不 release
+          row(U2, null, [card(2, { due_day: 12 })], { channel: 'app', subs: [sub(2)] }),   // 500 → release
+          row(U3, TG3, [card(3, { due_day: 12 })]),                                        // 只有 Telegram
+        ],
+        push: by1(st(201), st(500)),
+        results,
+      });
+      const { logs } = await runP(f);
+      assert.deepEqual(seqOf(f), ['targets', 'reserve:11', 'push:1', 'results', 'reserve:22', 'push:2', 'results', 'release:22', 'reserve:33', 'send:303'], what);
+      assert.ok(logs.some((l) => l.includes('rpc svc_push_results 失败')), `${what}：${logs.join('｜')}`);
+    }
+  });
+
+  test(`${label}：日志（走到「推送失败」的路）：看得到状态码；没有订阅网址、p256dh、auth、vapid t=、推送内文、卡名、私钥、各种 id`, async () => {
+    const f = routes({
+      targets: [
+        row(U1, TG1, [card(1, { due_day: 12 }), card(2, { name: 'Public Bank 车贷', type: '车贷', due_day: 11 })], { channel: 'app', subs: [sub(1), sub(2)] }),
+        row(U2, null, [card(3, { name: 'Apple', type: 'iPhone', due_day: 15 })], { channel: 'app', subs: [sub(3)] }),
+        row(U3, TG3, [card(4, { name: '安信', due_day: 12 })], { channel: 'both', subs: [sub(4), { id: 'x', endpoint: ep(9) }] }),
+      ],
+      push: (u) => new Response(null, { status: /QFAKE-sub-[12]$/.test(u) ? 500 : u.endsWith('QFAKE-sub-3') ? 410 : 201 }),
+    });
+    const { logs } = await runP(f);
+    assert.equal(pushesOf(f).length, 4, '真的走到推送');
+    assert.equal(f.callsTo('sendMessage').length, 2, 'U1 改发、U3 照发');
+    assertCleanLogs(logs, '推送混合');
+    const all = logs.join('\n');
+    for (const s of ['QFAKE', PUSH_FAKE_HOST, UA_PUB, UA_AUTH, 'vapid t=', V.d, V.pub, '到期', '卡包提醒', 'Credit']) {
+      assert.ok(!all.includes(s), `日志不能含 ${s.slice(0, 12)}…`);
+    }
+    assert.match(all, /HTTP 500/);
+    assert.match(all, /HTTP 410/);
+  });
+
+  test(`${label}：逾时：每个推送 5 秒、svc_push_results 4 秒；改发的 sendMessage 5 秒`, async () => {
+    let f = routes({ targets: [row(U1, null, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1), sub(2)] })] });
+    let seen = await withTimeouts(() => runP(f));
+    assert.deepEqual(seqOf(f).map((s) => (s.startsWith('push:') ? 'push' : s)), ['targets', 'reserve:11', 'push', 'push', 'results']);
+    assert.deepEqual(seen, [4000, 4000, 5000, 5000, 4000]);
+    f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1)] })], push: st(500) });
+    seen = await withTimeouts(() => runP(f));
+    assert.deepEqual(seqOf(f), ['targets', 'reserve:11', 'push:1', 'send:101', 'results']);
+    assert.deepEqual(seen, [4000, 4000, 5000, 5000, 4000]);
+  });
+
+  test(`${label}：reserve 回 [] → 推送也不送、不叫 svc_push_results、不 release`, async () => {
+    const f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'both', subs: [sub(1)] })], reserve: () => jsonRes(200, []) });
+    await runP(f);
+    assert.deepEqual(seqOf(f), ['targets', 'reserve:11']);
+    // 对照：同一个人、reserve 正常 → Telegram 与推送都送、叫 svc_push_results
+    const g = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'both', subs: [sub(1)] })] });
+    await runP(g);
+    assert.deepEqual(seqOf(g).slice(0, 2), ['targets', 'reserve:11']);
+    assert.deepEqual(seqOf(g).slice(2, 4).sort(), ['push:1', 'send:101']);
+    assert.deepEqual(seqOf(g).slice(4), ['results']);
+  });
+
+  test(`${label}：同时送：两个都要的 Telegram 与推送、同一个人的几个订阅（几个请求互等：一个送完才送下一个就会卡到逾时、送不成功）`, async () => {
+    // n 个请求都到了才一起放行；1 秒内没到齐就丢错（这次请求算失败）
+    const meet = (n) => {
+      let hit = 0;
+      let open;
+      const all = new Promise((r) => { open = r; });
+      return async () => {
+        if (++hit === n) open();
+        let t;
+        const guard = new Promise((_, rej) => { t = setTimeout(() => rej(new Error('测试：没有同时送')), 1000); });
+        try { await Promise.race([all, guard]); } finally { clearTimeout(t); }
+      };
+    };
+    let wait = meet(3);
+    let tgPassed = false;   // Telegram 那个请求真的等到放行（先送 Telegram、等它逾时才推送的话是 false）
+    let f = routes({
+      targets: [row(U1, TG1, [card(1, { due_day: 12 })], { channel: 'both', subs: [sub(1), sub(2)] })],
+      send: async () => { await wait(); tgPassed = true; return tgOk(); },
+      push: async () => { await wait(); return new Response(null, { status: 201 }); },
+    });
+    const { logs } = await runP(f);
+    assert.ok(tgPassed, 'Telegram 跟推送同时送');
+    assert.deepEqual(resultsOf(f), [{ p_results: [{ id: sid(1), r: 'ok' }, { id: sid(2), r: 'ok' }] }]);
+    assert.equal(f.callsTo('sendMessage').length, 1);
+    assert.deepEqual(releasesOf(f), []);
+    assert.ok(!logs.some((l) => l.includes('HTTP')), logs.join('｜'));
+    wait = meet(3);
+    f = routes({
+      targets: [row(U1, null, [card(1, { due_day: 12 })], { channel: 'app', subs: [sub(1), sub(2), sub(3)] })],
+      push: async () => { await wait(); return new Response(null, { status: 201 }); },
+    });
+    await runP(f);
+    assert.deepEqual(resultsOf(f), [{ p_results: [1, 2, 3].map((n) => ({ id: sid(n), r: 'ok' })) }]);
+  });
+
+  test(`${label}：targets2 的资料：telegram_id null／没有这个键＝没连；channel、subs 没有这个键＝null、[]；格式不对的人略过（记「资料不对」）；坏订阅丢掉（记数、不记内容）`, async () => {
+    const good = (n) => card(n, { due_day: 12 });
+    const f = routes({
+      targets: [
+        { user_id: U1, telegram_id: 0, cards: [good(1)], channel: 'app', subs: [sub(1)] },
+        { user_id: U1, telegram_id: -5, cards: [good(1)], channel: 'app', subs: [sub(1)] },
+        { user_id: U1, telegram_id: 1.5, cards: [good(1)], channel: 'app', subs: [sub(1)] },
+        { user_id: U1, telegram_id: null, cards: [good(1)], channel: 'sms', subs: [sub(1)] },
+        { user_id: U1, telegram_id: null, cards: [good(1)], channel: 1, subs: [sub(1)] },
+        { user_id: U1, telegram_id: null, cards: [good(1)], channel: 'app', subs: 'x' },
+        { user_id: U1, telegram_id: null, cards: [good(1)], channel: 'app', subs: {} },
+        { user_id: U1, telegram_id: null, cards: [good(1)], channel: 'app', subs: null },
+        // 没有 telegram_id 这个键＝没连；5 个坏订阅丢掉，只推好的那个
+        { user_id: U2, cards: [good(2)], channel: 'app', subs: [
+          { ...sub(5), id: 'not-a-uuid' }, { ...sub(6), endpoint: 1 }, null, 'x', { ...sub(8), auth: undefined }, sub(2),
+        ] },
+        // 没有 channel、subs 这两个键（旧样子）＝只有 Telegram
+        { user_id: U3, telegram_id: TG3, cards: [good(3)] },
+      ],
+    });
+    const { logs } = await runP(f);
+    assert.deepEqual(seqOf(f), ['targets', 'reserve:22', 'push:2', 'results', 'reserve:33', 'send:303']);
+    assert.deepEqual(resultsOf(f), [{ p_results: [{ id: sid(2), r: 'ok' }] }]);
+    const done = doneOf(logs);
+    assert.match(done, /资料不对 8 人/, done);
+    assert.match(done, /坏订阅 5 个/, done);
+    assertCleanLogs(logs, 'targets2 资料');
   });
 }

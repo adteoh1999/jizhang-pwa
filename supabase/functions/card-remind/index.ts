@@ -6,23 +6,32 @@
 //   都马上回、不碰资料库、不进背景。
 //   认人通过 → 马上回 202 { ok: true }，其余交给背景（waitUntil）：pg_net 预设 2 秒逾时、文件查不到断线会不会
 //   停掉函数（docs/cards-loans/b-verify.md ⑤）。
-// 背景：整个请求只算一次「今天」（马来西亚日期）→ targets（谁、哪些卡）→ 一个人一个人依序做：算出要提醒的项目
-//   → reserve 登记（一天最多一则、同一项不重发；只有回 2xx 而且是阵列才算登记成功）→ 只用登记成功、对得上卡片的
-//   项目组一则讯息 → sendMessage（不重试）→ 没送成功（连不上、逾时、400、403、429、5xx 一律）→ release，让 12:00 补发。
+// 背景：整个请求只算一次「今天」（马来西亚日期）→ targets2（谁、哪些卡、选哪个管道、有哪些推送订阅）→ 一个人一个人依序做：
+//   算出要提醒的项目 → 决定管道（crPlan；两个都没有就不登记、不发）→ reserve 登记（一天最多一则、同一项不重发；只有回 2xx
+//   而且是阵列才算登记成功）→ 只用登记成功、对得上卡片的项目组一则讯息 → 照管道送（Telegram 不重试；推送每个订阅一次）
+//   → 推送完叫一次 svc_push_results → **全部管道都没送成功**才 release，让 12:00 补发（一个管道成功就不 release，免得重发）。
+//   管道（第二批，用户 2026-12-14）：channel 是 null 或 telegram → 只发 Telegram（跟以前一模一样）；
+//     app → 只推送；推不了（没订阅或没推送金钥）而且有 Telegram → 一开始就发 Telegram（没订阅才在最后加 P4 那句）；
+//       推了但这个人的订阅一个都没成功、有 Telegram → 同一轮马上改发 Telegram（Q6；订阅全部失效（404／410）才加 P4 那句）；
+//     both → Telegram 与推送同时送、各看各的（推送全失败也不再多发；不加 P4 那句，Q7）。
+//   bot token 不合格 → 只记日志，推送照推；推送金钥不能用 → 只记日志，Telegram 照发；两个都不能用才整个不做。
 //   reserve 结果不明（出错、逾时、回的不是阵列、一项都对不上）→ 不发、release（漏发比重发糟）。reserve 回 [] → 什么都不做。
 //   bot 被封锁（403）也只是 release：不叫自动记账那边记「被封锁」的函数、不暂停什么。一个人出错不影响下一个。
-// 日志只记步骤、人数、项目数、成功／失败次数与状态码；绝不记名称、类型、卡号、金额、user id、telegram id、密钥。
+// 日志只记步骤、人数、项目数、成功／失败次数与状态码；绝不记名称、类型、卡号、金额、user id、telegram id、密钥、
+//   订阅网址、p256dh、auth、推送内容。
 // 不回 CORS 头（只给排程叫，不给网页叫）。
 // 打包规则：这个档自己的顶层名字一律 cr／Cr／CR_ 开头；提到共用档的行只能是下面的单行 import。
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { tgBotTokenOk, tgBotCallResult, tgSecretOk, tgSecretEqual } from '../_shared/telegram.ts';
 import { cpTodayMY, cpDueDateOf, cpCardState, cpCardLabel, cpNameWith, cpDayText, cpPaidOf, cpDayNumber } from '../_shared/card-periods.ts';
+import { PUSH_VAPID_PUBLIC, PUSH_MAX_PAYLOAD, pushVapidLoad, pushSend, pushResult, pushDeclarative } from '../_shared/push.ts';
 
 export type CrDeps = {
   env: (k: string) => string | undefined;
   fetch: typeof fetch;
   now?: () => Date;                              // 预设 new Date()
   waitUntil?: (p: Promise<unknown>) => void;     // 预设 EdgeRuntime.waitUntil（不 await）
+  pushPublic?: string;                           // 只给测试注入；预设 PUSH_VAPID_PUBLIC
 };
 
 type CrKind = 'pre3' | 'today' | 'over1';
@@ -32,12 +41,37 @@ type CrCard = {
   paid_through: unknown; start_on: string;
 };
 type CrItem = { card: CrCard; kind: CrKind; period: string; due: string };
-type CrWho = { user: string; tg: number; cards: unknown[] };
+type CrChannel = 'telegram' | 'app' | 'both' | null;
+type CrSub = { id: string; endpoint: string; p256dh: string; auth: string };
+// tg：null＝没连 Telegram；channel：null＝没选过；badSubs：格式不对、丢掉的订阅数
+type CrWho = { user: string; tg: number | null; channel: CrChannel; subs: CrSub[]; badSubs: number; cards: unknown[] };
+// tg／push：这一轮要不要送；note：Telegram 那则最后加 P4 那句；fallback：先推送、全失败才同一轮改发 Telegram
+type CrPlan = { tg: boolean; push: boolean; note: boolean; fallback: boolean };
+type CrPushR = 'ok' | 'gone' | 'fail';
+type CrVapid = NonNullable<Awaited<ReturnType<typeof pushVapidLoad>>>;
 type CrCall = (name: string, args: unknown, emptyOk: boolean) => Promise<unknown>;
-type CrStats = { people: number; items: number; sent: number; failed: number; dup: number; none: number; bad: number; badCards: number };
+type CrStats = {
+  people: number; items: number; sent: number; failed: number; dup: number; none: number; bad: number; badCards: number;
+  pushOk: number; pushFail: number; pushGone: number; fallback: number; noWay: number; badSubs: number;
+};
+// 一轮（一个请求）共用的东西
+type CrCtx = {
+  deps: CrDeps; call: CrCall; today: string; st: CrStats;
+  token: string | null;                                    // bot token 合格才有
+  vapid: CrVapid | null;                                   // 推送金钥能用才有
+  jwts: Map<string, { jwt: string; exp: number }>;         // 这一轮的 VAPID JWT 快取（同一家推送服务重用）
+};
 
 const CR_RPC_MS = 4000;          // svc_card_remind_*：比 SQL 的 lock_timeout 3 秒长（同 auto-notify）；rpc 预设 1 秒太短
 const CR_SEND_MS = 5000;         // sendMessage（同 tgBotCallResult 预设）
+const CR_PUSH_MS = 5000;         // 推送一次的时限
+const CR_PUSH_TTL = 21600;       // 推送服务 6 小时内送不到手机就不送了
+const CR_PUSH_TITLE = '卡包提醒';
+const CR_PUSH_TAG = 'card-remind';
+// P4：只要 App 的人订阅没了（没订阅、或这一轮订阅全部失效）改发 Telegram 时，最后加这一行（草稿，用户定稿再改）
+const CR_APP_GONE = '这台手机的 App 通知失效了，到设定重新开';
+// 推送内容太长时截短的最后一行
+const CR_PUSH_MORE = (n: number) => `…还有 ${n} 张，打开卡包看`;
 // 「打开卡包」按钮：网域同 bot-reply 的 App 网址；App 读 ?tab=cards 直接开卡包（js/app.js）
 const CR_APP_URL = 'https://jizhang.adteoh.com/?tab=cards';
 const CR_KEYBOARD = { inline_keyboard: [[{ text: '打开卡包', web_app: { url: CR_APP_URL } }]] };
@@ -107,26 +141,30 @@ async function crRun(deps: CrDeps, today: string): Promise<void> {
   let base: string;
   let key: string;
   let bot: string | undefined;
+  let vapidKey: string | undefined;
   try {
     base = deps.env('SUPABASE_URL') ?? '';
     key = secretKey(deps.env);
     if (!base) throw new Error('缺设定');
     bot = deps.env('TELEGRAM_BOT_TOKEN');
+    vapidKey = deps.env('VAPID_PRIVATE_KEY');   // 跟其他设定一样在这个 try 里读（env 丢错也接得住）
   } catch {
     crLog('设定', '缺 SUPABASE_URL 或 secret key');
     return;
   }
-  // bot token 不合格 → 一则都送不出去：不登记、不碰资料库（免得登记完又全部 release）
-  if (!tgBotTokenOk(bot)) {
-    crLog('设定', 'bot token 不合格');
-    return;
-  }
-  const token = bot;
+  // bot token 不合格 → Telegram 一则都送不出去，只记日志（只要推送的人照推）
+  const token = tgBotTokenOk(bot) ? bot : null;
+  if (token === null) crLog('设定', 'bot token 不合格');
+  // 推送金钥：没设、或跟公钥配不上 → pushVapidLoad 回 null（不丢错），只记日志（Telegram 照发）
+  const vapid = await pushVapidLoad(vapidKey, deps.pushPublic ?? PUSH_VAPID_PUBLIC);
+  if (vapid === null) crLog('设定', '没有推送金钥');
+  // 两个都不能用 → 一则都送不出去：不登记、不碰资料库（免得登记完又全部 release）
+  if (token === null && vapid === null) return;
   const call: CrCall = (name, args, emptyOk) => rpc(deps.fetch, base, key, name, args, CR_RPC_MS, { emptyOk });
 
   let rows: unknown;
   try {
-    rows = await call('svc_card_remind_targets', {}, false);
+    rows = await call('svc_card_remind_targets2', {}, false);
   } catch (e) {
     crLog('targets', crErr(e));
     return;
@@ -135,28 +173,38 @@ async function crRun(deps: CrDeps, today: string): Promise<void> {
     crLog('targets', '回传格式不对');
     return;
   }
-  const st: CrStats = { people: rows.length, items: 0, sent: 0, failed: 0, dup: 0, none: 0, bad: 0, badCards: 0 };
+  const st: CrStats = {
+    people: rows.length, items: 0, sent: 0, failed: 0, dup: 0, none: 0, bad: 0, badCards: 0,
+    pushOk: 0, pushFail: 0, pushGone: 0, fallback: 0, noWay: 0, badSubs: 0,
+  };
   console.log(`[card-remind] targets: ${st.people} 人`);
+  const ctx: CrCtx = { deps, call, today, st, token, vapid, jwts: new Map() };
   for (const row of rows) {
     try {
-      await crPerson(deps, call, token, today, row, st);
+      await crPerson(ctx, row);
     } catch {
       // 走到这里时可能已经登记、当天 12:00 不会补发（已知限制，用户 2026-12-11 选不改；reserve 之后各步不会丢错）
       st.failed++;
       crLog('处理一个人', '失败');
     }
   }
+  // 发出／失败：以人算（至少一个管道成功＝发出；全部管道都没成功＝失败）；推送成功／失败／删掉：以订阅算；
+  // 改发 Telegram：只算推了但全失败、同一轮改发的人；没有管道：有要提醒的、但 Telegram 与推送都送不了的人
   console.log(`[card-remind] 完成: ${st.people} 人、要提醒 ${st.items} 项；发出 ${st.sent} 则、失败 ${st.failed} 则；` +
-    `今天发过 ${st.dup} 人、没有要提醒 ${st.none} 人；资料不对 ${st.bad} 人、${st.badCards} 张卡`);
+    `今天发过 ${st.dup} 人、没有要提醒 ${st.none} 人；资料不对 ${st.bad} 人、${st.badCards} 张卡；` +
+    `推送成功 ${st.pushOk} 个、失败 ${st.pushFail} 个、删掉 ${st.pushGone} 个订阅；改发 Telegram ${st.fallback} 人；` +
+    `没有管道 ${st.noWay} 人；坏订阅 ${st.badSubs} 个`);
 }
 
-// 一个人：算项目 → reserve → 组讯息 → 发 → 没送成功就 release
-async function crPerson(deps: CrDeps, call: CrCall, token: string, today: string, row: unknown, st: CrStats): Promise<void> {
+// 一个人：算项目 → 决定管道 → reserve → 组讯息 → 照管道送 → 全部管道都没成功才 release
+async function crPerson(ctx: CrCtx, row: unknown): Promise<void> {
+  const { call, today, st } = ctx;
   const who = crWhoOf(row);
   if (!who) {
     st.bad++;
     return;
   }
+  st.badSubs += who.badSubs;
   const items: CrItem[] = [];
   for (const c of who.cards) {
     const card = crCardOf(c);
@@ -168,6 +216,11 @@ async function crPerson(deps: CrDeps, call: CrCall, token: string, today: string
   }
   if (items.length === 0) {
     st.none++;
+    return;
+  }
+  const plan = crPlan(who, ctx.token !== null, ctx.vapid !== null);
+  if (!plan.tg && !plan.push) {     // 没有管道：不登记、不发
+    st.noWay++;
     return;
   }
   st.items += items.length;
@@ -198,15 +251,106 @@ async function crPerson(deps: CrDeps, call: CrCall, token: string, today: string
     await crRelease(call, who.user, today);
     return;
   }
-  const payload = { chat_id: who.tg, text: crText(picked), reply_markup: CR_KEYBOARD };
-  const r = await tgBotCallResult(deps.fetch, token, 'sendMessage', payload, CR_SEND_MS);
-  if (r.ok) {
+  const text = crText(picked);
+  const ok = plan.fallback ? await crAppFirst(ctx, who, picked, text) : await crSendNow(ctx, who, plan, picked, text);
+  if (ok) {
     st.sent++;
     return;
   }
-  crLog('sendMessage', `HTTP ${r.status}`);
   st.failed++;
   await crRelease(call, who.user, today);
+}
+
+// 每个人的管道（botOk：bot token 合格；pushOk：推送金钥能用）：
+//   null／telegram → 只有 Telegram（有连、bot 能用才送）
+//   app → 推送（有订阅、金钥能用）；推不了而且有 Telegram → 一开始就发 Telegram（没订阅才加 P4 那句）；
+//         推得了而且有 Telegram → fallback（先推送、全失败才同一轮改发，Q6）
+//   both → 各看各的、同时送（不加 P4 那句，Q7）
+function crPlan(who: CrWho, botOk: boolean, pushOk: boolean): CrPlan {
+  const tg = who.tg !== null && botOk;
+  const canPush = who.subs.length > 0 && pushOk;
+  if (who.channel === 'app') {
+    if (canPush) return { tg: false, push: true, note: false, fallback: tg };
+    return { tg, push: false, note: tg && who.subs.length === 0, fallback: false };
+  }
+  if (who.channel === 'both') return { tg, push: canPush, note: false, fallback: false };
+  return { tg, push: false, note: false, fallback: false };
+}
+
+// Telegram 与推送（照 plan）同时送；有推送就叫一次 svc_push_results。回：至少一个管道成功
+async function crSendNow(ctx: CrCtx, who: CrWho, plan: CrPlan, picked: CrItem[], text: string): Promise<boolean> {
+  const [tgOk, rs] = await Promise.all([
+    plan.tg ? crTg(ctx, who.tg as number, plan.note ? `${text}\n${CR_APP_GONE}` : text) : Promise.resolve(false),
+    plan.push ? crPushAll(ctx, who.subs, picked) : Promise.resolve([] as CrPushR[]),
+  ]);
+  if (plan.push) await crResults(ctx, who.subs, rs);
+  return tgOk || rs.includes('ok');
+}
+
+// 只要 App、也有 Telegram（Q6）：先推送（同时送）→ 这个人的订阅一个都没成功 → 同一轮马上改发 Telegram
+// （订阅全部失效（404／410）才加 P4 那句；有 fail 的不加，免得推送服务暂时出错也说「失效了」）
+// → svc_push_results（不管有没有改发都叫）。回：至少一个管道成功（改发的 Telegram 也算）
+async function crAppFirst(ctx: CrCtx, who: CrWho, picked: CrItem[], text: string): Promise<boolean> {
+  const rs = await crPushAll(ctx, who.subs, picked);
+  let ok = rs.includes('ok');
+  if (!ok) {
+    ctx.st.fallback++;
+    const allGone = rs.length > 0 && rs.every((r) => r === 'gone');
+    ok = await crTg(ctx, who.tg as number, allGone ? `${text}\n${CR_APP_GONE}` : text);
+  }
+  await crResults(ctx, who.subs, rs);
+  return ok;
+}
+
+// sendMessage（不重试、不丢错）；没送成功只记状态码
+async function crTg(ctx: CrCtx, chatId: number, text: string): Promise<boolean> {
+  const payload = { chat_id: chatId, text, reply_markup: CR_KEYBOARD };
+  const r = await tgBotCallResult(ctx.deps.fetch, ctx.token ?? undefined, 'sendMessage', payload, CR_SEND_MS);
+  if (r.ok) return true;
+  crLog('sendMessage', `HTTP ${r.status}`);
+  return false;
+}
+
+// 推这个人的每个订阅（同时送），回每个订阅的结果（照订阅顺序）。
+// 不丢错：组内文、加密、fetch 丢错、看不懂的回应一律当那个订阅失败（外层 catch 时已登记、不会 release）。
+async function crPushAll(ctx: CrCtx, subs: CrSub[], picked: CrItem[]): Promise<CrPushR[]> {
+  let rs: CrPushR[];
+  try {
+    const payload = pushDeclarative(CR_PUSH_TITLE, crPushText(picked), CR_APP_URL, CR_PUSH_TAG);
+    // JWT 用真的时钟（推送服务拿真的时间比 exp）；deps.now 只拿来算今天、整个请求只叫一次
+    const opts = { ttl: CR_PUSH_TTL, urgency: 'normal' as const, timeoutMs: CR_PUSH_MS, nowSec: Date.now() / 1000, jwts: ctx.jwts };
+    const vapid = ctx.vapid as CrVapid;
+    rs = await Promise.all(subs.map(async (s): Promise<CrPushR> => {
+      let status = 0;
+      try {
+        const got = await pushSend(ctx.deps.fetch, { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth }, payload, vapid, opts);
+        status = Number.isInteger(got) ? got : 0;
+      } catch {
+        status = 0;
+      }
+      const r = pushResult(status);
+      if (r !== 'ok') crLog('推送', `HTTP ${status}`);   // 0＝没送出（主机不合格、加密失败、连不上、逾时）
+      return r;
+    }));
+  } catch {
+    crLog('推送', '失败');
+    rs = subs.map((): CrPushR => 'fail');
+  }
+  for (const r of rs) {
+    if (r === 'ok') ctx.st.pushOk++;
+    else if (r === 'gone') ctx.st.pushGone++;
+    else ctx.st.pushFail++;
+  }
+  return rs;
+}
+
+// 推送结果（照订阅顺序）交给 svc_push_results：ok 记成功、gone 删掉、fail 记一次；失败只记日志
+async function crResults(ctx: CrCtx, subs: CrSub[], rs: CrPushR[]): Promise<void> {
+  try {
+    await ctx.call('svc_push_results', { p_results: subs.map((s, i) => ({ id: s.id, r: rs[i] })) }, true);
+  } catch (e) {
+    crLog('push_results', crErr(e));
+  }
 }
 
 async function crRelease(call: CrCall, user: string, today: string): Promise<void> {
@@ -217,14 +361,41 @@ async function crRelease(call: CrCall, user: string, today: string): Promise<voi
   }
 }
 
-// targets 的一列：{ user_id, telegram_id, cards }；格式不对回 null
+// targets2 的一列：{ user_id, telegram_id, channel, cards, subs }；格式不对回 null（整个人略过）
+//   telegram_id：null 或没有这个键＝没连 Telegram；其他不是正整数＝资料不对
+//   channel：没有这个键＝null（没选过）；不是 null／三种之一＝资料不对
+//   subs：没有这个键＝[]；不是阵列＝资料不对；格式不对的订阅丢掉（只记数，不记内容）
 function crWhoOf(row: unknown): CrWho | null {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
   const o = row as Record<string, unknown>;
   if (typeof o.user_id !== 'string' || !CR_UUID.test(o.user_id)) return null;
-  if (typeof o.telegram_id !== 'number' || !Number.isSafeInteger(o.telegram_id) || o.telegram_id <= 0) return null;
+  let tg: number | null = null;
+  if (o.telegram_id !== undefined && o.telegram_id !== null) {
+    if (typeof o.telegram_id !== 'number' || !Number.isSafeInteger(o.telegram_id) || o.telegram_id <= 0) return null;
+    tg = o.telegram_id;
+  }
+  const ch = o.channel === undefined ? null : o.channel;
+  if (ch !== null && ch !== 'telegram' && ch !== 'app' && ch !== 'both') return null;
+  const raw = o.subs === undefined ? [] : o.subs;
+  if (!Array.isArray(raw)) return null;
   if (!Array.isArray(o.cards)) return null;
-  return { user: o.user_id, tg: o.telegram_id, cards: o.cards };
+  const subs: CrSub[] = [];
+  let badSubs = 0;
+  for (const s of raw) {
+    const v = crSubOf(s);
+    if (v) subs.push(v);
+    else badSubs++;
+  }
+  return { user: o.user_id, tg, channel: ch, subs, badSubs, cards: o.cards };
+}
+
+// 一个订阅：id 是 uuid、endpoint／p256dh／auth 是字串（主机、金钥格式送出时 pushSend 再查）；不对回 null
+function crSubOf(s: unknown): CrSub | null {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+  const o = s as Record<string, unknown>;
+  if (typeof o.id !== 'string' || !CR_UUID.test(o.id)) return null;
+  if (typeof o.endpoint !== 'string' || typeof o.p256dh !== 'string' || typeof o.auth !== 'string') return null;
+  return { id: o.id, endpoint: o.endpoint, p256dh: o.p256dh, auth: o.auth };
 }
 
 // 一张卡：只收有到期日的（每月要有 1–31 号；每年要有 1–12 月、1–31 号）、start_on 是 'YYYY-MM-DD'；格式不对回 null。
@@ -312,6 +483,21 @@ function crText(items: CrItem[]): string {
   if (sorted.length === 1) return CR_ICON + lines[0] + (over ? `。${CR_PAY_HINT}` : '');
   return [CR_HEAD, ...lines, ...(over ? [CR_PAY_HINT] : [])].join('\n');
 }
+
+// 推送内文（审核 I5）：先用跟 Telegram 一样的 crText；整个推送 JSON 的 UTF-8 bytes 超过 PUSH_MAX_PAYLOAD 才截短：
+// 标题＋排序后前 k 张＋「…还有 n−k 张，打开卡包看」（不放「还了的话…」）；k 从 n−1 往下找第一个放得下的（最小 1）。
+// 卡名上限 30 字（06-cards.sql），k＝1 一定放得下。
+function crPushText(items: CrItem[]): string {
+  const full = crText(items);
+  if (items.length < 2 || crPushBytes(full) <= PUSH_MAX_PAYLOAD) return full;
+  const lines = [...items].sort(crOrder).map(crLine);
+  const cut = (k: number) => [CR_HEAD, ...lines.slice(0, k), CR_PUSH_MORE(lines.length - k)].join('\n');
+  let k = lines.length - 1;
+  while (k > 1 && crPushBytes(cut(k)) > PUSH_MAX_PAYLOAD) k--;
+  return cut(k);
+}
+
+const crPushBytes = (body: string) => new TextEncoder().encode(pushDeclarative(CR_PUSH_TITLE, body, CR_APP_URL, CR_PUSH_TAG)).length;
 
 function crRealDeps(): CrDeps {
   const D = (globalThis as any).Deno;
