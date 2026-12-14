@@ -74,6 +74,7 @@ function hiddenNow(amountsHidden) {
  * onSaved(input)：存好、面板关掉之后呼叫一次。onClosed()：面板任何途径关掉之后呼叫一次。
  * amountsHidden()（第一批 Task 6f，只对编辑既有记录的「删除」有用）：删掉、面板关掉之后出提示条那一刻，眼睛有没有藏金额
  * （藏 →「删掉了 午餐 RM ••••」；没给＝不遮；读的时候丢错＝当藏着）。首页点列开编辑面板时传 () => hidden。
+ * 一定要传函数（不能直接传 true／false）：传 null 或不是函数的值，读的时候会丢错 → 当藏着，并记一条错误。
  */
 export function openEntrySheet(store, {
   transaction, onAddCategory, prefill, id: newId, saveTx, onSaved, onClosed, amountsHidden = NOT_HIDDEN,
