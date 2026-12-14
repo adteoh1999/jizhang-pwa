@@ -59,6 +59,8 @@ export const NOT_SCREEN = {
   'js/ui/fatal.js#renderFatal': 'renderDbError、renderClosed 都用它：在 fatal 量',
   'js/ui/sheet.js#openSheet（dialog）': '面板本体：在 entry-new 等面板画面量',
   'js/ui/sheet.js#openSheet（overlay）': '面板遮罩：在 entry-new 等面板画面量',
+  // 第二批 Task 7：renderDevice 是 openRemindPage 里画「这台手机」那区的小函数（换状态时重建那一组列），不是另外的画面
+  'js/ui/remind-page.js#renderDevice': '卡包到期提醒页「这台手机」那区：在 remind 量',
 };
 
 // ---------- 情境 ----------
@@ -68,6 +70,25 @@ const tab = (id) => async (S) => { await S.click(`#tab-${id}`); };
 const settingsRow = (label) => async (S) => { await S.click('#tab-settings'); await S.click('#screen-settings .inset-row', label, 900); };
 const meRow = (label) => async (S) => { await S.click('#tab-me'); await S.click('#screen-me .inset-row', label, 900); };
 const dlg = (expr) => async (S) => { await S.run(`(() => { ${expr}; return 1; })()`); await S.sleep(900); };
+// 等到 expr（页面里的式子）成立；每 200ms 看一次，过了 ms 还不成立就丢错（这个情境记成「量失败」），错误讯息附上 why（页面里的式子，说明当下画的是什么）
+const waitUntil = async (S, expr, ms, what, why) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (await S.run(`!!(${expr})`)) return;
+    await S.sleep(200);
+  }
+  throw new Error(`等不到${what}（${ms / 1000} 秒）：${await S.run(why)}`);
+};
+// 第二批 Task 7：卡包到期提醒页的「这台手机」区要画「通知已开」（一列状态＋测试、关掉两颗按钮＋两句小字，这页元件最多的状态），
+// 要有：权限 granted、serviceWorker 注册、本机订阅。无头 Chrome 都没有 → 打开前在页面里换成假的（只在这一页、只在本机，不连网；订阅网址是假的）。
+// 假后端 push-sub status 回 device 'mine'（env.mjs），三样齐了 remindView 才会给 'on'
+const REMIND_PUSH_STUB = `(() => {
+  const sub = { endpoint: 'https://web.push.apple.com/QFAKE-radius-audit', unsubscribe: () => Promise.resolve(true) };
+  const reg = { active: {}, pushManager: { getSubscription: () => Promise.resolve(sub), subscribe: () => Promise.resolve(sub) } };
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, get: () => ({ ready: Promise.resolve(reg), getRegistration: () => Promise.resolve(reg) }) });
+  Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
+  return 1;
+})()`;
 
 export const SCENARIOS = [
   { id: 'home', covers: ['js/app.js#mountShell', 'js/ui/home.js#mountHome', 'js/ui/tabbar.js#mountTabBar'], open: async () => {},
@@ -119,6 +140,16 @@ export const SCENARIOS = [
     states: [{ id: 'switch-on', apply: async (S) => { await S.click('.nav-page .tng-switch-row', undefined, 900); } }] },
   // 第一批 Task 5：Apple Pay 自动记账子页（管理的人、从设置页「自动记账」区打开）。假后端 auto-key 回 on（有 tested_at），画的是「密钥跟 TNG 共用」那种：没有［重试］，有「TNG 自动记账 ›」入口列（Task 5b：每种状态都有）
   { id: 'applepay', covers: ['js/ui/applepay-page.js#openApplePayPage', 'js/ui/applepay-page.js#openApplePayPage（dialog）'], open: settingsRow('Apple Pay 自动记账') },
+  // 第二批 Task 7：卡包到期提醒子页（有登录就有，从设置页「提醒」区打开）。先装 REMIND_PUSH_STUB（上面），假后端 push-sub status 回
+  // 「两个都要、有连 Telegram、这台已开（mine）、1 台」→「这台手机」画「通知已开」三列＋两句小字。
+  // 量之前等页面读完：「这台手机」区出现测试、关掉两颗按钮（不量到「正在读取…」）；8 秒等不到就让这个情境失败，印出那区当下的字
+  { id: 'remind', covers: ['js/ui/remind-page.js#openRemindPage', 'js/ui/remind-page.js#openRemindPage（dialog）'],
+    open: async (S) => {
+      await S.run(REMIND_PUSH_STUB);
+      await settingsRow('卡包到期提醒')(S);
+      await waitUntil(S, `document.querySelector('.nav-page .remind-body [data-act="test"]') && document.querySelector('.nav-page .remind-body [data-act="off"]')`, 8000,
+        '「通知已开」（测试、关掉两颗按钮）', `[...document.querySelectorAll('.nav-page .remind-body .inset-group')].map((g) => g.textContent.trim()).join('／') || '没有打开卡包到期提醒页'`);
+    } },
   { id: 'info-privacy', covers: ['js/ui/info-page.js#openInfoPage', 'js/ui/info-page.js#openInfoPage（dialog）'], open: settingsRow('隐私说明') },
   { id: 'info-telegram', covers: [], open: meRow('在 Telegram 记账') },
   { id: 'appearance', covers: ['js/ui/appearance-page.js#openAppearancePage', 'js/ui/appearance-page.js#openAppearancePage（dialog）'], open: settingsRow('外观'),

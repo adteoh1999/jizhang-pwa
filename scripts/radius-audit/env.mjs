@@ -85,6 +85,9 @@ export function backendMocks(state = { owner: true }) {
     { re: /^\/functions\/v1\/invites/, match: (body) => body && body.action === 'uses', body: () => ({ uses: USES }) },
     { re: /^\/functions\/v1\/invites/, match: (body) => body && body.action === 'create', body: () => ({ code: 'NEWC0DE2' }) },
     { re: /^\/functions\/v1\/auto-key/, match: (body) => body && body.action === 'status', body: () => TNG_ON },
+    // 第二批 Task 7：卡包到期提醒页开页时问 push-sub status（假资料：两个都要、有连 Telegram、这台已开、1 台）。
+    // 选 device 'mine'：配 screens.mjs 的 REMIND_PUSH_STUB（假的本机订阅＋granted），「这台手机」画「通知已开」，是这页元件最多的状态
+    { re: /^\/functions\/v1\/push-sub/, match: (body) => body && body.action === 'status', body: () => ({ channel: 'both', tg: true, device: 'mine', subs: 1 }) },
     { re: /^\/auth\/v1\/otp/, body: {} },
   ];
 }
