@@ -499,4 +499,60 @@ for (const [label, P] of await loadPushBoth()) {
       '{"web_push":8030,"notification":{"title":"卡包提醒","body":"第一行\\n第二行 \\"引号\\"","navigate":"https://jizhang.adteoh.com/?tab=cards","lang":"zh-CN","tag":"card-remind"}}',
     );
   });
+
+  // ---- 审核修正（S1–S4） ----
+  test(`${label}：pushJwt：nowSec 带小数 → claims 的 exp 取整（floor(nowSec)＋43200）`, async () => {
+    const v = await P.pushVapidLoad(V.d, V.pub);
+    const jwt = await P.pushJwt(v, 'https://web.push.apple.com', 1000.7);
+    assert.equal(unb64(jwt.split('.')[1]).toString('utf8'), '{"aud":"https://web.push.apple.com","exp":44200,"sub":"https://jizhang.adteoh.com"}');
+  });
+
+  test(`${label}：pushSend：nowSec 带小数 → JWT 与 Map 存的 exp 都是整数；重用门槛照取整后的秒数算`, async () => {
+    const v = await P.pushVapidLoad(V.d, V.pub);
+    const f = pushFetch();
+    const jwts = new Map();
+    assert.equal(await P.pushSend(f, sub(EP1), PAYLOAD, v, opts({ jwts, nowSec: NOW_SEC + 0.7 })), 201);
+    assert.equal(jwts.get('https://web.push.apple.com').exp, NOW_SEC + 43200);
+    // 取整后剩 3601 秒 → 重用；剩 3600 秒 → 重签，新 exp 也是整数
+    await P.pushSend(f, sub(EP2), PAYLOAD, v, opts({ jwts, nowSec: NOW_SEC + 39599.9 }));
+    await P.pushSend(f, sub(EP1), PAYLOAD, v, opts({ jwts, nowSec: NOW_SEC + 39600.2 }));
+    const [a1, a2, a3] = f.calls.map(authOf);
+    assert.equal(a1.claims.exp, NOW_SEC + 43200);
+    assert.equal(a2.raw, a1.raw);
+    assert.notEqual(a3.raw, a1.raw);
+    assert.equal(a3.claims.exp, NOW_SEC + 39600 + 43200);
+    assert.equal(jwts.get('https://web.push.apple.com').exp, NOW_SEC + 39600 + 43200);
+  });
+
+  test(`${label}：pushHostOk 不通过：hostname 以「.」开头、或含连续的「..」（这两个网址 new URL 解析得了）`, () => {
+    for (const u of ['https://.push.apple.com/x', 'https://a..push.apple.com/x']) {
+      assert.ok(new URL(u).hostname.endsWith('.push.apple.com'), '对照：解析得了，hostname 以 .push.apple.com 结尾');
+      assert.equal(P.pushHostOk(u), false, u);
+    }
+    assert.equal(P.pushHostOk('https://a.web.push.apple.com/x'), true, '对照：正常的多层子网域照样通过');
+  });
+
+  test(`${label}：pushHostOk 绕过写法都不通过（反斜线、帐密冒充、%2e、名单网域放在路径／查询／片段、接在后面、全形句号）；全大写的正常网址通过`, () => {
+    const fullStop = String.fromCodePoint(0x3002);
+    for (const u of [
+      'https://evil.com\\@web.push.apple.com/x',
+      'https://web.push.apple.com:443@evil.com/x',
+      'https://web.push.apple.com%2eevil.com/x',
+      'https://evil.com/.push.apple.com',
+      'https://evil.com?.push.apple.com',
+      'https://evil.com#.push.apple.com',
+      'https://web.push.apple.com.evil.com/x',
+      `https://web.push.apple.com${fullStop}evil.com/x`,
+    ]) assert.equal(P.pushHostOk(u), false, u);
+    assert.equal(P.pushHostOk('https://WEB.PUSH.APPLE.COM/x'), true);
+  });
+
+  test(`${label}：pushSend：推送服务的回应带内容（201、410 带 JSON）→ 照回状态码（回应内容丢掉不影响结果）`, async () => {
+    const v = await P.pushVapidLoad(V.d, V.pub);
+    for (const status of [201, 410]) {
+      const f = pushFetch(() => new Response('{"reason":"x"}', { status, headers: { 'Content-Type': 'application/json' } }));
+      assert.equal(await P.pushSend(f, sub(), PAYLOAD, v, opts()), status);
+      assert.equal(f.calls.length, 1);
+    }
+  });
 }

@@ -23,6 +23,7 @@ const PUSH_IPV4_RE = /^\d+\.\d+\.\d+\.\d+$/;
 
 export type PushVapid = { pub: string; key: CryptoKey };
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
+// 一个 jwts Map 只给一把金钥用（快取只用 aud 当键）
 export type PushOpts = {
   ttl: number;
   urgency: 'normal' | 'high';
@@ -66,6 +67,8 @@ export function pushHostOk(endpoint: unknown): boolean {
   if (u.port !== '' && u.port !== '443') return false;
   const h = u.hostname;
   if (h.includes(':') || PUSH_IPV4_RE.test(h)) return false;
+  // 空的网域段（以「.」开头、或连续的「..」）不算（new URL 解析得了，但不是正常的主机名）
+  if (h.startsWith('.') || h.includes('..')) return false;
   return PUSH_HOSTS.some((d) => h === d || h.endsWith('.' + d));
 }
 
@@ -97,11 +100,11 @@ export async function pushVapidLoad(d: string | undefined, pub: string): Promise
   }
 }
 
-// VAPID JWT（ES256）：签章是 WebCrypto 原生的 64 bytes（r‖s）
+// VAPID JWT（ES256）：签章是 WebCrypto 原生的 64 bytes（r‖s）；exp 一律整数秒（nowSec 带小数就先取整）
 export async function pushJwt(v: PushVapid, aud: string, nowSec: number): Promise<string> {
   const te = new TextEncoder();
   const head = pushB64u(te.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
-  const claims = pushB64u(te.encode(JSON.stringify({ aud, exp: nowSec + PUSH_JWT_LIFE, sub: PUSH_SUBJECT })));
+  const claims = pushB64u(te.encode(JSON.stringify({ aud, exp: Math.floor(nowSec) + PUSH_JWT_LIFE, sub: PUSH_SUBJECT })));
   const data = `${head}.${claims}`;
   const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, v.key, te.encode(data)));
   return `${data}.${pushB64u(sig)}`;
@@ -171,13 +174,14 @@ export async function pushSend(fetchFn: typeof fetch, t: PushTarget, payload: st
     if (!t || !pushHostOk(t.endpoint) || !pushKeysOk(t.p256dh, t.auth)) return 0;
     const u = new URL(t.endpoint);
     const aud = u.origin;
+    const now = Math.floor(o.nowSec);   // 跟 pushJwt 一样取整：存进 Map 的 exp 与 JWT 里的一致
     const old = o.jwts.get(aud);
     let jwt: string;
-    if (old && old.exp - o.nowSec > PUSH_JWT_REUSE) {
+    if (old && old.exp - now > PUSH_JWT_REUSE) {
       jwt = old.jwt;
     } else {
-      jwt = await pushJwt(v, aud, o.nowSec);
-      o.jwts.set(aud, { jwt, exp: o.nowSec + PUSH_JWT_LIFE });
+      jwt = await pushJwt(v, aud, now);
+      o.jwts.set(aud, { jwt, exp: now + PUSH_JWT_LIFE });
     }
     const body = await pushEncrypt(new TextEncoder().encode(payload), t.p256dh, t.auth);
     const res = await fetchFn(u.href, {
