@@ -151,10 +151,12 @@ const AN_MSG_NOTICE_MORE = '接下来再有看不懂的，我先不一则一则�
 const AN_MSG_LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
 // Apple Pay 的 bot 句子（第一批 Task 4；设计附录 A，用户 12-13 答 A7「照草稿」，逐字；退款、外币结尾统一「要的话自己记一下」）。
 // 已记照 botRecordedText（结尾 AN_AP_TAIL，anSendRecorded）；先问的句子在 anBgAsked（TNG 的句型，「TNG」换成「Apple Pay」）。
-// 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则同样加 AN_MSG_NOTICE_MORE
+// 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则加 AN_AP_MSG_NOTICE_MORE
+// （用户 12-14 答第 14 题：退款、外币接「看不懂的」意思怪，改「这类通知」；只改 Apple Pay，TNG 照旧 AN_MSG_NOTICE_MORE）
 const anApMsgRefund = (amt: string) => `有一则 ${amt} 的 Apple Pay 退款通知，我没记，要的话自己记一下。`;
 const anApMsgForeign = (amt: string) => `有一则 ${amt} 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。`;
 const AN_AP_MSG_UNCLEAR = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
+const AN_AP_MSG_NOTICE_MORE = '接下来再有这类通知，我先不一则一则说了。';
 const AN_AP_MSG_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
 const AN_RESERVE_WHY = ['src', 'user', 'site'];   // 日志只记这几个认得的原因
 
@@ -849,7 +851,8 @@ type AnNoticeIn = { rmMinor: number; msg?: undefined } | { rmMinor: number | nul
 async function anBgNotice(ctx: AnCtx, note: AnNoticeIn): Promise<void> {
   const n = await anBgEvent(ctx, 'notice');
   if (n !== null && n > AN_NOTICE_MAX) return;
-  const more = n === AN_NOTICE_MAX ? AN_MSG_NOTICE_MORE : '';
+  // 第 3 则的结尾照有没有 msg 选（同 anNoticeText，不看 ctx.src）：没有 msg（TNG）照旧、有 msg（Apple Pay）用「这类通知」那句
+  const more = n !== AN_NOTICE_MAX ? '' : note.msg === undefined ? AN_MSG_NOTICE_MORE : AN_AP_MSG_NOTICE_MORE;
   await anSend(ctx, anNoticeText(note) + more);
 }
 
