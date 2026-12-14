@@ -874,6 +874,8 @@ const RFID_PAY = [
   ['于1-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', 90, 'RFID 通行费', '日是一位数（用户 12-14 答 A：日、时一位两位都认）'],
   ['于01-Jan-2026 9:05 通过RFID扣除了RM 0.90通行费', 90, 'RFID 通行费', '时是一位数'],
   ['于1-Jan-2026 9:05 通过RFID扣除了RM 2.00停车费', 200, 'RFID 停车费', '日、时都是一位数（停车费）'],
+  ['于28-Feb-2026 21:30 通过RFID扣除了RM 0.90通行费', 90, 'RFID 通行费', '日、时都是 10 以上的两位数（假日期，像真样本那样）'],
+  ['于5-Mar-2026 14:20 通过RFID扣除了RM 0.90通行费', 90, 'RFID 通行费', '日一位数、时 10 以上'],
 ];
 
 for (const [t, amount, merchant, why] of RFID_PAY) {
@@ -901,6 +903,8 @@ const RFID_BACK = [
   ['于01-Abc-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '月份不是英文月份缩写'],
   ['于001-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '日是三位数'],
   ['于01-Jan-2026 009:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '时是三位数'],
+  ['于-Jan-2026 09:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '日是空的'],
+  ['于01-Jan-2026 :05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '时是空的'],
   ['于01-Jan-2026 09:05:30 通过RFID扣除了RM 0.90通行费', unknown(90, false), '时间带秒'],
   ['于01-Jan-202609:05 通过RFID扣除了RM 0.90通行费', unknown(90, false), '日期和时间黏在一起（原文中间有一个空格）'],
   ['于01-Jan-2026 09:5 通过RFID扣除了RM 0.90通行费', unknown(90, false), '分是一位数'],
@@ -933,6 +937,10 @@ test('效能：RFID 句型的刁难输入（500 字），每则 < 50 ms', () => 
     (head + '0.90' + '通费'.repeat(250)).slice(0, 500),
     (head + '0.90' + ' 通'.repeat(250)).slice(0, 500),
     ('于 '.repeat(250)).slice(0, 500),
+    // 日期时间那段（日、时一位两位都认之后，审核 c272ae8 Minor 3）
+    ('于' + '1'.repeat(500)).slice(0, 500),
+    ('于1-Jan-2026 9:05 '.repeat(40)).slice(0, 500),
+    ('于1-Jan-2026 ' + '9'.repeat(500)).slice(0, 500),
   ];
   for (const s of inputs) {
     assert.equal(s.length, 500);
