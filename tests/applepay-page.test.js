@@ -145,7 +145,7 @@ test('applePayView：没连 Telegram（tg）→ 当成暂停（paused），原�
   assert.deepEqual(applePayView({ state: 'tg', tg: false }), { state: 'paused', lines: [T.noTg] });
 });
 
-// 审核 M-2：setup（有密钥、TNG 快捷指令还没测通）另外一种状态，要跳 TNG 页先接通；waiting、on 照旧当 on
+// 审核 M-2：setup（有密钥、TNG 快捷指令还没测通）另外一种状态，要先到 TNG 页接通；waiting、on 照旧当 on
 test('applePayView：有密钥但 TNG 那边还没接通（setup）→ setup、「TNG 那边还没接通…」那句；不显示 TNG 的步骤、今天数字', () => {
   assert.equal(need('APPLEPAY_COPY').setup, SETUP);
   for (const st of [{ state: 'setup', tg: true }, { state: 'setup', tg: true, today: { received: 0, unsupported: 2 } }]) {
