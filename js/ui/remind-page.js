@@ -5,7 +5,10 @@
 // - 结果提示写在那一区下面的状态字（p.remind-msg）＋读屏朗读（announce）：子页面盖住 toast（app.css .toast z-index 80 <
 //   .nav-page 100；toast.js 有浮层就 inert），所以这页不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉；
 //   排在那一区说明小字前面、主要文字色，出来时捲到看得到（审核修正 1）。
-// - 页面开着时从 iPhone 设置回来（visibilitychange → visible）就重读 status（审核修正 5）。
+// - 页面开着时从 iPhone 设置回来（visibilitychange → visible）就重读 status（审核修正 5）。这次是「安静重读」（Task 9 修正 2）：
+//   不先切成读取中、画面不动；读成功才换成新状态，读失败保留原来的画面（原本就是读取中／读不到的照常换成读不到）。
+// - 「这台手机」那区写的是环境那句（needHome、unsupported、denied）时，读取中、读不到在「发到哪里」下面写一行（同状态字的样子）
+//   ＋读屏念（Task 9 修正 1）；主屏幕 App 本来由「这台手机」那区写，不两处都写。
 // - 同时只做一件事（存选项、开启、测试、关掉）：做的时候选项与按钮都停用（aria-disabled，焦点不会被丢掉），按了不做事。
 //   开启最坏约 63 秒、关掉约 27 秒（Task 6 复审建议 2），按钮写「正在开启…」「正在关闭…」。
 // - 叫 push-sub 照 tng-page.js 的 autoCall：离线先挡 → getValidSession（等锁最多 3 秒）核对账号 → 叫 → 401 换新一次再叫 →
@@ -187,6 +190,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
   let loadSeq = 0;
   let lastDevice = '';     // 这台手机那区上次画的是什么（状态、忙碌、读不到的那句）
   let deviceNotes = [];    // 这台手机那区下面的小字
+  let lastState = null;    // 「发到哪里」下面上次说的读取中／读不到那句（换了才念）
 
   const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
 
@@ -262,8 +266,17 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     });
     // 状态字排在那一区说明小字的前面、紧贴那组列（审核 Important 1）；颜色是主要文字色（app.css .remind-body .remind-msg）
     const msgEl = msg ? footer(msg.text, ' remind-msg') : null;
+    // 读取中、读不到，而「这台手机」那区写的是环境那句（Telegram、Safari 分页、旧手机、权限被关掉）：三个选项全停用，
+    // 在「发到哪里」下面说一行（跟状态字同一种），换了才念（Task 9 修正 1）。noDevice 只在读到时才有，不会同时出现
+    const stateText = !isObj(status) && v.device !== 'loading' && v.device !== 'fail'
+      ? (status === 'loading' ? T.loading : failText) : null;
+    if (stateText !== lastState) {
+      lastState = stateText;
+      if (stateText) announce(stateText);
+    }
     groupFoot.replaceChildren(...[
       msg && msg.where === 'group' ? msgEl : null,
+      stateText ? footer(stateText, ' remind-msg') : null,
       v.note === 'noDevice' ? footer(T.noDevice) : null,
     ].filter(Boolean));
     renderDevice(v.device, msg && msg.where === 'device' ? msgEl : null);
@@ -314,11 +327,16 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     announce(text);
   }
 
-  // 读本机订阅与 status（开页、开启成功、测试回 404／410、关掉之后）。只用最新一次的结果
-  async function load() {
+  // 读本机订阅与 status（开页、开启成功、测试回 404／410、关掉之后）。只用最新一次的结果。
+  // quiet（回前景重读，Task 9 修正 2）：不先切成读取中；重读期间选了一项（status 换了）或正在做事 → 丢掉这次结果；
+  // 读不到时原本是读到的 → 原来的 status 与画面都不动（原本是读取中、读不到 → 照常换成读不到，不会停在读取中）
+  async function load(quiet = false) {
     const my = ++loadSeq;
-    status = 'loading';
-    render();
+    const before = status;
+    if (!quiet) {
+      status = 'loading';
+      render();
+    }
     let nextReg = null;
     let nextSub = null;
     if (env === 'ok') {
@@ -332,17 +350,16 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     const endpoint = nextSub && typeof nextSub.endpoint === 'string' && nextSub.endpoint ? nextSub.endpoint : null;
     const r = await remindCall(deps, 'status', endpoint ? { endpoint } : {});
     if (closed || my !== loadSeq) return;
+    const got = !r.reason && r.status === 200 && statusOk(r.body);
+    if (quiet && (busy || status !== before || (!got && isObj(status)))) return;
     reg = nextReg;
     sub = nextSub;
     local = !!nextSub;
-    if (r.reason) {
-      status = 'fail';
-      failText = T[r.reason];
-    } else if (r.status === 200 && statusOk(r.body)) {
+    if (got) {
       status = { channel: r.body.channel, tg: r.body.tg, device: r.body.device, subs: r.body.subs };
     } else {
       status = 'fail';
-      failText = T.loadFail;
+      failText = r.reason ? T[r.reason] : T.loadFail;
     }
     render();
   }
@@ -411,9 +428,9 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
         // 410：服务器那列已删：本机失效的订阅也取消，不然下次开启可能拿回同一个、形成「开启 → 测试 → 410」的循环
         if (r.status === 410) await remindWithin(() => mine.unsubscribe(), REMIND_LOCAL_MS);
         await load();
-        // 重读读到了（页面回到开启按钮那样）才说这台的通知失效了（用户 12-14 定稿、主控裁定）；
-        // 没读到（loadFail、relogin、switched）就只留页面上的失败字，不说 testGone
-        if (isObj(status)) say('device', T.testGone);
+        // 重读后页面回到开启按钮那样（view().device 是 enable）才说这台的通知失效了（用户 12-14 定稿、主控裁定；Task 9 修正 3）；
+        // 没读到（loadFail、relogin、switched）就只留页面上的失败字；服务器又说这台是你的、本机订阅也还在（还是已开）也不说
+        if (view().device === 'enable') say('device', T.testGone);
       } else say('device', T.testFail);
     });
   }
@@ -429,11 +446,12 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     });
   }
 
-  // 从 iPhone 设置（打开／关掉通知）回来：页面变成看得到就重读 status（审核 Minor 2，主控 12-14 裁定）；正在做事时不读
+  // 从 iPhone 设置（打开／关掉通知）回来：页面变成看得到就重读 status（审核 Minor 2，主控 12-14 裁定）；正在做事时不读。
+  // 安静重读（Task 9 修正 2）：画面不闪「正在读取…」、选项不停用；读不到保留原来的画面（见 load）
   function onVisible() {
     if (closed || busy) return;
     if (document.visibilityState !== 'visible') return;
-    load();
+    load(true);
   }
 
   const handle = pushLayer({
