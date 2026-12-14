@@ -36,7 +36,7 @@ export const TNG_DEDUCT_WORDS: readonly string[] = Object.freeze(['扣除', '扣
 export const TNG_REFUND_WORDS: readonly string[] = Object.freeze(['退款', '退回', '退还', 'refund', 'refunded', 'refunds']);
 // 充话费记进去的账名（＝备注，用户定）；原文的电话号码不进账名、备注
 export const TNG_TOPUP_NAME = '话费充值';
-// 条件字（第二批 Task 13，用户定）：有它的充值失败是说明文字（例「如充值失败，请联系客服」），不算真的失败、照旧丢掉。
+// 条件字（第二批 Task 13，主控裁定、不是用户逐字定的；等真样本再收窄）：有它的充值失败是说明文字（例「如充值失败，请联系客服」），不算真的失败、照旧丢掉。
 // 比对照 tngHasWord：中文照包含（「例如」也挡，宁可多挡）、英文马来文要整个词（GIF、JIKAN 不算）
 export const TNG_COND_WORDS: readonly string[] = Object.freeze(['如果', '假如', '若', '如', 'if', 'jika']);
 
