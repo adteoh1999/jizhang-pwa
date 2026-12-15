@@ -1,5 +1,5 @@
 // TNG eWallet 通知文字规则（自动记账）：纯函数、没有 I/O、不 throw。
-// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来「付款」页扫码扣款，再来 RFID 通行费／停车费扣款，再来 TNG 充话费，再来汇款）→ 像验证码的 → 充值失败（有失败字眼、没有条件字；第二批 Task 13）→ 分不出的充值（先问；像付款的、有失败字眼的不算）→ 要丢的字眼（像付款的跳过）→ 认不出。
+// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来「付款」页扫码扣款，再来 RFID 通行费／停车费扣款，再来 TNG 充话费，再来汇款）→ 像验证码的 → 充值失败（至少有一句「有失败字眼、没有条件字」；第二批 Task 13、Task 15）→ 分不出的充值（先问；像付款的、有失败字眼的不算）→ 要丢的字眼（像付款的跳过）→ 认不出。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
 
 // topup_unsure（第二批 Task 11）：有充值、扣钱字眼和 RM 金额，但对不上充话费整句 → 分不出是充话费还是充进钱包，bot 先问
@@ -36,8 +36,10 @@ export const TNG_DEDUCT_WORDS: readonly string[] = Object.freeze(['扣除', '扣
 export const TNG_REFUND_WORDS: readonly string[] = Object.freeze(['退款', '退回', '退还', 'refund', 'refunded', 'refunds']);
 // 充话费记进去的账名（＝备注，用户定）；原文的电话号码不进账名、备注
 export const TNG_TOPUP_NAME = '话费充值';
-// 条件字（第二批 Task 13，主控裁定、不是用户逐字定的；等真样本再收窄）：有它的充值失败是说明文字（例「如充值失败，请联系客服」），不算真的失败、照旧丢掉。
-// 比对照 tngHasWord：中文照包含（「例如」也挡，宁可多挡）、英文马来文要整个词（GIF、JIKAN 不算）
+// 条件字（第二批 Task 13 主控裁定的六个字；Task 15 用户答 P7 改成只看同一句）：同一句里有条件字又有失败字眼＝说明文字
+// （例「如充值失败请联系客服」），那句不算真的失败；在别句的不挡（例「充值失败 RM50.00。如有疑问请联系客服」照样算失败）。
+// 分句见 tngSentences（句号、逗号；数字里的点、逗号不切）。比对照 tngHasWord：中文照包含（同一句的「例如」也挡）、
+// 英文马来文要整个词（GIF、JIKAN 不算）
 export const TNG_COND_WORDS: readonly string[] = Object.freeze(['如果', '假如', '若', '如', 'if', 'jika']);
 
 const TNG_MAX_MINOR = 9999999999;   // 同资料库的金额上限（仙）
@@ -183,6 +185,14 @@ function tngHasWord(lower: string, word: string): boolean {
   return false;
 }
 
+// 分句（第二批 Task 15，用户答 P7：用句号、逗号分句，数字里的点不算）：照「。」「.」「,」「，」切；
+// 「.」「,」两边都是数字时不切（RM50.00、RM1,000.00）。分号、问号、惊叹号、冒号、顿号不切（用户只说句号、逗号）；
+// 换行在正规化时已变空格，也不切。给已正规化的文字用：全形逗号、句点正规化后已是半形，「。」正规化后不变
+const TNG_SENTENCE_SPLIT = /[。，]|(?<!\d)[.,]|[.,](?!\d)/;
+function tngSentences(t: string): string[] {
+  return t.split(TNG_SENTENCE_SPLIT);
+}
+
 // 分不出的充值的字眼（小写文字）：有充值字眼、有扣钱字眼，而且没有退款字眼、没有其他丢掉字眼（失败字眼由 tngParse 另外看）
 function tngTopupAsk(lower: string): boolean {
   return TNG_RELOAD_WORDS.some((w) => tngHasWord(lower, w))
@@ -271,11 +281,14 @@ export function tngParse(text: string): TngResult {
   if (TNG_OTP_WORD_FIRST.test(t) || TNG_OTP_DIGITS_FIRST.test(t)) return { type: 'otp' };
   const lower = t.toLowerCase();
   const failed = TNG_FAIL_WORDS.some((w) => tngHasWord(lower, w));
-  // 充值失败（第二批 Task 13，用户答第 7 题）：有充值字眼＋失败字眼、没有条件字、没有其他丢掉字眼、有合格的 RM 金额 →
-  // topup_failed（取第一个 RM 金额）。不要求扣钱字眼；有退款字眼也算（失败退款也是失败）。放在算 payLike 之前：
+  // 充值失败（第二批 Task 13，用户答第 7 题；Task 15 用户答 P7 改成条件字只看同一句）：有充值字眼、
+  // 至少有一句「有失败字眼、没有条件字」（tngSentences 分句，每句照 tngHasWord）、没有其他丢掉字眼、有合格的 RM 金额 →
+  // topup_failed（取第一个 RM 金额）。充值字眼、其他丢掉字眼、RM 金额照旧看整则；failed（整则有没有失败字眼）照旧给
+  // payLike、分不出的充值、丢掉用。不要求扣钱字眼；有退款字眼也算（失败退款也是失败）。放在算 payLike 之前：
   // 「充值＋支付＋失败」也算。失败字眼只用 TNG_FAIL_WORDS（「未成功、不成功、没成功」这次不加，等样本）
-  if (failed && TNG_RELOAD_WORDS.some((w) => tngHasWord(lower, w))
-    && !TNG_COND_WORDS.some((w) => tngHasWord(lower, w))
+  const failClean = failed && tngSentences(lower).some((s) => TNG_FAIL_WORDS.some((w) => tngHasWord(s, w))
+    && !TNG_COND_WORDS.some((w) => tngHasWord(s, w)));
+  if (failClean && TNG_RELOAD_WORDS.some((w) => tngHasWord(lower, w))
     && !TNG_TOPUP_OTHER_DROP.some((w) => tngHasWord(lower, w))) {
     const amountMinor = tngRmAmounts(t)[0];
     if (amountMinor !== undefined) return { type: 'topup_failed', amountMinor };

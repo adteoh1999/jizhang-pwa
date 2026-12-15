@@ -1279,14 +1279,14 @@ for (const [s, w] of TOPUP_FAIL_COND) {
   });
 }
 
-test('充值失败：条件字拿掉就是 topup_failed（对照）；英文、马来文条件字要整个词（GIF、DIFF、JIKAN 不算）；中文照包含（「例如」也挡，宁可多挡）', () => {
+test('充值失败：条件字拿掉就是 topup_failed（对照）；英文、马来文条件字要整个词（GIF、DIFF、JIKAN 不算）；「例如」在逗号后面那句不挡（Task 15，用户答 P7）', () => {
   assert.deepEqual(tngParse('充值失败，请联系客服。已扣除 RM50.00'), topupFailed(5000));
   assert.deepEqual(tngParse('Top up failed, RM50.00 will be refunded'), topupFailed(5000));
   assert.deepEqual(tngParse('Tambah nilai gagal, RM50.00 akan dikembalikan'), topupFailed(5000));
   assert.deepEqual(tngParse('Top up failed RM50.00 GIF'), topupFailed(5000));
   assert.deepEqual(tngParse('Top up failed RM50.00 DIFF'), topupFailed(5000));
   assert.deepEqual(tngParse('Tambah nilai gagal RM50.00 JIKAN'), topupFailed(5000));
-  assert.deepEqual(tngParse('充值失败 RM50.00，例如网络问题'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值失败 RM50.00，例如网络问题'), topupFailed(5000));
 });
 
 test('充值失败：「未成功／不成功／没成功」不是失败字眼（这次没加）——有扣钱字眼照现在先问（topup_unsure）、没有就照旧丢掉', () => {
@@ -1329,3 +1329,41 @@ test('效能：充值失败的刁难输入（500 字），每则 < 50 ms', () =>
     assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
   }
 });
+
+// ======================= 条件字只看同一句（第二批 Task 15，用户答 P7）=======================
+// 不再整则挡：用句号、逗号分句（「。」「.」「,」；全形逗号、句点正规化后已是半形；数字里的点、逗号不切，例 RM50.00、RM1,000.00），
+// 至少有一句「有失败字眼、没有条件字」才是 topup_failed。分号、惊叹号、问号、冒号、顿号、换行不切（用户只说句号、逗号）。
+// 充值字眼、其他丢掉字眼、RM 金额照旧看整则。全是假句子。
+const TOPUP_FAIL_OTHER_SENTENCE = [
+  ['充值失败，已扣除 RM50.00。如有疑问请联系客服', '用户例子①：客服尾巴在「。」后面那句'],
+  ['充值失败 RM50.00。详情如下：网络问题', '用户例子②：「详情如下」在「。」后面那句'],
+  ['Reload failed RM50.00. If you need help, contact us', '英文：If 在「.」后面那句'],
+  ['Top up failed RM50.00, if any issue call us', '英文：if 在「,」后面那句'],
+  ['如充值失败请重试。充值失败 RM50.00', '至少一句：一句有条件字、另一句没有'],
+];
+
+for (const [s, why] of TOPUP_FAIL_OTHER_SENTENCE) {
+  test(`条件字只看同一句（Task 15）：${why} → topup_failed`, () => {
+    assert.deepEqual(tngParse(s), topupFailed(5000), s);
+  });
+}
+
+const TOPUP_FAIL_SAME_SENTENCE = [
+  ['Top up failed RM50.00 if any issue', '数字里的点不切'],
+  ['Top up failed RM1,000.00 if any issue', '数字里的逗号不切'],
+  ['充值失败 RM50.00；如有疑问请联系客服', '「；」不切'],
+  ['充值失败 RM50.00！如有疑问请联系客服', '「！」不切'],
+  ['充值失败 RM50.00？如有疑问请联系客服', '「？」不切'],
+  ['充值失败 RM50.00：如有疑问请联系客服', '「：」不切'],
+  ['充值失败 RM50.00、如有疑问请联系客服', '「、」不切'],
+  ['充值失败 RM50.00\n如有疑问请联系客服', '换行不切（正规化变空格）'],
+  ['充值失败例如网络问题 RM50.00', '同一句的「例如」照挡（中文照包含）'],
+];
+
+for (const [s, why] of TOPUP_FAIL_SAME_SENTENCE) {
+  test(`条件字只看同一句（Task 15）：${why} → 条件字跟失败字同一句，不是 topup_failed（丢掉）`, () => {
+    const r = tngParse(s);
+    assert.notEqual(r.type, 'topup_failed', s);
+    assert.deepEqual(r, { type: 'drop' }, s);
+  });
+}

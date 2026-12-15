@@ -2607,6 +2607,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.equal(r.jobs.length, 0, t);
     }
   });
+
+  test(`${label}：充值失败＋客服尾巴在别句（Task 15，用户答 P7：条件字只看同一句）→ 照样走充值失败（claim、叫 svc_auto_topup_tx、交背景 topup_fail）`, async () => {
+    const t = '充值失败，已扣除 RM50.00。如有疑问请联系客服';
+    const f = tfRoutes(() => jsonRes(200, TF_TX));
+    const r = await run(note(t), f);
+    assertOk(r, '客服尾巴');
+    assert.equal(f.callsTo('svc_auto_claim').length, 1);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_topup_tx'), [{ p_user: UID, p_amount_minor: 5000, p_note: '话费充值' }]);
+    assert.deepEqual(eventKinds(f), ['drop']);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'topup_fail', user: UID, tg: TG, tx: TF_TX }]);
+    assert.deepEqual(tngParse(t), { type: 'topup_failed', amountMinor: 5000 });   // 对照：拆法
+  });
 }
 
 // ======================= Task 13（第二批，用户答第 3 题）：分不出的充值改问句、按［要记］记成「话费充值」 =======================
