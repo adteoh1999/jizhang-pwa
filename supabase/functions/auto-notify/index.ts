@@ -45,6 +45,7 @@ export type AnNoticeMsg = 'applepay_refund' | 'applepay_foreign' | 'applepay_unc
 // 'notice'：TNG 的只有 rmMinor、不带 msg（形状锁在测试里；背景看到没有 msg 就是 TNG）；
 // Apple Pay 的带 msg（退款 rmMinor＝退款金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
 // 'topup_fail'（第二批 Task 13）：TNG 充值失败、找得到 48 小时内自动记的同金额话费 → 问要不要撤销（tx＝那笔）
+// 'pay_cancel'（第二批 Task 16）：TNG「交易已被商家取消」→ 背景等一下再找刚自动记的同金额付款（amountMinor＝取消的金额）
 export type AnJob =
   | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string }
   | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income' | 'unsure' | 'topup'; pending: AnPending; similar: AnTx | null; who: string }
@@ -52,6 +53,7 @@ export type AnJob =
   | { kind: 'notice'; user: string; tg: number; rmMinor: number }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number | null; msg: AnNoticeMsg; amountText?: string }
   | { kind: 'topup_fail'; user: string; tg: number; tx: AnTx }
+  | { kind: 'pay_cancel'; user: string; tg: number; amountMinor: number }
   | { kind: 'limit_warn'; tg: number };
 
 // 背景要用的东西。today＝「现在」的马来西亚日期（只给 bot 讯息与 AI 提示用）；账的日期另外带：
@@ -96,6 +98,7 @@ const AN_RPC_MS = 4000;          // svc_auto_*（含 svc_auto_category）：比 
 const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）
 const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
 const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
+const AN_PENDING_CLAIM_SEC = 30; // 待商家接收那笔的记号 K 用的去重窗口（svc_auto_claim 只收 30／172800；30 秒＝同一则重送才算重复）
 const AN_SRC = 'tng';            // TNG 的来源代号（没带来源也当 TNG）
 // TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款、充话费）一律记进这个分类（2026-12-02）；AI 认出是付款的也记进来（2026-12-03 Q9）；
 // 分不出的充值（先问）也记进来（第二批 Task 11）。
@@ -141,6 +144,9 @@ const AN_AI_SITE_MAX = 200;      // 全站 24 小时：同 telegram-bot 的 TB_A
 const AN_NOTICE_MAX = 3;         // 「认不出」提醒每人 24 小时最多几则（第 3 则加一句，之后不发）
 const AN_TAIL = ' · TNG 自动';
 const AN_NAME_SHOW = 30;         // 问句里的商家／名字最多显示几个字（同 bot 显示备注）
+const AN_CANCEL_WAIT_MS = 10000; // 商家取消（第二批 Task 16）：第一次找之前等（付款那则可能晚 1 秒才到、才记好）
+const AN_CANCEL_WAIT2_MS = 20000;// 第一次找不到 → 再等这么久，放宽到 48 小时（AN_WINDOW_AT）找第二次
+const AN_CANCEL_NEW_SEC = 600;   // 第一次只找这么多秒内新增的（10 分钟：找到的就是刚记的那笔）
 // AI 只看得到这两个通用分类（用户 2026-12-03：不再把用户的分类名称送 AI，对应 App 新的同意文字）。
 // 送 AI 的分类清单（anAskAi）、检查 AI 结果（botCheckExtraction）两处都只用它；AI 回的 category_id 不看（anRecognize）。
 // 记哪个分类由 anBgUnknown 决定（支出 → TNG 专用分类、收入 → 后备收入分类）
@@ -154,6 +160,8 @@ const AN_MSG_NOTICE_MORE = '接下来再有看不懂的，我先不一则一则�
 const AN_MSG_LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
 // 充值失败、找得到自动记的话费（第二批 Task 13，用户答第 7 题逐字定稿）：按钮［撤销］（u:）［不用］（k:）
 const anMsgTopupFail = (amt: string) => `TNG 那笔话费充值 ${amt} 没成功，已经自动记了，要撤销吗？`;
+// 商家取消、找得到自动记的那笔（第二批 Task 16，用户 12-15 答 P3 逐字定稿；who＝「（那笔的备注）」，空的不带括号）：按钮同上
+const anMsgPayCancel = (amt: string, who: string) => `TNG 那笔 ${amt}${who}被商家取消了，已经自动记了，要撤销吗？`;
 // Apple Pay 的 bot 句子（第一批 Task 4；设计附录 A，用户 12-13 答 A7「照草稿」，逐字；退款、外币结尾统一「要的话自己记一下」）。
 // 已记照 botRecordedText（结尾 AN_AP_TAIL，anSendRecorded）；先问的句子在 anBgAsked（TNG 的句型，「TNG」换成「Apple Pay」）。
 // 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则加 AN_AP_MSG_NOTICE_MORE
@@ -318,10 +326,14 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
   const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息与 AI 提示）
 
   if (parsed.type === 'pay') {
-    // TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款、充话费）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类（跟 Apple Pay 共用 anPay）
+    // TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款、充话费、待商家接收）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类（跟 Apple Pay 共用 anPay）。
+    // 待商家接收（第二批 Task 16）：照付款记；记好或先问之后登记记号 K（anPendingKey）。K 给 Task 16b「同家同金额的付款先问」用，
+    // 在那之前没人读（主控裁定先进来）
+    const note = tngSafeNote(parsed.merchant);
     return await anPay(s, tg, {
-      def: AN_TNG_AUTO, mode: 'auto', reason: null, amountMinor: parsed.amountMinor, note: tngSafeNote(parsed.merchant),
+      def: AN_TNG_AUTO, mode: 'auto', reason: null, amountMinor: parsed.amountMinor, note,
       hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'pay', atSec,
+      ...(parsed.pending === true ? { claimKey: await anPendingKey(parsed.amountMinor, note) } : {}),
     });
   }
 
@@ -366,6 +378,7 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
   }
 
   if (parsed.type === 'topup_failed') return await anTopupFailed(s, tg, parsed.amountMinor, hash, window, today, t, atSec);
+  if (parsed.type === 'pay_cancelled') return await anPayCancelled(s, tg, parsed.amountMinor, hash, window, today, t, atSec);
 
   // ---- 认不出：先登记去重（claim），new 才往下 ----
   const claim = await anClaim(s, tg, hash, window);
@@ -397,10 +410,12 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 // 付款（anPay 的参数）：def＝记进哪个专用分类；mode 'auto'（大额、相似由 SQL 决定先问）／'ask'（一律先问）；
 // reason＝交背景的问句要显示的原因（null＝照 rpc 的 big／similar；'unsure'＝Apple Pay 排法对不上；'topup'＝TNG 分不出的充值）；
 // note＝备注（也当 job 的 merchant／who）；
-// sampleText＝试用期样本要存的字（null＝不存）、result＝样本的 p_result
+// sampleText＝试用期样本要存的字（null＝不存）、result＝样本的 p_result；
+// claimKey（第二批 Task 16，选填）＝TNG 待商家接收那笔的记号 K：record 回 recorded／asked 之后登记（anPendingClaim），其他付款不带
 type AnPayIn = {
   def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | 'topup' | null; amountMinor: number; note: string;
   hash: string; window: number; day: string; today: string; sampleText: string | null; result: string; atSec: number | null;
+  claimKey?: string;
 };
 
 // 付款（TNG 支付／汇款／扫码扣款／RFID 扣款／充话费、TNG 分不出的充值（先问）、Apple Pay 直接记与先问）：只记支出、不套关键词、不叫 AI 猜分类。
@@ -437,7 +452,29 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
       pending: out.pending, similar: out.similar, who: p.note,
     }, ctx);
   }
+  // 待商家接收（Task 16）：记好或先问才登记 K（dup、gone、出错在上面已经返回，不登记）
+  if (p.claimKey !== undefined) await anPendingClaim(s, tg, p.claimKey);
   if (p.sampleText !== null) await anSample(s, p.sampleText, p.atSec, p.result);
+}
+
+// 待商家接收那笔的记号 K（第二批 Task 16）：金额（仙）＋备注（就是记进账的那个字，已过 tngSafeNote）算 hash、不带时间。
+// 开头放 NUL 字元：TNG、Apple Pay 的原文正规化后都拿掉控制字元，不可能跟原文的去重 hash 撞（方案审核建议 5）。
+// 原始码里一律用 String.fromCharCode(0) 写，不写跳脱字（测试锁着、档里不能有真的 NUL 字元）
+function anPendingKey(amountMinor: number, note: string): Promise<string> {
+  return autoDedupeHash(String.fromCharCode(0) + 'tng-pending\n' + amountMinor + '\n' + note, null);
+}
+
+// 登记记号 K（第二批 Task 16）：svc_auto_claim（p_hash K、30 秒窗口）。不用 anClaim：它出错会写 'error'，这里账已经记了。
+// 回 new、dup（SQL 另写一笔 dup event，已知小事）、gone（主控裁定：不写 event、不记日志）都不用再做什么；
+// 出错、格式不对 → 只记固定日志
+async function anPendingClaim(s: AnState, tg: number, k: string): Promise<void> {
+  try {
+    const r = await s.call('svc_auto_claim', { p_user: s.who.user, p_telegram_id: tg, p_hash: k, p_window_sec: AN_PENDING_CLAIM_SEC });
+    const o = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
+    if (o.status !== 'new' && o.status !== 'dup' && o.status !== 'gone') throw new Error('rpc svc_auto_claim 失败：回传格式不对');
+  } catch (e) {
+    anLog('pending_claim', anErr(e));
+  }
 }
 
 // ---- TNG 充值失败（第二批 Task 13，用户答第 7 题）----
@@ -464,6 +501,19 @@ async function anTopupFailed(
   }
   await anEvent(s, 'drop');
   if (tx !== null && tx.deleted !== true) anHandOff(s, { kind: 'topup_fail', user: s.who.user, tg, tx }, anCtxOf(s, tg, [], today));
+}
+
+// ---- TNG 商家取消（第二批 Task 16，用户 12-15 答 P3）----
+// 先 claim 去重（同一则重送只处理一次）→ 样本 'pay_cancel' → 交背景 pay_cancel（背景等一下再找刚自动记的同金额付款，anBgPayCancel）。
+// 同步段不找账、不写 event（event 由背景写：一则通知一笔）；不 record、不叫 AI、不读分类
+async function anPayCancelled(
+  s: AnState, tg: number, amountMinor: number, hash: string, window: number, today: string, t: string, atSec: number | null,
+): Promise<void> {
+  const claim = await anClaim(s, tg, hash, window);
+  if (claim === null || claim === 'dup') return;            // 出错已写 'error'；dup 由 claim 写 event
+  if (claim !== 'new') return await anGone(s, claim.why);
+  if (s.who.keep_samples) await anSample(s, t, atSec, 'pay_cancel');
+  anHandOff(s, { kind: 'pay_cancel', user: s.who.user, tg, amountMinor }, anCtxOf(s, tg, [], today));
 }
 
 // ---- Apple Pay（钱包 App 的通知；第一批 Task 3，设计 §5.3、§5.4）----
@@ -736,6 +786,8 @@ export async function anBackground(job: AnJob, ctx: AnCtx): Promise<void> {
     else if (job.kind === 'notice') await anBgNotice(ctx, job);
     // 充值失败（第二批 Task 13）：只发问句＋［撤销］［不用］，不写 notified（没有 event id）、不写 event、不叫 AI；送不出去照 anSend
     else if (job.kind === 'topup_fail') await anSend(ctx, anMsgTopupFail(botFormatRM(job.tx.amount_minor)), botTopupFailKeyboard(job.tx.id));
+    // 商家取消（第二批 Task 16）：等一下再找刚自动记的同金额付款，找得到才问要不要撤销
+    else if (job.kind === 'pay_cancel') await anBgPayCancel(job, ctx);
     // 只发讯息、不写 event；句子照来源（Apple Pay 那句是第一批 Task 4 加的，其他来源照旧 TNG 那句）
     else if (job.kind === 'limit_warn') await anSend(ctx, anIsAp(ctx) ? AN_AP_MSG_LIMIT_WARN : AN_MSG_LIMIT_WARN);
   } catch {
@@ -896,6 +948,40 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
     ? `${day}有一则 TNG 通知，看起来是收到钱 +${amt}${who}，要记成收入吗？`
     : `${day}有一则 TNG 通知，看起来是付款 ${amt}${who}，要记吗？`;
   await anNotified(ctx, out.eventId, await anSend(ctx, text, botAskKeyboard(p.id, 'big')));
+}
+
+// ---- TNG 商家取消（第二批 Task 16，用户 12-15 答 P3）----
+// 付款那则跟取消那则可能只差 1 秒、取消先到也要对得上：先等 AN_CANCEL_WAIT_MS（10 秒）再找，第一次只找 AN_CANCEL_NEW_SEC（10 分钟）
+// 内新增的（方案审核建议 2：找到的就是刚记的那笔，不会先找到 48 小时内别笔同金额的旧账）；找不到 → 再等 AN_CANCEL_WAIT2_MS（20 秒）、
+// 放宽到 48 小时（AN_WINDOW_AT）找一次。找到的已删＝找不到（主控裁定，第一次已删也照样找第二次）。
+// 找到 → event 'drop'＋问句（用户逐字定稿；名字先过 botCleanMerchant，同 anBgAsked）＋［撤销 u:］［不用 k:］（不写 notified：没有 event id）；
+// 两次都找不到 → 照现在发「看不懂」提醒（同认不出那条路：rmMinor＝取消的金额、占每天提醒额度；主控裁定照旧，之后问用户要不要改安静）；
+// rpc 出错、格式不对 → 固定日志＋event 'error'、不发。最坏约 30 秒＋两次 rpc（Supabase 背景执行上限没查证，S-TNG 真实验证）
+async function anBgPayCancel(job: Extract<AnJob, { kind: 'pay_cancel' }>, ctx: AnCtx): Promise<void> {
+  let tx: AnTx | null;
+  try {
+    await ctx.sleep(AN_CANCEL_WAIT_MS);
+    tx = await anBgCancelTx(ctx, job.amountMinor, AN_CANCEL_NEW_SEC);
+    if (tx === null) {
+      await ctx.sleep(AN_CANCEL_WAIT2_MS);
+      tx = await anBgCancelTx(ctx, job.amountMinor, AN_WINDOW_AT);
+    }
+  } catch (e) {
+    anLog('cancel_tx', anErr(e));
+    await anBgEvent(ctx, 'error', AN_ERR_EVENT_MS);
+    return;
+  }
+  if (tx === null) return await anBgNotice(ctx, { rmMinor: job.amountMinor });
+  await anBgEvent(ctx, 'drop');
+  await anSend(ctx, anMsgPayCancel(botFormatRM(tx.amount_minor), anParen(botCleanMerchant(tx.note))), botTopupFailKeyboard(tx.id));
+}
+
+// svc_auto_cancel_tx（只读，逾时 4 秒）：回没删的那笔；null 或已删 → null；回传格式不对 → throw（rpc 出错也 throw）
+async function anBgCancelTx(ctx: AnCtx, amountMinor: number, withinSec: number): Promise<AnTx | null> {
+  const r = await anBgRpc(ctx, 'svc_auto_cancel_tx', { p_user: ctx.user, p_amount_minor: amountMinor, p_within_sec: withinSec });
+  if (r === null) return null;
+  if (!anTxOk(r)) throw new Error('rpc svc_auto_cancel_tx 失败：回传格式不对');
+  return r.deleted === true ? null : r;
 }
 
 // ---- 认不出的提醒：先记 event 拿到 24 小时内第几则；第 1–3 则发、第 3 则加一句、之后不发 ----

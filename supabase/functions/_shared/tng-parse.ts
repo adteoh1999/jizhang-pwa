@@ -1,15 +1,20 @@
 // TNG eWallet 通知文字规则（自动记账）：纯函数、没有 I/O、不 throw。
-// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来「付款」页扫码扣款，再来 RFID 通行费／停车费扣款，再来 TNG 充话费，再来汇款）→ 像验证码的 → 充值失败（至少有一句「有失败字眼、没有条件字」；第二批 Task 13、Task 15）→ 分不出的充值（先问；像付款的、有失败字眼的不算）→ 要丢的字眼（像付款的跳过）→ 认不出。
+// 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来「付款」页扫码扣款，再来「款项正待商家接收」的付款
+// （第二批 Task 16：句型对上但不合格 → 直接认不出、不往下比），再来「交易已被商家取消」（Task 16），再来 RFID 通行费／停车费扣款，
+// 再来 TNG 充话费，再来汇款）→ 像验证码的 → 充值失败（至少有一句「有失败字眼、没有条件字」；第二批 Task 13、Task 15）→ 分不出的充值（先问；像付款的、有失败字眼的不算）→ 要丢的字眼（像付款的跳过）→ 认不出。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
 
 // topup_unsure（第二批 Task 11）：有充值、扣钱字眼和 RM 金额，但对不上充话费整句 → 分不出是充话费还是充进钱包，bot 先问
+// pay 的 pending（第二批 Task 16）：只有「款项正待商家接收」那种付款才带 true；其他付款不带这个键
 export type TngResult =
-  | { type: 'pay'; amountMinor: number; merchant: string }
+  | { type: 'pay'; amountMinor: number; merchant: string; pending?: true }
   | { type: 'transfer_in'; amountMinor: number; name: string }
   | { type: 'otp' } | { type: 'drop' }
   | { type: 'topup_unsure'; amountMinor: number }
   // topup_failed（第二批 Task 13）：充值失败的通知 → auto-notify 找 48 小时内自动记的同金额话费，找得到才问要不要撤销
   | { type: 'topup_failed'; amountMinor: number }
+  // pay_cancelled（第二批 Task 16）：「交易已被商家取消」→ auto-notify 背景找刚自动记的同金额 TNG 付款，找得到才问要不要撤销
+  | { type: 'pay_cancelled'; amountMinor: number }
   | { type: 'unknown'; rmMinor: number | null; moneyish: boolean };
 
 // 要丢的字眼（小写比对）：英文／马来文要整个词（前后不能接英文字母），中文照包含比对
@@ -58,6 +63,22 @@ const TNG_PAY_AMOUNT_FIRST = new RegExp(String.raw`^您(?:已经|已)支付了\s
 // 商家结尾的半形「.」照原样留（tngCleanDeductName，用户 2026-12-14），跟付款①②③、汇款不同。
 const TNG_PAY_DEDUCT = new RegExp(String.raw`^(.+?):\s?RM\s?` + TNG_AMT
   + String.raw`\s?已从您的\s?TNG\s?eWallet\s?中扣除[。.]?\s?商家参考编号\s?[A-Za-z0-9]+[。.]?$`);
+// 付款⑧（款项正待商家接收，第二批 Task 16，用户 12-15 答 P3）：
+// 〈商家〉: RM〈金额〉已从您的TNG eWallet中扣除。您支付给〈名字〉 账户号码 〈账号〉 的款项正待商家接收。
+// 商家＝冒号前那段（照付款⑤：tngCleanDeductName＋tngRemitNameOk）；「您支付给」后面的名字不取、不比对。
+// 账号（可能就是手机号码）只用来认句型、不取值、不进账名备注：+ 可有可无，头尾是英文字母或数字，中间可以有空格、连字号，最多 40 字。
+// 空格（冒号后、RM 后、金额后、「您的」后、TNG 后、eWallet 后、句号后、「您支付给」后、名字后、「账户号码」后、账号后）可有可无；
+// 句号（扣除后、句尾）可有可无，全形半形都认。前后多一段字 → 对不上（照旧的规则）
+const TNG_PAY_ACCT = String.raw`\+?[A-Za-z0-9](?:[A-Za-z0-9 -]{0,38}[A-Za-z0-9])?`;
+const TNG_PAY_PENDING = new RegExp(String.raw`^(.+?):\s?RM\s?` + TNG_AMT
+  + String.raw`\s?已从您的\s?TNG\s?eWallet\s?中扣除[。.]?\s?您支付给\s?(.+?)\s?账户号码\s?(` + TNG_PAY_ACCT
+  + String.raw`)\s?的款项正待商家接收[。.]?$`);
+// 防号码进账名（方案审核疑问 6）：账号去掉非数字后有 5 位以上、而商家去掉非数字后包含它 → 商家不合格；商家里有 7 位以上连续数字 → 也不合格
+const TNG_PAY_ACCT_MIN = 5;
+const TNG_LONG_DIGITS = /\d{7,}/;
+// 商家取消（第二批 Task 16）：您的RM〈金额〉 交易已被商家取消。交易参考(〈编号〉)。更多详情，请前往交易记录页面。
+// 开头一定要对上；「取消」后面要嘛结束、要嘛接句号（「交易参考…」那些不管）。取消那则没写商家
+const TNG_PAY_CANCELLED = new RegExp(String.raw`^您的\s?RM\s?` + TNG_AMT + String.raw`\s?交易已被商家取消(?:[。.].*)?$`);
 // 付款⑥（RFID 扣款：过收费站、停车，2026-12-14 第一批 Task 1d）：于〈日-月-年〉 〈时:分〉 通过RFID扣除了RM〈金额〉〈费用名〉
 // 原文（只读查到）一行、只有正文、没有收费站名、句尾没有句号。日期时间只用来认句型、不取值（账的日期照旧＝通知的马来西亚当天）。
 // 费用名＝1–8 个汉字再接「费」（通行费、停车费）；名字＝「RFID 」＋费用名（用户 2026-12-14：原文没有收费站名，用原文最后的费用名）。
@@ -218,7 +239,9 @@ function tngRemitNameOk(name: string): boolean {
 // 扫码扣款对不上（同上，名字照汇款检查）→ 不回 null、接着比汇款（结果一样：扣款句里一定有「已从您的」，
 // 就算也对上汇款句型，汇款的名字会包到句尾、被「您」挡下）；
 // RFID 扣款金额不合格（0、超过上限）→ 也不回 null、接着比汇款（RFID 句以「于」开头、汇款句以 RM 开头，对不上 → 认不出）；
-// 充话费金额不合格 → 同 RFID，不回 null、接着比汇款（充话费句以「已从」开头，对不上汇款 → 交给后面的规则）
+// 充话费金额不合格 → 同 RFID，不回 null、接着比汇款（充话费句以「已从」开头，对不上汇款 → 交给后面的规则）；
+// 待商家接收（Task 16）对上句型但不合格 → 直接回认不出（moneyish false），不交给后面的规则；
+// 商家取消（Task 16）金额不合格 → 同 RFID，接着比（以「您的」开头，对不上后面的整句 → 交给后面的规则）
 function tngWholeSentence(t: string): TngResult | null {
   let m = t.match(TNG_TRANSFER_IN);
   if (m) {
@@ -245,6 +268,25 @@ function tngWholeSentence(t: string): TngResult | null {
     const amountMinor = tngMinor(m[2]);
     const merchant = tngCleanDeductName(m[1]);   // 结尾的「.」照留（用户 2026-12-14），不用 tngCleanName
     if (amountMinor !== null && merchant !== '' && tngRemitNameOk(merchant)) return { type: 'pay', amountMinor, merchant };
+  }
+  m = t.match(TNG_PAY_PENDING);
+  if (m) {
+    // 待商家接收（Task 16）：合格 → 付款＋pending；不合格（金额、商家、商家里有号码）→ 直接认不出、moneyish false，不往下比
+    // （方案审核必须改 1：往下比会因为「支付」算像付款，整则原文含账号被送去 AI；moneyish false＝只发「看不懂」提醒）
+    const amountMinor = tngMinor(m[2]);
+    const merchant = tngCleanDeductName(m[1]);   // 同付款⑤：结尾的「.」照留
+    const acctDigits = m[4].replace(/\D/g, '');
+    const hasAcct = acctDigits.length >= TNG_PAY_ACCT_MIN && merchant.replace(/\D/g, '').includes(acctDigits);
+    if (amountMinor !== null && merchant !== '' && tngRemitNameOk(merchant) && !hasAcct && !TNG_LONG_DIGITS.test(merchant)) {
+      return { type: 'pay', amountMinor, merchant, pending: true };
+    }
+    return { type: 'unknown', rmMinor: tngRmAmounts(t)[0] ?? null, moneyish: false };
+  }
+  m = t.match(TNG_PAY_CANCELLED);
+  if (m) {
+    // 商家取消（Task 16）：金额不合格 → 这条不算、往下比
+    const amountMinor = tngMinor(m[1]);
+    if (amountMinor !== null) return { type: 'pay_cancelled', amountMinor };
   }
   m = t.match(TNG_PAY_RFID);
   if (m) {

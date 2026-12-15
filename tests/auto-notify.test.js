@@ -2619,6 +2619,181 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'topup_fail', user: UID, tg: TG, tx: TF_TX }]);
     assert.deepEqual(tngParse(t), { type: 'topup_failed', amountMinor: 5000 });   // 对照：拆法
   });
+
+  // ======================= 待商家接收的付款、商家取消（第二批 Task 16，用户 12-15 答 P3）=======================
+  // 付款⑧（pending）照付款记（anPay，不叫 svc_auto_pending_tx）；record 回 recorded／asked 之后登记记号 K（svc_auto_claim、30 秒）。
+  // K＝autoDedupeHash(NUL＋'tng-pending\n'＋金额（仙）＋'\n'＋备注, null)（测试自己算）：给 Task 16b 找「同家同金额」用（主控裁定先进来）。
+  // record 回 dup／gone／出错的那则不登记；登记出错只记固定日志、不写 'error'（账已经记了）；登记回 dup、gone 不写 event、不记日志。
+  // 商家取消 → claim（原文 hash）→ 样本 'pay_cancel' → 交背景 pay_cancel（同步段不找账、不写 event）。
+  // 全是假商家、假号码（10 个 0）、假编号。
+  const PD_TEXT = 'FAKE TELCO: RM100.00已从您的TNG eWallet中扣除。您支付给FAKE TELCO 账户号码 0000000000 的款项正待商家接收。';
+  const PD_ACCT = '0000000000';
+  const pdKey = (minor, noteText) => autoDedupeHash(String.fromCharCode(0) + 'tng-pending\n' + minor + '\n' + noteText, null);
+  const PD_K = await pdKey(10000, 'FAKE TELCO');
+  const PD_CLAIM = { p_user: UID, p_telegram_id: TG, p_hash: PD_K, p_window_sec: 30 };
+  const PC_TEXT = '您的RM100.00 交易已被商家取消。交易参考(FAKE0000000000)。更多详情，请前往交易记录页面。';
+  const pdNames = (f) => rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
+
+  test(`${label}：待商家接收（Task 16）→ 照付款直接记（auto、支出、10000、auto_tng、备注「FAKE TELCO」、原文 hash、48 小时）→ 记好后登记记号 K（svc_auto_claim、30 秒、逾时 4 秒）→ 样本 'pay'；不叫 svc_auto_pending_tx；账号不进备注、job、日志`, async () => {
+    assert.deepEqual(tngParse(PD_TEXT), { type: 'pay', amountMinor: 10000, merchant: 'FAKE TELCO', pending: true });   // 对照：拆法
+    const f = routes({ begin: beginWith({ keep_samples: true }) });
+    let r;
+    const ms = await withTimeouts(async () => { r = await run(note(PD_TEXT), f); });
+    assertOk(r, '待接收');
+    const b = rec1(f);
+    assert.deepEqual([b.p_mode, b.p_kind, b.p_amount_minor, b.p_category_id, b.p_note, b.p_hash, b.p_window_sec, b.p_src],
+      ['auto', 'expense', 10000, CAT_ID, 'FAKE TELCO', hashOf(PD_TEXT, AT_SEC), 172800, 'tng']);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [PD_CLAIM]);
+    assert.notEqual(PD_K, hashOf(PD_TEXT, AT_SEC));
+    const names = pdNames(f);
+    assert.deepEqual(names.slice(names.indexOf('svc_auto_record')), ['svc_auto_record', 'svc_auto_claim', 'svc_auto_sample']);
+    assert.equal(ms.length, f.calls.length);
+    assert.equal(ms[names.indexOf('svc_auto_claim')], 4000);
+    assert.equal(f.callsTo('svc_auto_pending_tx').length, 0);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['pay']);
+    assert.deepEqual(r.jobs.map((j) => [j.job.kind, j.job.merchant, j.job.tx.note]), [['recorded', 'FAKE TELCO', 'FAKE TELCO']]);
+    assert.ok(!JSON.stringify([b, r.jobs.map((j) => j.job)]).includes(PD_ACCT));
+    assert.deepEqual(eventKinds(f), []);
+    assert.deepEqual(r.logs, []);
+  });
+
+  test(`${label}：待商家接收（Task 16）：record 先问（大额、相似）→ 也登记 K；job asked 照旧（who＝备注）；不叫 svc_auto_pending_tx`, async () => {
+    for (const reason of ['big', 'similar']) {
+      const f = routes({ record: asked(reason) });
+      const r = await run(note(PD_TEXT), f);
+      assertOk(r, reason);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [PD_CLAIM], reason);
+      assert.deepEqual(r.jobs.map((j) => [j.job.kind, j.job.reason, j.job.who]), [['asked', reason, 'FAKE TELCO']], reason);
+      assert.equal(f.callsTo('svc_auto_pending_tx').length, 0, reason);
+    }
+  });
+
+  test(`${label}：待商家接收（Task 16）：record 回 dup、gone、出错（500、格式不对、连不上）→ 不登记 K（一次 svc_auto_claim 都没有）`, async () => {
+    const cases = [
+      ['dup', () => jsonRes(200, { status: 'dup' }), []],
+      ['gone paused', () => jsonRes(200, { status: 'gone', why: 'paused' }), ['paused']],
+      ['gone no_tg', () => jsonRes(200, { status: 'gone', why: 'no_tg' }), ['no_tg']],
+      ['gone no_key', () => jsonRes(200, { status: 'gone', why: 'no_key' }), []],
+      ['500', () => jsonRes(500, { code: '55P03' }), ['error']],
+      ['格式不对', () => jsonRes(200, { status: 'recorded' }), ['error']],
+      ['连不上', () => { throw new TypeError('FAKE net'); }, ['error']],
+    ];
+    for (const [what, record, kinds] of cases) {
+      const f = routes({ record, begin: beginWith({ keep_samples: true }) });
+      const r = await run(note(PD_TEXT), f);
+      assertOk(r, what);
+      assert.equal(f.callsTo('svc_auto_record').length, 1, what);
+      assert.equal(f.callsTo('svc_auto_claim').length, 0, what);
+      assert.deepEqual(eventKinds(f), kinds, what);
+      assert.equal(r.jobs.length, 0, what);
+      assert.equal(f.callsTo('svc_auto_sample').length, 0, what);
+    }
+  });
+
+  test(`${label}：待商家接收（Task 16）：登记 K 出错（500、连不上、逾时、格式不对、不是物件、空内容）→ 账照记、照交背景；日志只有一行固定字、没有 'error' event；回 dup、gone → 不写 event、不记日志`, async () => {
+    const timeout = () => { const e = new Error('FAKE 逾时'); e.name = 'TimeoutError'; throw e; };
+    const bad = [
+      ['500', () => jsonRes(500, { code: '55P03', message: 'FAKE TELCO 0000000000' })],
+      ['连不上', () => { throw new TypeError('FAKE 0000000000'); }],
+      ['逾时', timeout],
+      ['格式不对', () => jsonRes(200, { status: 'maybe' })],
+      ['不是物件', () => jsonRes(200, 'new')],
+      ['空内容', () => new Response('', { status: 200 })],
+    ];
+    for (const [what, claim] of bad) {
+      const f = routes({ claim });
+      const r = await run(note(PD_TEXT), f);
+      assertOk(r, what);
+      assert.equal(f.callsTo('svc_auto_claim').length, 1, what);
+      assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], what);
+      assert.deepEqual(eventKinds(f), [], what);
+      assert.equal(r.logs.length, 1, `${what}：${r.logs.join(' | ')}`);
+      assert.match(r.logs[0], /^\[auto-notify\] pending_claim: (?:rpc svc_auto_claim 失败|失败)/, what);
+      assertCleanLogs(r.logs, what, [PD_ACCT, 'TELCO', '100.00', '10000', '55P03']);
+    }
+    for (const [what, claim] of [['dup', () => jsonRes(200, { status: 'dup' })],
+      ['gone paused', () => jsonRes(200, { status: 'gone', why: 'paused' })], ['gone no_tg', () => jsonRes(200, { status: 'gone', why: 'no_tg' })]]) {
+      const f = routes({ claim });
+      const r = await run(note(PD_TEXT), f);
+      assert.equal(f.callsTo('svc_auto_claim').length, 1, what);
+      assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], what);
+      assert.deepEqual(eventKinds(f), [], what);
+      assert.deepEqual(r.logs, [], what);
+    }
+  });
+
+  test(`${label}：待商家接收（Task 16）：K 用记进账的备注（过 tngSafeNote）——商家「FAKE www.TELCO」→ 备注「FAKE TELCO」、K 跟「FAKE TELCO」一样；金额不同 → K 不同`, async () => {
+    const f = routes();
+    await run(note(PD_TEXT.replace('FAKE TELCO:', 'FAKE www.TELCO:')), f);
+    assert.equal(rec1(f).p_note, 'FAKE TELCO');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_claim').map((b) => b.p_hash), [PD_K]);
+    const f2 = routes();
+    await run(note(PD_TEXT.replace('RM100.00', 'RM100.01')), f2);
+    const k2 = await pdKey(10001, 'FAKE TELCO');
+    assert.notEqual(k2, PD_K);
+    assert.deepEqual(bodiesOf(f2, 'svc_auto_claim').map((b) => b.p_hash), [k2]);
+  });
+
+  test(`${label}：一般付款（付款①–⑦）照旧：不登记 K，这次也不叫 svc_auto_pending_tx（那一步在 Task 16b）`, async () => {
+    for (const t of [PAY2, PAY1, REMIT, QR, RFID, TOPUP]) {
+      const f = routes();
+      const r = await run(note(t), f);
+      assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], t);
+      assert.equal(f.callsTo('svc_auto_claim').length, 0, t);
+      assert.equal(f.callsTo('svc_auto_pending_tx').length, 0, t);
+    }
+  });
+
+  test(`${label}：付款⑧句型对上、商家不合格（商家就是账号）→ 走认不出：claim 原文 hash、同意 AI 也不交 ai_unknown、只交 notice（RM 100.00）；不 record、不登记 K`, async () => {
+    const t = PD_TEXT.replace('FAKE TELCO:', 'FAKE 0000000000:');
+    assert.deepEqual(tngParse(t), { type: 'unknown', rmMinor: 10000, moneyish: false });   // 对照：拆法
+    const f = routes({ begin: beginWith({ ai_ok: true, keep_samples: true }) });
+    const r = await run(note(t), f);
+    assertOk(r, '不合格');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(t, AT_SEC), p_window_sec: 172800 }]);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: 10000 }]);
+    assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['unknown']);
+  });
+
+  test(`${label}：商家取消（Task 16）→ claim（原文 hash、48 小时）→ 样本 'pay_cancel' → 交背景 pay_cancel（只带金额）；同步段不找账（不叫 svc_auto_cancel_tx）、不写 event、不 record、不叫 AI；没开样本不存`, async () => {
+    assert.deepEqual(tngParse(PC_TEXT), { type: 'pay_cancelled', amountMinor: 10000 });   // 对照：拆法
+    const f = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    const r = await run(note(PC_TEXT), f);
+    assertOk(r, '商家取消');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(PC_TEXT, AT_SEC), p_window_sec: 172800 }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+      p_user: UID, p_src: 'tng', p_text: PC_TEXT, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'pay_cancel', p_src_raw: SRC,
+    }]);
+    assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample']);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'pay_cancel', user: UID, tg: TG, amountMinor: 10000 }]);
+    assert.equal(r.jobs[0].ctx.src, 'tng');
+    assert.deepEqual(eventKinds(f), []);
+    assertCleanLogs(r.logs, '商家取消', [PC_TEXT, '100.00', '10000']);
+    const f2 = routes();
+    const r2 = await run(note(PC_TEXT), f2);
+    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.deepEqual(r2.jobs.map((j) => j.job.kind), ['pay_cancel']);
+  });
+
+  test(`${label}：商家取消（Task 16）：claim 回 dup → 没有 job、不存样本；gone → 照原因写 event；claim 出错 → 'error'、没有 job`, async () => {
+    let f = routes({ begin: beginWith({ keep_samples: true }), claim: () => jsonRes(200, { status: 'dup' }) });
+    let r = await run(note(PC_TEXT), f);
+    assert.equal(f.callsTo('svc_auto_claim').length, 1);
+    assert.equal(r.jobs.length, 0);
+    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.deepEqual(eventKinds(f), []);
+    for (const [why, kinds] of [['paused', ['paused']], ['no_tg', ['no_tg']], ['no_key', []]]) {
+      f = routes({ claim: () => jsonRes(200, { status: 'gone', why }) });
+      r = await run(note(PC_TEXT), f);
+      assert.deepEqual(eventKinds(f), kinds, why);
+      assert.equal(r.jobs.length, 0, why);
+    }
+    f = routes({ claim: () => jsonRes(500, {}) });
+    r = await run(note(PC_TEXT), f);
+    assert.deepEqual(eventKinds(f), ['error']);
+    assert.equal(r.jobs.length, 0);
+  });
 }
 
 // ======================= Task 13（第二批，用户答第 3 题）：分不出的充值改问句、按［要记］记成「话费充值」 =======================
@@ -2628,4 +2803,12 @@ test('原始码（Task 13）：分不出的充值的备注用 tng-parse 的 TNG_
   // 对照：同一行照旧 import tngParse（确认对的是 tng-parse 那一行、doesNotMatch 不是空过）
   assert.match(SRC_CODE, /^import \{[^}]*\btngParse\b[^}]*\} from '\.\.\/_shared\/tng-parse\.ts';$/m);
   assert.match(SRC_CODE, /^const AN_CAT_NAME = /m);
+});
+
+// ======================= Task 16（第二批，用户 12-15 答 P3）=======================
+test('原始码（Task 16）：记号 K 开头的 NUL 用 String.fromCharCode(0) 写（刚好一处）；原始码里没有真的 NUL 字元', () => {
+  assert.equal(count1(SRC_CODE, "String.fromCharCode(0) + 'tng-pending\\n'"), 1);
+  assert.equal(SRC_CODE.includes(String.fromCharCode(0)), false);
+  // 对照：真的读到了原始码（不是空字串）
+  assert.match(SRC_CODE, /^export async function handleAutoNotify\(/m);
 });

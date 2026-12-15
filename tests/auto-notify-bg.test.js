@@ -1330,4 +1330,114 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.ok(all.length > 0, '出错要有日志');
     for (const s of ['50.00', '5000', '话费', '充值', '撤销']) assert.ok(!all.includes(s), `日志不能含 ${s}`);
   });
+
+  // ======================= 商家取消（第二批 Task 16，用户 12-15 答 P3）=======================
+  // 背景 pay_cancel：先等 10 秒 → svc_auto_cancel_tx（只找 10 分钟内新增的）→ 找不到再等 20 秒 → 放宽到 48 小时再找一次；
+  // 找到（没删）→ event 'drop'＋问句（用户逐字定稿）＋［撤销 u:］［不用 k:］；两次都找不到（或找到的已删，主控裁定当成找不到）
+  // → 照旧发「看不懂」提醒（rmMinor＝取消的金额，占每天提醒额度）；rpc 出错、格式不对 → 固定日志＋event 'error'、不发。假商家、假金额。
+  const PC_TX = { id: TXID, kind: 'expense', amount_minor: 10000, category_id: 'auto_tng', occurred_on: TODAY, note: 'FAKE TELCO', deleted: false };
+  const pcJob = (o = {}) => ({ kind: 'pay_cancel', user: UID, tg: TG, amountMinor: 10000, ...o });
+  const kbCancel = (id) => ({ inline_keyboard: [[{ text: '撤销', callback_data: `u:${id}` }, { text: '不用', callback_data: `k:${id}` }]] });
+  const PC_Q = 'TNG 那笔 RM 100.00（FAKE TELCO）被商家取消了，已经自动记了，要撤销吗？';
+  const PC_NOTICE = '有一则 RM 100.00 的 TNG 通知我看不懂，没记到，截图传给我就好。';
+  // svc_auto_cancel_tx 依序回 handlers（用完就一直用最后一个），其他照 routes(o)；order 记下 sleep 与 cancel_tx 的先后
+  const pcRun = async (handlers, o = {}, job = pcJob()) => {
+    const order = [];
+    const next = seq(...handlers);
+    const inner = routes(o);
+    const f = fakeFetch([
+      ['/rpc/svc_auto_cancel_tx', (u, i, b) => { order.push(['cancel_tx', b.p_within_sec]); return next(u, i, b); }],
+      ['/', (u, i) => inner(u, i)],
+    ]);
+    let res;
+    const ms = await withTimeouts(async () => {
+      res = await go(job, f, { sleep: async (w) => { order.push(['sleep', w]); } });
+    });
+    return { f, order, ms, logs: res.logs };
+  };
+  const urlAt = (f, part) => f.calls.findIndex((c) => c.url.includes(part));
+
+  test(`${label}：商家取消（pay_cancel）：先等 10 秒才找（这个人、取消的金额、10 分钟内新增的；逾时 4 秒）→ 找到 → event 'drop'＋问句逐字＋［撤销 u:］［不用 k:］；纯文字关预览；不写 notified、不叫 AI`, async () => {
+    const { f, order, ms } = await pcRun([() => jsonRes(200, PC_TX)]);
+    assert.deepEqual(order, [['sleep', 10000], ['cancel_tx', 600]]);
+    assert.deepEqual(bodies(f, 'svc_auto_cancel_tx'), [{ p_user: UID, p_amount_minor: 10000, p_within_sec: 600 }]);
+    assert.equal(ms.length, f.calls.length);
+    assert.equal(ms[urlAt(f, 'svc_auto_cancel_tx')], 4000);
+    assert.deepEqual(eventKinds(f), ['drop']);
+    assert.ok(urlAt(f, 'svc_auto_event') < urlAt(f, '/sendMessage'), '先写 event 再发');
+    assert.deepEqual(sent(f), [{ chat_id: TG, text: PC_Q, link_preview_options: { is_disabled: true }, reply_markup: kbCancel(TXID) }]);
+    assert.equal(bodies(f, 'svc_auto_notified').length, 0);
+    assert.equal(aiCalls(f).length, 0);
+  });
+
+  test(`${label}：商家取消：问句的名字——空的不带括号、超过 30 字截 30、@／指令／网址字元拿掉（过 botCleanMerchant）；金额照找到的那笔（千分位）`, async () => {
+    const cases = [
+      ['', 10000, 'TNG 那笔 RM 100.00被商家取消了，已经自动记了，要撤销吗？'],
+      ['FAKE' + 'X'.repeat(36), 10000, `TNG 那笔 RM 100.00（FAKE${'X'.repeat(26)}）被商家取消了，已经自动记了，要撤销吗？`],
+      ['FAKE MART @x /start a.example', 10000, 'TNG 那笔 RM 100.00（FAKE MART x start a example）被商家取消了，已经自动记了，要撤销吗？'],
+      ['@/#', 10000, 'TNG 那笔 RM 100.00被商家取消了，已经自动记了，要撤销吗？'],
+      ['FAKE TELCO', 123450, 'TNG 那笔 RM 1,234.50（FAKE TELCO）被商家取消了，已经自动记了，要撤销吗？'],
+    ];
+    for (const [n, amt, want] of cases) {
+      const { f } = await pcRun([() => jsonRes(200, { ...PC_TX, note: n, amount_minor: amt })], {}, pcJob({ amountMinor: amt }));
+      assert.deepEqual(texts(f), [want], n);
+    }
+  });
+
+  test(`${label}：商家取消：第一次找不到（null）→ 再等 20 秒、放宽到 48 小时（172800）找第二次 → 找到就问；两次的参数逐个对`, async () => {
+    const { f, order } = await pcRun([() => jsonRes(200, null), () => jsonRes(200, PC_TX)]);
+    assert.deepEqual(order, [['sleep', 10000], ['cancel_tx', 600], ['sleep', 20000], ['cancel_tx', 172800]]);
+    assert.deepEqual(bodies(f, 'svc_auto_cancel_tx'), [
+      { p_user: UID, p_amount_minor: 10000, p_within_sec: 600 }, { p_user: UID, p_amount_minor: 10000, p_within_sec: 172800 }]);
+    assert.deepEqual(eventKinds(f), ['drop']);
+    assert.deepEqual(texts(f), [PC_Q]);
+  });
+
+  test(`${label}：商家取消：两次都找不到 → 照旧发「看不懂」提醒（RM＝取消的金额；event 'notice'；第 3 则加一句、第 4 则起不发，同 notice）；不写 'drop'、没有按钮`, async () => {
+    const r1 = await pcRun([() => jsonRes(200, null)]);
+    assert.deepEqual(r1.order, [['sleep', 10000], ['cancel_tx', 600], ['sleep', 20000], ['cancel_tx', 172800]]);
+    assert.deepEqual(eventKinds(r1.f), ['notice']);
+    assert.deepEqual(sent(r1.f), [{ chat_id: TG, text: PC_NOTICE, link_preview_options: { is_disabled: true } }]);
+    const r3 = await pcRun([() => jsonRes(200, null)], { svc_auto_event: () => jsonRes(200, 3) });
+    assert.deepEqual(texts(r3.f), [PC_NOTICE + MORE]);
+    const r4 = await pcRun([() => jsonRes(200, null)], { svc_auto_event: () => jsonRes(200, 4) });
+    assert.deepEqual(texts(r4.f), []);
+    // 金额跟着 job（取消那则的金额）
+    const r5 = await pcRun([() => jsonRes(200, null)], {}, pcJob({ amountMinor: 123450 }));
+    assert.deepEqual(texts(r5.f), ['有一则 RM 1,234.50 的 TNG 通知我看不懂，没记到，截图传给我就好。']);
+  });
+
+  test(`${label}：商家取消：找到的已删（deleted true，防御）＝当成找不到——第一次已删 → 照样等 20 秒找第二次；两次都已删 → 发「看不懂」提醒；第二次没删 → 问那笔`, async () => {
+    const del = () => jsonRes(200, { ...PC_TX, deleted: true });
+    const a = await pcRun([del]);
+    assert.deepEqual(a.order, [['sleep', 10000], ['cancel_tx', 600], ['sleep', 20000], ['cancel_tx', 172800]]);
+    assert.deepEqual(eventKinds(a.f), ['notice']);
+    assert.deepEqual(texts(a.f), [PC_NOTICE]);
+    const b = await pcRun([del, () => jsonRes(200, PC_TX)]);
+    assert.deepEqual(eventKinds(b.f), ['drop']);
+    assert.deepEqual(texts(b.f), [PC_Q]);
+  });
+
+  test(`${label}：商家取消：svc_auto_cancel_tx 出错、格式不对（第一次或第二次）→ 日志固定字＋event 'error'（逾时 1.5 秒）、不发任何讯息、不再找`, async () => {
+    const bad = [
+      ['HTTP 500', () => jsonRes(500, { code: '55P03', message: 'FAKE TELCO 100.00' })],
+      ['连不上', () => { throw new TypeError('FAKE 100.00'); }],
+      ['不是物件', () => jsonRes(200, 'FAKE')],
+      ['少栏位', () => jsonRes(200, { id: TXID, amount_minor: 10000 })],
+      ['金额不是整数', () => jsonRes(200, { ...PC_TX, amount_minor: '10000' })],
+      ['空内容', () => new Response('', { status: 200 })],
+    ];
+    for (const [what, h] of bad) {
+      for (const [when, handlers, nCalls] of [['第一次', [h], 1], ['第二次', [() => jsonRes(200, null), h], 2]]) {
+        const w = `${when} ${what}`;
+        const { f, ms, logs } = await pcRun(handlers);
+        assert.equal(f.callsTo('svc_auto_cancel_tx').length, nCalls, w);
+        assert.deepEqual(eventKinds(f), ['error'], w);
+        assert.deepEqual(texts(f), [], w);
+        assert.equal(ms[urlAt(f, 'svc_auto_event')], 1500, w);
+        assert.ok(logs.length >= 1 && logs.every((l) => l.startsWith('[auto-notify] cancel_tx: ')), `${w}：${logs.join(' | ')}`);
+        for (const s of ['100.00', '10000', '55P03', 'TELCO']) assert.ok(!logs.join('\n').includes(s), `${w}：日志不能含 ${s}`);
+      }
+    }
+  });
 }
