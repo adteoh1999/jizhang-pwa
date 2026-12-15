@@ -94,8 +94,8 @@ const AN_BIG_MINOR = 100000;
 const AN_WINDOW_AT = 172800;
 const AN_WINDOW_NO_AT = 30;
 const AN_SRC_RAW_MAX = 40;
-const AN_RPC_MS = 4000;          // svc_auto_*（含 svc_auto_category）：比 SQL 的 lock_timeout 3 秒长
-const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）
+const AN_RPC_MS = 4000;          // svc_auto_*（含 svc_auto_category；待商家接收的记号 K 登记例外，见 anPendingClaim）：比 SQL 的 lock_timeout 3 秒长
+const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）；待商家接收的记号 K 登记（整段审核 M-1）
 const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
 const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
 const AN_PENDING_CLAIM_SEC = 30; // 待商家接收那笔的记号 K 用的去重窗口（svc_auto_claim 只收 30／172800；30 秒＝同一则重送才算重复）
@@ -466,10 +466,13 @@ function anPendingKey(amountMinor: number, note: string): Promise<string> {
 
 // 登记记号 K（第二批 Task 16）：svc_auto_claim（p_hash K、30 秒窗口）。不用 anClaim：它出错会写 'error'，这里账已经记了。
 // 回 new、dup（SQL 另写一笔 dup event，已知小事）、gone（主控裁定：不写 event、不记日志）都不用再做什么；
-// 出错、格式不对 → 只记固定日志
+// 出错、格式不对 → 只记固定日志。
+// 逾时用 AN_READ_MS（2 秒，整段审核 M-1）：K 要等 Task 16b 才有人读，这次登记不到只是少一个记号；
+// 它在同步段、账已经记好，用 2 秒让同步段最坏少等 2 秒。2 秒比 SQL 的 lock_timeout 3 秒短：这边逾时时
+// 服务器可能还是登记成功，只是多记一行固定日志，无害
 async function anPendingClaim(s: AnState, tg: number, k: string): Promise<void> {
   try {
-    const r = await s.call('svc_auto_claim', { p_user: s.who.user, p_telegram_id: tg, p_hash: k, p_window_sec: AN_PENDING_CLAIM_SEC });
+    const r = await s.call('svc_auto_claim', { p_user: s.who.user, p_telegram_id: tg, p_hash: k, p_window_sec: AN_PENDING_CLAIM_SEC }, AN_READ_MS);
     const o = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
     if (o.status !== 'new' && o.status !== 'dup' && o.status !== 'gone') throw new Error('rpc svc_auto_claim 失败：回传格式不对');
   } catch (e) {

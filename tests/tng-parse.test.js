@@ -1480,20 +1480,59 @@ test('修正 I-1：不是付款⑧的句子、有「账户号码」也一样（�
   assert.deepEqual(tngParse('账户号码 0000000000 已更新'), unknown(null, false));
 });
 
-test('修正 I-1：有「账户号码」但结果不是认不出的（付款、要丢、充值失败、验证码）→ 照旧，不受影响', () => {
-  assert.deepEqual(tngParse('您已支付了FAKE 账户号码 SHOP RM60.42'), pay(6042, 'FAKE 账户号码 SHOP'));
+test('修正 I-1／整段审核 I-1：有「账户号码」、名字不取自原文的结果（要丢、充值失败、分不出的充值、商家取消、验证码）→ 照旧，不受影响', () => {
   assert.deepEqual(tngParse('账户号码 0000000000 的积分已到账'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值 RM50.00 已从账户号码 0000000000 扣除'), { type: 'topup_unsure', amountMinor: 5000 });
+  assert.deepEqual(tngParse('您的RM100.00 交易已被商家取消。交易参考(FAKE0000000000)。账户号码 0000000000'), { type: 'pay_cancelled', amountMinor: 10000 });
   assert.deepEqual(tngParse('充值失败 RM50.00，账户号码 0000000000'), { type: 'topup_failed', amountMinor: 5000 });
   assert.deepEqual(tngParse('123456 是您的验证码，账户号码 0000000000'), { type: 'otp' });
 });
 
-test('修正 I-1：tng-parse.ts 组「认不出」结果的地方只有 tngUnknown 一个（「账户号码」那道保险在里面），两个出口（付款⑧不合格、最后）都经过它', () => {
+test('修正 I-1／整段审核 I-1：tng-parse.ts 组「认不出」结果的地方只有 tngUnknown 一个（「账户号码」保险在里面）；两个出口（付款⑧不合格、最后）＋tngNamed 都经过它；名字取自原文的 6 个出口都包 tngNamed，没包的 pay 只有付款⑧合格与话费充值', () => {
   const raw = readFileSync(new URL('../supabase/functions/_shared/tng-parse.ts', import.meta.url), 'utf8');
   const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+  const n = (s) => code.split(s).length - 1;
   assert.ok(code.length > 1000 && code.includes('export function tngParse('), '去注释后还要读得到程式');
-  assert.equal(code.split("type: 'unknown',").length - 1, 1, '只能有一个地方组 unknown 结果');
-  assert.equal(code.split('function tngUnknown(').length - 1, 1, 'tngUnknown 的定义');
-  assert.equal(code.split('tngUnknown(').length - 1, 3, '一个定义＋两个出口');
+  assert.equal(n("type: 'unknown',"), 1, '只能有一个地方组 unknown 结果');
+  assert.equal(n('function tngUnknown('), 1, 'tngUnknown 的定义');
+  assert.equal(n('tngUnknown('), 4, '一个定义＋两个出口＋tngNamed 里一个');
+  // 整段审核 I-1：带名字的出口（收到转账、付款②③、付款①、付款⑤扫码扣款、付款⑥ RFID、汇款）
+  assert.equal(n('function tngNamed('), 1, 'tngNamed 的定义');
+  assert.equal(n("tngNamed(t, { type: 'transfer_in',"), 1, '收到转账');
+  assert.equal(n("tngNamed(t, { type: 'pay',"), 5, '付款②③、①、⑤、⑥、汇款');
+  assert.equal(n("{ type: 'transfer_in',"), 1, '组 transfer_in 的只有一处');
+  assert.equal(n("{ type: 'pay',"), 7, '组 pay 的一共 7 处（5 处包 tngNamed＋付款⑧合格＋话费充值）');
+  assert.equal(n("{ type: 'pay', amountMinor, merchant, pending: true }"), 1, '付款⑧合格（不包）');
+  assert.equal(n("{ type: 'pay', amountMinor, merchant: TNG_TOPUP_NAME }"), 1, '话费充值（名字固定，不包）');
+});
+
+// 整段审核 I-1（主控裁定 A、放宽）：名字（商家、对方名字）取自原文的结果，正规化后的文字有「账户号码」→ 改回认不出、
+// moneyish false（只发「看不懂」提醒、不送 AI；rmMinor 照该出口的金额）；付款⑧合格的除外。
+// 付款⑤扫码扣款、汇款的名字检查（tngRemitNameOk 挡「账户」）本来就挡得住，这道是第二层。
+const ACCT_NAMED = [
+  ['您已支付了FAKE TELCO 账户号码 0000000000 RM100.00', 10000, pay(10000, 'FAKE TELCO 0000000000'), '付款①（商家在前）'],
+  ['您已支付了RM100.00给 FAKE TELCO 账户号码 0000000000。', 10000, pay(10000, 'FAKE TELCO 0000000000'), '付款②（给）'],
+  ['您已经支付了 RM100.00 至 FAKE TELCO 账户号码 0000000000。', 10000, pay(10000, 'FAKE TELCO 0000000000'), '付款③（至）'],
+  ['FAKE PERSON 账户号码 0000000000 已转账 RM100.00 给您。', 10000,
+    { type: 'transfer_in', amountMinor: 10000, name: 'FAKE PERSON 0000000000' }, '收到转账'],
+  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90账户号码通行费', 90, pay(90, 'RFID 通行费'), '付款⑥ RFID（费用名取自原文）'],
+  ['FAKE TELCO 账户号码 0000000000: RM100.00 已从您的 TNG eWallet 中扣除。商家参考编号 FAKE0000000001', 10000,
+    pay(10000, 'FAKE TELCO 0000000000'), '付款⑤扫码扣款（名字检查本来就挡）'],
+  ['RM 100.00已成功汇款到 FAKE PERSON 账户号码 0000000000。', 10000, pay(10000, 'FAKE PERSON 0000000000'), '汇款（名字检查本来就挡）'],
+];
+for (const [s, rm, , why] of ACCT_NAMED) {
+  test(`整段审核 I-1：${why}的名字带「账户号码＋号码」→ 不记、认不出（rm 照这个出口的金额）、moneyish false（不送 AI）`, () => {
+    assert.deepEqual(tngParse(s), unknown(rm, false), s);
+  });
+}
+
+test('整段审核 I-1 对照：同样的句子拿掉「账户号码」四个字 → 照旧记（现在的结果：名字里留着号码，这次不改）；付款⑧合格照旧 pay＋pending', () => {
+  for (const [s, , want, why] of ACCT_NAMED) {
+    const t = s.replace('账户号码 ', '').replace('账户号码', '');
+    assert.ok(!t.includes('账户号码'), why);
+    assert.deepEqual(tngParse(t), want, why);
+  }
+  assert.deepEqual(tngParse(PEND_TEXT), pendPay(10000, 'FAKE TELCO'));
 });
 
 test('修正 M-1 对照：商家里的数字被英文字隔开、或只有 6 个数字（中间隔着标点）→ 照样是付款', () => {

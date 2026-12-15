@@ -2634,7 +2634,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   const PC_TEXT = '您的RM100.00 交易已被商家取消。交易参考(FAKE0000000000)。更多详情，请前往交易记录页面。';
   const pdNames = (f) => rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
 
-  test(`${label}：待商家接收（Task 16）→ 照付款直接记（auto、支出、10000、auto_tng、备注「FAKE TELCO」、原文 hash、48 小时）→ 记好后登记记号 K（svc_auto_claim、30 秒、逾时 4 秒）→ 样本 'pay'；不叫 svc_auto_pending_tx；账号不进备注、job、日志`, async () => {
+  test(`${label}：待商家接收（Task 16）→ 照付款直接记（auto、支出、10000、auto_tng、备注「FAKE TELCO」、原文 hash、48 小时）→ 记好后登记记号 K（svc_auto_claim、30 秒、逾时 2 秒（AN_READ_MS））→ 样本 'pay'；不叫 svc_auto_pending_tx；账号不进备注、job、日志`, async () => {
     assert.deepEqual(tngParse(PD_TEXT), { type: 'pay', amountMinor: 10000, merchant: 'FAKE TELCO', pending: true });   // 对照：拆法
     const f = routes({ begin: beginWith({ keep_samples: true }) });
     let r;
@@ -2648,7 +2648,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const names = pdNames(f);
     assert.deepEqual(names.slice(names.indexOf('svc_auto_record')), ['svc_auto_record', 'svc_auto_claim', 'svc_auto_sample']);
     assert.equal(ms.length, f.calls.length);
-    assert.equal(ms[names.indexOf('svc_auto_claim')], 4000);
+    assert.equal(ms[names.indexOf('svc_auto_claim')], 2000);
     assert.equal(f.callsTo('svc_auto_pending_tx').length, 0);
     assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['pay']);
     assert.deepEqual(r.jobs.map((j) => [j.job.kind, j.job.merchant, j.job.tx.note]), [['recorded', 'FAKE TELCO', 'FAKE TELCO']]);
@@ -2769,6 +2769,24 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f0 = routes({ begin: beginWith({ ai_ok: true }) });
     const r0 = await run(note(t0), f0);
     assert.deepEqual(r0.jobs.map((j) => j.job.kind), ['ai_unknown']);
+  });
+
+  test(`${label}：付款②句的商家带「账户号码＋号码」→ 同意 AI 也不 record、不交 ai_unknown、只交 notice（RM 100.00）；号码不进 job、日志（整段审核 I-1）；对照：拿掉四个字 → 照旧直接记`, async () => {
+    const t = '您已支付了RM100.00给 FAKE TELCO 账户号码 0000000000。';
+    assert.deepEqual(tngParse(t), { type: 'unknown', rmMinor: 10000, moneyish: false });   // 对照：拆法
+    const f = routes({ begin: beginWith({ ai_ok: true, keep_samples: true }) });
+    const r = await run(note(t), f);
+    assertOk(r, '付款②带账户号码');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(t, AT_SEC), p_window_sec: 172800 }]);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: 10000 }]);
+    assert.equal(f.callsTo('svc_auto_record').length, 0);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['unknown']);
+    assert.ok(!JSON.stringify(r.jobs.map((j) => j.job)).includes(PD_ACCT));
+    assertCleanLogs(r.logs, '付款②带账户号码', [PD_ACCT]);
+    const t0 = t.replace('账户号码 ', '');
+    const f0 = routes({ begin: beginWith({ ai_ok: true }) });
+    await run(note(t0), f0);
+    assert.equal(f0.callsTo('svc_auto_record').length, 1);
   });
 
   test(`${label}：付款⑧商家不合格（商家里有 RM5）、实付 RM100.00 → notice 的金额是 100（句型的金额，不是商家里的 RM5；修正 M-4）`, async () => {
