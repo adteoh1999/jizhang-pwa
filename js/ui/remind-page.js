@@ -2,9 +2,11 @@
 //   「发到哪里」：三个选项 Telegram／这个 App／两个都要（选择跟着账号走：Telegram 小程序里也能选），选了马上叫 push-sub set-channel；
 //   「这台手机」：开启这台手机的通知（只有主屏幕 App 有）、已开时「发一则测试通知」「关掉这台手机的通知」。
 // - 画什么由纯函数 remindView 决定；画面只做接线。骨架照 appearance-page.js：pageBar、nav-page、radiogroup／radio 打勾。
-// - 结果提示写在那一区下面的状态字（p.remind-msg）＋读屏朗读（announce）：子页面盖住 toast（app.css .toast z-index 80 <
-//   .nav-page 100；toast.js 有浮层就 inert），所以这页不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉；
+// - 页开着时，结果提示写在那一区下面的状态字（p.remind-msg）＋读屏朗读（announce）：子页面盖住 toast（app.css .toast z-index 80 <
+//   .nav-page 100；toast.js 有浮层就 inert），所以页开着不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉；
 //   排在那一区说明小字前面、主要文字色，出来时捲到看得到（审核修正 1）。
+// - 页已经关了才做完（第二批 Task 14，用户 12-15 下午答 P1）：改用底部提示条说结果（toastClosed：等浮层都关了才出，
+//   成功 4 秒、失败 8 秒）；关着时不重读 status、不念（提示条自己是 role="status"）。
 // - 页面开着时从 iPhone 设置回来（visibilitychange → visible）就重读 status（审核修正 5）。这次是「安静重读」（Task 9 修正 2）：
 //   不先切成读取中、画面不动；读成功才换成新状态，读失败保留原来的画面（原本就是读取中／读不到的照常换成读不到）。
 // - 「这台手机」那区写的是环境那句（needHome、unsupported、denied）时，读取中、读不到在「发到哪里」下面写一行（同状态字的样子）
@@ -17,7 +19,8 @@
 // - 不记日志（订阅网址、token 都不能进日志）。import 时不碰 document／window（只在函数里用）。
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { pushLayer } from './nav.js';
+import { pushLayer, whenIdle } from './nav.js';
+import { showToast } from './toast.js';
 import { trapFocus } from './dialogs.js';
 import { announce } from './announce.js';
 import { pageBar, focusPageStart } from './page-bar.js';
@@ -63,6 +66,10 @@ export const REMIND_TEXT = Object.freeze({
   loading: '正在读取…',
   relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。',
   switched: '账号已更换，请重新整理。',
+  // 第二批 Task 14：页关了才做完的提示条（草稿，做完一起问用户）。其他结果照页上那句
+  picked: '卡包到期提醒改好了。',
+  enabled: '这台手机的通知开好了。',
+  disabled: '这台手机的通知关掉了。',
 });
 const T = REMIND_TEXT;
 
@@ -72,9 +79,18 @@ const REMIND_TOPIC = 'card_remind';
 const REMIND_TEST_MS = 25_000;   // 测试通知：push-sub 那边最坏约 20 秒
 const REMIND_LOCK_MS = 3000;     // getValidSession 等锁（不带会无限等）
 const REMIND_LOCAL_MS = 1000;    // 410 时取消本机订阅
+const REMIND_FAIL_TOAST_MS = 8000; // 关页后才做完、失败的提示条（登录过期那句很长；app.js 第一次用 Telegram 进入那条也是 8 秒）
 const STEP = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+// 关页专用（第二批 Task 14）：页已经关了才做完 → 用底部提示条说结果。提示条在有浮层时是 inert、又被子页面盖住
+// （toast.js；app.css 层级 80 < 子页面 100），关页后马上又开了别的页的话，直接出会压在底下、4 秒就没了（方案审核必须改 4），
+// 所以一律等浮层都关了才出（whenIdle：现在就闲置就马上出，不然排队）。代价：在别页待很久，回来才看到。
+// 成功用提示条预设的 4 秒；失败（fail）8 秒
+function toastClosed(text, fail = false) {
+  whenIdle(() => showToast(text, fail ? { duration: REMIND_FAIL_TOAST_MS } : {}));
+}
 
 // push-sub status 回的 { channel, tg, device, subs } 格式对不对（同服务器 psStatusOk）
 function statusOk(s) {
@@ -327,6 +343,12 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     announce(text);
   }
 
+  // 说结果（Task 14）：页开着 → 那一区下面的状态字＋读屏（say，照旧）；页已经关了 → 关页专用的提示条（fail＝失败，留 8 秒）
+  function tell(where, text, fail = false) {
+    if (closed) toastClosed(text, fail);
+    else say(where, text);
+  }
+
   // 读本机订阅与 status（开页、开启成功、测试回 404／410、关掉之后）。只用最新一次的结果。
   // quiet（回前景重读，Task 9 修正 2）：不先切成读取中；重读期间选了一项（status 换了）或正在做事 → 丢掉这次结果；
   // 读不到时原本是读到的 → 原来的 status 与画面都不动（原本是读取中、读不到 → 照常换成读不到，不会停在读取中）
@@ -387,11 +409,10 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     status = { ...status, channel: ch };
     run('channel', async () => {
       const r = await remindCall(deps, 'set-channel', { topic: REMIND_TOPIC, channel: ch });
-      if (closed) return;
       if (r.reason || r.status !== 200) {
-        if (isObj(status)) status = { ...status, channel: prev };
-        say('group', r.reason ? T[r.reason] : T.saveFail);
-      }
+        if (!closed && isObj(status)) status = { ...status, channel: prev };
+        tell('group', r.reason ? T[r.reason] : T.saveFail, true);
+      } else if (closed) toastClosed(T.picked); // 页开着时打勾已经说明了，不另外说
     });
   }
 
@@ -401,12 +422,18 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     const p = pushEnable({ win, regPromise, fetchFn, getToken, publicKey });
     run('enable', async () => {
       const r = await p;
-      if (closed) return;
-      if (r === 'ok') await load();
-      // denied：重画时重读权限——还是 default（没回答系统对话框）就回到开启按钮，是 denied 才显示那句
+      if (r === 'ok') {
+        if (!closed) await load();
+        // 关着时开好的（或重读还没回来就关页）：说一声；页开着由重读画出「通知已开」
+        if (closed) toastClosed(T.enabled);
+      } else if (r === 'denied') {
+        // 页开着：重画时重读权限——还是 default（没回答系统对话框）就回到开启按钮，是 denied 才显示那句。
+        // 关着时同一个规则：权限真的是 denied 才出提示条，还是 default 就不说
+        if (closed && pushPermission(win) === 'denied') toastClosed(T.denied, true);
+      }
       // unsupported（金钥还没设好）→ noKey；error → saveFail（用户 12-14 定稿，取代主控裁定 1）
-      else if (r === 'unsupported') say('device', T.noKey);
-      else if (r !== 'denied') say('device', T.saveFail);
+      else if (r === 'unsupported') tell('device', T.noKey, true);
+      else tell('device', T.saveFail, true);
     });
   }
 
@@ -415,23 +442,24 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     const mine = sub;
     run('test', async () => {
       const r = await remindCall(deps, 'test', { endpoint: mine.endpoint }, { timeoutMs: REMIND_TEST_MS });
-      if (closed) return;
       if (r.reason) {
-        say('device', T[r.reason]);
+        tell('device', T[r.reason], true);
         return;
       }
       // 网关、平台自己也会回 404／429／401：连 body 一起看才算是 push-sub 的答案（Task 3 审核建议 4）
       const code = r.body && typeof r.body.code === 'string' ? r.body.code : null;
-      if (r.status === 200) say('device', T.testSent);
-      else if (r.status === 429 && r.body && typeof r.body.error === 'string') say('device', T.limited);
+      if (r.status === 200) tell('device', T.testSent);
+      else if (r.status === 429 && r.body && typeof r.body.error === 'string') tell('device', T.limited, true);
       else if ((r.status === 404 && code === 'none') || (r.status === 410 && code === 'gone')) {
-        // 410：服务器那列已删：本机失效的订阅也取消，不然下次开启可能拿回同一个、形成「开启 → 测试 → 410」的循环
+        // 410：服务器那列已删：本机失效的订阅也取消，不然下次开启可能拿回同一个、形成「开启 → 测试 → 410」的循环（关着时也取消，再说）
         if (r.status === 410) await remindWithin(() => mine.unsubscribe(), REMIND_LOCAL_MS);
-        await load();
-        // 重读后页面回到开启按钮那样（view().device 是 enable）才说这台的通知失效了（用户 12-14 定稿、主控裁定；Task 9 修正 3）；
+        if (!closed) await load();
+        // 关着时（或重读还没回来就关页）：不重读，直接说这台的通知失效了。
+        // 页开着：重读后页面回到开启按钮那样（view().device 是 enable）才说（用户 12-14 定稿、主控裁定；Task 9 修正 3）；
         // 没读到（loadFail、relogin、switched）就只留页面上的失败字；服务器又说这台是你的、本机订阅也还在（还是已开）也不说
-        if (view().device === 'enable') say('device', T.testGone);
-      } else say('device', T.testFail);
+        if (closed) toastClosed(T.testGone, true);
+        else if (view().device === 'enable') say('device', T.testGone);
+      } else tell('device', T.testFail, true);
     });
   }
 
@@ -440,9 +468,10 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     if (closed || busy || view().device !== 'on') return;
     run('disable', async () => {
       const r = await pushDisable({ reg, fetchFn, getToken });
-      if (closed) return;
-      if (r !== 'ok') say('device', T.saveFail);
-      await load();
+      if (r !== 'ok') tell('device', T.saveFail, true);
+      if (!closed) await load();
+      // 关着时关好的（或重读还没回来就关页）：说一声。关不掉的那句上面已经说了（页开着写在页上、关着是提示条），不重复
+      if (closed && r === 'ok') toastClosed(T.disabled);
     });
   }
 

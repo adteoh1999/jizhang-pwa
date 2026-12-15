@@ -572,13 +572,13 @@ test('关页后再开：忙碌状态（aria-disabled）照 createTgAdminActions 
     // （登记表以 kind 为键，再开会盖掉旧的；只有「关着时结束」看得出关页有没有清掉登记）
     popLayer();
     assert.equal(depth(), 0);
-    // 第二批 Task 12（用户答复）：关着时做完不出提示条。「设定做完了」的讯号不靠登记、不靠再开页（再开会盖掉登记）：
-    // 回应的 json() 被读就立旗标；之后只剩微任务，再 flush 一轮（setImmediate，没被假计时器接管）就走完
+    // 第二批 Task 14（用户 12-15 下午答 P1）：关着时做完 → 出提示条（没有浮层，马上出）。「设定做完了」的讯号不靠登记、不靠再开页
+    // （再开会盖掉登记）：回应的 json() 被读就立旗标；之后只剩微任务，再 flush 一轮（setImmediate，没被假计时器接管）就走完
     let read = false;
     net.gates[1]({ status: 200, json: async () => { read = true; return { ok: true }; } });
     await until(() => read, '「设定」的回应被读');
     await flush();
-    assert.deepEqual(dom.doc.body.querySelectorAll('.toast-message').map((m) => m.textContent), [], '关着时做完：不出提示条（没有「已设定 Telegram bot」）');
+    assert.deepEqual(dom.doc.body.querySelectorAll('.toast-message').map((m) => m.textContent), ['已设定 Telegram bot'], '关着时做完：出提示条「已设定 Telegram bot」');
     assert.deepEqual(ariaOf(third), ['true', 'true', 'true'], '关页时已清掉登记：关着时结束，onBusy 不再改这批');
     assert.equal(labelOf(third[0]), '正在设定…');
     t.mock.timers.tick(450);

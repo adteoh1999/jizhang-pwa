@@ -1,7 +1,8 @@
 // 第二批 Task 10（用户 12-14 22:51 答复第 5 条＋主控裁定）：Telegram bot 子页面上「设定」「暂停」成功的结果。
 // 提示条（showToast）被子页面盖住（css/app.css .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert；无头 Chrome 量过），
 // 所以子页面开着时另外在三列那组下面写一行状态字（p.settings-footer.tg-bot-msg，同提醒页的做法）＋读屏念（announce）；
-// 第二批 Task 12（用户答复）：提示条拿掉、不再叫 showToast——子页面开着只有这行字；关着时做完的，哪里都不显示（同提醒页）。
+// 第二批 Task 12（用户答复）：子页面开着只有这行字、不叫提示条。第二批 Task 14（用户 12-15 下午答 P1）：关着时做完的，
+// 等浮层都关了（nav.js whenIdle）才用底部提示条说结果（同提醒页）；失败照旧只跳对话框。
 // - 下一个动作一按就清掉（挂在三列的 click，不挂 onBusy：「暂停」先开确认框才叫 onBusy）；一次只一句。
 // - 「子页面开着」看 tgAdminRows 有没有登记那三列（关页会清登记），不看浮层深度。
 // - 子页面关了就不写、不念。「检查」、失败照旧走对话框，不写状态字。
@@ -566,7 +567,7 @@ test('Task 10：「设定」失败 → 照旧跳「没能设定 Telegram bot」�
   });
 });
 
-test('Task 10／12：子页面关了就不写、不念，也不出提示条（Task 12：关着时做完的哪里都不显示）；再开的新页也没有旧句子', async (t) => {
+test('Task 10／14：子页面关了就不写、不念；关着时做完 → 出提示条「已设定 Telegram bot」（Task 14，用户答 P1）；再开的新页也没有旧句子', async (t) => {
   announced();
   const net = fakeAdminFetch(t);
   await withPages(t, async ({ dom, meRoot }) => {
@@ -581,7 +582,7 @@ test('Task 10／12：子页面关了就不写、不念，也不出提示条（Ta
     net.gates[0]({ status: 200, json: async () => { read = true; return { ok: true }; } });
     await until(() => read, '「设定」的回应被读');
     await flush();
-    assert.deepEqual(toastTexts(dom), [], 'Task 12：关着时做完，不出提示条');
+    assert.deepEqual(toastTexts(dom), [SETUP_OK], 'Task 14：关着时做完，出提示条');
     assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '关着的页不写');
     assert.deepEqual(announced(), [], '不念');
     // 再开：没等退场的 450ms（假计时器没 tick），旧页还在 body 里，所以直接数整个 body 里的状态字（旧页、新页都算）
@@ -612,6 +613,85 @@ test('Task 12（用户答复）：子页面开着时做完 → 只有那行字�
     assert.equal(depth(), 1);
     assert.equal(msgOf(dom), SETUP_OK, '那一层关掉后照样在');
     assert.equal(dom.doc.body.querySelectorAll('.toast').length, 0, '还是没有提示条');
+  });
+});
+
+// ---------------- 第二批 Task 14（用户 12-15 下午答 P1）：关着时做完 → 底部提示条 ----------------
+// 提示条刚好一个、字对、读屏念得到（toast.js 是 role="status"；没有浮层时不是 inert）；留 ms 毫秒：拨到 ms−1 还在、再 1 毫秒收起
+function expectToast(t, dom, text, ms, what) {
+  assert.deepEqual(toastTexts(dom), [text], `${what}：提示条的字`);
+  const el = one(dom.doc.body, '.toast');
+  assert.equal(el.getAttribute('role'), 'status', `${what}：提示条是 role="status"`);
+  assert.equal(el.inert, false, `${what}：没有浮层，提示条不是 inert`);
+  t.mock.timers.tick(ms - 1);
+  assert.equal(dom.doc.body.classList.contains('has-toast'), true, `${what}：${ms - 1} 毫秒还在`);
+  t.mock.timers.tick(1);
+  assert.equal(dom.doc.body.classList.contains('has-toast'), false, `${what}：${ms} 毫秒收起`);
+}
+
+test('Task 14：「暂停」确认后、还没回来就关页 → 做完出提示条「已暂停 Telegram bot」（4 秒）；不写、不念', async (t) => {
+  announced();
+  const net = fakeAdminFetch(t);
+  await withPages(t, async ({ dom, meRoot }) => {
+    press(tgBotRow(meRoot));
+    fire(pageRows(dom)[2], 'click');
+    await until(() => alertTitles(dom).length === 1, '「暂停」的确认框');
+    clickAlert(dom, '暂停');
+    await until(() => net.calls.length === 1, '叫 tg-admin pause');
+    assert.deepEqual(net.calls, [{ action: 'pause' }]);
+    assert.equal(depth(), 1, '前提：确认框关了、只剩子页面');
+    popLayer();
+    assert.equal(depth(), 0);
+    assert.deepEqual(toastTexts(dom), [], '还没做完：没有提示条');
+    net.gates[0](OK);
+    await until(() => toastTexts(dom).length > 0, '提示条');
+    assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '关着的页不写');
+    assert.deepEqual(announced(), [], '不念（提示条自己是 role="status"）');
+    expectToast(t, dom, PAUSE_OK, 4000, '关着时暂停成功');
+  });
+});
+
+test('Task 14（方案审核必须改 4）：关页 → 又开了别的浮层 → 「设定」才做完 → 先不出提示条（排队，不会压在浮层底下）；那一层关掉才出、字对、不是 inert', async (t) => {
+  announced();
+  const net = fakeAdminFetch(t);
+  await withPages(t, async ({ dom, meRoot }) => {
+    press(tgBotRow(meRoot));
+    fire(pageRows(dom)[0], 'click');
+    await until(() => net.calls.length === 1, '叫 tg-admin setup');
+    fire(one(onePage(dom), '.nav-back'), 'click');
+    assert.equal(depth(), 0, '前提：子页面关了');
+    const extra = dom.mk('div');
+    dom.doc.body.append(extra);
+    const layer = pushLayer({ element: extra });
+    assert.equal(depth(), 1, '前提：又开了别的一层');
+    let read = false;
+    net.gates[0]({ status: 200, json: async () => { read = true; return { ok: true }; } });
+    await until(() => read, '「设定」的回应被读');
+    await flush();
+    assert.deepEqual(toastTexts(dom), [], '做完时还有浮层：先不出（排队）');
+    layer.close();
+    extra.remove();
+    assert.equal(depth(), 0);
+    expectToast(t, dom, SETUP_OK, 4000, '那一层关掉才出');
+    assert.deepEqual(announced(), [], '不念');
+  });
+});
+
+test('Task 14：子页面开着时做完 → 只有那行字；之后关页也不冒出提示条（开着时没有排队等关页）', async (t) => {
+  announced();
+  const net = fakeAdminFetch(t);
+  await withPages(t, async ({ dom, meRoot }) => {
+    press(tgBotRow(meRoot));
+    fire(pageRows(dom)[0], 'click');
+    await until(() => net.calls.length === 1, '叫 tg-admin setup');
+    net.gates[0](OK);
+    await until(() => msgOf(dom) === SETUP_OK, '「设定」的状态字');
+    assert.deepEqual(announced(), [SETUP_OK]);
+    assert.deepEqual(toastTexts(dom), [], '开着：没有提示条');
+    popLayer();
+    assert.equal(depth(), 0);
+    await flush();
+    assert.deepEqual(toastTexts(dom), [], '关页后也没有');
   });
 });
 

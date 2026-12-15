@@ -3,14 +3,16 @@
 // - 子页面：假 DOM（照 tests/tg-no-back.test.js）、假 win（主屏幕模式、serviceWorker、PushManager、Notification，照 tests/push-client.test.js）、
 //   假 fetch（只认 push-sub 与换新登录；没准备的网址、动作记下来，结束时断言是空的）；全域 fetch 换成会丢错的假函数，绝不连网。
 //   计时器用 node:test 的假计时器（只有测时限的几条会往前拨）。
-// - 结果提示：子页面盖住 toast（css/app.css 的 .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert），所以写在那一区下面的
-//   状态字（p.remind-msg）＋读屏朗读（announce）；页面不叫 showToast（主控 12-14 裁定）。
+// - 结果提示：子页面盖住 toast（css/app.css 的 .toast z-index 80 < .nav-page 100；toast.js 有浮层就 inert），所以页开着时写在那一区下面的
+//   状态字（p.remind-msg）＋读屏朗读（announce），不叫 showToast（主控 12-14 裁定）。第二批 Task 14（用户 12-15 下午答 P1）：页已经关了才做完 →
+//   等浮层都关了（nav.js whenIdle）才用底部提示条说结果（成功 4 秒、失败 8 秒）；showToast 只在关页专用的 toastClosed 里叫。
 // - 返回键与焦点照 tests/tg-no-back.test.js 的检查（那档的 PAGES 是写死的，新页在这档自己测，审核 M10）。
 // - 测试资料全是假的：订阅网址 https://web.push.apple.com/QFAKE…、假金钥字串、假 token、假 user id；VAPID 公钥测试当场产生。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { depth, popLayer, canPop, onDepthChange } from '../js/ui/nav.js';
+import { pushLayer } from '../js/ui/nav.js'; // 第二批 Task 14：「关页 → 开了别的浮层 → 做完」那条用
 import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
 import { initAnnouncer } from '../js/ui/announce.js';
 import { TNG_COPY } from '../js/ui/tng-page.js';
@@ -103,6 +105,10 @@ const TX = {
   loading: '正在读取…',
   relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。',
   switched: '账号已更换，请重新整理。',
+  // 第二批 Task 14：关页后才做完的提示条（草稿，做完一起问用户）
+  picked: '卡包到期提醒改好了。',
+  enabled: '这台手机的通知开好了。',
+  disabled: '这台手机的通知关掉了。',
 };
 
 test('REMIND_TEXT：简报的字逐字（含草稿）、冻结；relogin、switched 跟 TNG 页那两句一字不差', () => {
@@ -1340,11 +1346,19 @@ test('关页之后才回来的 status 不再画、不念（页面已经拿掉）
 
 // ---------------- 原始码 ----------------
 const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-test('remind-page.js：不叫 showToast、不 import toast.js（子页面盖住 toast，主控裁定）；结果改用 announce', () => {
+test('remind-page.js（Task 14 改）：showToast 只叫一次、在关页专用的小函数 toastClosed 里、用 whenIdle 包（页开着不叫，另由行为测试锁）；import toast.js 与 nav.js 的 whenIdle；结果照旧用 announce', () => {
   const src = stripJs(read('../js/ui/remind-page.js'));
   assert.ok(src.length > 0);
-  assert.ok(!src.includes('showToast'), '不叫 showToast');
-  assert.ok(!src.includes("from './toast.js'"), '不 import toast.js');
+  assert.equal(src.split('showToast(').length - 1, 1, 'showToast( 只出现一次');
+  const at = src.indexOf('function toastClosed(');
+  assert.ok(at >= 0, '有关页专用的 toastClosed');
+  const end = src.indexOf('\n}\n', at);
+  assert.ok(end > at, '找得到 toastClosed 的结尾（最外层函数）');
+  const body = src.slice(at, end);
+  assert.ok(body.includes('showToast('), 'showToast 在 toastClosed 里');
+  assert.match(body, /whenIdle\(\(\) => showToast\(/, '用 whenIdle 包（等浮层都关了才出）');
+  assert.ok(/import \{[^}]*\bshowToast\b[^}]*\} from '\.\/toast\.js';/.test(src), 'import showToast（toast.js）');
+  assert.ok(/import \{[^}]*\bwhenIdle\b[^}]*\} from '\.\/nav\.js';/.test(src), 'import whenIdle（nav.js）');
   assert.ok(/import \{[^}]*\bannounce\b[^}]*\} from '\.\/announce\.js';/.test(src), 'import announce');
 });
 
@@ -2012,4 +2026,240 @@ test('Task 9 修正 3（Task 10 Minor 1）：测试回 404＋none／410＋gone�
       }
     });
   }
+});
+
+// ================ 第二批 Task 14：关页后才做完 → 底部提示条（用户 12-15 下午答 P1） ================
+// 页还开着 → 照旧只有那一区下面的状态字（或重画）＋读屏，不出提示条；页已经关了才做完 → 等浮层都关了（nav.js whenIdle）才出提示条，
+// 成功 4 秒（toast.js 预设）、失败 8 秒；关着时不念（提示条自己是 role="status"）、不重读 status。
+// 关着时的字：存好 picked、开好 enabled、关好 disabled（三句草稿）；其他照页上那句。
+const OK_MS = 4000;
+const FAIL_MS = 8000;
+const toastTexts = (env) => env.doc.body.querySelectorAll('.toast-message').map((m) => m.textContent);
+const hasToast = (env) => env.doc.body.classList.contains('has-toast');
+// 刚好一个提示条、字对、读屏念得到（role="status"、没有浮层时不是 inert）；留 ms 毫秒：拨到 ms−1 还在、再 1 毫秒收起
+function expectToast(t, env, text, ms, what) {
+  assert.deepEqual(toastTexts(env), [text], `${what}：提示条的字`);
+  const el = one(env.doc.body, '.toast');
+  assert.equal(el.getAttribute('role'), 'status', `${what}：提示条是 role="status"`);
+  assert.equal(el.inert, false, `${what}：没有浮层，提示条不是 inert`);
+  t.mock.timers.tick(ms - 1);
+  assert.equal(hasToast(env), true, `${what}：${ms - 1} 毫秒还在`);
+  t.mock.timers.tick(1);
+  assert.equal(hasToast(env), false, `${what}：${ms} 毫秒收起`);
+}
+
+test('Task 14：选了「发到哪里」、还没存好就关页 → 存好了出提示条 picked（4 秒）；存不进（503 → saveFail、登录过期 → relogin、换了账号 → switched）出那句（8 秒）；不念、关着的页不写', async (t) => {
+  const cases = [
+    ['存好了', ok({ ok: true }), null, 'picked', OK_MS],
+    ['503', { status: 503, body: { error: 'x' } }, null, 'saveFail', FAIL_MS],
+    ['登录过期', null, setInvalid, 'relogin', FAIL_MS],
+    ['换了账号', null, otherUser, 'switched', FAIL_MS],
+  ];
+  for (const [what, reply, before, key, ms] of cases) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin({ permission: 'default', hasSub: false });
+      const store = fakeStore();
+      const net = fakeNet({ status: [ok(ST({ channel: 'telegram' }))], ...(reply ? { 'set-channel': [reply] } : {}) });
+      const pg = await open(env, { pw, net, store });
+      fire(radios(pg)[OPTS.app], 'click');
+      if (before) before(store); // 还在同一个点按里（送出前）：登录失效／别的分页换了账号
+      popLayer();
+      assert.equal(depth(), 0, `${what}：前提：页关了`);
+      assert.deepEqual(toastTexts(env), [], `${what}：还没做完，没有提示条`);
+      await settle();
+      assert.deepEqual(net.keys(), reply ? ['status', 'set-channel'] : ['status'], what);
+      assert.deepEqual(msgs(pg), [null, null], `${what}：关着的页不写状态字`);
+      assert.deepEqual(announced(), [], `${what}：不念`);
+      expectToast(t, env, TX[key], ms, what);
+      assert.deepEqual(net.unexpected, [], what);
+    });
+  }
+});
+
+test('Task 14：按「开启这台手机的通知」、还没好就关页 → 开好了出提示条 enabled（4 秒、不重读 status）；金钥没设好 noKey、服务器存不进 saveFail、权限真的被拒 denied（8 秒）；没回答系统对话框（还是 default）→ 不出', async (t) => {
+  const cases = [
+    ['开好了', 'granted', { subscribe: [ok({ ok: true, channel: 'both' })] }, PUB, 'enabled', OK_MS, ['status', 'subscribe']],
+    ['金钥没设好', 'granted', {}, '', 'noKey', FAIL_MS, ['status']],
+    ['服务器存不进', 'granted', { subscribe: [{ status: 503, body: { error: 'x' } }] }, PUB, 'saveFail', FAIL_MS, ['status', 'subscribe']],
+    ['选了不允许（denied）', 'denied', {}, PUB, 'denied', FAIL_MS, ['status']],
+    ['没回答（还是 default）', 'default', {}, PUB, null, 0, ['status']],
+  ];
+  for (const [what, ask, routes, publicKey, key, ms, keys] of cases) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin({ permission: 'default', hasSub: false, ask });
+      const net = fakeNet({ status: [ok(ST())], ...routes });
+      const pg = await open(env, { pw, net, publicKey });
+      fire(act(pg, 'enable'), 'click');
+      popLayer();
+      assert.equal(depth(), 0, `${what}：前提：页关了`);
+      await settle();
+      assert.deepEqual(net.keys(), keys, `${what}：关着时不重读 status`);
+      assert.deepEqual(announced(), [], `${what}：不念`);
+      if (key) expectToast(t, env, TX[key], ms, what);
+      else {
+        assert.equal(pw.win.Notification.permission, 'default', `${what}：前提：权限还是 default`);
+        assert.deepEqual(toastTexts(env), [], `${what}：不出提示条`);
+      }
+      assert.deepEqual(net.unexpected, [], what);
+    });
+  }
+});
+
+test('Task 14：按「发一则测试通知」、还没回来就关页 → 送出了 testSent（4 秒）；太多次 limited、404＋none／410＋gone → testGone、503 → testFail、登录过期 → relogin（8 秒）；不重读；410 照开着时一样取消本机订阅', async (t) => {
+  const cases = [
+    ['200', ok({ ok: true }), null, 'testSent', OK_MS],
+    ['429＋error', { status: 429, body: { error: '测试太多次了，一小时后再试。' } }, null, 'limited', FAIL_MS],
+    ['404＋none', { status: 404, body: { code: 'none' } }, null, 'testGone', FAIL_MS],
+    ['410＋gone', { status: 410, body: { code: 'gone' } }, null, 'testGone', FAIL_MS],
+    ['503', { status: 503, body: { error: 'x' } }, null, 'testFail', FAIL_MS],
+    ['登录过期', null, setInvalid, 'relogin', FAIL_MS],
+  ];
+  for (const [what, reply, before, key, ms] of cases) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin();
+      const store = fakeStore();
+      const net = fakeNet({ status: [ok(ON)], ...(reply ? { test: [reply] } : {}) }, pw.log);
+      const pg = await open(env, { pw, net, store });
+      fire(act(pg, 'test'), 'click');
+      if (before) before(store);
+      popLayer();
+      assert.equal(depth(), 0, `${what}：前提：页关了`);
+      await settle();
+      assert.deepEqual(net.keys(), reply ? ['status', 'test'] : ['status'], `${what}：关着时不重读 status`);
+      const gone410 = !!reply && reply.status === 410;
+      assert.equal(count(pw.log, 'unsubscribe'), gone410 ? 1 : 0, `${what}：只有 410＋gone 取消本机订阅（关着时也取消）`);
+      if (gone410) assert.ok(pw.log.indexOf('unsubscribe') > pw.log.indexOf('fetch:test'), `${what}：取消在 test 回来之后`);
+      assert.deepEqual(announced(), [], `${what}：不念`);
+      expectToast(t, env, TX[key], ms, what);
+      assert.deepEqual(net.unexpected, [], what);
+    });
+  }
+});
+
+test('Task 14：关着时测试回 410＋gone → 先取消本机订阅、再出提示条：取消一直不回，拨到 999 毫秒还没有，1 秒到才出 testGone', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ unsubscribe: () => new Promise(() => {}) });
+    const net = fakeNet({ status: [ok(ON)], test: [{ status: 410, body: { code: 'gone' } }] }, pw.log);
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'test'), 'click');
+    popLayer();
+    await settle();
+    assert.equal(count(pw.log, 'unsubscribe'), 1, '取消了本机订阅');
+    assert.deepEqual(toastTexts(env), [], '取消还没回：先不出');
+    t.mock.timers.tick(999);
+    await settle();
+    assert.deepEqual(toastTexts(env), [], '999 毫秒还没有');
+    t.mock.timers.tick(1);
+    await settle();
+    expectToast(t, env, TX.testGone, FAIL_MS, '1 秒到才出');
+    assert.deepEqual(net.keys(), ['status', 'test'], '不重读');
+  });
+});
+
+test('Task 14：按「关掉这台手机的通知」、还没好就关页 → 关好了 disabled（4 秒）；关不掉（本机取消丢错）→ saveFail（8 秒）；不重读、不念', async (t) => {
+  const cases = [
+    ['关好了', undefined, 'disabled', OK_MS],
+    ['本机取消丢错', () => Promise.reject(new Error('测试：取消失败')), 'saveFail', FAIL_MS],
+  ];
+  for (const [what, unsubscribe, key, ms] of cases) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin({ unsubscribe });
+      const net = fakeNet({ status: [ok(ON)], unsubscribe: [ok({ ok: true })] }, pw.log);
+      const pg = await open(env, { pw, net });
+      fire(act(pg, 'off'), 'click');
+      popLayer();
+      assert.equal(depth(), 0, `${what}：前提：页关了`);
+      await settle();
+      assert.deepEqual(net.keys(), ['status', 'unsubscribe'], `${what}：关着时不重读 status`);
+      assert.equal(count(pw.log, 'unsubscribe'), 1, `${what}：本机照样取消`);
+      assert.deepEqual(announced(), [], `${what}：不念`);
+      expectToast(t, env, TX[key], ms, what);
+      assert.deepEqual(net.unexpected, [], what);
+    });
+  }
+});
+
+test('Task 14：页开着时服务器先回来、重读 status 还没回就关页 → 也出提示条（开好了 enabled、关好了 disabled：4 秒；测试 410＋gone → testGone：8 秒）；关掉失败那句已在页上说过 → 不再出', async (t) => {
+  const NONE = ST({ channel: 'both', device: 'none', subs: 0 });
+  const cases = [
+    ['开好了', { permission: 'default', hasSub: false, ask: 'granted' }, ST(), { subscribe: [ok({ ok: true })] }, 'enable', 'enabled', OK_MS],
+    ['关好了', {}, ON, { unsubscribe: [ok({ ok: true })] }, 'off', 'disabled', OK_MS],
+    ['测试 410＋gone', {}, ON, { test: [{ status: 410, body: { code: 'gone' } }] }, 'test', 'testGone', FAIL_MS],
+    ['关掉失败（页上已说 saveFail）', { unsubscribe: () => Promise.reject(new Error('测试：取消失败')) }, ON, { unsubscribe: [ok({ ok: true })] }, 'off', null, 0],
+  ];
+  for (const [what, pwOpts, first, routes, btn, key, ms] of cases) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin(pwOpts);
+      const gate = deferred();
+      const net = fakeNet({ status: [ok(first), () => gate.promise], ...routes });
+      const pg = await open(env, { pw, net });
+      fire(act(pg, btn), 'click');
+      await settle();
+      assert.equal(net.of('status').length, 2, `${what}：前提：正在重读`);
+      assert.deepEqual(toastTexts(env), [], `${what}：页开着：没有提示条`);
+      assert.deepEqual(announced(), key ? [] : [TX.saveFail], `${what}：页开着时念的`);
+      popLayer();
+      assert.equal(depth(), 0, `${what}：前提：页关了`);
+      gate.resolve({ status: 200, json: async () => NONE });
+      await settle();
+      assert.deepEqual(announced(), [], `${what}：关了不念`);
+      if (key) expectToast(t, env, TX[key], ms, what);
+      else assert.deepEqual(toastTexts(env), [], `${what}：已在页上说过，不出提示条`);
+      assert.deepEqual(net.unexpected, [], what);
+    });
+  }
+});
+
+test('Task 14：页开着时做完 → 照旧只有页上的状态字（或重画），不出提示条；之后关页也不冒出来（开着时没有排队等关页）', async (t) => {
+  const NONE = ST({ channel: 'both', device: 'none', subs: 0 });
+  const scenes = [
+    ['选项存好了', { permission: 'default', hasSub: false }, { status: [ok(ST({ channel: 'telegram' }))], 'set-channel': [ok({ ok: true })] }, (pg) => fire(radios(pg)[OPTS.app], 'click'), [null, null]],
+    ['选项存不进', { permission: 'default', hasSub: false }, { status: [ok(ST({ channel: 'telegram' }))], 'set-channel': [{ status: 503, body: {} }] }, (pg) => fire(radios(pg)[OPTS.app], 'click'), [TX.saveFail, null]],
+    ['开好了（重读）', { permission: 'default', hasSub: false, ask: 'granted' }, { status: [ok(ST()), ok(ON)], subscribe: [ok({ ok: true })] }, (pg) => fire(act(pg, 'enable'), 'click'), [null, null]],
+    ['金钥没设好', { permission: 'default', hasSub: false }, { status: [ok(ST())] }, (pg) => fire(act(pg, 'enable'), 'click'), [null, TX.noKey], ''],
+    ['测试送出了', {}, { status: [ok(ON)], test: [ok({ ok: true })] }, (pg) => fire(act(pg, 'test'), 'click'), [null, TX.testSent]],
+    ['测试 410＋gone（重读）', {}, { status: [ok(ON), ok(NONE)], test: [{ status: 410, body: { code: 'gone' } }] }, (pg) => fire(act(pg, 'test'), 'click'), [null, TX.testGone]],
+    ['关好了（重读）', {}, { status: [ok(ON), ok(NONE)], unsubscribe: [ok({ ok: true })] }, (pg) => fire(act(pg, 'off'), 'click'), [null, null]],
+  ];
+  for (const [what, pwOpts, routes, go, want, publicKey = PUB] of scenes) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin(pwOpts);
+      const net = fakeNet(routes);
+      const pg = await open(env, { pw, net, publicKey });
+      go(pg);
+      await settle();
+      assert.deepEqual(msgs(pg), want, `${what}：页上照旧`);
+      assert.deepEqual(toastTexts(env), [], `${what}：页开着不出提示条`);
+      popLayer();
+      assert.equal(depth(), 0);
+      await settle();
+      assert.deepEqual(toastTexts(env), [], `${what}：关页后也不冒出来`);
+      assert.deepEqual(net.unexpected, [], what);
+    });
+  }
+});
+
+test('Task 14（方案审核必须改 4）：关页 → 又开了别的浮层 → 测试才回来 → 先不出提示条（排队，不会压在浮层底下）；那一层关掉才出、字对、不是 inert', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'test'), 'click');
+    await settle();
+    assert.deepEqual(net.keys(), ['status', 'test']);
+    popLayer();
+    const extra = env.dom.mk('div');
+    env.doc.body.append(extra);
+    const layer = pushLayer({ element: extra });
+    assert.equal(depth(), 1, '前提：关页后又开了别的一层');
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    assert.deepEqual(toastTexts(env), [], '做完时还有浮层：先不出（排队）');
+    layer.close();
+    extra.remove();
+    assert.equal(depth(), 0);
+    expectToast(t, env, TX.testSent, OK_MS, '那一层关掉才出');
+    assert.deepEqual(announced(), [], '不念');
+  });
 });
