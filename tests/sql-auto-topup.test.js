@@ -229,7 +229,7 @@ test('三个函数各自 revoke public／anon／authenticated、grant service_ro
 });
 
 // ---------- verify-auto-topup.sql ----------
-const ITEMS = ['AT0', 'AT1', 'AT2', 'AT3', 'AT4', 'AT5', 'AT6', 'AT7', 'AT8', 'AT9', 'AT10', 'AT11', 'AT12'];
+const ITEMS = ['AT0', 'AT1', 'AT2', 'AT3', 'AT4', 'AT5', 'AT6', 'AT7', 'AT8', 'AT9', 'AT10', 'AT11', 'AT12', 'AT13'];
 // verify 的一项：从这一项的「total := total + 1;」切到它自己的 exception（('k:' || sqlerrm)）
 const verifyItem = (s, k) => {
   const end = at1(s, `fails := array_append(fails, ('${k}:' || sqlerrm))`);
@@ -249,7 +249,7 @@ test('verify-auto-topup.sql：整段一个 do 区块、最后 raise exception �
   assert.equal(count(s, 'total := total + 1;'), ITEMS.length);
 });
 
-test('verify-auto-topup.sql：AT0–AT12 各有自己的 exception；没有 when others then null', () => {
+test('verify-auto-topup.sql：AT0–AT13 各有自己的 exception；没有 when others then null', () => {
   const s = verify();
   for (const k of ITEMS) {
     assert.equal(count(s, `fails := array_append(fails, ('${k}:' || sqlerrm))`), 1, `${k} 没有自己的 exception`);
@@ -401,6 +401,19 @@ test('verify-auto-topup.sql：AT12 待商家接收参数不合格（10 种：use
   const at12 = verifyItem(verify(), 'AT12');
   assert.equal(count(at12, `perform ${CALL_P}`), 10);
   assert.equal(count(at12, EXPECT_ERR('参数')), 10);
+});
+
+test('verify-auto-topup.sql：AT13 商家取消——最新一笔（1 小时前）删了、旧一笔（3 小时前）还在 → 回旧的那笔（照 AT3 的写法；修正 M-5）', () => {
+  const s = verify();
+  const at13 = verifyItem(s, 'AT13');
+  assert.equal(count(at13, `${CALL_C}uf, 7300, 172800)`), 1);
+  assert.equal(count(at13, 'private.bot_tx_json(uf, c15)'), 1);
+  assert.equal(count(at13, 'c15::text'), 1);
+  for (const must of ["(uf, c15, 'expense', 7300, 'auto_tng', d, kt, now() - interval '3 hours', now(), 'bot', 'tng', false)",
+    "(uf, c16, 'expense', 7300, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'bot', 'tng', true)",
+    "c15 uuid := '00000000-0000-4000-8000-000000000e77';", "c16 uuid := '00000000-0000-4000-8000-000000000e78';"]) {
+    at1(s, must);
+  }
 });
 
 test('verify-auto-topup.sql：测试用户一律 …000000000e0x 的假 id、邮箱一律 @test.invalid', () => {

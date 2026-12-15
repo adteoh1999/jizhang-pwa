@@ -1372,7 +1372,8 @@ for (const [s, why] of TOPUP_FAIL_SAME_SENTENCE) {
 // ======================= 待商家接收的付款、商家取消（第二批 Task 16，用户 12-15 答 P3）=======================
 // 付款⑧：〈商家〉: RM〈金额〉已从您的TNG eWallet中扣除。您支付给〈名字〉 账户号码 〈账号〉 的款项正待商家接收。
 // → 付款＋pending true（商家＝冒号前那段，照付款⑤：tngCleanDeductName＋tngRemitNameOk；「您支付给」后面的名字不取、不比对；
-// 账号不取值、不进任何地方）。句型对上、但金额或商家不合格（含「商家里有账号的数字」「商家里有 7 位以上连续数字」）
+// 账号不取值、不进任何地方）。句型对上、但金额或商家不合格（含「商家里有账号的数字」「商家里像电话号码：数字之间只隔空格、
+// 标点，累计 7 个以上」——修正 M-1 起跟 botCleanMerchant 同一个量法）
 // → 直接认不出＋moneyish false（不往下比：往下比会因为「支付」算像付款，整则原文含账号被送去 AI）。
 // 商家取消：「您的RM〈金额〉 交易已被商家取消。…」→ pay_cancelled（开头要对上，后面不管；金额不合格不算）。
 // 写法照只读查到的样本，商家、号码、编号全换成假的。
@@ -1420,7 +1421,7 @@ test('待商家接收（Task 16）：账号带 +、空格、连字号、英文�
 });
 
 const PEND_BAD = [
-  [pendText('FAKE RM5 SHOP', { name: 'X' }), 500, '商家里有 RM 金额（rmMinor 是第一个 RM 金额）'],
+  [pendText('FAKE RM5 SHOP', { name: 'X' }), 10000, '商家里有 RM5、实付 RM100.00（rmMinor 用句型的金额 100，不是第一个 RM 金额；修正 M-4）'],
   [pendText('您的 FAKE', { name: 'X' }), 10000, '商家有「您」'],
   [pendText('FAKE 钱包', { name: 'X' }), 10000, '商家有钱包字眼'],
   [pendText('FAKE TNG', { name: 'X' }), 10000, '商家有整个词 TNG'],
@@ -1429,6 +1430,9 @@ const PEND_BAD = [
   [pendText('FAKE 01234', { name: 'X', acct: '01234' }), 10000, '账号刚好 5 位、商家里有'],
   [pendText('FAKE 0-1-2-3-4-5-6', { name: 'X', acct: 'X0123456' }), 10000, '账号带字母、去掉非数字后商家里有'],
   [pendText('FAKE 1234567', { name: 'X', acct: 'ABC12' }), 10000, '商家里有 7 位连续数字（跟账号无关）'],
+  [pendText('012-345 6789', { name: 'X', acct: '+60 12-345 6789' }), 10000,
+    '商家的号码跟账号写法不同（账号 +60 开头、商家 0 开头，去掉非数字后不包含）：数字之间只隔空格、标点，累计 7 个以上（修正 M-1）'],
+  [pendText('FAKE 012-345 6789', { name: 'X', acct: '+60 12-345 6789' }), 10000, '同上，号码前面有名字（修正 M-1）'],
   [pendText('FAKE TELCO', { amt: 'RM0.00' }), null, '金额 0（没有合格的 RM 金额 → rmMinor null）'],
   [pendText('FAKE TELCO', { amt: 'RM100,000,000.00' }), null, '金额超过上限'],
   [pendText('...', { name: 'X' }), 10000, '商家只有「.」'],
@@ -1446,9 +1450,59 @@ test('待商家接收（Task 16）：对照——账号数字不到 5 位、商�
   assert.deepEqual(tngParse(pendText('FAKE 123456', { name: 'X', acct: 'ABC12' })), pendPay(10000, 'FAKE 123456'));
 });
 
-test('待商家接收（Task 16）：句型后面多一段字、账号超过 40 字 → 对不上付款⑧句型，结果照旧（有「支付」＋RM → 像付款的认不出、moneyish true）', () => {
-  assert.deepEqual(tngParse(PEND_TEXT + '谢谢'), unknown(10000, true));
-  assert.deepEqual(tngParse(pendText('FAKE TELCO', { acct: '0'.repeat(41) })), unknown(10000, true));
+// 修正 I-1（主控裁定）：tngParse 最后要回 unknown 时，正规化后的文字有「账户号码」→ moneyish 一律 false（只发提醒、不送 AI：
+// AI 回的商家只过 tngSafeNote、不拿数字，号码可能进备注）。不另要求「待商家接收」；只改 unknown，其他种类不受影响。
+const ACCT_ODD = [
+  [PEND_TEXT + '谢谢', '句型后面多一段字'],
+  [pendText('FAKE TELCO', { acct: '0'.repeat(41) }), '账号 41 字'],
+  [pendText('FAKE TELCO', { acct: '000*0000' }), '账号带 *'],
+  [pendText('FAKE TELCO', { acct: '000/0000' }), '账号带 /'],
+  [pendText('FAKE TELCO', { acct: '000.000.0000' }), '账号带 .'],
+  [pendText('FAKE TELCO', { acct: '(000)0000' }), '账号带括号'],
+];
+for (const [s, why] of ACCT_ODD) {
+  test(`待商家接收（Task 16 修正 I-1）：${why} → 对不上付款⑧句型 → 认不出（rm 100）；有「账户号码」→ moneyish false（不送 AI）`, () => {
+    assert.deepEqual(tngParse(s), unknown(10000, false), s);
+  });
+}
+
+test('修正 I-1 对照：同样走样的句子拿掉「账户号码」四个字 → moneyish 照旧（现在是 true：有「支付」）', () => {
+  for (const [s, why] of ACCT_ODD) {
+    const t = s.replace('账户号码 ', '');
+    assert.ok(!t.includes('账户号码'), why);
+    assert.deepEqual(tngParse(t), unknown(10000, true), why);
+  }
+});
+
+test('修正 I-1：不是付款⑧的句子、有「账户号码」也一样（只要最后是认不出）→ moneyish false；对照：拿掉四个字 → true', () => {
+  assert.deepEqual(tngParse('RM10.00 已转账到账户号码 0000000000。'), unknown(1000, false));
+  assert.deepEqual(tngParse('RM10.00 已转账到 0000000000。'), unknown(1000, true));
+  assert.deepEqual(tngParse('账户号码 0000000000 已更新'), unknown(null, false));
+});
+
+test('修正 I-1：有「账户号码」但结果不是认不出的（付款、要丢、充值失败、验证码）→ 照旧，不受影响', () => {
+  assert.deepEqual(tngParse('您已支付了FAKE 账户号码 SHOP RM60.42'), pay(6042, 'FAKE 账户号码 SHOP'));
+  assert.deepEqual(tngParse('账户号码 0000000000 的积分已到账'), { type: 'drop' });
+  assert.deepEqual(tngParse('充值失败 RM50.00，账户号码 0000000000'), { type: 'topup_failed', amountMinor: 5000 });
+  assert.deepEqual(tngParse('123456 是您的验证码，账户号码 0000000000'), { type: 'otp' });
+});
+
+test('修正 I-1：tng-parse.ts 组「认不出」结果的地方只有 tngUnknown 一个（「账户号码」那道保险在里面），两个出口（付款⑧不合格、最后）都经过它', () => {
+  const raw = readFileSync(new URL('../supabase/functions/_shared/tng-parse.ts', import.meta.url), 'utf8');
+  const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+  assert.ok(code.length > 1000 && code.includes('export function tngParse('), '去注释后还要读得到程式');
+  assert.equal(code.split("type: 'unknown',").length - 1, 1, '只能有一个地方组 unknown 结果');
+  assert.equal(code.split('function tngUnknown(').length - 1, 1, 'tngUnknown 的定义');
+  assert.equal(code.split('tngUnknown(').length - 1, 3, '一个定义＋两个出口');
+});
+
+test('修正 M-1 对照：商家里的数字被英文字隔开、或只有 6 个数字（中间隔着标点）→ 照样是付款', () => {
+  assert.deepEqual(tngParse(pendText('FAKE 12-34 56', { name: 'X', acct: 'ABC12' })), pendPay(10000, 'FAKE 12-34 56'));
+  assert.deepEqual(tngParse(pendText('FAKE 123 SHOP 4567', { name: 'X', acct: 'ABC12' })), pendPay(10000, 'FAKE 123 SHOP 4567'));
+});
+
+test('修正 M-4：句型的金额不合格（0）→ rmMinor 才退回第一个 RM 金额（商家里的 RM5）', () => {
+  assert.deepEqual(tngParse(pendText('FAKE RM5 SHOP', { name: 'X', amt: 'RM0.00' })), unknown(500, false));
 });
 
 test('待商家接收（Task 16）：其他付款（①–⑦）的结果都没有 pending 这个键；付款⑤照旧', () => {
@@ -1479,7 +1533,11 @@ test('商家取消（Task 16）：金额 0、开头多一段字、「已被商�
 
 test('效能：待商家接收、商家取消句型的刁难输入（500 字），每则 < 50 ms', () => {
   const pre = 'FAKE: RM100.00已从您的TNG eWallet中扣除。您支付给';
+  // 修正 M-1：商家很长、数字之间隔着一串标点再接英文字（号码量法每个起点都要往后找）；句尾照付款⑧句型
+  const suf = ': RM100.00已从您的TNG eWallet中扣除。您支付给X 账户号码 0 的款项正待商家接收。';
   const inputs = [
+    ('1 1 1 1 1 1 a '.repeat(60)).slice(0, 500 - suf.length) + suf,
+    (('1' + ' -'.repeat(15) + 'a').repeat(30)).slice(0, 500 - suf.length) + suf,
     ('FAKE: RM1已从您的TNG eWallet中扣除。您支付给'.repeat(20)).slice(0, 500),
     ('F:'.repeat(300)).slice(0, 500),
     ('F'.repeat(380) + ': RM100.00已从您的TNG eWallet中扣除。您支付给X 账户号码 ' + '0 -'.repeat(60)).slice(0, 500),

@@ -1334,7 +1334,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   // ======================= 商家取消（第二批 Task 16，用户 12-15 答 P3）=======================
   // 背景 pay_cancel：先等 10 秒 → svc_auto_cancel_tx（只找 10 分钟内新增的）→ 找不到再等 20 秒 → 放宽到 48 小时再找一次；
   // 找到（没删）→ event 'drop'＋问句（用户逐字定稿）＋［撤销 u:］［不用 k:］；两次都找不到（或找到的已删，主控裁定当成找不到）
-  // → 照旧发「看不懂」提醒（rmMinor＝取消的金额，占每天提醒额度）；rpc 出错、格式不对 → 固定日志＋event 'error'、不发。假商家、假金额。
+  // → 照旧发「看不懂」提醒（rmMinor＝取消的金额，占每天提醒额度）；rpc 出错、格式不对 → 固定日志＋event 'error'，再照发「看不懂」提醒
+  // （修正 M-2，照 anBgUnknown 的先例）。假商家、假金额。
   const PC_TX = { id: TXID, kind: 'expense', amount_minor: 10000, category_id: 'auto_tng', occurred_on: TODAY, note: 'FAKE TELCO', deleted: false };
   const pcJob = (o = {}) => ({ kind: 'pay_cancel', user: UID, tg: TG, amountMinor: 10000, ...o });
   const kbCancel = (id) => ({ inline_keyboard: [[{ text: '撤销', callback_data: `u:${id}` }, { text: '不用', callback_data: `k:${id}` }]] });
@@ -1418,7 +1419,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(b.f), [PC_Q]);
   });
 
-  test(`${label}：商家取消：svc_auto_cancel_tx 出错、格式不对（第一次或第二次）→ 日志固定字＋event 'error'（逾时 1.5 秒）、不发任何讯息、不再找`, async () => {
+  test(`${label}：商家取消：svc_auto_cancel_tx 出错、格式不对（第一次或第二次）→ 日志固定字＋event 'error'（逾时 1.5 秒）、不再找，然后照发「看不懂」提醒（修正 M-2：跟钱有关的通知不能无声消失）`, async () => {
     const bad = [
       ['HTTP 500', () => jsonRes(500, { code: '55P03', message: 'FAKE TELCO 100.00' })],
       ['连不上', () => { throw new TypeError('FAKE 100.00'); }],
@@ -1432,9 +1433,10 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
         const w = `${when} ${what}`;
         const { f, ms, logs } = await pcRun(handlers);
         assert.equal(f.callsTo('svc_auto_cancel_tx').length, nCalls, w);
-        assert.deepEqual(eventKinds(f), ['error'], w);
-        assert.deepEqual(texts(f), [], w);
+        assert.deepEqual(eventKinds(f), ['error', 'notice'], w);
+        assert.deepEqual(sent(f), [{ chat_id: TG, text: PC_NOTICE, link_preview_options: { is_disabled: true } }], w);
         assert.equal(ms[urlAt(f, 'svc_auto_event')], 1500, w);
+        assert.ok(urlAt(f, 'svc_auto_event') < urlAt(f, '/sendMessage'), `${w}：先写 error 再发`);
         assert.ok(logs.length >= 1 && logs.every((l) => l.startsWith('[auto-notify] cancel_tx: ')), `${w}：${logs.join(' | ')}`);
         for (const s of ['100.00', '10000', '55P03', 'TELCO']) assert.ok(!logs.join('\n').includes(s), `${w}：日志不能含 ${s}`);
       }

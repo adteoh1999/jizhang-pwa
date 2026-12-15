@@ -5,7 +5,8 @@
 --   AT5 只差一个条件的（删了的、别人的、别的金额、别的备注、不是 bot 记的、via 不是 tng、收入）→ null；AT6 参数不合格 → 报错；
 --   AT7 商家取消不看备注、多笔取最新、只差一个条件的 → null；AT8 商家取消的时间窗两侧（600 秒、48 小时）；
 --   AT9 商家取消：删了的、别人的 → null，同一个时间的两笔取 id 大的（topup_tx 也查）；AT10 商家取消参数不合格 → 报错；
---   AT11 待商家接收：记号和账两个都有才回那笔（只有记号、只有账、记号过期、账删了、别人的、别的备注 → null）；AT12 参数不合格 → 报错
+--   AT11 待商家接收：记号和账两个都有才回那笔（只有记号、只有账、记号过期、账删了、别人的、别的备注 → null）；AT12 参数不合格 → 报错；
+--   AT13 商家取消：最新一笔删了、旧一笔还在 → 回旧的（修正 M-5）
 -- 用法：先跑过 10-auto-topup.sql，再 supabase db query --remote -f supabase/sql/verify-auto-topup.sql --yes（或贴到 SQL Editor 按 Run）。
 --       预演：把 10-auto-topup.sql 的内容（拿掉 begin; 与 commit;）接在这一段前面，包在同一个交易里跑，最后整个撤回。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY auto-topup: 通过数 / 总数 PASS。失败: …
@@ -56,6 +57,8 @@ declare
   c14 uuid := '00000000-0000-4000-8000-000000000e74'; -- uj 7100 同一个时间（id 大）
   s1 uuid := '00000000-0000-4000-8000-000000000e75';  -- uj 7200 话费充值 同一个时间（id 小）
   s2 uuid := '00000000-0000-4000-8000-000000000e76';  -- uj 7200 话费充值 同一个时间（id 大）
+  c15 uuid := '00000000-0000-4000-8000-000000000e77'; -- uf 7300 3 小时前（没删；修正 M-5 的 AT13）
+  c16 uuid := '00000000-0000-4000-8000-000000000e78'; -- uf 7300 1 小时前（最新、删了）
   -- Task 16：待商家接收（AT11–AT12）
   uh uuid := '00000000-0000-4000-8000-000000000e08';  -- 待商家接收的主角
   ui uuid := '00000000-0000-4000-8000-000000000e09';  -- 待商家接收的别人
@@ -130,6 +133,8 @@ begin
          (uj, c14, 'expense', 7100, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'bot', 'tng', false),
          (uj, s1, 'expense', 7200, 'auto_tng', d, nt, now() - interval '1 hour', now(), 'bot', 'tng', false),
          (uj, s2, 'expense', 7200, 'auto_tng', d, nt, now() - interval '1 hour', now(), 'bot', 'tng', false),
+         (uf, c15, 'expense', 7300, 'auto_tng', d, kt, now() - interval '3 hours', now(), 'bot', 'tng', false),
+         (uf, c16, 'expense', 7300, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'bot', 'tng', true),
          (uh, p1, 'expense', 8000, 'auto_tng', d, kt, now() - interval '3 hours', now(), 'bot', 'tng', false),
          (uh, p2, 'expense', 8000, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'bot', 'tng', false),
          (uh, p3, 'expense', 8200, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'bot', 'tng', false),
@@ -574,6 +579,19 @@ begin
     ok := v = '';
     if ok then pass := pass + 1; else fails := array_append(fails, ('AT12 待商家接收参数检查不对:' || v)); end if;
   exception when others then fails := array_append(fails, ('AT12:' || sqlerrm));
+  end;
+
+  -- AT13. 商家取消：最新一笔（1 小时前）删了、旧一笔（3 小时前）还在 → 回旧的那笔（照 AT3；修正 M-5）
+  total := total + 1;
+  begin
+    v := '';
+    j := svc.svc_auto_cancel_tx(uf, 7300, 172800);
+    if j is distinct from private.bot_tx_json(uf, c15) or j->>'id' is distinct from c15::text then
+      v := v || '回传=' || coalesce(j::text, 'null') || ' ';
+    end if;
+    ok := v = '';
+    if ok then pass := pass + 1; else fails := array_append(fails, ('AT13 商家取消删了最新那笔不对:' || v)); end if;
+  exception when others then fails := array_append(fails, ('AT13:' || sqlerrm));
   end;
 
   -- ======================= 结尾（之后的检查加在这一段前面） =======================

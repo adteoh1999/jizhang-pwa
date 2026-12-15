@@ -956,7 +956,7 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
 // 放宽到 48 小时（AN_WINDOW_AT）找一次。找到的已删＝找不到（主控裁定，第一次已删也照样找第二次）。
 // 找到 → event 'drop'＋问句（用户逐字定稿；名字先过 botCleanMerchant，同 anBgAsked）＋［撤销 u:］［不用 k:］（不写 notified：没有 event id）；
 // 两次都找不到 → 照现在发「看不懂」提醒（同认不出那条路：rmMinor＝取消的金额、占每天提醒额度；主控裁定照旧，之后问用户要不要改安静）；
-// rpc 出错、格式不对 → 固定日志＋event 'error'、不发。最坏约 30 秒＋两次 rpc（Supabase 背景执行上限没查证，S-TNG 真实验证）
+// rpc 出错、格式不对 → 固定日志＋event 'error'、不再找，再照发「看不懂」提醒（修正 M-2）。最坏约 30 秒＋两次 rpc（Supabase 背景执行上限没查证，S-TNG 真实验证）
 async function anBgPayCancel(job: Extract<AnJob, { kind: 'pay_cancel' }>, ctx: AnCtx): Promise<void> {
   let tx: AnTx | null;
   try {
@@ -969,7 +969,8 @@ async function anBgPayCancel(job: Extract<AnJob, { kind: 'pay_cancel' }>, ctx: A
   } catch (e) {
     anLog('cancel_tx', anErr(e));
     await anBgEvent(ctx, 'error', AN_ERR_EVENT_MS);
-    return;
+    // 修正 M-2（主控裁定，照 anBgUnknown 的先例）：找不到那笔也不知道有没有自动记过，改发「看不懂」提醒，跟钱有关的通知不能无声消失
+    return await anBgNotice(ctx, { rmMinor: job.amountMinor });
   }
   if (tx === null) return await anBgNotice(ctx, { rmMinor: job.amountMinor });
   await anBgEvent(ctx, 'drop');
