@@ -1,7 +1,7 @@
 // 底部提示：一次只显示一个（新的取代旧的），位于 Tab Bar 上方。
 // duration: Infinity → 一直显示，直到按下动作或被取代。
 import { h } from './dom.js';
-import { depth, onDepthChange } from './nav.js';
+import { depth, onDepthChange, whenIdle, isIdle } from './nav.js';
 import { formatRM } from '../money.js';
 
 // 删掉一笔后的提示字（改版 C ㉑；原句照 C 预览「删掉了 午餐 RM 18.50」）：首页左滑、编辑面板删除共用。
@@ -83,4 +83,21 @@ export function showToast(message, { actionLabel, onAction, duration = 4000 } = 
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!t.gone) t.el.classList.add('is-visible'); }));
   if (Number.isFinite(duration)) t.timer = setTimeout(() => dismiss(t), duration);
   return { close: () => dismiss(t) };
+}
+
+/**
+ * 晚到的结果（第二批 Task 14 修正 1，主控裁定 I-1）：例如关页后才做完的提示（卡包到期提醒页、Telegram bot 子页面）。
+ * 不马上叫 showToast（会取代别处刚出的「撤销」提示条）：① 等浮层都关、退场播完（nav.js whenIdle）② 再等现在没有提示条
+ * （whenToastIdle，同 app.js「有新版本」）③ 轮到时再看一次：又有浮层（或退场还在播）就从 ① 重新排。
+ * 多句依序出（前一句收起才出下一句）。opts 照传给 showToast；opts.skipIf()：轮到要出那一刻才问，回 true 就丢掉这句。
+ */
+export function showToastLater(message, { skipIf, ...opts } = {}) {
+  whenIdle(() => whenToastIdle(() => {
+    if (!isIdle()) {
+      showToastLater(message, { skipIf, ...opts });
+      return;
+    }
+    if (skipIf && skipIf()) return;
+    showToast(message, opts);
+  }));
 }

@@ -579,6 +579,9 @@ test('关页后再开：忙碌状态（aria-disabled）照 createTgAdminActions 
     await until(() => read, '「设定」的回应被读');
     await flush();
     assert.deepEqual(dom.doc.body.querySelectorAll('.toast-message').map((m) => m.textContent), ['已设定 Telegram bot'], '关着时做完：出提示条「已设定 Telegram bot」');
+    // Task 14 修正 1（M-3）：拨 4 秒收掉提示条（toast.js 的 current 是模组单例，留着会让之后晚到的结果一直排在它后面）
+    t.mock.timers.tick(4000);
+    assert.equal(dom.doc.body.classList.contains('has-toast'), false, '提示条收掉了');
     assert.deepEqual(ariaOf(third), ['true', 'true', 'true'], '关页时已清掉登记：关着时结束，onBusy 不再改这批');
     assert.equal(labelOf(third[0]), '正在设定…');
     t.mock.timers.tick(450);

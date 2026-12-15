@@ -61,6 +61,8 @@ export const NOT_SCREEN = {
   'js/ui/sheet.js#openSheet（overlay）': '面板遮罩：在 entry-new 等面板画面量',
   // 第二批 Task 7：renderDevice 是 openRemindPage 里画「这台手机」那区的小函数（换状态时重建那一组列），不是另外的画面
   'js/ui/remind-page.js#renderDevice': '卡包到期提醒页「这台手机」那区：在 remind 量',
+  // 第二批 Task 14 修正 1：showToastLater 只是排队（等浮层、等现在的提示条收起）后转去 showToast，画的是同一个提示条元件
+  'js/ui/toast.js#showToastLater': '只是排队后转去 showToast（同一个提示条）：在 toast-plain、toast-update、pay-toast 量',
 };
 
 // ---------- 情境 ----------

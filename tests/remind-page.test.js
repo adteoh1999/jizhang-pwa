@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { depth, popLayer, canPop, onDepthChange } from '../js/ui/nav.js';
 import { pushLayer } from '../js/ui/nav.js'; // 第二批 Task 14：「关页 → 开了别的浮层 → 做完」那条用
+import { showToast, whenToastIdle } from '../js/ui/toast.js'; // 第二批 Task 14 修正 1：先放一条带「撤销」的提示条（别处删了一笔）；确认没有残留提示条
 import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
 import { initAnnouncer } from '../js/ui/announce.js';
 import { TNG_COPY } from '../js/ui/tng-page.js';
@@ -1346,19 +1347,19 @@ test('关页之后才回来的 status 不再画、不念（页面已经拿掉）
 
 // ---------------- 原始码 ----------------
 const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-test('remind-page.js（Task 14 改）：showToast 只叫一次、在关页专用的小函数 toastClosed 里、用 whenIdle 包（页开着不叫，另由行为测试锁）；import toast.js 与 nav.js 的 whenIdle；结果照旧用 announce', () => {
+test('remind-page.js（Task 14 改，修正 1 再改）：晚到的结果只在关页专用的小函数 toastClosed 里叫 toast.js 的 showToastLater（一次；等浮层、等撤销那种提示条收起都交给它）；不直接叫 showToast、不自己叫 whenIdle（页开着不叫，另由行为测试锁）；结果照旧用 announce', () => {
   const src = stripJs(read('../js/ui/remind-page.js'));
   assert.ok(src.length > 0);
-  assert.equal(src.split('showToast(').length - 1, 1, 'showToast( 只出现一次');
+  assert.equal(src.split('showToastLater(').length - 1, 1, 'showToastLater( 只出现一次');
+  assert.ok(!/\bshowToast\(/.test(src), '不直接叫 showToast（会马上取代别处的「撤销」提示条）');
+  assert.ok(!src.includes('whenIdle('), '不自己叫 whenIdle（排队交给 showToastLater）');
   const at = src.indexOf('function toastClosed(');
   assert.ok(at >= 0, '有关页专用的 toastClosed');
   const end = src.indexOf('\n}\n', at);
   assert.ok(end > at, '找得到 toastClosed 的结尾（最外层函数）');
   const body = src.slice(at, end);
-  assert.ok(body.includes('showToast('), 'showToast 在 toastClosed 里');
-  assert.match(body, /whenIdle\(\(\) => showToast\(/, '用 whenIdle 包（等浮层都关了才出）');
-  assert.ok(/import \{[^}]*\bshowToast\b[^}]*\} from '\.\/toast\.js';/.test(src), 'import showToast（toast.js）');
-  assert.ok(/import \{[^}]*\bwhenIdle\b[^}]*\} from '\.\/nav\.js';/.test(src), 'import whenIdle（nav.js）');
+  assert.ok(body.includes('showToastLater('), 'showToastLater 在 toastClosed 里');
+  assert.ok(/import \{[^}]*\bshowToastLater\b[^}]*\} from '\.\/toast\.js';/.test(src), 'import showToastLater（toast.js）');
   assert.ok(/import \{[^}]*\bannounce\b[^}]*\} from '\.\/announce\.js';/.test(src), 'import announce');
 });
 
@@ -2223,6 +2224,10 @@ test('Task 14：页开着时做完 → 照旧只有页上的状态字（或重�
   ];
   for (const [what, pwOpts, routes, go, want, publicKey = PUB] of scenes) {
     await withEnv(t, {}, async (env) => {
+      // 修正 1：前提——toast.js 现在没有提示条（它是模组单例；前面的测试留下一条的话，排队的会躲在它后面、这条就看不出来）
+      let idle = false;
+      whenToastIdle(() => { idle = true; });
+      assert.equal(idle, true, `${what}：前提：没有前面测试留下的提示条`);
       const pw = pushWin(pwOpts);
       const net = fakeNet(routes);
       const pg = await open(env, { pw, net, publicKey });
@@ -2262,4 +2267,155 @@ test('Task 14（方案审核必须改 4）：关页 → 又开了别的浮层 �
     expectToast(t, env, TX.testSent, OK_MS, '那一层关掉才出');
     assert.deepEqual(announced(), [], '不念');
   });
+});
+
+// ================ 第二批 Task 14 修正 1（主控裁定 I-1、I-2） ================
+// I-1：晚到的结果改走 toast.js 的 showToastLater：等浮层都关 → 等现在没有提示条（不取代别处删一笔的「撤销」）→ 轮到时又有浮层就重排。
+// I-2：模组层「开页序号」：排队的那句轮到时，这页之后又开过 → 成功三句（picked、enabled、disabled）丢掉，失败的照出。
+const UNDO = '删掉了 午餐 RM 18.50';
+// 关页之后用户在首页左滑删了一笔：一条带「撤销」的提示条（同 home.js、entry-sheet.js：预设 4 秒）
+function undoToast() {
+  const calls = { n: 0 };
+  showToast(UNDO, { actionLabel: '撤销', onAction: () => { calls.n += 1; } });
+  return calls;
+}
+// 现在显示中的提示条：body 有 has-toast 时是最后加进去的那个（收起后还在退场的不算）
+const currentToast = (env) => (hasToast(env) ? env.doc.body.querySelectorAll('.toast').at(-1) : null);
+const currentText = (env) => { const el = currentToast(env); return el ? one(el, '.toast-message').textContent : null; };
+// 两向的闸：ok(v) 放行、fail(e) 丢错
+const gate2 = () => {
+  let okFn;
+  let failFn;
+  const promise = new Promise((a, b) => { okFn = a; failFn = b; });
+  return { promise, ok: okFn, fail: failFn };
+};
+
+test('修正 1（I-1）：关页 → 用户在别处删了一笔（带「撤销」的提示条）→ 测试结果才回来 → 撤销那条还在、按得到；它收起（4 秒）或按了撤销之后才出结果、字对、也留 4 秒', async (t) => {
+  for (const how of ['等它收起', '按撤销']) {
+    await withEnv(t, {}, async (env) => {
+      const pw = pushWin();
+      const gate = deferred();
+      const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise] });
+      const pg = await open(env, { pw, net });
+      fire(act(pg, 'test'), 'click');
+      await settle();
+      popLayer();
+      assert.equal(depth(), 0, `${how}：前提：页关了`);
+      const undo = undoToast();
+      gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+      await settle();
+      assert.equal(net.of('test').length, 1, `${how}：前提：测试送出过`);
+      assert.equal(currentText(env), UNDO, `${how}：结果回来了，撤销那条还在（没被换掉）`);
+      const el = currentToast(env);
+      assert.equal(el.inert, false, `${how}：撤销那条不是 inert`);
+      const btn = one(el, '.toast-action');
+      assert.equal(btn.textContent, '撤销');
+      if (how === '等它收起') {
+        t.mock.timers.tick(OK_MS - 1);
+        await settle();
+        assert.equal(currentText(env), UNDO, `${how}：3999 毫秒还是撤销那条`);
+        t.mock.timers.tick(1);
+      } else {
+        fire(btn, 'click');
+        assert.equal(undo.n, 1, `${how}：撤销按得到`);
+      }
+      await settle();
+      assert.equal(currentText(env), TX.testSent, `${how}：撤销那条收起之后才出结果`);
+      assert.equal(undo.n, how === '按撤销' ? 1 : 0, `${how}：撤销只在按了才算`);
+      t.mock.timers.tick(OK_MS - 1);
+      assert.equal(currentText(env), TX.testSent, `${how}：结果留 4 秒`);
+      t.mock.timers.tick(1);
+      assert.equal(currentText(env), null, `${how}：4 秒收起`);
+      assert.deepEqual(announced(), [], `${how}：不念`);
+    });
+  }
+});
+
+test('修正 1（I-1）：结果在排队（撤销那条还在）时又开了浮层 → 撤销那条收起、轮到结果时有浮层 → 不出；浮层关了才出、字对、不是 inert', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin();
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise] });
+    const pg = await open(env, { pw, net });
+    fire(act(pg, 'test'), 'click');
+    await settle();
+    popLayer();
+    undoToast();
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    assert.equal(currentText(env), UNDO, '前提：结果在排队、撤销那条还在');
+    const extra = env.dom.mk('div');
+    env.doc.body.append(extra);
+    const layer = pushLayer({ element: extra });
+    assert.equal(depth(), 1, '前提：又开了一层');
+    t.mock.timers.tick(OK_MS); // 撤销那条到期收起 → 轮到结果，但有浮层
+    await settle();
+    assert.equal(currentText(env), null, '轮到时有浮层：不出（从头排）');
+    layer.close();
+    extra.remove();
+    assert.equal(depth(), 0);
+    assert.equal(currentText(env), TX.testSent, '浮层关了才出');
+    assert.equal(currentToast(env).inert, false, '不是 inert');
+    t.mock.timers.tick(OK_MS - 1);
+    assert.equal(currentText(env), TX.testSent, '留 4 秒');
+    t.mock.timers.tick(1);
+    assert.equal(currentText(env), null);
+  });
+});
+
+// 三个会改状态的动作：[动作, pushWin 选项(g), 开页的 status, push-sub 路由(g), 按什么, 放行成功(g), 放行失败(g), 成功那句, 失败那句]
+const REOPEN_CASES = [
+  ['选项', () => ({ permission: 'default', hasSub: false }), ST({ channel: 'telegram' }), (g) => ({ 'set-channel': [() => g.promise] }),
+    (pg) => fire(radios(pg)[OPTS.app], 'click'),
+    (g) => g.ok({ status: 200, json: async () => ({ ok: true }) }), (g) => g.ok({ status: 503, json: async () => ({ error: 'x' }) }), 'picked', 'saveFail'],
+  ['开启', () => ({ permission: 'default', hasSub: false, ask: 'granted' }), ST(), (g) => ({ subscribe: [() => g.promise] }),
+    (pg) => fire(act(pg, 'enable'), 'click'),
+    (g) => g.ok({ status: 200, json: async () => ({ ok: true }) }), (g) => g.ok({ status: 503, json: async () => ({ error: 'x' }) }), 'enabled', 'saveFail'],
+  ['关掉', (g) => ({ unsubscribe: () => g.promise }), ON, () => ({ unsubscribe: [ok({ ok: true })] }),
+    (pg) => fire(act(pg, 'off'), 'click'),
+    (g) => g.ok(true), (g) => g.fail(new Error('测试：取消失败')), 'disabled', 'saveFail'],
+];
+// [说明, 关页后开的是不是同一页, 旧动作成功?, 要出的那句：'ok'｜'fail'｜null]
+const REOPEN_VARIANTS = [
+  ['重开同一页、旧动作成功', true, true, null],
+  ['重开同一页、旧动作失败', true, false, 'fail'],
+  ['没重开（开的是别的浮层）、旧动作成功（对照）', false, true, 'ok'],
+];
+
+test('修正 1（I-2）：关页 → 重开同一页 → 旧动作才做完 → 再关页：成功那句（picked／enabled／disabled）不说（新页可能已经改过）；失败那句照出；对照：开的是别的浮层 → 成功照出', async (t) => {
+  for (const [what, pwOpts, first, routes, go, pass, fail, okKey, failKey] of REOPEN_CASES) {
+    for (const [how, reopen, success, want] of REOPEN_VARIANTS) {
+      await withEnv(t, {}, async (env) => {
+        const k = `${what}｜${how}`;
+        const g = gate2();
+        const pw = pushWin(pwOpts(g));
+        const net = fakeNet({ status: [ok(first)], ...routes(g) });
+        const pg = await open(env, { pw, net });
+        go(pg);
+        await settle();
+        popLayer();
+        assert.equal(depth(), 0, `${k}：前提：页关了`);
+        let closeOther;
+        if (reopen) {
+          await open(env, { pw, net });
+          closeOther = () => popLayer();
+        } else {
+          const extra = env.dom.mk('div');
+          env.doc.body.append(extra);
+          const layer = pushLayer({ element: extra });
+          closeOther = () => { layer.close(); extra.remove(); };
+        }
+        assert.equal(depth(), 1, `${k}：前提：又开了一层`);
+        (success ? pass : fail)(g);
+        await settle();
+        assert.equal(currentText(env), null, `${k}：新的一层开着：先不出`);
+        closeOther();
+        await settle();
+        assert.equal(depth(), 0, k);
+        if (want) expectToast(t, env, TX[want === 'ok' ? okKey : failKey], want === 'ok' ? OK_MS : FAIL_MS, k);
+        else assert.deepEqual(toastTexts(env), [], `${k}：不说旧的成功`);
+        assert.deepEqual(net.unexpected, [], k);
+      });
+    }
+  }
 });

@@ -5,8 +5,9 @@
 // - 页开着时，结果提示写在那一区下面的状态字（p.remind-msg）＋读屏朗读（announce）：子页面盖住 toast（app.css .toast z-index 80 <
 //   .nav-page 100；toast.js 有浮层就 inert），所以页开着不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉；
 //   排在那一区说明小字前面、主要文字色，出来时捲到看得到（审核修正 1）。
-// - 页已经关了才做完（第二批 Task 14，用户 12-15 下午答 P1）：改用底部提示条说结果（toastClosed：等浮层都关了才出，
-//   成功 4 秒、失败 8 秒）；关着时不重读 status、不念（提示条自己是 role="status"）。
+// - 页已经关了才做完（第二批 Task 14，用户 12-15 下午答 P1）：改用底部提示条说结果（toastClosed → toast.js showToastLater：
+//   等浮层都关、等现在的提示条收起才出；成功 4 秒、失败 8 秒）；关着时不重读 status、不念（提示条自己是 role="status"）。
+//   这页之后又开过的话，成功那三句不说（修正 1 I-2）。
 // - 页面开着时从 iPhone 设置回来（visibilitychange → visible）就重读 status（审核修正 5）。这次是「安静重读」（Task 9 修正 2）：
 //   不先切成读取中、画面不动；读成功才换成新状态，读失败保留原来的画面（原本就是读取中／读不到的照常换成读不到）。
 // - 「这台手机」那区写的是环境那句（needHome、unsupported、denied）时，读取中、读不到在「发到哪里」下面写一行（同状态字的样子）
@@ -19,8 +20,8 @@
 // - 不记日志（订阅网址、token 都不能进日志）。import 时不碰 document／window（只在函数里用）。
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { pushLayer, whenIdle } from './nav.js';
-import { showToast } from './toast.js';
+import { pushLayer } from './nav.js';
+import { showToastLater } from './toast.js';
 import { trapFocus } from './dialogs.js';
 import { announce } from './announce.js';
 import { pageBar, focusPageStart } from './page-bar.js';
@@ -84,12 +85,19 @@ const STEP = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
-// 关页专用（第二批 Task 14）：页已经关了才做完 → 用底部提示条说结果。提示条在有浮层时是 inert、又被子页面盖住
-// （toast.js；app.css 层级 80 < 子页面 100），关页后马上又开了别的页的话，直接出会压在底下、4 秒就没了（方案审核必须改 4），
-// 所以一律等浮层都关了才出（whenIdle：现在就闲置就马上出，不然排队）。代价：在别页待很久，回来才看到。
-// 成功用提示条预设的 4 秒；失败（fail）8 秒
-function toastClosed(text, fail = false) {
-  whenIdle(() => showToast(text, fail ? { duration: REMIND_FAIL_TOAST_MS } : {}));
+// 开页序号：每开一次这页 +1（也拿来做元素 id）。关页后才做完的成功那句，轮到要出时拿来比（修正 1 I-2）
+let seq = 0;
+
+// 关页专用（第二批 Task 14）：页已经关了才做完 → 用底部提示条说结果。交给 toast.js 的 showToastLater（修正 1 I-1）：
+// 等浮层都关了才出（提示条有浮层时是 inert、又被子页面盖住；关页后马上又开了别的页，直接出会压在底下，方案审核必须改 4），
+// 再等现在没有提示条（不取代别处删一笔的「撤销」）。代价：在别页待很久，回来才看到。成功用提示条预设的 4 秒；失败（fail）8 秒。
+// openSeq（修正 1 I-2）：成功那三句（picked、enabled、disabled）带开这页时的序号；轮到要出时这页之后又开过（序号变了）就丢掉——
+// 新开的那页可能已经改过（例如旧的「开好了」在新页按了关掉之后才冒出来）。失败的照出（那件事还是没做成）
+function toastClosed(text, { fail = false, openSeq = null } = {}) {
+  showToastLater(text, {
+    ...(fail ? { duration: REMIND_FAIL_TOAST_MS } : {}),
+    ...(openSeq === null ? {} : { skipIf: () => seq !== openSeq }),
+  });
 }
 
 // push-sub status 回的 { channel, tg, device, subs } 格式对不对（同服务器 psStatusOk）
@@ -169,8 +177,6 @@ async function remindCall({ store, fetchFn, userId, win }, action, args = {}, op
   return { reason: 'relogin' };
 }
 
-let seq = 0;
-
 /**
  * 推入卡包到期提醒页。telegram：在 Telegram 小程序里（「这个 App」那项改叫「主屏幕的记账 App」、这台手机那区只写 needHome）；
  * fetchFn：叫服务器用；win：推送相关的全域（预设 globalThis，测试注入假的）；publicKey：VAPID 公钥（预设 config 的，给测试注入）。
@@ -179,6 +185,7 @@ let seq = 0;
 export function openRemindPage(store, session, { telegram = false, fetchFn, win = globalThis, publicKey = VAPID_PUBLIC_KEY } = {}) {
   const opener = document.activeElement;
   const uid = `remind-${++seq}`;
+  const myOpen = seq; // 这页的开页序号（关页后才做完的成功那句要比，修正 1 I-2）
   const userId = session.user_id;
   const deps = { store, fetchFn, userId, win };
   const env = pushEnv({ telegram: telegram ? true : null, win });
@@ -345,7 +352,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
 
   // 说结果（Task 14）：页开着 → 那一区下面的状态字＋读屏（say，照旧）；页已经关了 → 关页专用的提示条（fail＝失败，留 8 秒）
   function tell(where, text, fail = false) {
-    if (closed) toastClosed(text, fail);
+    if (closed) toastClosed(text, { fail });
     else say(where, text);
   }
 
@@ -412,7 +419,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
       if (r.reason || r.status !== 200) {
         if (!closed && isObj(status)) status = { ...status, channel: prev };
         tell('group', r.reason ? T[r.reason] : T.saveFail, true);
-      } else if (closed) toastClosed(T.picked); // 页开着时打勾已经说明了，不另外说
+      } else if (closed) toastClosed(T.picked, { openSeq: myOpen }); // 页开着时打勾已经说明了，不另外说
     });
   }
 
@@ -425,11 +432,11 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
       if (r === 'ok') {
         if (!closed) await load();
         // 关着时开好的（或重读还没回来就关页）：说一声；页开着由重读画出「通知已开」
-        if (closed) toastClosed(T.enabled);
+        if (closed) toastClosed(T.enabled, { openSeq: myOpen });
       } else if (r === 'denied') {
         // 页开着：重画时重读权限——还是 default（没回答系统对话框）就回到开启按钮，是 denied 才显示那句。
         // 关着时同一个规则：权限真的是 denied 才出提示条，还是 default 就不说
-        if (closed && pushPermission(win) === 'denied') toastClosed(T.denied, true);
+        if (closed && pushPermission(win) === 'denied') toastClosed(T.denied, { fail: true });
       }
       // unsupported（金钥还没设好）→ noKey；error → saveFail（用户 12-14 定稿，取代主控裁定 1）
       else if (r === 'unsupported') tell('device', T.noKey, true);
@@ -457,7 +464,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
         // 关着时（或重读还没回来就关页）：不重读，直接说这台的通知失效了。
         // 页开着：重读后页面回到开启按钮那样（view().device 是 enable）才说（用户 12-14 定稿、主控裁定；Task 9 修正 3）；
         // 没读到（loadFail、relogin、switched）就只留页面上的失败字；服务器又说这台是你的、本机订阅也还在（还是已开）也不说
-        if (closed) toastClosed(T.testGone, true);
+        if (closed) toastClosed(T.testGone, { fail: true });
         else if (view().device === 'enable') say('device', T.testGone);
       } else tell('device', T.testFail, true);
     });
@@ -471,7 +478,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
       if (r !== 'ok') tell('device', T.saveFail, true);
       if (!closed) await load();
       // 关着时关好的（或重读还没回来就关页）：说一声。关不掉的那句上面已经说了（页开着写在页上、关着是提示条），不重复
-      if (closed && r === 'ok') toastClosed(T.disabled);
+      if (closed && r === 'ok') toastClosed(T.disabled, { openSeq: myOpen });
     });
   }
 

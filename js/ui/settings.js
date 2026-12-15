@@ -7,8 +7,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { confirmDialog, messageDialog } from './dialogs.js';
-import { showToast } from './toast.js';
-import { whenIdle } from './nav.js';
+import { showToast, showToastLater } from './toast.js';
 import { openCategoriesPage } from './categories-page.js';
 import { openKeywordsPage, keywordCountDetail, keywordsFooter } from './keywords-page.js';
 import { APP_VERSION } from '../version.js';
@@ -614,12 +613,13 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     message: messageDialog,
     // 第二批 Task 10：「设定」「暂停」成功的提示。子页面开着（三列还登记着；关页会清登记，不看浮层深度——主控裁定）时，
     // 在页上写状态字＋读屏念，不叫提示条（Task 12：会被子页面盖住）。Task 14（用户 12-15 下午答 P1）：关着时做完的，
-    // 用底部提示条说（同提醒页）；一律等浮层都关了才出（whenIdle：关页后又开了别的页，直接出会压在底下、4 秒就没了）。
+    // 用底部提示条说（同提醒页），交给 toast.js 的 showToastLater（修正 1 I-1）：等浮层都关了才出（关页后又开了别的页，
+    // 直接出会压在底下、4 秒就没了），再等现在的提示条收起（不取代别处删一笔的「撤销」）。
     // 失败照旧只跳对话框（tg-admin-actions 的 message），不另加提示条（主控裁定）
     toast: (text) => {
       const open = Object.values(tgAdminRows).find((row) => row.page);
       if (open) open.page.say(text);
-      else whenIdle(() => showToast(text));
+      else showToastLater(text);
     },
     onBusy: (kind, busy) => {
       tgBusy = busy ? kind : null;

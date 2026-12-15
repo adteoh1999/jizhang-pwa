@@ -18,6 +18,7 @@ import { TG_STATUS_KEY } from '../js/tg-status.js';
 import { initAnnouncer } from '../js/ui/announce.js';
 import { TG_ADMIN_TEXT } from '../js/ui/tg-admin-actions.js';
 import { openTgBotPage } from '../js/ui/tg-bot-page.js';
+import { showToast, whenToastIdle } from '../js/ui/toast.js'; // 第二批 Task 14 修正 1：先放一条带「撤销」的提示条（别处删了一笔）；确认没有残留提示条
 
 // 读屏朗读区（announce.js 的模组单例；照 tests/remind-page.test.js:22-47）：先用一个只够 createAnnouncer 用的假 document、
 // 不排计时器的 schedule 建好，之后每条测试换的假 DOM 都不影响它。say() 排的 fn 收在 spoken，跑一次就知道念了什么。
@@ -583,6 +584,9 @@ test('Task 10／14：子页面关了就不写、不念；关着时做完 → 出
     await until(() => read, '「设定」的回应被读');
     await flush();
     assert.deepEqual(toastTexts(dom), [SETUP_OK], 'Task 14：关着时做完，出提示条');
+    // 修正 1（M-3）：拨 4 秒收掉提示条（toast.js 的 current 是模组单例：留着的话，后面测试晚到的结果会一直排在它后面）
+    t.mock.timers.tick(4000);
+    assert.equal(dom.doc.body.classList.contains('has-toast'), false, '提示条收掉了');
     assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '关着的页不写');
     assert.deepEqual(announced(), [], '不念');
     // 再开：没等退场的 450ms（假计时器没 tick），旧页还在 body 里，所以直接数整个 body 里的状态字（旧页、新页都算）
@@ -679,6 +683,10 @@ test('Task 14（方案审核必须改 4）：关页 → 又开了别的浮层 �
 
 test('Task 14：子页面开着时做完 → 只有那行字；之后关页也不冒出提示条（开着时没有排队等关页）', async (t) => {
   announced();
+  // 修正 1：前提——toast.js 现在没有提示条（它是模组单例；前面的测试留下一条的话，排队的会躲在它后面、这条就看不出来）
+  let idle = false;
+  whenToastIdle(() => { idle = true; });
+  assert.equal(idle, true, '前提：没有前面测试留下的提示条');
   const net = fakeAdminFetch(t);
   await withPages(t, async ({ dom, meRoot }) => {
     press(tgBotRow(meRoot));
@@ -692,6 +700,79 @@ test('Task 14：子页面开着时做完 → 只有那行字；之后关页也�
     assert.equal(depth(), 0);
     await flush();
     assert.deepEqual(toastTexts(dom), [], '关页后也没有');
+  });
+});
+
+// ---------------- 第二批 Task 14 修正 1（主控裁定 I-1）：晚到的结果不取代别处的「撤销」提示条 ----------------
+const UNDO = '删掉了 午餐 RM 18.50';
+// 现在显示中的提示条：body 有 has-toast 时是最后加进去的那个（收起后还在退场的不算）
+const currentToast = (dom) => (dom.doc.body.classList.contains('has-toast') ? dom.doc.body.querySelectorAll('.toast').at(-1) : null);
+const currentText = (dom) => { const el = currentToast(dom); return el ? one(el, '.toast-message').textContent : null; };
+// 按「设定」、等送出、按返回键关页
+async function setupThenClose(dom, meRoot, net) {
+  press(tgBotRow(meRoot));
+  fire(pageRows(dom)[0], 'click');
+  await until(() => net.calls.length === 1, '叫 tg-admin setup');
+  fire(one(onePage(dom), '.nav-back'), 'click');
+  assert.equal(depth(), 0, '前提：子页面关了');
+}
+// 放行「设定」的回应，等它被读完（同上面关着时做完那几条的讯号）
+async function finishSetup(net) {
+  let read = false;
+  net.gates[0]({ status: 200, json: async () => { read = true; return { ok: true }; } });
+  await until(() => read, '「设定」的回应被读');
+  await flush();
+}
+
+test('修正 1（I-1）：关页 → 别处删了一笔（带「撤销」的提示条）→「设定」才做完 → 撤销那条还在、按得到（不是 inert、有按钮）；它收起（4 秒）后才出「已设定 Telegram bot」、也留 4 秒', async (t) => {
+  announced();
+  const net = fakeAdminFetch(t);
+  await withPages(t, async ({ dom, meRoot }) => {
+    await setupThenClose(dom, meRoot, net);
+    let undone = 0;
+    showToast(UNDO, { actionLabel: '撤销', onAction: () => { undone += 1; } });
+    await finishSetup(net);
+    assert.equal(currentText(dom), UNDO, '结果回来了，撤销那条还在（没被换掉）');
+    const el = currentToast(dom);
+    assert.equal(el.inert, false, '撤销那条不是 inert');
+    assert.equal(one(el, '.toast-action').textContent, '撤销', '撤销按钮还在');
+    t.mock.timers.tick(3999);
+    await flush();
+    assert.equal(currentText(dom), UNDO, '3999 毫秒还是撤销那条');
+    t.mock.timers.tick(1);
+    await flush();
+    assert.equal(currentText(dom), SETUP_OK, '撤销那条收起之后才出');
+    assert.equal(undone, 0, '没按撤销');
+    t.mock.timers.tick(3999);
+    assert.equal(currentText(dom), SETUP_OK, '结果留 4 秒');
+    t.mock.timers.tick(1);
+    assert.equal(currentText(dom), null, '4 秒收起');
+    assert.deepEqual(announced(), [], '不念');
+  });
+});
+
+test('修正 1（I-1）：「设定」结果在排队（撤销那条还在）时又开了浮层 → 撤销那条收起、轮到结果时有浮层 → 不出；浮层关了才出、字对、不是 inert', async (t) => {
+  announced();
+  const net = fakeAdminFetch(t);
+  await withPages(t, async ({ dom, meRoot }) => {
+    await setupThenClose(dom, meRoot, net);
+    showToast(UNDO, { actionLabel: '撤销', onAction() {} });
+    await finishSetup(net);
+    assert.equal(currentText(dom), UNDO, '前提：结果在排队、撤销那条还在');
+    const extra = dom.mk('div');
+    dom.doc.body.append(extra);
+    const layer = pushLayer({ element: extra });
+    assert.equal(depth(), 1, '前提：又开了一层');
+    t.mock.timers.tick(4000); // 撤销那条到期收起 → 轮到结果，但有浮层
+    await flush();
+    assert.equal(currentText(dom), null, '轮到时有浮层：不出（从头排）');
+    layer.close();
+    extra.remove();
+    assert.equal(depth(), 0);
+    assert.equal(currentText(dom), SETUP_OK, '浮层关了才出');
+    assert.equal(currentToast(dom).inert, false, '不是 inert');
+    t.mock.timers.tick(4000);
+    assert.equal(currentText(dom), null, '收掉（不留给下一条测试）');
   });
 });
 
