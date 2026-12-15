@@ -1200,8 +1200,8 @@ test('效能：话费句型的刁难输入（500 字），每则 < 50 ms', () =>
 });
 
 // ======================= 充值失败（第二批 Task 13，用户答第 7 题）=======================
-// 有充值字眼＋失败字眼（只用现有的：失败、failed、unsuccessful、gagal）＋RM 金额，又没有条件字（如果、假如、若、如、if、jika）、
-// 没有其他丢掉字眼 → topup_failed（取第一个 RM 金额；有退款字眼也算、不要求扣钱字眼）。auto-notify 再去找 48 小时内自动记的
+// 有充值字眼＋RM 金额，至少有一句有失败字眼（只用现有的：失败、failed、unsuccessful、gagal）、那句没有条件字（如果、假如、若、如、if、jika）
+// （Task 15 改，见档尾那一段），又没有其他丢掉字眼 → topup_failed（取第一个 RM 金额；有退款字眼也算、不要求扣钱字眼）。auto-notify 再去找 48 小时内自动记的
 // 同金额「话费充值」，找得到才问要不要撤销。其他照旧（以前有失败字眼的一律不算像付款、照丢）。全是假句子、假电话。
 const topupFailed = (amountMinor) => ({ type: 'topup_failed', amountMinor });
 const { TNG_COND_WORDS } = tngTopupMod;
@@ -1340,6 +1340,7 @@ const TOPUP_FAIL_OTHER_SENTENCE = [
   ['Reload failed RM50.00. If you need help, contact us', '英文：If 在「.」后面那句'],
   ['Top up failed RM50.00, if any issue call us', '英文：if 在「,」后面那句'],
   ['如充值失败请重试。充值失败 RM50.00', '至少一句：一句有条件字、另一句没有'],
+  ['如有疑问请联系客服,3 天内充值失败 RM50.00', '逗号前面不是数字、后面紧接数字也要切（条件字在前一句）'],
 ];
 
 for (const [s, why] of TOPUP_FAIL_OTHER_SENTENCE) {
