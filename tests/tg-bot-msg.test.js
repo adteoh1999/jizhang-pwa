@@ -584,15 +584,18 @@ test('Task 10／14：子页面关了就不写、不念；关着时做完 → 出
     await until(() => read, '「设定」的回应被读');
     await flush();
     assert.deepEqual(toastTexts(dom), [SETUP_OK], 'Task 14：关着时做完，出提示条');
-    // 修正 1（M-3）：拨 4 秒收掉提示条（toast.js 的 current 是模组单例：留着的话，后面测试晚到的结果会一直排在它后面）
-    t.mock.timers.tick(4000);
-    assert.equal(dom.doc.body.classList.contains('has-toast'), false, '提示条收掉了');
+    // 修正 2：前提——旧页还在 body（关页退场的 450ms 后备还没跑），下一行「关着的页不写」才量得到它
+    assert.equal(dom.doc.body.querySelectorAll('.nav-page').length, 1, '前提：旧页还在 body 里（退场的 450ms 后备还没跑），下一行才量得到它');
     assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '关着的页不写');
     assert.deepEqual(announced(), [], '不念');
     // 再开：没等退场的 450ms（假计时器没 tick），旧页还在 body 里，所以直接数整个 body 里的状态字（旧页、新页都算）
     press(row);
     assert.equal(depth(), 1, '再开了一页');
     assert.equal(dom.doc.body.querySelectorAll('.tg-bot-msg').length, 0, '再开的新页没有旧句子');
+    // 修正 1（M-3）：拨 4 秒收掉提示条（toast.js 的 current 是模组单例：留着的话，后面测试晚到的结果会一直排在它后面）。
+    // 修正 2：放在最后——拨 4 秒会连旧页退场的 450ms 后备一起跑掉，放前面的话上面量不到旧页
+    t.mock.timers.tick(4000);
+    assert.equal(dom.doc.body.classList.contains('has-toast'), false, '提示条收掉了');
   });
 });
 
