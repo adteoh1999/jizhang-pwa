@@ -1845,3 +1845,105 @@ test('效能：样本打码的刁难输入（500 字：很长的数字＋空白�
     assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${JSON.stringify(s.slice(0, 40))}`);
   }
 });
+
+// ---- 样本打码修正第 1 轮（Task 16d 审核 I-1、I-2、M-1、M-2，主控裁定）：金额不被打码、逗号句点后面的长号码照打、Unicode 连字号 ----
+// 每个例子各自一条断言（失败讯息带原文），变异另用逐例脚本确认每个例子的鉴别力
+const SM_FW_DASH = String.fromCharCode(0xff0d);   // 全形连字号（Pd）
+const SM_EN_DASH = String.fromCharCode(0x2013);   // en dash（Pd）
+const SM_FW_DOT = String.fromCharCode(0xff0e);    // 全形句点
+const SM_FW_COMMA = String.fromCharCode(0xff0c);  // 全形逗号
+const smEq = (s, want) => assert.equal(sampleMask(s), want, JSON.stringify(s));
+
+test('样本打码修正 I-1：「数字＋. 或 ,」后面紧接 7 位以上连续数字 → 照样当起点打码（全形句点、逗号也一样）；不到 7 位照旧不打', () => {
+  smEq('0312345678,0123456789', 'xxx,xxx');
+  smEq('RM50.00,0123456789', 'RM50.00,xxx');
+  smEq('1.0123456789', '1.xxx');
+  smEq('热线 0312345678.0123456789', '热线 xxx.xxx');
+  smEq(`0312345678${SM_FW_COMMA}0123456789`, `xxx${SM_FW_COMMA}xxx`);
+  smEq(`1${SM_FW_DOT}0123456789`, `1${SM_FW_DOT}xxx`);
+  smEq('1.012345', '1.012345');
+  smEq('1,234,567', '1,234,567');
+  // 例外要「紧挨」的 7 位：6 位＋空白＋1 位不算，照旧不打
+  smEq('1.012345 6', '1.012345 6');
+});
+
+test('样本打码修正 I-2：「账户号码」后面的号码遇到「RM／MYR（不分大小写、全形也算）＋可有空白＋数字」就停，金额完整', () => {
+  smEq('账户号码 00000 RM50.00 已扣除', '账户号码 xxx RM50.00 已扣除');
+  smEq('账户号码 00000\nRM100.00已扣除', '账户号码 xxx\nRM100.00已扣除');
+  smEq('正文：账户号码 00000\nMYR 43.15', '正文：账户号码 xxx\nMYR 43.15');
+  smEq('账户号码 00000 rm50.00', '账户号码 xxx rm50.00');
+  smEq('账户号码 00000 myr 43.15', '账户号码 xxx myr 43.15');
+  smEq('账户号码 00000RM50.00', '账户号码 xxxRM50.00');
+  smEq(`账户号码 00000 ${smFull('RM')}50.00`, `账户号码 xxx ${smFull('RM')}50.00`);
+  // 号码不能从 RM／MYR＋数字开始
+  smEq('账户号码 RM50.00', '账户号码 RM50.00');
+  smEq('账户号码 MYR 43.15', '账户号码 MYR 43.15');
+  // 对照：RM 后面不是数字、或 RM 前面接英文字母（不是币别）→ 照旧当号码的一部分
+  smEq('账户号码 RMX00 的款项', '账户号码 xxx 的款项');
+  smEq('账户号码 FIRM50 的款项', '账户号码 xxx 的款项');
+});
+
+test('样本打码修正 I-2：号码里的换行只准「数字接数字」（换行前后可有连接字元）；换行前或后是英文字母就停；「账户号码」跟号码之间的换行照旧可以', () => {
+  smEq('账户号码\nFAKE SHOP\nMYR 43.15', '账户号码\nxxx\nMYR 43.15');   // 号码＝FAKE SHOP（照打），换行后面停
+  smEq('账户号码 01234\n56789 的款项', '账户号码 xxx 的款项');
+  smEq('账户号码 01234 \n 56789', '账户号码 xxx');
+  smEq('账户号码 01234\nFAKE', '账户号码 xxx\nFAKE');
+  smEq('账户号码 ABC\n01234', '账户号码 xxx\n01234');
+  smEq('账户号码\n01234', '账户号码\nxxx');
+});
+
+test('样本打码修正 M-1：金额、时间不被打码——RM／MYR 后面的数字不当起点；结尾不停在后面还是数字、或「. , ． ，＋数字」「冒号＋数字」的地方（往回退到前一段）', () => {
+  smEq('RM50 0123456789', 'RM50 xxx');
+  smEq('MYR50 0123456789', 'MYR50 xxx');
+  smEq('RM1000000', 'RM1000000');
+  smEq('0123456 50.00', 'xxx 50.00');
+  smEq('0123456 1,234.50', 'xxx 1,234.50');
+  smEq('2099-01-01 12:30', 'xxx 12:30');
+  smEq(`2099-01-01 12${FW_COLON}30`, `xxx 12${FW_COLON}30`);
+  smEq(`RM${smFull('50.00')} 0123456`, `RM${smFull('50.00')} xxx`);
+  smEq(`0123456 ${smFull('50.00')}`, `xxx ${smFull('50.00')}`);
+  smEq(`0123456 ${smFull('50')}${SM_FW_COMMA}${smFull('000')}`, `xxx ${smFull('50')}${SM_FW_COMMA}${smFull('000')}`);
+  // 第 1 条的号码也一样不吃后面的金额（没有 RM 的金额）
+  smEq('账户号码 00000 50.00', '账户号码 xxx 50.00');
+  // 结尾保护的例外（后面是紧挨的 7 位以上才不退）：「.＋6 位」、「.＋3 位＋空白＋4 位」都照样往回退，整串不打
+  smEq('0123456.012345', '0123456.012345');
+  smEq('0123456.012 3456', '0123456.012 3456');
+  // 对照：RM 前面接英文字母不是币别（FIRM），后面的电话照打
+  smEq('FIRM 0123456', 'FIRM xxx');
+});
+
+test('样本打码修正 M-2：Unicode 连字号（全形连字号、en dash）也算连接字元（第 1 条、第 2 条都是）', () => {
+  smEq(`012${SM_FW_DASH}345${SM_FW_DASH}6789`, 'xxx');
+  smEq(`012${SM_EN_DASH}345${SM_EN_DASH}6789`, 'xxx');
+  smEq(`账户号码 00${SM_FW_DASH}000`, '账户号码 xxx');
+  smEq(`账户号码 A${SM_EN_DASH}0 0`, '账户号码 xxx');
+});
+
+test('效能（修正第 1 轮）：金额、币别、结尾保护的刁难输入（500 字），每则 < 50 ms', () => {
+  const fit = (unit) => unit.repeat(Math.ceil(500 / unit.length)).slice(0, 500);
+  const inputs = [
+    fit('1111111.11 '),
+    fit('1 1 1 1 1 1 1111111.11 '),
+    fit('1111111111.'),
+    fit('1.1111111,'),
+    fit('1 1 1 1 1 1 1:1 '),
+    fit('RM '),
+    'RM' + ' '.repeat(497) + '1',
+    fit('RM1 '),
+    fit('MYR 1 1 1 1 1 1 1 '),
+    fit('账户号码 0 RM'),
+    fit('账户号码 0 RM 1'),
+    fit('账户号码 R'),
+    fit('账户号码 0\n0\nA'),
+    fit('账户号码 0 0 0 0 0.0'),
+    '账户号码 ' + '0 '.repeat(246) + 'RM1',
+    fit(`1${SM_FW_DASH}${SM_FW_DOT}`),
+  ];
+  for (const s of inputs) {
+    assert.equal(s.length, 500, JSON.stringify(s.slice(0, 20)));
+    const t0 = performance.now();
+    sampleMask(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${JSON.stringify(s.slice(0, 40))}`);
+  }
+});

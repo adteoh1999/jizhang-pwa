@@ -3190,6 +3190,27 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_text), [saved], rpc);
     }
   });
+
+  // 修正第 1 轮（Task 16d 审核 I-2、M-1，主控裁定）：样本里的金额不被打码（经 anSample 存进去的字）
+  test(`${label}：Task 16d 修正：样本打码不吃金额——账户号码后面接 RM／MYR 金额、RM 整数金额后面接电话、Apple Pay 正文「账户号码…换行 MYR 金额」，金额都完整`, async () => {
+    for (const [t, saved] of [
+      ['FAKE 账户号码 00000 RM50.00 已扣除', 'FAKE 账户号码 xxx RM50.00 已扣除'],
+      ['FAKE 商店 RM50 热线 0123456789', 'FAKE 商店 RM50 热线 xxx'],
+    ]) {
+      const f = routes({ begin: beginWith({ keep_samples: true }) });
+      const r = await run(note(t), f);
+      assertOk(r, t);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_text), [saved], t);
+    }
+    const fields = { ti: AP_CARD, st: AP_SHOP, t: '账户号码 00000\nMYR 43.15' };
+    const fw = apRoutes({ begin: beginWith({ keep_samples: true }) });
+    const rw = await run(noteW(fields, { src: '钱包' }), fw);
+    assertOk(rw, 'Apple Pay');
+    assert.deepEqual(bodiesOf(fw, 'svc_auto_sample').map((x) => x.p_text), ['标题：FAKEBANK\n副标题：FAKE SHELL\n正文：账户号码 xxx\nMYR 43.15']);
+    const fu = routes({ begin: beginWith({ keep_samples: true }) });
+    await run(noteW({ t: '账户号码\nFAKE SHOP\nMYR 43.15' }, { src: 'FakeBank' }), fu);
+    assert.deepEqual(bodiesOf(fu, 'svc_auto_sample').map((x) => x.p_text), ['账户号码\nxxx\nMYR 43.15']);
+  });
 }
 
 // ======================= Task 13（第二批，用户答第 3 题）：分不出的充值改问句、按［要记］记成「话费充值」 =======================
