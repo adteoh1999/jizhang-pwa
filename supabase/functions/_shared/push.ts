@@ -3,8 +3,9 @@
 // 不记任何日志：错误一律吞掉回 0／null（呼叫的人只记状态码）。
 // 金钥种类：Web Push 标准规定 P-256（RFC 8291 的 ECDH、RFC 8292 的 ES256），Apple 推送服务只收这种。
 
-// VAPID 公钥（不是秘密）：跟 js/config.js 的 VAPID_PUBLIC_KEY 一样（测试锁）；金钥那一步才填
-export const PUSH_VAPID_PUBLIC = '';
+// VAPID 公钥（不是秘密）：跟 js/config.js 的 VAPID_PUBLIC_KEY 一样（测试锁）；2026-12-20 第二批 S2 产生，私钥只在服务器 secret VAPID_PRIVATE_KEY
+// 以后换金钥：这里、js/config.js、服务器 secret 三处一起换，push-sub、card-remind 重新部署，App 一起上传
+export const PUSH_VAPID_PUBLIC = 'BD1fPag-gTHzdQl5owQ2UPqjB5ax4WxOSoOo2xdg7lX7WHkzhOWIk-2ZoGdEMDYPf76DsJZClv8aO2TumsDlYcU';
 // JWT 的 sub：网站网址（Apple 收 https 开头的网址，不写邮箱）
 export const PUSH_SUBJECT = 'https://jizhang.adteoh.com';
 // 只准送到这几家推送服务：hostname 整个等于、或以「.＋名单之一」结尾
