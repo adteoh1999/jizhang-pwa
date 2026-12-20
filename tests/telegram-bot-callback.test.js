@@ -132,7 +132,10 @@ for (const [label, mod] of await loadBoth('telegram-bot')) {
     assert.equal(answers(f)[0].text, R.BOT_ANS_EXPIRED);
     f = routes({ svc_bot_tx: () => jsonRes(200, tx({ deleted: true })) });
     await run(cbUpdate(`c:${TX}`), f);
-    assert.equal(answers(f)[0].text, R.BOT_ANS_DELETED);
+    // 第二批 Task 15d（用户 12-20 答 U1）：已删除 → 讯息改成「这笔已经删除了。」、拿掉按钮，answer 不带字
+    assert.deepEqual(edits(f).map((e) => e.text), [R.BOT_ANS_DELETED]);
+    assert.equal(edits(f)[0].reply_markup, undefined);
+    assert.equal(answers(f)[0].text, undefined);
     assert.equal(markups(f).length, 0);
   });
 
@@ -156,12 +159,19 @@ for (const [label, mod] of await loadBoth('telegram-bot')) {
 
   test(`${label}：选分类：deleted → 已删除；busy → 现在记不了；not_found → 过期`, async () => {
     const h = await R.botCatHash('food');
-    for (const [status, ans] of [['deleted', R.BOT_ANS_DELETED], ['busy', R.BOT_DOWN], ['not_found', R.BOT_ANS_EXPIRED]]) {
+    for (const [status, ans] of [['busy', R.BOT_DOWN], ['not_found', R.BOT_ANS_EXPIRED]]) {
       const f = routes({ svc_bot_set_category: () => jsonRes(200, { status }) });
       await run(cbUpdate(`s:${TX}:0:${h}`), f);
       assert.equal(answers(f)[0].text, ans, status);
       assert.equal(edits(f).length, 0);
     }
+    // 第二批 Task 15d（用户 12-20 答 U1）：deleted → 讯息改成「这笔已经删除了。」、拿掉按钮，answer 不带字
+    const f = routes({ svc_bot_set_category: () => jsonRes(200, { status: 'deleted' }) });
+    await run(cbUpdate(`s:${TX}:0:${h}`), f);
+    assert.deepEqual(edits(f).map((e) => e.text), [R.BOT_ANS_DELETED]);
+    assert.equal(edits(f)[0].reply_markup, undefined);
+    assert.equal(answers(f)[0].text, undefined);
+    assert.equal(markups(f).length, 0);
   });
 
   test(`${label}：取消选分类 → 按钮换回原本的`, async () => {
@@ -396,5 +406,89 @@ for (const [label, mod] of await loadBoth('telegram-bot')) {
       assert.equal(edits(f).length, 0, name);
       assert.equal(markups(f).length, 0, name);
     }
+  });
+}
+
+// ======================= 第二批 Task 15d：改分类碰到已删的账 =======================
+// 用户 12-20 晚答 U1：［改分类］碰到已删的账也一样，讯息改成「这笔已经删除了。」、按钮拿掉。
+// 主控裁定：c（改分类）、b（取消选分类、换回原按钮）、s（选分类）三条路都改；y（还要记）不是改分类，照旧只弹短字。
+// 照 Task 15b 的 u 写法：改成功 answer 不带字；改不了（讯息太旧）才用弹出短字。找不到、busy、not_found、出错照旧：不改讯息。全是假资料。
+const T15D_DELETED = '这笔已经删除了。';
+for (const [label, mod] of await loadBoth('telegram-bot')) {
+  const go15d = async (body, f) => {
+    const { r: res, logs } = await quiet(() => mod.handleTelegramBot(req(body), { env: (k) => ENV_OBJ[k], fetch: f, nowMs: () => NOW }));
+    for (const l of logs) for (const s of [BOT, String(TID), '早餐', TX]) assert.ok(!l.includes(s), `日志出现 ${s}`);
+    assert.equal(answers(f).length, 1, '要回 answerCallbackQuery 一次');
+    assert.equal(answers(f)[0].callback_query_id, 'cbq-1');
+    return res.status;
+  };
+  const rpcs = (f) => f.calls.filter((c) => c.url.includes('/rpc/')).map((c) => c.url.slice(c.url.indexOf('/rpc/')));
+  const txDeleted = () => jsonRes(200, tx({ deleted: true }));
+  const setDeleted = () => jsonRes(200, { status: 'deleted' });
+  // 三条路：名字、按钮资料、原讯息上的按钮、让这笔变成「已删」的假 rpc、预期叫到的 rpc（照顺序）
+  const paths = async () => {
+    const catKb = (await R.botCategoryKeyboard(TX, [{ id: 'food', name: '餐饮' }])).markup;
+    return [
+      ['c 改分类', `c:${TX}`, R.botRecordedKeyboard(TX), { svc_bot_tx: txDeleted }, ['/rpc/svc_bot_tx']],
+      ['b 取消选分类', `b:${TX}`, catKb, { svc_bot_tx: txDeleted }, ['/rpc/svc_bot_tx']],
+      ['s 选分类', `s:${TX}:0:${await R.botCatHash('food')}`, catKb, { svc_bot_set_category: setDeleted }, ['/rpc/svc_bot_categories', '/rpc/svc_bot_set_category']],
+    ];
+  };
+
+  test(`${label}：Task 15d：改分类、取消选分类、选分类碰到已删的账 → 讯息改成「这笔已经删除了。」、没有按钮；answer 不带字；不换按钮`, async () => {
+    for (const [name, data, kb, over, wantRpcs] of await paths()) {
+      const f = routes(over);
+      assert.equal(await go15d(cbUpdate(data, { msg: { reply_markup: kb } }), f), 200, name);
+      assert.deepEqual(edits(f), [{ chat_id: TID, message_id: 55, text: T15D_DELETED, link_preview_options: { is_disabled: true } }], name);
+      assert.equal('reply_markup' in edits(f)[0], false, name);
+      assert.equal(answers(f)[0].text, undefined, name);
+      assert.equal(markups(f).length, 0, name);
+      assert.deepEqual(rpcs(f), wantRpcs, name);
+    }
+  });
+
+  test(`${label}：Task 15d：选分类碰到已删的账，set_category 照常只叫一次（参数不变）`, async () => {
+    const f = routes({ svc_bot_set_category: setDeleted });
+    await go15d(cbUpdate(`s:${TX}:0:${await R.botCatHash('food')}`), f);
+    assert.deepEqual(rpcBody(f, 'svc_bot_set_category'), [{ p_telegram_id: TID, p_tx_id: TX, p_category_id: 'food', p_kind: 'expense' }]);
+  });
+
+  test(`${label}：Task 15d：碰到已删的账但讯息改不了（太旧）→ answer「这笔已经删除了。」（三条路）`, async () => {
+    for (const [name, data, , over] of await paths()) {
+      const f = routes({ ...over, editText: () => jsonRes(400, { ok: false }) });
+      assert.equal(await go15d(cbUpdate(data, { msg: { date: 0 } }), f), 200, name);
+      assert.equal(edits(f).length, 1, `${name}：有试着改讯息`);
+      assert.equal('reply_markup' in edits(f)[0], false, name);
+      assert.equal(answers(f)[0].text, T15D_DELETED, name);
+      assert.equal(markups(f).length, 0, name);
+    }
+  });
+
+  test(`${label}：Task 15d：找不到、busy、not_found、出错照旧：不改讯息、不换按钮`, async () => {
+    const h = await R.botCatHash('food');
+    const cases = [
+      ['c 找不到', `c:${TX}`, { svc_bot_tx: () => jsonRes(200, null) }, R.BOT_ANS_EXPIRED],
+      ['b 找不到', `b:${TX}`, { svc_bot_tx: () => jsonRes(200, null) }, R.BOT_ANS_EXPIRED],
+      ['c rpc 500', `c:${TX}`, { svc_bot_tx: () => jsonRes(500, {}) }, R.BOT_DOWN],
+      ['b rpc 500', `b:${TX}`, { svc_bot_tx: () => jsonRes(500, {}) }, R.BOT_DOWN],
+      ['s busy', `s:${TX}:0:${h}`, { svc_bot_set_category: () => jsonRes(200, { status: 'busy' }) }, R.BOT_DOWN],
+      ['s not_found', `s:${TX}:0:${h}`, { svc_bot_set_category: () => jsonRes(200, { status: 'not_found' }) }, R.BOT_ANS_EXPIRED],
+      ['s rpc 500', `s:${TX}:0:${h}`, { svc_bot_set_category: () => jsonRes(500, {}) }, R.BOT_DOWN],
+    ];
+    for (const [name, data, over, ans] of cases) {
+      const f = routes(over);
+      await go15d(cbUpdate(data), f);
+      assert.equal(answers(f)[0].text, ans, name);
+      assert.equal(edits(f).length, 0, name);
+      assert.equal(markups(f).length, 0, name);
+    }
+  });
+
+  test(`${label}：Task 15d：还要记（y）碰到已删的账照旧只弹短字（不是改分类，对照）`, async () => {
+    const f = routes({ svc_bot_confirm: () => jsonRes(200, { status: 'recorded', tx: tx({ id: PEND, deleted: true }) }) });
+    await go15d(cbUpdate(`y:${PEND}`), f);
+    assert.equal(answers(f)[0].text, T15D_DELETED);
+    assert.equal(edits(f).length, 0);
+    assert.equal(markups(f).length, 0);
   });
 }

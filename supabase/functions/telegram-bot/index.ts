@@ -513,7 +513,8 @@ async function tbCallbackOp(ctx: TbCtx, cb: ReturnType<typeof botParseCallback>)
   if (cb.op === 'c' || cb.op === 'b') {
     const tx = await tbRpc(ctx, 'svc_bot_tx', { p_telegram_id: tg, p_tx_id: cb.id });
     if (!tx) return BOT_ANS_EXPIRED;
-    if (tx.deleted) return BOT_ANS_DELETED;
+    // 这笔已经删掉（第二批 Task 15d，同 u 的 already）：讯息改成「这笔已经删除了。」、拿掉按钮；改不了才用短字
+    if (tx.deleted) return (await tbEditText(ctx, BOT_ANS_DELETED)) ? '' : BOT_ANS_DELETED;
     if (cb.op === 'b') {
       await tbEditMarkup(ctx, botRecordedKeyboard(cb.id));
       return '';
@@ -532,7 +533,7 @@ async function tbCallbackOp(ctx: TbCtx, cb: ReturnType<typeof botParseCallback>)
     if (!cat || (await botCatHash(cat.id)) !== cb.h) return BOT_ANS_CAT_CHANGED;
     const r = await tbRpc(ctx, 'svc_bot_set_category',
       { p_telegram_id: tg, p_tx_id: cb.id, p_category_id: cat.id, p_kind: cat.kind }, TB_RPC_WRITE_MS);
-    if (r?.status === 'deleted') return BOT_ANS_DELETED;
+    if (r?.status === 'deleted') return (await tbEditText(ctx, BOT_ANS_DELETED)) ? '' : BOT_ANS_DELETED;
     if (r?.status === 'busy') return BOT_DOWN;
     if (r?.status !== 'done' || !r.tx) return BOT_ANS_EXPIRED;
     const ok = await tbEditText(ctx, botRecordedText(tbLineOf(ctx, r.tx, cats)), botRecordedKeyboard(cb.id));
