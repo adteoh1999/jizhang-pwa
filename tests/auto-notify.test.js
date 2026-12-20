@@ -2620,6 +2620,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(tngParse(t), { type: 'topup_failed', amountMinor: 5000 });   // 对照：拆法
   });
 
+  test(`${label}：充值失败＋客服尾巴在下一行（Task 15c，用户 12-20 答 R4：换行也切句）→ 照样走充值失败（claim 用原文 hash、叫 svc_auto_topup_tx、交背景 topup_fail）`, async () => {
+    const t = '充值失败 RM50.00\n如有疑问请联系客服';
+    const f = tfRoutes(() => jsonRes(200, TF_TX));
+    const r = await run(note(t), f);
+    assertOk(r, '换行');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(t, AT_SEC), p_window_sec: 172800 }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_topup_tx'), [{ p_user: UID, p_amount_minor: 5000, p_note: '话费充值' }]);
+    assert.deepEqual(eventKinds(f), ['drop']);
+    assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'topup_fail', user: UID, tg: TG, tx: TF_TX }]);
+    assert.deepEqual(tngParse(t), { type: 'topup_failed', amountMinor: 5000 });   // 对照：拆法
+  });
+
   // ======================= 待商家接收的付款、商家取消（第二批 Task 16，用户 12-15 答 P3）=======================
   // 付款⑧（pending）照付款记（anPay，不叫 svc_auto_pending_tx）；record 回 recorded／asked 之后登记记号 K（svc_auto_claim、30 秒）。
   // K＝autoDedupeHash(NUL＋'tng-pending\n'＋金额（仙）＋'\n'＋备注, null)（测试自己算）：给 Task 16b 找「同家同金额」用（主控裁定先进来）。

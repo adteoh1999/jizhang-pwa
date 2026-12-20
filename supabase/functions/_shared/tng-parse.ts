@@ -1,7 +1,7 @@
 // TNG eWallet 通知文字规则（自动记账）：纯函数、没有 I/O、不 throw。
 // 顺序（计划 r2 I-2＋审核修正）：转账整句 → 付款整句（支付三种，再来「付款」页扫码扣款，再来「款项正待商家接收」的付款
 // （第二批 Task 16：句型对上但不合格 → 直接认不出、不往下比），再来「交易已被商家取消」（Task 16），再来 RFID 通行费／停车费扣款，
-// 再来 TNG 充话费，再来汇款）→ 像验证码的 → 充值失败（至少有一句「有失败字眼、没有条件字」；第二批 Task 13、Task 15）→ 分不出的充值（先问；像付款的、有失败字眼的不算）→ 要丢的字眼（像付款的跳过）→ 认不出
+// 再来 TNG 充话费，再来汇款）→ 像验证码的 → 充值失败（至少有一句「有失败字眼、没有条件字」，分句照句号、逗号、惊叹号、问号、分号和换行；第二批 Task 13、Task 15、Task 15c）→ 分不出的充值（先问；像付款的、有失败字眼的不算）→ 要丢的字眼（像付款的跳过）→ 认不出
 // （认不出时文字有「账户号码」→ moneyish 一律 false、不送 AI，修正 I-1，见 tngUnknown；名字取自原文的整句结果
 // 遇到「账户号码」也改回认不出、moneyish false，付款⑧合格除外，整段审核 I-1，见 tngNamed）。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
@@ -45,7 +45,7 @@ export const TNG_REFUND_WORDS: readonly string[] = Object.freeze(['退款', '退
 export const TNG_TOPUP_NAME = '话费充值';
 // 条件字（第二批 Task 13 主控裁定的六个字；Task 15 用户答 P7 改成只看同一句）：同一句里有条件字又有失败字眼＝说明文字
 // （例「如充值失败请联系客服」），那句不算真的失败；在别句的不挡（例「充值失败 RM50.00。如有疑问请联系客服」照样算失败）。
-// 分句见 tngSentences（句号、逗号；数字里的点、逗号不切）。比对照 tngHasWord：中文照包含（同一句的「例如」也挡）、
+// 分句见 tngSentences（句号、逗号；Task 15c 起也切惊叹号、问号、分号和换行；数字里的点、逗号不切）。比对照 tngHasWord：中文照包含（同一句的「例如」也挡）、
 // 英文马来文要整个词（GIF、JIKAN 不算）
 export const TNG_COND_WORDS: readonly string[] = Object.freeze(['如果', '假如', '若', '如', 'if', 'jika']);
 
@@ -213,15 +213,21 @@ function tngHasWord(lower: string, word: string): boolean {
   return false;
 }
 
-// 分句（第二批 Task 15，用户答 P7：用句号、逗号分句，数字里的点不算）：照「。」「.」「,」「，」切；
-// 「.」「,」两边都是数字时不切（RM50.00、RM1,000.00）。分号、问号、惊叹号、冒号、顿号不切（用户只说句号、逗号）；
-// 换行在正规化时已变空格，也不切。给已正规化的文字用：全形逗号、句点正规化后已是半形，「。」正规化后不变。
-// 字元类里留着全形「，」是防呆：正常路径用不到（只吃正规化后的字），万一有人拿没正规化的字来用也照样切。
+// 分句（第二批 Task 15，用户答 P7：用句号、逗号分句，数字里的点不算；Task 15c，用户 12-20 答 R4：也切「！」「？」「；」
+// （全形、半形都算）和换行）。只给「充值失败」的条件字判断用（tngParse 的 failClean）。
+// 吃原文：正规化会把换行变空格，所以先照换行切——CRLF、只有 CR、只有 LF，加上行分隔（Zl）、段分隔（Zp）；
+// 每行再 tngNormalize、小写，照 TNG_SENTENCE_SPLIT 切。不是字串 → 空阵列（自己挡，不靠呼叫端的 failed 短路）。
+// 开头结尾的换行、连续空行只会多出空句子，空句子没有失败字眼，不影响结果。
+const TNG_LINE_SPLIT = /\r\n|[\r\n\p{Zl}\p{Zp}]/u;
+// 句读：照「。」「，」「!」「?」「;」「.」「,」切；「.」「,」两边都是数字时不切（RM50.00、RM1,000.00）。
+// 全形「！」「？」「；」「，」、句点正规化后已是半形，「。」正规化后不变。冒号、顿号不切（用户没说要切）。
+// 字元类里留着全形「，」是防呆：正常路径用不到（每行都先正规化），万一有人拿没正规化的字来用也照样切。
 // 已知限制：全形逗号正规化后跟半形分不出，原文「…3，5…」这种两边都是数字的全形逗号也不切
 // （方向是多挡：前后两句算同一句，只会让条件字跟失败字碰在一起＝照旧丢掉，不会多问）
-const TNG_SENTENCE_SPLIT = /[。，]|(?<!\d)[.,]|[.,](?!\d)/;
-function tngSentences(t: string): string[] {
-  return t.split(TNG_SENTENCE_SPLIT);
+const TNG_SENTENCE_SPLIT = /[。，!?;]|(?<!\d)[.,]|[.,](?!\d)/;
+function tngSentences(text: unknown): string[] {
+  if (typeof text !== 'string') return [];
+  return text.split(TNG_LINE_SPLIT).flatMap((line) => tngNormalize(line).toLowerCase().split(TNG_SENTENCE_SPLIT));
 }
 
 // 分不出的充值的字眼（小写文字）：有充值字眼、有扣钱字眼，而且没有退款字眼、没有其他丢掉字眼（失败字眼由 tngParse 另外看）
@@ -336,11 +342,12 @@ export function tngParse(text: string): TngResult {
   const lower = t.toLowerCase();
   const failed = TNG_FAIL_WORDS.some((w) => tngHasWord(lower, w));
   // 充值失败（第二批 Task 13，用户答第 7 题；Task 15 用户答 P7 改成条件字只看同一句）：有充值字眼、
-  // 至少有一句「有失败字眼、没有条件字」（tngSentences 分句，每句照 tngHasWord）、没有其他丢掉字眼、有合格的 RM 金额 →
-  // topup_failed（取第一个 RM 金额）。充值字眼、其他丢掉字眼、RM 金额照旧看整则；failed（整则有没有失败字眼）照旧给
+  // 至少有一句「有失败字眼、没有条件字」（tngSentences 分句，每句照 tngHasWord；Task 15c 起分句吃原文，换行也切）、
+  // 没有其他丢掉字眼、有合格的 RM 金额 →
+  // topup_failed（取第一个 RM 金额）。充值字眼、其他丢掉字眼、RM 金额照旧看整则（正规化后）；failed（整则有没有失败字眼）照旧给
   // payLike、分不出的充值、丢掉用。不要求扣钱字眼；有退款字眼也算（失败退款也是失败）。放在算 payLike 之前：
   // 「充值＋支付＋失败」也算。失败字眼只用 TNG_FAIL_WORDS（「未成功、不成功、没成功」这次不加，等样本）
-  const failClean = failed && tngSentences(lower).some((s) => TNG_FAIL_WORDS.some((w) => tngHasWord(s, w))
+  const failClean = failed && tngSentences(text).some((s) => TNG_FAIL_WORDS.some((w) => tngHasWord(s, w))
     && !TNG_COND_WORDS.some((w) => tngHasWord(s, w)));
   if (failClean && TNG_RELOAD_WORDS.some((w) => tngHasWord(lower, w))
     && !TNG_TOPUP_OTHER_DROP.some((w) => tngHasWord(lower, w))) {

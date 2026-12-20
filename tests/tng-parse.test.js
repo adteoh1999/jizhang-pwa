@@ -1332,7 +1332,8 @@ test('效能：充值失败的刁难输入（500 字），每则 < 50 ms', () =>
 
 // ======================= 条件字只看同一句（第二批 Task 15，用户答 P7）=======================
 // 不再整则挡：用句号、逗号分句（「。」「.」「,」；全形逗号、句点正规化后已是半形；数字里的点、逗号不切，例 RM50.00、RM1,000.00），
-// 至少有一句「有失败字眼、没有条件字」才是 topup_failed。分号、惊叹号、问号、冒号、顿号、换行不切（用户只说句号、逗号）。
+// 至少有一句「有失败字眼、没有条件字」才是 topup_failed。冒号、顿号不切；分号、惊叹号、问号、换行 Task 15c 起也切
+// （用户 12-20 答 R4，见下面 Task 15c 那一段；原本在下面「不切」清单的「；」「！」「？」、换行四条搬过去改成 topup_failed）。
 // 充值字眼、其他丢掉字眼、RM 金额照旧看整则。全是假句子。
 const TOPUP_FAIL_OTHER_SENTENCE = [
   ['充值失败，已扣除 RM50.00。如有疑问请联系客服', '用户例子①：客服尾巴在「。」后面那句'],
@@ -1352,12 +1353,8 @@ for (const [s, why] of TOPUP_FAIL_OTHER_SENTENCE) {
 const TOPUP_FAIL_SAME_SENTENCE = [
   ['Top up failed RM50.00 if any issue', '数字里的点不切'],
   ['Top up failed RM1,000.00 if any issue', '数字里的逗号不切'],
-  ['充值失败 RM50.00；如有疑问请联系客服', '「；」不切'],
-  ['充值失败 RM50.00！如有疑问请联系客服', '「！」不切'],
-  ['充值失败 RM50.00？如有疑问请联系客服', '「？」不切'],
   ['充值失败 RM50.00：如有疑问请联系客服', '「：」不切'],
   ['充值失败 RM50.00、如有疑问请联系客服', '「、」不切'],
-  ['充值失败 RM50.00\n如有疑问请联系客服', '换行不切（正规化变空格）'],
   ['充值失败例如网络问题 RM50.00', '同一句的「例如」照挡（中文照包含）'],
 ];
 
@@ -1368,6 +1365,63 @@ for (const [s, why] of TOPUP_FAIL_SAME_SENTENCE) {
     assert.deepEqual(r, { type: 'drop' }, s);
   });
 }
+
+// ======================= 分句也看惊叹号、问号、分号和换行（第二批 Task 15c，用户 12-20 答 R4）=======================
+// 「！」「？」「；」全形、半形都切（正规化后全形已是半形）；换行也切：CRLF、只有 CR、只有 LF，加上行分隔（U+2028）、
+// 段分隔（U+2029）。分句改吃原文：先照换行切，每行再正规化、小写、照句读切（正规化会把换行变空格，所以要先切）。
+// 冒号、顿号照旧不切；数字里的点、逗号照旧不切（见上面 Task 15 的清单）。只影响「充值失败」的条件字判断。全是假句子。
+// 行分隔、段分隔用 fromCharCode 造（原始码不写跳脱）
+const LINE_SEP = String.fromCharCode(0x2028);
+const PARA_SEP = String.fromCharCode(0x2029);
+const TOPUP_FAIL_SPLIT_R4 = [
+  ['充值失败 RM50.00！如有疑问请联系客服', '全形「！」'],
+  ['充值失败 RM50.00!如有疑问请联系客服', '半形「!」'],
+  ['充值失败 RM50.00？如有疑问请联系客服', '全形「？」'],
+  ['充值失败 RM50.00?如有疑问请联系客服', '半形「?」'],
+  ['充值失败 RM50.00；如有疑问请联系客服', '全形「；」'],
+  ['充值失败 RM50.00;如有疑问请联系客服', '半形「;」'],
+  ['充值失败 RM50.00\n如有疑问请联系客服', '换行（只有 LF）'],
+  ['充值失败 RM50.00\r\n如有疑问请联系客服', '换行（CRLF）'],
+  ['充值失败 RM50.00\r如有疑问请联系客服', '换行（只有 CR）'],
+  [`充值失败 RM50.00${LINE_SEP}如有疑问请联系客服`, '行分隔 U+2028'],
+  [`充值失败 RM50.00${PARA_SEP}如有疑问请联系客服`, '段分隔 U+2029'],
+  ['\n\n充值失败 RM50.00\n\n\n如有疑问请联系客服\n', '开头、结尾是换行，中间连续空行（LF）'],
+  ['\r\n充值失败 RM50.00\r\n\r\n如有疑问请联系客服\r\n\r\n', '开头、结尾是换行，中间连续空行（CRLF）'],
+];
+
+for (const [s, why] of TOPUP_FAIL_SPLIT_R4) {
+  test(`分句也看惊叹号、问号、分号和换行（Task 15c）：${why} → 条件字在下一句，topup_failed`, () => {
+    assert.deepEqual(tngParse(s), topupFailed(5000), s);
+  });
+}
+
+// 条件字跟失败字在同一行、同一句（那行没有别的失败句）→ 照旧不是 topup_failed（丢掉）；开头结尾的换行、连续空行不影响
+const TOPUP_FAIL_SAME_LINE_R4 = [
+  ['如充值失败请重试\n已扣除 RM50.00', '条件字跟失败字同一行（LF）'],
+  ['如充值失败请重试\r\n已扣除 RM50.00', '条件字跟失败字同一行（CRLF）'],
+  ['\n\n如充值失败请重试 RM50.00\n\n\n', '开头、结尾是换行，连续空行'],
+  [`已扣除 RM50.00${LINE_SEP}如充值失败请重试`, '行分隔后面那行有条件字'],
+  ['Top up failed RM1,000.00 if any issue\n', '数字里的逗号照旧不切（结尾多一个换行）'],
+];
+
+for (const [s, why] of TOPUP_FAIL_SAME_LINE_R4) {
+  test(`分句也看惊叹号、问号、分号和换行（Task 15c）：${why} → 不是 topup_failed（丢掉）`, () => {
+    const r = tngParse(s);
+    assert.notEqual(r.type, 'topup_failed', s);
+    assert.deepEqual(r, { type: 'drop' }, s);
+  });
+}
+
+test('分句改吃原文（Task 15c）：多行的付款整句（付款①中间有换行）照旧是付款；开头结尾的换行不影响；非字串照旧不 throw、认不出', () => {
+  assert.deepEqual(tngParse('您已支付了\nFAKE 店\nRM16.40'), pay(1640, 'FAKE 店'));
+  assert.deepEqual(tngParse('您已支付了\r\nFAKE 店\r\nRM16.40'), pay(1640, 'FAKE 店'));
+  assert.deepEqual(tngParse(`您已支付了${LINE_SEP}FAKE 店${PARA_SEP}RM16.40`), pay(1640, 'FAKE 店'));
+  assert.deepEqual(tngParse('\n\n您已支付了 FAKE 店 RM16.40\n\n'), pay(1640, 'FAKE 店'));
+  for (const v of [undefined, null, 123, {}, ['充值失败 RM50.00'], new String('充值失败 RM50.00')]) {
+    assert.doesNotThrow(() => tngParse(v));
+    assert.deepEqual(tngParse(v), unknown(null, false));
+  }
+});
 
 // ======================= 待商家接收的付款、商家取消（第二批 Task 16，用户 12-15 答 P3）=======================
 // 付款⑧：〈商家〉: RM〈金额〉已从您的TNG eWallet中扣除。您支付给〈名字〉 账户号码 〈账号〉 的款项正待商家接收。
