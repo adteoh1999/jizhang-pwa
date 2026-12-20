@@ -1452,6 +1452,7 @@ const PEND_TEXT = pendText('FAKE TELCO');
 const pendPay = (amountMinor, merchant) => ({ type: 'pay', amountMinor, merchant, pending: true });
 // 带账户或电话号码、所以不自动记（第二批 Task 16c，用户 12-20）：只带金额
 const hasNumber = (amountMinor) => ({ type: 'has_number', amountMinor });
+const acctOnly = (amountMinor) => ({ type: 'acct_only', amountMinor });   // Task 16e（用户 12-20 答 U9）
 const payCancelled = (amountMinor) => ({ type: 'pay_cancelled', amountMinor });
 const CANCEL_TEXT = '您的RM100.00 交易已被商家取消。交易参考(FAKE0000000000)。更多详情，请前往交易记录页面。';
 const FW_COLON = String.fromCodePoint(0xff1a);
@@ -1555,9 +1556,9 @@ test('修正 I-1、Task 16c：不是付款⑧的句子、有「账户号码」�
   assert.deepEqual(tngParse('RM10.00 已转账到 0000000000。'), unknown(1000, true));
 });
 
-test('Task 16c：没对上句型、有「账户号码」，但没有钱字眼或没有合格的 RM 金额 → 照旧认不出＋moneyish false（不是 has_number）', () => {
+test('Task 16c、16e：没对上句型、有「账户号码」，但没有合格的 RM 金额 → 照旧认不出＋moneyish false（不是 has_number）；有 RM 金额、没钱字眼 → acct_only（Task 16e，用户 12-20 答 U9）', () => {
   assert.deepEqual(tngParse('账户号码 0000000000 已更新'), unknown(null, false), '没钱字眼、没金额');
-  assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额 RM10.00'), unknown(1000, false), '有 RM 金额、没钱字眼');
+  assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额 RM10.00'), acctOnly(1000), '有 RM 金额、没钱字眼');
   assert.deepEqual(tngParse('账户号码 0000000000 支付成功'), unknown(null, false), '有钱字眼、没金额');
   assert.deepEqual(tngParse('账户号码 0000000000 支付 RM0.00'), unknown(null, false), '有钱字眼、金额 0（不合格）');
   // 对照：同样的句子补上钱字眼与合格金额 → has_number（确认上面不是一律认不出）
@@ -1594,6 +1595,52 @@ test('修正 I-1／整段审核 I-1／Task 16c：tng-parse.ts 组「认不出」
   assert.equal(n("{ type: 'pay',"), 7, '组 pay 的一共 7 处（5 处包 tngNamed＋付款⑧合格＋话费充值）');
   assert.equal(n("{ type: 'pay', amountMinor, merchant, pending: true }"), 1, '付款⑧合格（不包）');
   assert.equal(n("{ type: 'pay', amountMinor, merchant: TNG_TOPUP_NAME }"), 1, '话费充值（名字固定，不包）');
+});
+
+// ======================= 只有账户号码的通知（第二批 Task 16e，用户 12-20 答 U9）=======================
+// 最后认不出（tngUnknown）时：文字有「账户号码」、有合格的 RM 金额（rmMinor 不是 null）、原本 moneyish 是 false（没有付款、扣钱这类字眼）
+// → acct_only（amountMinor＝第一个 RM 金额，可能是余额）。原本 moneyish true 的照旧 has_number；没有金额的照旧认不出＋moneyish false。
+// 全是假商家、假号码（10 个 0）
+const ACCT_ONLY_BASE = 'FAKE 账户号码 0000000000 余额 RM10.00';
+
+test('Task 16e：有「账户号码」、有 RM 金额、没有钱字眼 → acct_only（金额＝第一个 RM 金额；千分位；有两个 RM 金额取第一个）', () => {
+  assert.deepEqual(tngParse(ACCT_ONLY_BASE), acctOnly(1000));
+  assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额 RM1,234.50'), acctOnly(123450));
+  assert.deepEqual(tngParse('FAKE 账户号码 0000000000 RM5.00 余额 RM10.00'), acctOnly(500), '两个金额取第一个');
+  assert.deepEqual(tngParse('账户号码 0000000000\nRM 10.00'), acctOnly(1000), '换行、RM 后有空格');
+});
+
+test('Task 16e 对照：同一句加上任何一个钱字眼（TNG_MONEY_WORDS）→ 照旧 has_number（原本 moneyish true 的不变 acct_only）', () => {
+  assert.ok(TNG_MONEY_WORDS.length >= 10, '钱字眼清单要读得到');
+  for (const w of TNG_MONEY_WORDS) {
+    assert.deepEqual(tngParse(`${ACCT_ONLY_BASE} ${w}`), hasNumber(1000), w);
+  }
+});
+
+test('Task 16e 对照：拿掉金额（或金额不合格）→ 照旧认不出＋moneyish false；拿掉「账户号码」→ 照旧认不出（金额照拆、moneyish false）', () => {
+  assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额'), unknown(null, false), '没有金额');
+  assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额 RM0.00'), unknown(null, false), '金额 0');
+  assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额 RM100,000,000.00'), unknown(null, false), '金额超过上限');
+  const noAcct = ACCT_ONLY_BASE.replace('账户号码 ', '');
+  assert.ok(!noAcct.includes('账户号码'));
+  assert.deepEqual(tngParse(noAcct), unknown(1000, false), '拿掉四个字');
+});
+
+test('Task 16e 对照：其他种类照旧不受影响——要丢的字眼、名字取自原文的出口（没有钱字眼也是 has_number）、付款⑧不合格又拿不到金额', () => {
+  assert.deepEqual(tngParse('账户号码 0000000000 的积分 RM10.00'), { type: 'drop' });
+  assert.deepEqual(tngParse('于01-Jan-2026 09:05 通过RFID扣除了RM 0.90账户号码通行费'), hasNumber(90));
+  assert.deepEqual(tngParse(pendText('FAKE TELCO', { amt: 'RM0.00' })), unknown(null, false));
+});
+
+test('Task 16e：tng-parse.ts 组 acct_only 的地方只有一处、在 tngUnknown 里面（不另开出口；tngUnknown 呼叫次数不变）', () => {
+  const raw = readFileSync(new URL('../supabase/functions/_shared/tng-parse.ts', import.meta.url), 'utf8');
+  const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+  const start = code.indexOf('function tngUnknown(');
+  const end = code.indexOf('\n}\n', start);
+  assert.ok(start >= 0 && end > start, '切得到 tngUnknown');
+  assert.equal(code.split("{ type: 'acct_only',").length - 1, 1, '组 acct_only 的只有一处');
+  assert.ok(code.slice(start, end).includes("{ type: 'acct_only',"), '在 tngUnknown 里面');
+  assert.equal(code.split('tngUnknown(').length - 1, 3, '一个定义＋两个出口（照旧）');
 });
 
 // 整段审核 I-1（主控裁定 A、放宽）：名字（商家、对方名字）取自原文的结果，正规化后的文字有「账户号码」→ 不记、不送 AI；

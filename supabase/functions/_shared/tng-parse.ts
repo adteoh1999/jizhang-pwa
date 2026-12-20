@@ -3,8 +3,9 @@
 // （第二批 Task 16：句型对上但不合格 → 不往下比，Task 16c 起拿得到金额回 has_number、拿不到才认不出），再来「交易已被商家取消」（Task 16），再来 RFID 通行费／停车费扣款，
 // 再来 TNG 充话费，再来汇款）→ 像验证码的 → 充值失败（至少有一句「有失败字眼、没有条件字」，分句照句号、逗号、惊叹号、问号、分号和换行；第二批 Task 13、Task 15、Task 15c）→ 分不出的充值（先问；像付款的、有失败字眼的不算）→ 要丢的字眼（像付款的跳过）→ 认不出
 // （文字有「账户号码」的一律不记、不送 AI：名字取自原文的整句结果改回 has_number（付款⑧合格除外，整段审核 I-1，见 tngNamed）；
-// 付款⑧对上句型但不合格、拿得到金额 → has_number；最后认不出时有钱字眼、有 RM 金额 → has_number，没有 → 认不出、moneyish false
-// （修正 I-1，见 tngUnknown）。has_number 是第二批 Task 16c（用户 12-20）加的：发「带账户或电话号码」提醒，不再发「看不懂」）。
+// 付款⑧对上句型但不合格、拿得到金额 → has_number；最后认不出时有钱字眼、有 RM 金额 → has_number，没有钱字眼、有 RM 金额 → acct_only，
+// 没有金额 → 认不出、moneyish false（修正 I-1，见 tngUnknown）。has_number 是第二批 Task 16c（用户 12-20）加的：发「带账户或电话号码」提醒，
+// 不再发「看不懂」；acct_only 是第二批 Task 16e（用户 12-20 答 U9）加的：发「…带账户号码，我没处理…」提醒）。
 // 另有 tngSampleMask（试用期样本存之前打码，第二批 Task 16d，在档尾）。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
 
@@ -22,6 +23,9 @@ export type TngResult =
   // has_number（第二批 Task 16c，用户 12-20）：因为「账户号码」或商家像电话才不记、不送 AI，而且拿得到合格金额
   // → auto-notify 只发「带账户或电话号码，我没自动记」提醒（不发「看不懂…截图传给我」：截图里的号码会经截图那条路送 AI）
   | { type: 'has_number'; amountMinor: number }
+  // acct_only（第二批 Task 16e，用户 12-20 答 U9）：最后认不出、有「账户号码」、有合格的 RM 金额（amountMinor＝第一个 RM 金额，可能是余额），
+  // 但没有付款、扣钱这类字眼（原本 moneyish false）→ auto-notify 只发「有一则 TNG 通知 RM … 带账户号码，我没处理…」提醒（不送 AI、不叫截图）
+  | { type: 'acct_only'; amountMinor: number }
   | { type: 'unknown'; rmMinor: number | null; moneyish: boolean };
 
 // 要丢的字眼（小写比对）：英文／马来文要整个词（前后不能接英文字母），中文照包含比对
@@ -86,7 +90,8 @@ const TNG_PAY_PENDING = new RegExp(String.raw`^(.+?):\s?RM\s?` + TNG_AMT
 const TNG_PAY_ACCT_MIN = 5;
 const TNG_PHONE_DIGITS = /\p{Nd}(?:[^\p{L}\p{M}\p{Nd}]*\p{Nd}){6,}/u;
 // 修正 I-1（主控裁定）：最后要回认不出时，正规化后的文字有这四个字 → 不送 AI（AI 回的商家只过 tngSafeNote、不拿数字，
-// 号码可能进备注）：有钱字眼、有金额 → has_number（Task 16c），没有 → moneyish false。不另要求「待商家接收」（宁可多挡）
+// 号码可能进备注）：有钱字眼、有金额 → has_number（Task 16c）；没有钱字眼、有金额 → acct_only（Task 16e）；没有金额 → moneyish false。
+// 不另要求「待商家接收」（宁可多挡）
 const TNG_ACCT_WORD = '账户号码';
 // 商家取消（第二批 Task 16）：您的RM〈金额〉 交易已被商家取消。交易参考(〈编号〉)。更多详情，请前往交易记录页面。
 // 开头一定要对上；「取消」后面要嘛结束、要嘛接句号（「交易参考…」那些不管）。取消那则没写商家
@@ -379,12 +384,13 @@ export function tngParse(text: string): TngResult {
 }
 
 // 认不出的结果：tngParse 的两个出口（付款⑧不合格又拿不到金额、最后）都经过这里（修正 I-1）。t＝正规化后的文字；
-// 有「账户号码」→ 不送 AI：原本 moneyish 是 true（有钱字眼）而且 rmMinor 不是 null → has_number（Task 16c，用户 12-20：
-// 发「带账户或电话号码」提醒，amountMinor＝rmMinor）；没有钱字眼或没有金额 → 认不出、moneyish false（照旧「看不懂」提醒或只记 event）。
+// 有「账户号码」→ 不送 AI：rmMinor 不是 null 时，原本 moneyish 是 true（有钱字眼）→ has_number（Task 16c，用户 12-20：
+// 发「带账户或电话号码」提醒）、原本 moneyish 是 false（没有付款、扣钱字眼）→ acct_only（Task 16e，用户 12-20 答 U9：
+// 发「…带账户号码，我没处理…」提醒），amountMinor 都是 rmMinor；没有金额 → 认不出、moneyish false（只记 event、不发）。
 // 名字不取自原文的种类（付款⑧合格、话费充值、商家取消、验证码、充值失败、分不出的充值、要丢）不经过这里、不受影响
 function tngUnknown(t: string, rmMinor: number | null, moneyish: boolean): TngResult {
   const acct = t.includes(TNG_ACCT_WORD);
-  if (acct && moneyish && rmMinor !== null) return { type: 'has_number', amountMinor: rmMinor };
+  if (acct && rmMinor !== null) return moneyish ? { type: 'has_number', amountMinor: rmMinor } : { type: 'acct_only', amountMinor: rmMinor };
   return { type: 'unknown', rmMinor, moneyish: moneyish && !acct };
 }
 

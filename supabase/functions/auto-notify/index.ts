@@ -37,10 +37,12 @@ export type AnPending = { id: string; kind: string; amount_minor: number; catego
 
 // 认得的来源代号（event、record、sample 的 src；SQL 收任何 ^[a-z][a-z0-9_]{1,19}$ 的代号）
 type AnSrc = 'tng' | 'applepay';
-// 提醒的种类（背景照它选句子）：Apple Pay 三种（第一批 Task 4）；TNG 两种（第二批 Task 16c，用户 12-20 逐字定稿）——
-// 'tng_cancel'＝商家取消、找不到对应的账或找账出错；'tng_number'＝带账户或电话号码、所以不自动记。TNG 认不出的提醒不带 msg
+// 提醒的种类（背景照它选句子）：Apple Pay 三种（第一批 Task 4）；TNG 三种（用户 12-20 逐字定稿）——
+// 'tng_cancel'＝商家取消、找不到对应的账或找账出错；'tng_number'＝带账户或电话号码、所以不自动记（这两种是第二批 Task 16c；
+// Task 16e 起不占每天提醒额度、一定发，见 AN_NOTICE_SURE）；'tng_acct'＝只有账户号码、有 RM 金额、没有付款扣钱字眼（Task 16e，
+// 用户答 U9；照旧占每天 3 则）。TNG 认不出的提醒不带 msg
 type AnApNoticeMsg = 'applepay_refund' | 'applepay_foreign' | 'applepay_unclear';
-type AnTngNoticeMsg = 'tng_cancel' | 'tng_number';
+type AnTngNoticeMsg = 'tng_cancel' | 'tng_number' | 'tng_acct';
 export type AnNoticeMsg = AnApNoticeMsg | AnTngNoticeMsg;
 
 // 交给背景的工作。'asked' 的 reason：'big'／'similar' 照 rpc；'income' 是转账、'unsure' 是 Apple Pay 排法对不上、
@@ -48,7 +50,7 @@ export type AnNoticeMsg = AnApNoticeMsg | AnTngNoticeMsg;
 // 'pending_dup' 是待商家接收那笔记了之后、同家同金额的一般 TNG 付款（第二批 Task 16b；similar＝待接收那笔）
 // （都是 Edge 自己定的显示值，rpc 存的是 'big'）。
 // 'notice'：TNG 认不出的只有 rmMinor、不带 msg（形状锁在测试里；背景看到没有 msg 就是 TNG 认不出）；
-// TNG 取消对不上、带号码的带 msg 'tng_cancel'／'tng_number'（第二批 Task 16c；rmMinor 一定是合格金额）；
+// TNG 取消对不上、带号码、只有账户号码的带 msg 'tng_cancel'／'tng_number'（第二批 Task 16c）／'tng_acct'（Task 16e）（rmMinor 一定是合格金额）；
 // Apple Pay 的带 msg（退款 rmMinor＝退款金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
 // 'topup_fail'（第二批 Task 13）：TNG 充值失败、找得到 48 小时内自动记的同金额话费 → 问要不要撤销（tx＝那笔）
 // 'pay_cancel'（第二批 Task 16）：TNG「交易已被商家取消」→ 背景等一下再找刚自动记的同金额付款（amountMinor＝取消的金额）
@@ -148,7 +150,7 @@ const AN_SEND_TRIES = 3;         // 暂时失败（连不上／逾时、429、5x
 const AN_AI_SRC_MAX = 10;        // TNG 每人 24 小时 AI 次数
 const AN_AI_USER_MAX = 30;       // 每人 24 小时 AI 记账次数（跟 bot 共用）：同 telegram-bot 的 TB_AI_USER_MAX（测试比对）
 const AN_AI_SITE_MAX = 200;      // 全站 24 小时：同 telegram-bot 的 TB_AI_SITE_MAX（测试比对）
-const AN_NOTICE_MAX = 3;         // 「认不出」提醒每人 24 小时最多几则（第 3 则加一句，之后不发）
+const AN_NOTICE_MAX = 3;         // 「认不出」这类提醒每人 24 小时最多几则（第 3 则加一句，之后不发；AN_NOTICE_SURE 的两种不算，Task 16e）
 const AN_TAIL = ' · TNG 自动';
 const AN_NAME_SHOW = 30;         // 问句里的商家／名字最多显示几个字（同 bot 显示备注）
 const AN_CANCEL_WAIT_MS = 10000; // 商家取消（第二批 Task 16）：第一次找之前等（付款那则可能晚 1 秒才到、才记好）
@@ -177,11 +179,17 @@ const anMsgPendingDup = (amt: string, who: string) => `TNG 那笔 ${amt}${who}�
 const anMsgCancelMiss = (amt: string) => `TNG 有一笔 ${amt} 被商家取消了，我没对上是哪一笔。你记过的话，记得删掉。`;
 // 因为「账户号码」或商家像电话才不自动记（用户另加的：也不发「看不懂…截图传给我」）
 const anMsgHasNumber = (amt: string) => `TNG 有一笔 ${amt} 带账户或电话号码，我没自动记，要记的话自己记一下。`;
+// 只有账户号码、有 RM 金额、没有付款扣钱字眼（第二批 Task 16e，用户 12-20 答 U9 逐字定稿；amt＝botFormatRM，没有按钮；不叫截图）
+const anMsgAcctOnly = (amt: string) => `有一则 TNG 通知 ${amt} 带账户号码，我没处理，是付款的话自己记一下。`;
+// 一定发、不占每天 AN_NOTICE_MAX 则的提醒（第二批 Task 16e，用户 12-20 答 U2「两句都不占额度，一定发」）：取消对不上、带号码。
+// 只写 event 'drop'（不写 'notice'，别的提醒的次数不会变多）、句子后面不接任何字（anBgNotice）
+const AN_NOTICE_SURE: readonly AnNoticeMsg[] = ['tng_cancel', 'tng_number'];
 // Apple Pay 的 bot 句子（第一批 Task 4；设计附录 A，用户 12-13 答 A7「照草稿」，逐字；退款、外币结尾统一「要的话自己记一下」）。
 // 已记照 botRecordedText（结尾 AN_AP_TAIL，anSendRecorded）；先问的句子在 anBgAsked（TNG 的句型，「TNG」换成「Apple Pay」）。
 // 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则加 AN_AP_MSG_NOTICE_MORE
 // （用户 12-14 答第 14 题：退款、外币接「看不懂的」意思怪，改「这类通知」；只改 Apple Pay，TNG 认不出照旧 AN_MSG_NOTICE_MORE）。
-// TNG 取消对不上、带号码的提醒（第二批 Task 16c，有 msg）也接 AN_AP_MSG_NOTICE_MORE（规则是「有 msg 就用这句」，主控裁定）
+// TNG 只有账户号码的提醒（第二批 Task 16e，有 msg 'tng_acct'）也占这 3 则、第 3 则也接 AN_AP_MSG_NOTICE_MORE（规则是「有 msg 就用这句」；
+// 主控裁定：这句不是「看不懂」，接「看不懂的」意思怪）。取消对不上、带号码（AN_NOTICE_SURE）不占、不接句
 const anApMsgRefund = (amt: string) => `有一则 ${amt} 的 Apple Pay 退款通知，我没记，要的话自己记一下。`;
 const anApMsgForeign = (amt: string) => `有一则 ${amt} 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。`;
 const AN_AP_MSG_UNCLEAR = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
@@ -398,15 +406,23 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
   if (parsed.type === 'topup_failed') return await anTopupFailed(s, tg, parsed.amountMinor, hash, window, today, t, atSec);
   if (parsed.type === 'pay_cancelled') return await anPayCancelled(s, tg, parsed.amountMinor, hash, window, today, t, atSec);
 
-  // ---- 认不出、带号码（第二批 Task 16c 并进这段）：先登记去重（claim，原文 hash），new 才往下 ----
+  // ---- 认不出、带号码（第二批 Task 16c 并进这段）、只有账户号码（Task 16e）：先登记去重（claim，原文 hash），new 才往下 ----
   const claim = await anClaim(s, tg, hash, window);
   if (claim === null || claim === 'dup') return;            // 出错已写 'error'；dup 由 claim 写 event
   if (claim !== 'new') return await anGone(s, claim.why);
   if (parsed.type === 'has_number') {
     // 带账户或电话号码（用户 12-20）：样本 'has_number' → 交背景提醒 tng_number（「…带账户或电话号码，我没自动记…」）。
-    // 不叫 AI（就算 ai_ok：号码不送 AI）、不 record、不读分类；event 由背景写（'notice'，跟其他提醒共用每天 3 则）
+    // 不叫 AI（就算 ai_ok：号码不送 AI）、不 record、不读分类；event 由背景写（Task 16e 起写 'drop'：不占每天 3 则、一定发）
     if (who.keep_samples) await anSample(s, t, atSec, 'has_number');
     anHandOff(s, { kind: 'notice', user: who.user, tg, rmMinor: parsed.amountMinor, msg: 'tng_number' }, anCtxOf(s, tg, [], today));
+    return;
+  }
+  if (parsed.type === 'acct_only') {
+    // 只有账户号码、有 RM 金额、没有付款扣钱字眼（Task 16e，用户 12-20 答 U9）：样本 'acct_only'（照样打码）→ 交背景提醒 tng_acct
+    // （「有一则 TNG 通知 RM … 带账户号码，我没处理…」）。不叫 AI（就算 ai_ok）、不 record、不读分类；
+    // event 由背景写（'notice'，照旧占每天 3 则）
+    if (who.keep_samples) await anSample(s, t, atSec, 'acct_only');
+    anHandOff(s, { kind: 'notice', user: who.user, tg, rmMinor: parsed.amountMinor, msg: 'tng_acct' }, anCtxOf(s, tg, [], today));
     return;
   }
   if (who.keep_samples) await anSample(s, t, atSec, 'unknown');
@@ -876,8 +892,8 @@ const anCatName = (cats: BotCat[], id: string) =>
   cats.find((c) => c.id === id)?.name ?? BOT_DEFAULT_CATEGORIES.find((c) => c.id === id)?.name ?? '未分类';
 
 // 背景讯息照来源选字（第一批 Task 4）：ctx.src 是 'applepay' → Apple Pay 的句子；其他一律照 TNG（旧行为不变）。
-// 提醒（notice）例外：看 job 的 msg、不看 ctx.src（没有 msg＝TNG 认不出；'tng_cancel'／'tng_number'＝TNG 取消对不上、
-// 带号码（第二批 Task 16c）；其他 msg＝Apple Pay，见 anNoticeText）
+// 提醒（notice）例外：看 job 的 msg、不看 ctx.src（没有 msg＝TNG 认不出；'tng_cancel'／'tng_number'／'tng_acct'＝TNG 取消对不上、
+// 带号码（第二批 Task 16c）、只有账户号码（Task 16e）；其他 msg＝Apple Pay，见 anNoticeText）
 const anIsAp = (ctx: AnCtx) => ctx.src === 'applepay';
 
 // 问句开头的日期（用户 2026-12-02）：那笔的日期（YYYY-MM-DD）等于 today →「今天」，否则「M月D日」（月日不补零）
@@ -1023,8 +1039,9 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
 // 放宽到 48 小时（AN_WINDOW_AT）找一次。找到的已删＝找不到（主控裁定，第一次已删也照样找第二次）。
 // 找到 → event 'drop'＋问句（用户逐字定稿；名字先过 botCleanMerchant，同 anBgAsked）＋［撤销 u:］［不用 k:］（不写 notified：没有 event id）；
 // 两次都找不到 → 发「TNG 有一笔 RM …被商家取消了，我没对上是哪一笔。你记过的话，记得删掉。」（第二批 Task 16c，用户 12-20 答 R2 逐字定稿，
-// msg 'tng_cancel'；同认不出那条路占每天提醒额度，rmMinor＝取消的金额；不再发「看不懂」）；
-// rpc 出错、格式不对 → 固定日志＋event 'error'、不再找，再发同一句（修正 M-2；R2「查询出错」也用这句）。最坏约 30 秒＋两次 rpc（Supabase 背景执行上限没查证，S-TNG 真实验证）
+// msg 'tng_cancel'，rmMinor＝取消的金额；不再发「看不懂」；Task 16e（用户答 U2）起不占每天提醒额度、一定发：event 'drop'、不接句）；
+// rpc 出错、格式不对 → 固定日志＋event 'error'、不再找，再发同一句（修正 M-2；R2「查询出错」也用这句；Task 16e：只写 'error'，
+// 不再写 'drop'——'error' 已经算进 App 状态的「略过」，一则通知只算一次）。最坏约 30 秒＋两次 rpc（Supabase 背景执行上限没查证，S-TNG 真实验证）
 async function anBgPayCancel(job: Extract<AnJob, { kind: 'pay_cancel' }>, ctx: AnCtx): Promise<void> {
   let tx: AnTx | null;
   try {
@@ -1037,8 +1054,9 @@ async function anBgPayCancel(job: Extract<AnJob, { kind: 'pay_cancel' }>, ctx: A
   } catch (e) {
     anLog('cancel_tx', anErr(e));
     await anBgEvent(ctx, 'error', AN_ERR_EVENT_MS);
-    // 修正 M-2（主控裁定，照 anBgUnknown 的先例）：找不到那笔也不知道有没有自动记过，照样发提醒，跟钱有关的通知不能无声消失
-    return await anBgNotice(ctx, { rmMinor: job.amountMinor, msg: 'tng_cancel' });
+    // 修正 M-2（主控裁定，照 anBgUnknown 的先例）：找不到那笔也不知道有没有自动记过，照样发提醒，跟钱有关的通知不能无声消失。
+    // 上一行已写 'error'：不再写 'drop'（Task 16e，方案审核建议 5）
+    return await anBgNotice(ctx, { rmMinor: job.amountMinor, msg: 'tng_cancel' }, { skipSureEvent: true });
   }
   if (tx === null) return await anBgNotice(ctx, { rmMinor: job.amountMinor, msg: 'tng_cancel' });
   await anBgEvent(ctx, 'drop');
@@ -1053,43 +1071,51 @@ async function anBgCancelTx(ctx: AnCtx, amountMinor: number, withinSec: number):
   return r.deleted === true ? null : r;
 }
 
-// ---- 认不出的提醒：先记 event 拿到 24 小时内第几则；第 1–3 则发、第 3 则加一句、之后不发 ----
+// ---- 认不出这类的提醒：先记 event 拿到 24 小时内第几则；第 1–3 则发、第 3 则加一句、之后不发 ----
 // event 写不进去（不知道第几则）→ 照发、不加句（宁可多说一则，不让没记的钱无声消失）。
 // TNG 认不出与 Apple Pay 的退款／外币／看不懂共用这里（同一种 event，次数一起算；第一批 Task 4）；
-// TNG 取消对不上、带号码（第二批 Task 16c）也共用（主控裁定：当天已有 3 则提醒时这两句也不发）。
-// 提醒的内容：TNG 认不出的只有金额、不带 msg（同步段只在认出金额时才交）；TNG 取消对不上、带号码的带 msg 'tng_cancel'／
-// 'tng_number'（rmMinor 一定是合格金额）；Apple Pay 的带 msg（退款带金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
+// TNG 只有账户号码（第二批 Task 16e，msg 'tng_acct'）也共用、占这 3 则。
+// 例外（第二批 Task 16e，用户 12-20 答 U2「两句都不占额度，一定发」）：TNG 取消对不上、带号码（AN_NOTICE_SURE）不占这 3 则——
+// 写 event 'drop'（不写 'notice'，别的提醒的次数不会变多；回传数不看；写不进去照发），当天已有几则提醒都发、句子后面不接任何字；
+// skipSureEvent＝商家取消找账出错那条路（已经写了 'error'），连 'drop' 也不写。
+// 提醒的内容：TNG 认不出的只有金额、不带 msg（同步段只在认出金额时才交）；TNG 取消对不上、带号码、只有账户号码的带 msg 'tng_cancel'／
+// 'tng_number'／'tng_acct'（rmMinor 一定是合格金额）；Apple Pay 的带 msg（退款带金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
 type AnNoticeIn =
   | { rmMinor: number; msg?: undefined }
   | { rmMinor: number; msg: AnTngNoticeMsg }
   | { rmMinor: number | null; msg: AnApNoticeMsg; amountText?: string };
 
-async function anBgNotice(ctx: AnCtx, note: AnNoticeIn): Promise<void> {
-  // 句子先算好：TNG 取消对不上、带号码的金额不合格（防御，同步段与背景不会交出这种）→ 只记固定日志、不写 event、不发
+async function anBgNotice(ctx: AnCtx, note: AnNoticeIn, { skipSureEvent = false } = {}): Promise<void> {
+  // 句子先算好：TNG 三种的金额不合格（防御，同步段与背景不会交出这种）→ 只记固定日志、不写 event、不发
   const text = anNoticeText(note);
   if (text === null) {
     anLog('notice', '金额不合格');
     return;
   }
+  if (note.msg !== undefined && AN_NOTICE_SURE.includes(note.msg)) {
+    if (!skipSureEvent) await anBgEvent(ctx, 'drop');
+    await anSend(ctx, text);
+    return;
+  }
   const n = await anBgEvent(ctx, 'notice');
   if (n !== null && n > AN_NOTICE_MAX) return;
   // 第 3 则的结尾照有没有 msg 选（同 anNoticeText，不看 ctx.src）：没有 msg（TNG 认不出）照旧、有 msg（Apple Pay、
-  // TNG 取消对不上、带号码）用「这类通知」那句
+  // TNG 只有账户号码）用「这类通知」那句
   const more = n !== AN_NOTICE_MAX ? '' : note.msg === undefined ? AN_MSG_NOTICE_MORE : AN_AP_MSG_NOTICE_MORE;
   await anSend(ctx, text + more);
 }
 
 // 提醒的句子：没有 msg → TNG 认不出（照旧）；'tng_cancel'／'tng_number' → TNG 的两句新句（第二批 Task 16c，用户逐字定稿）；
-// 其他 msg → Apple Pay（设计附录 A），不看 ctx.src。
-// 防御（同步段不会交出这种形状）：TNG 两句的金额不是正的安全整数 → null（不发；不准退回 Apple Pay 那句）；
+// 'tng_acct' → 只有账户号码那句（Task 16e，用户逐字定稿）；其他 msg → Apple Pay（设计附录 A），不看 ctx.src。
+// 防御（同步段不会交出这种形状）：TNG 三种的金额不是正的安全整数 → null（不发；不准退回 Apple Pay 那句）；
 // Apple Pay 退款金额不是正整数、外币没有 amountText、msg 认不得 → 改发「看不懂」那句
 //（Apple Pay 的提醒绝不写「RM 0.00」、绝不写「TNG」，Task 3 审核 I-2）
 function anNoticeText(note: AnNoticeIn): string | null {
   if (note.msg === undefined) return anMsgNotice(botFormatRM(note.rmMinor));
-  if (note.msg === 'tng_cancel' || note.msg === 'tng_number') {
+  if (note.msg === 'tng_cancel' || note.msg === 'tng_number' || note.msg === 'tng_acct') {
     if (!Number.isSafeInteger(note.rmMinor) || note.rmMinor <= 0) return null;
     const amt = botFormatRM(note.rmMinor);
-    return note.msg === 'tng_cancel' ? anMsgCancelMiss(amt) : anMsgHasNumber(amt);
+    return note.msg === 'tng_cancel' ? anMsgCancelMiss(amt) : note.msg === 'tng_number' ? anMsgHasNumber(amt) : anMsgAcctOnly(amt);
   }
   if (note.msg === 'applepay_refund' && note.rmMinor !== null && Number.isSafeInteger(note.rmMinor) && note.rmMinor > 0) {
     return anApMsgRefund(botFormatRM(note.rmMinor));
