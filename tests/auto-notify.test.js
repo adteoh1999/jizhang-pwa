@@ -2425,12 +2425,13 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  test(`${label}：试用期样本——充话费存 result 'pay'、分不出的充值存 'unsure'（都在 record 之后）；record 回 dup 不存`, async () => {
-    for (const [t, result, record] of [[TOPUP, 'pay', recorded], [TOPUP_ODD, 'unsure', asked('big')]]) {
+  test(`${label}：试用期样本——充话费存 result 'pay'、分不出的充值存 'unsure'（都在 record 之后）；record 回 dup 不存；存的是打码后的字（Task 16d：客服热线变 xxx）`, async () => {
+    // Task 16d：TOPUP_ODD 的电话尾巴是英文字母（000X），只打数字那段 → xxxX
+    for (const [t, result, record, saved] of [[TOPUP, 'pay', recorded, topupText('50.00', 'xxx')], [TOPUP_ODD, 'unsure', asked('big'), topupText('50.00', 'xxxX')]]) {
       const f = routes({ begin: beginWith({ keep_samples: true }), record });
       await run(note(t), f);
       assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
-        p_user: UID, p_src: 'tng', p_text: t, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: result, p_src_raw: SRC,
+        p_user: UID, p_src: 'tng', p_text: saved, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: result, p_src_raw: SRC,
       }], result);
       const names = rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
       assert.ok(names.indexOf('svc_auto_record') >= 0 && names.indexOf('svc_auto_record') < names.indexOf('svc_auto_sample'), names.join());
@@ -2508,8 +2509,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const ms = await withTimeouts(async () => { r = await run(note(TF_TEXT), f); });
     assertOk(r, '充值失败');
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(TF_TEXT, AT_SEC), p_window_sec: 172800 }]);
+    // Task 16d：样本存打码后的字（客服热线变 xxx）
     assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
-      p_user: UID, p_src: 'tng', p_text: TF_TEXT, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'topup_fail', p_src_raw: SRC,
+      p_user: UID, p_src: 'tng', p_text: '充值失败，已扣除 RM50.00，请致电服务热线xxx', p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'topup_fail', p_src_raw: SRC,
     }]);
     assert.deepEqual(bodiesOf(f, 'svc_auto_topup_tx'), [{ p_user: UID, p_amount_minor: 5000, p_note: '话费充值' }]);
     assert.deepEqual(eventKinds(f), ['drop']);
@@ -2823,8 +2825,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, 'has_number');
     assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample']);
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(t, AT_SEC), p_window_sec: 172800 }]);
+    // Task 16d：样本存打码后的字（账户号码后面的号码变 xxx）
     assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
-      p_user: UID, p_src: 'tng', p_text: t, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'has_number', p_src_raw: SRC,
+      p_user: UID, p_src: 'tng', p_text: '您已支付了RM100.00给 FAKE TELCO 账户号码 xxx。', p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'has_number', p_src_raw: SRC,
     }]);
     assert.deepEqual(r.jobs.map((j) => j.job), [NUM_JOB(10000)]);
     assert.equal(r.jobs[0].ctx.src, 'tng');
@@ -2868,8 +2871,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const r = await run(note(PC_TEXT), f);
     assertOk(r, '商家取消');
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(PC_TEXT, AT_SEC), p_window_sec: 172800 }]);
+    // Task 16d：样本存打码后的字（交易参考的长编号变 xxx）
     assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
-      p_user: UID, p_src: 'tng', p_text: PC_TEXT, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'pay_cancel', p_src_raw: SRC,
+      p_user: UID, p_src: 'tng', p_text: '您的RM100.00 交易已被商家取消。交易参考(FAKExxx)。更多详情，请前往交易记录页面。', p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'pay_cancel', p_src_raw: SRC,
     }]);
     assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample']);
     assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'pay_cancel', user: UID, tg: TG, amountMinor: 10000 }]);
@@ -3080,6 +3084,111 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual([b.p_mode, b.p_note], ['auto', '']);
     assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded']);
     assert.deepEqual(r.logs, []);
+  });
+
+  // ======================= 试用期样本打码（第二批 Task 16d，用户 12-20 答 R6）=======================
+  // anSample 先照旧拿掉 NUL、落单代理字元（Postgres 存不了），再过 tngSampleMask（「账户号码」后面的号码、像电话的数字 → xxx）。
+  // 所有来源的样本都过（TNG 各种结果、Apple Pay 三段、来源不认得的）；去重 hash、记账、AI 照原文。全是假商家、假号码。
+  // NUL、落单代理字元一律用 String.fromCharCode 造（原始码里不放原字元、也不放跳脱写法）
+  const SM_NUL = String.fromCharCode(0);
+  const SM_HI = String.fromCharCode(0xd800);   // 落单的高代理
+  const SM_LO = String.fromCharCode(0xdc00);   // 落单的低代理
+  const SM_PD_SAVED = 'FAKE TELCO: RM100.00已从您的TNG eWallet中扣除。您支付给FAKE TELCO 账户号码 xxx 的款项正待商家接收。';
+  const SM_HN = '您已支付了RM100.00给 FAKE TELCO 账户号码 00000。';   // 短账号（5 位，只有「账户号码」那条打得到）→ has_number
+  const SM_HN_SAVED = '您已支付了RM100.00给 FAKE TELCO 账户号码 xxx。';
+  const smHashes = (f) => [...bodiesOf(f, 'svc_auto_record'), ...bodiesOf(f, 'svc_auto_claim')].map((b) => b.p_hash);
+
+  test(`${label}：Task 16d：TNG 各种结果的样本 p_text 都是打码后的字（付款、待接收、has_number、认不出、商家取消、要丢、收到转账）；去重 hash 照原文算；记账、AI 照原文`, async () => {
+    // [原文, 样本 result, 存进去的字, 有没有去重 hash（要丢的没有）]
+    const cases = [
+      ['您已支付了RM16.40给 FAKE 012-345 6789。', 'pay', '您已支付了RM16.40给 FAKE xxx。', true],
+      [PD_TEXT, 'pay', SM_PD_SAVED, true],
+      [SM_HN, 'has_number', SM_HN_SAVED, true],
+      ['FAKE 商店 欢迎光临 RM5 热线 012-345 6789', 'unknown', 'FAKE 商店 欢迎光临 RM5 热线 xxx', true],
+      [PC_TEXT, 'pay_cancel', '您的RM100.00 交易已被商家取消。交易参考(FAKExxx)。更多详情，请前往交易记录页面。', true],
+      ['Top Up RM50.00 berjaya 012-345 6789', 'drop', 'Top Up RM50.00 berjaya xxx', false],
+      ['AH FAKE 012-345 6789已转账 RM 300.00 给您。', 'transfer_in', 'AH FAKE xxx已转账 RM 300.00 给您。', true],
+    ];
+    for (const [t, result, saved, hashed] of cases) {
+      const f = routes({ begin: beginWith({ keep_samples: true }) });
+      const r = await run(note(t), f);
+      assertOk(r, t);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+        p_user: UID, p_src: 'tng', p_text: saved, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: result, p_src_raw: SRC,
+      }], t);
+      if (hashed) {
+        assert.ok(smHashes(f).includes(hashOf(t, AT_SEC)), `${t}：去重 hash 照原文`);
+        assert.ok(!smHashes(f).includes(hashOf(saved, AT_SEC)), `${t}：不是打码后的 hash`);
+      }
+    }
+    // 对照：记账照原文（这个 Task 不改备注）——付款的备注照旧是原文的商家
+    const f = routes();
+    await run(note('您已支付了RM16.40给 FAKE 012-345 6789。'), f);
+    assert.equal(rec1(f).p_note, 'FAKE 012-345 6789');
+    // 对照：AI 照原文——认不出、有钱字眼与金额、同意 AI → ai_unknown 的 text 是正规化后的原文；样本是打码后的字
+    const ta = 'You paid RM16.40 to FAKE 012-345 6789';
+    const fa = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
+    const ra = await run(note(ta), fa);
+    assert.deepEqual(ra.jobs.map((j) => [j.job.kind, j.job.text]), [['ai_unknown', tngNormalize(ta)]]);
+    assert.deepEqual(bodiesOf(fa, 'svc_auto_sample').map((x) => [x.p_text, x.p_result]), [['You paid RM16.40 to FAKE xxx', 'unknown']]);
+  });
+
+  test(`${label}：Task 16d：Apple Pay 三段（直接记）、来源不认得（三段、只有正文、TNG 句子）的样本也打码；Apple Pay 去重 hash 照原文`, async () => {
+    const fields = { ti: AP_CARD, st: 'FAKE 012-345 6789', t: 'MYR 43.15' };
+    const savedW = '标题：FAKEBANK\n副标题：FAKE xxx\n正文：MYR 43.15';
+    const f = apRoutes({ begin: beginWith({ keep_samples: true }) });
+    const r = await run(noteW(fields, { src: '钱包' }), f);
+    assertOk(r, 'Apple Pay');
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => [x.p_src, x.p_text, x.p_result]), [['applepay', savedW, 'pay']]);
+    assert.equal(rec1(f).p_hash, apHash(fields, AT_SEC));
+    for (const [body, saved] of [
+      [noteW(fields, { src: 'FakeBank' }), savedW],
+      [noteW({ t: 'FAKE 012-345 6789\nMYR 43.15' }, { src: 'FakeBank' }), 'FAKE xxx\nMYR 43.15'],
+      [note('您已支付了RM16.40给 FAKE 012-345 6789。', { src: 'FakeBank' }), '您已支付了RM16.40给 FAKE xxx。'],
+    ]) {
+      const f2 = routes({ begin: beginWith({ keep_samples: true }) });
+      const r2 = await run(body, f2);
+      assertOk(r2, saved);
+      assert.deepEqual(bodiesOf(f2, 'svc_auto_sample').map((x) => [x.p_src, x.p_text, x.p_result, x.p_src_raw]),
+        [[null, saved, 'unsupported', 'FakeBank']], saved);
+    }
+  });
+
+  test(`${label}：Task 16d：号码中间、「账户号码」旁边夹 NUL 或落单代理字元 → 存的是 xxx（先拿掉 NUL、落单代理字元，再打码）`, async () => {
+    const cases = [
+      [`FAKE 热线 0123${SM_NUL}456789`, 'unknown', 'FAKE 热线 xxx'],
+      [`FAKE 热线 0123${SM_HI}456789`, 'unknown', 'FAKE 热线 xxx'],
+      [`FAKE 热线 0123${SM_LO}456789`, 'unknown', 'FAKE 热线 xxx'],
+      [`您已支付了RM100.00给 FAKE TELCO 账户${SM_NUL}号码 00000。`, 'has_number', SM_HN_SAVED],
+      [`您已支付了RM100.00给 FAKE TELCO 账户号码${SM_HI} 00000。`, 'has_number', SM_HN_SAVED],
+      [`您已支付了RM100.00给 FAKE TELCO 账户号码 000${SM_LO}00。`, 'has_number', SM_HN_SAVED],
+    ];
+    for (const [t, result, saved] of cases) {
+      assert.equal(tngParse(t).type, result, `${JSON.stringify(t)}：对照：拆法`);
+      const f = routes({ begin: beginWith({ keep_samples: true }) });
+      const r = await run(note(t), f);
+      assertOk(r, JSON.stringify(t));
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => [x.p_text, x.p_result]), [[saved, result]], JSON.stringify(t));
+    }
+  });
+
+  test(`${label}：Task 16d：同一则带号码的通知重送 → 第二次 dup、只存一次样本（打码后的字）；两次去重 hash 都是原文的 hash（打码不影响去重）`, async () => {
+    for (const [t, rpc, saved] of [[PD_TEXT, 'svc_auto_record', SM_PD_SAVED], [SM_HN, 'svc_auto_claim', SM_HN_SAVED]]) {
+      // 假服务器照 SQL：svc_auto_claim 与 svc_auto_record 共用同一张去重表
+      const seen = new Set();
+      const dupOf = (h) => { if (seen.has(h)) return true; seen.add(h); return false; };
+      const f = routes({
+        begin: beginWith({ keep_samples: true }),
+        claim: (u, i, b) => jsonRes(200, { status: dupOf(b.p_hash) ? 'dup' : 'new' }),
+        record: (u, i, b) => (dupOf(b.p_hash) ? jsonRes(200, { status: 'dup' }) : recorded(u, i, b)),
+      });
+      const r1 = await run(note(t), f);
+      const r2 = await run(note(t), f);
+      assert.equal(r1.jobs.length, 1, `${rpc}：第一次照常`);
+      assert.equal(r2.jobs.length, 0, `${rpc}：第二次 dup`);
+      assert.deepEqual(bodiesOf(f, rpc).map((b) => b.p_hash).filter((h) => h !== PD_K), [hashOf(t, AT_SEC), hashOf(t, AT_SEC)], rpc);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_text), [saved], rpc);
+    }
   });
 }
 

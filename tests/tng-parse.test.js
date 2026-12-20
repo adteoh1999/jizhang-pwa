@@ -1700,3 +1700,148 @@ test('效能：待商家接收、商家取消句型的刁难输入（500 字）�
     assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 40)}`);
   }
 });
+
+// ======================= 试用期样本打码（第二批 Task 16d，用户 12-20 答 R6）=======================
+// 用户原话：「要打码：存之前把账户号码后面的号码、像电话的数字都换成 xxx。」tngSampleMask 只给 auto-notify 存样本用
+// （去重 hash、记账、AI 照原文）。① 「账户号码」后面的号码（照付款⑧账号的形状；5–6 位的短账号、带字母的也打）；
+// ② 像电话的数字（数字之间只隔连接字元，合计 7 位以上；起点前面不能是数字、也不能是「数字＋. 或 ,」）。
+// 新 export 用命名空间取（还没有时各条自己红，不会整档载入失败）。看不见字元、控制字元、特殊空白一律用 String.fromCharCode 造
+// （原始码里不放原字元、也不放跳脱写法）。号码全是假的（0、012-345 6789 这类）。
+const sampleMask = (s) => tngTopupMod.tngSampleMask(s);
+const SM_ZWSP = String.fromCharCode(0x200b);   // 零宽空格（看不见字元，Cf）
+const SM_NBSP = String.fromCharCode(0xa0);     // 不换行空格
+const SM_IDSP = String.fromCharCode(0x3000);   // 全形空格
+const SM_SOH = String.fromCharCode(1);         // 换行以外的控制字元（Cc）
+// 半形英数字 → 全形（0x21–0x7e 加 0xfee0）
+const smFull = (s) => [...s].map((c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
+const SM_PEND_MASKED = 'FAKE TELCO: RM100.00已从您的TNG eWallet中扣除。您支付给FAKE TELCO 账户号码 xxx 的款项正待商家接收。';
+
+test('样本打码（Task 16d）：待商家接收样本句（假商家、假 10 位号码）→「账户号码 xxx」，金额与其他字照留；商家取消的交易参考长编号 → xxx', () => {
+  assert.equal(sampleMask(PEND_TEXT), SM_PEND_MASKED);
+  assert.equal(sampleMask(CANCEL_TEXT), '您的RM100.00 交易已被商家取消。交易参考(FAKExxx)。更多详情，请前往交易记录页面。');
+});
+
+test('样本打码 ①：「账户号码」后面的短账号（5、6 位）、带字母、全形英数字、带 +、中间夹空格／连字号／看不见字元／控制字元 → xxx（都不到 7 位数字，只有第 1 条打得到）', () => {
+  const accts = ['00000', '000000', 'AB000', 'FAKE0', smFull('AB000'), '+00000', '00 000', '00-000', 'A-0 0 0',
+    `00${SM_ZWSP}000`, `00${SM_SOH}000`, `00${SM_NBSP}000`, `00${SM_IDSP}000`];
+  for (const acct of accts) assert.equal(sampleMask(pendText('FAKE TELCO', { acct })), SM_PEND_MASKED, JSON.stringify(acct));
+  // 不在句型里也一样；「账户号码」跟号码之间可以是空格、半形／全形冒号、看不见字元，或什么都没有（分隔照留）
+  for (const sep of ['', ' ', ':', ': ', FW_COLON, FW_COLON + ' ', SM_ZWSP, SM_NBSP, SM_IDSP + SM_IDSP]) {
+    assert.equal(sampleMask(`FAKE 账户号码${sep}00000。`), `FAKE 账户号码${sep}xxx。`, JSON.stringify(sep));
+  }
+  // 号码后面只隔空白就接英文字 → 一起当成号码（照付款⑧账号的形状，宁可多打）；接中文、句号就停
+  assert.equal(sampleMask('账户号码 00000 FAKE TELCO 的款项'), '账户号码 xxx 的款项');
+  assert.equal(sampleMask('账户号码 00000。FAKE'), '账户号码 xxx。FAKE');
+});
+
+test('样本打码 ①：「账户号码」跟号码之间是换行（LF、CRLF、CR，前后可有空白）、号码中间跨一个换行、四个字中间夹看不见字元 → 照打（前面的字与空白照留）', () => {
+  const cases = [
+    ['账户号码\n00000 的款项', '账户号码\nxxx 的款项'],
+    ['账户号码\r\n00000 的款项', '账户号码\r\nxxx 的款项'],
+    ['账户号码\r00000 的款项', '账户号码\rxxx 的款项'],
+    ['账户号码 \n 00000 的款项', '账户号码 \n xxx 的款项'],
+    [`账户号码${FW_COLON}\n00000`, `账户号码${FW_COLON}\nxxx`],
+    ['账户号码 000\n00 的款项', '账户号码 xxx 的款项'],   // 解析时换行等于空格：「000」换行「00」是同一个账号
+    ['账户号码 00 \r\n 000', '账户号码 xxx'],
+    ['账户号码\n000\n00', '账户号码\nxxx'],               // 分隔里一个换行、号码里再一个换行
+    [`账${SM_ZWSP}户号码 00000`, `账${SM_ZWSP}户号码 xxx`],
+    [`账${SM_ZWSP}户${SM_ZWSP}${SM_ZWSP}号${SM_ZWSP}码${SM_ZWSP} 00000`, `账${SM_ZWSP}户${SM_ZWSP}${SM_ZWSP}号${SM_ZWSP}码${SM_ZWSP} xxx`],
+  ];
+  for (const [s, want] of cases) assert.equal(sampleMask(s), want, JSON.stringify(s));
+});
+
+test('样本打码 ① 的边界：分隔跨两个换行不算；号码里第二个换行后面那段不打（不到 7 位）；号码要紧接在分隔后面；没有完整「账户号码」四个字的短号码不打', () => {
+  const same = ['账户号码\n\n00000', '账户号码 \n \n 00000', '账户号码\r\n\r\n00000', '账户号码 的款项 00000', 'FAKE 00000', '账户 00000', '号码 00000', '账户号 00000'];
+  for (const s of same) assert.equal(sampleMask(s), s, JSON.stringify(s));
+  assert.equal(sampleMask('账户号码 000\n00\n00'), '账户号码 xxx\n00');
+});
+
+test('样本打码 ②：像电话的数字——商家名「FAKE 012-345 6789」→「FAKE xxx」；「+60 12-345 6789」→ xxx（+ 一起打）；客服热线、商家里的电话也打', () => {
+  assert.equal(sampleMask('FAKE 012-345 6789'), 'FAKE xxx');
+  assert.equal(sampleMask('+60 12-345 6789'), 'xxx');
+  assert.equal(sampleMask('请致电服务热线+603-0000 0000'), '请致电服务热线xxx');
+  assert.equal(sampleMask('您已支付了RM16.40给 FAKE 0123456789 SHOP。'), '您已支付了RM16.40给 FAKE xxx SHOP。');
+  assert.equal(sampleMask(pendText('FAKE 012-345 6789', { name: 'X', acct: 'ABC00' })),
+    'FAKE xxx: RM100.00已从您的TNG eWallet中扣除。您支付给X 账户号码 xxx 的款项正待商家接收。');
+});
+
+test('样本打码 ②：不换行空格、全形空格、连续两个空格、Tab、空格夹连字号隔开的电话 → 整段打', () => {
+  for (const sp of [SM_NBSP, SM_IDSP, '  ', '\t', ' - ', SM_NBSP + '-' + SM_IDSP]) {
+    assert.equal(sampleMask(`FAKE 012${sp}345${sp}6789 SHOP`), 'FAKE xxx SHOP', JSON.stringify(sp));
+  }
+});
+
+test('样本打码 ②：7 位打、6 位不打（边界；+ 不算一位）', () => {
+  for (const [s, want] of [['0123456', 'xxx'], ['012 3456', 'xxx'], ['012-34-56', 'xxx'], ['+0123456', 'xxx'], ['FAKE 0123456 SHOP', 'FAKE xxx SHOP']]) {
+    assert.equal(sampleMask(s), want, s);
+  }
+  for (const s of ['012345', '012 345', '+012345', '01-23-45', 'FAKE 012345 SHOP']) assert.equal(sampleMask(s), s, s);
+});
+
+test('样本打码 ②：数字中间夹看不见字元、夹换行以外的控制字元 → 照打；只有 6 位夹了也不打', () => {
+  assert.equal(sampleMask(`FAKE 0123${SM_ZWSP}456789`), 'FAKE xxx');
+  assert.equal(sampleMask(`FAKE 0123${SM_SOH}456789`), 'FAKE xxx');
+  assert.equal(sampleMask(`FAKE 012${SM_ZWSP}${SM_SOH} 3456`), 'FAKE xxx');
+  assert.equal(sampleMask(`FAKE 012${SM_ZWSP}345`), `FAKE 012${SM_ZWSP}345`);
+});
+
+test('样本打码 ②：换行隔开的两段数字（不在「账户号码」后面）不连起来（LF、CRLF、CR，前后有空白也一样）；两段各 7 位以上就各自打', () => {
+  for (const nl of ['\n', '\r\n', '\r', ' \n ']) {
+    const s = `FAKE 0123${nl}456789`;
+    assert.equal(sampleMask(s), s, JSON.stringify(nl));
+  }
+  assert.equal(sampleMask('0123456\n7890123'), 'xxx\nxxx');
+});
+
+test('样本打码 ②：金额不变（「.」「,」不算连接）：RM100.00、RM1,000.00、RM 10,000.00、RM 1,234,567.89、RM10000.00、RM 123456.78', () => {
+  for (const s of ['RM100.00', 'RM1,000.00', 'RM 10,000.00', 'RM 1,234,567.89', 'RM10000.00', 'RM 123456.78', '您已支付了RM1,234,567.89给 FAKE。', 'MYR 43.15', '-MYR 1,234,567.89']) {
+    assert.equal(sampleMask(s), s, s);
+  }
+});
+
+test('样本打码 ② 起点保护：金额后面隔空格接电话 → 金额完整、后面变 xxx；「MYR 43.15 123456」不变（123456 只有 6 位）', () => {
+  assert.equal(sampleMask('RM50.00 0123456789'), 'RM50.00 xxx');
+  assert.equal(sampleMask('RM 1,234,567.89 0123456'), 'RM 1,234,567.89 xxx');
+  assert.equal(sampleMask('RM1,000 0123456'), 'RM1,000 xxx');
+  assert.equal(sampleMask('MYR 43.15 123456'), 'MYR 43.15 123456');
+  assert.equal(sampleMask('MYR 43.15 12345 6'), 'MYR 43.15 12345 6');
+});
+
+test('样本打码：不含号码的句子原样不变（TNG 付款、转账、RFID 的日期时间只连成 6 位、Apple Pay 三段格式、验证码 6 位、空字串）；不是字串 → 空字串、不 throw', () => {
+  for (const s of ['您已支付了RM16.40给 FAKE KOPI SDN BHD。', 'AH FAKE已转账 RM 300.00 给您。', RFID, '标题：FAKEBANK\n副标题：FAKE SHELL\n正文：MYR 43.15',
+    '标题：\n副标题：\n正文：FAKE SHELL\nMYR 43.15', '您的验证码是 123456，请勿告诉他人', '']) {
+    assert.equal(sampleMask(s), s, JSON.stringify(s));
+  }
+  for (const v of [undefined, null, 123, {}, ['0123456789']]) assert.equal(sampleMask(v), '');
+});
+
+test('效能：样本打码的刁难输入（500 字：很长的数字＋空白交错、很多「账户号码」、很多看不见字元），每则 < 50 ms', () => {
+  const fit = (unit) => unit.repeat(Math.ceil(500 / unit.length)).slice(0, 500);
+  const inputs = [
+    fit('1 '),
+    fit('1 1 1 1 1 1 a'),                          // 每段 6 位、隔英文字：每个起点都往后找
+    fit('1' + ' -'.repeat(20) + 'a'),
+    fit(`1${SM_ZWSP}${SM_SOH} `),
+    fit('123456.'),
+    fit('1 2 3 4 5 6\n'),
+    fit('+     '),
+    fit('1.   '),
+    fit('1,1 '),
+    fit('账户号码 '),
+    fit('账户号码' + ' '.repeat(10) + '\n' + ' '.repeat(10) + '\n'),
+    fit('账户号码 ' + 'A '.repeat(30) + '\n'),
+    fit('账户号码 A-'),
+    fit('账' + SM_ZWSP.repeat(30) + '户' + SM_ZWSP.repeat(30) + '号'),
+    '账' + SM_ZWSP.repeat(498) + '户',
+    '账户号码' + SM_ZWSP.repeat(496),
+    '账户号码 ' + '0 '.repeat(247) + '\n',
+    ('账户号码 ' + ('0' + SM_ZWSP).repeat(300)).slice(0, 497) + '\n\n\n',
+  ];
+  for (const s of inputs) {
+    assert.equal(s.length, 500, JSON.stringify(s.slice(0, 20)));
+    const t0 = performance.now();
+    sampleMask(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${JSON.stringify(s.slice(0, 40))}`);
+  }
+});

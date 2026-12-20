@@ -5,6 +5,7 @@
 // （文字有「账户号码」的一律不记、不送 AI：名字取自原文的整句结果改回 has_number（付款⑧合格除外，整段审核 I-1，见 tngNamed）；
 // 付款⑧对上句型但不合格、拿得到金额 → has_number；最后认不出时有钱字眼、有 RM 金额 → has_number，没有 → 认不出、moneyish false
 // （修正 I-1，见 tngUnknown）。has_number 是第二批 Task 16c（用户 12-20）加的：发「带账户或电话号码」提醒，不再发「看不懂」）。
+// 另有 tngSampleMask（试用期样本存之前打码，第二批 Task 16d，在档尾）。
 // 打包规则：这个档不能 import 别档；顶层名字一律 tng／Tng／TNG_ 开头（打包后跟别的 _shared 档同一个档）。
 
 // topup_unsure（第二批 Task 11）：有充值、扣钱字眼和 RM 金额，但对不上充话费整句 → 分不出是充话费还是充进钱包，bot 先问
@@ -172,7 +173,7 @@ const TNG_ASCII_LETTER = /[a-z]/;
 // 正规化：先拿掉看不见的字元、各种空白变空格、拿掉其他控制字元与半个表情符号（Postgres 会拒），
 // 再 NFKC（全形变半形、「…」变「...」），最后空白合并成一个、去头尾空白。
 // 先拿掉再 NFKC：拿掉后才相邻的字（例如 e＋NUL＋组合重音）一次就组好，再正规化结果不变。
-// 备注、去重 hash 都用这个结果（试用期样本存原文，不用这个）。
+// 备注、去重 hash 都用这个结果（试用期样本存原文打码后的字（tngSampleMask，Task 16d），不用这个）。
 export function tngNormalize(s: string): string {
   if (typeof s !== 'string') return '';
   return s
@@ -409,4 +410,37 @@ export function tngSafeNote(s: string): string {
     out += ch;
   }
   return out.trim();
+}
+
+// ---- 试用期样本打码（第二批 Task 16d，用户 12-20 答 R6：「存之前把账户号码后面的号码、像电话的数字都换成 xxx」）----
+// 只改存进样本的字（auto-notify 的 anSample 用；所有来源的样本都过：TNG、Apple Pay 三段、来源不认得的）；
+// 去重 hash、记账、AI 都照原文，不受影响。正规式一律用 Unicode 属性＋u 旗标写（原始码里不放跳脱写法）。
+// 「连接字元」＝同一行的任何空白（不换行空格、全形空格、连续空白都算；CR、LF 不算）、连字号「-」、
+// 看不见字元（Cf）、CR 与 LF 以外的控制字元（Cc）。
+// ① 「账户号码」（四个字中间可夹 Cf）＋分隔（同一行的空白、半形／全形冒号、Cf；整段分隔最多跨一个换行）＋号码
+//    → 号码换成 xxx（「账户号码」与分隔照留）。号码照付款⑧账号的形状（TNG_PAY_ACCT）：开头可有「+」，由数字（Nd）、
+//    半形与全形英文字母组成，中间可有连接字元，也可跨一个换行（解析时换行等于空格，「01234」换行「56789」会被当成同一个账号）。
+//    不限长度：5–6 位的短账号也打；号码后面只隔空白就接英文字，会一起当成号码打掉（宁可多打）；接中文、标点就停。
+// ② 像电话的数字：数字（Nd）之间只隔连接字元、合计 7 位以上（开头可有「+」）→ 整段换成 xxx。「.」「,」不算连接，换行不算连接。
+//    起点保护（方案审核必须改 2）：起点前面不能是数字、也不能是「数字＋. 或 ,」，金额小数、千分位后面那段不会被当起点：
+//    「RM50.00 0123456789」→「RM50.00 xxx」、「RM 1,234,567.89 0123456」→「RM 1,234,567.89 xxx」、「MYR 43.15 123456」不变（只有 6 位）。
+// 先 ① 后 ②。不是字串 → 空字串（不 throw）。
+// 已知限制（用户 12-20 知道）：日期（例「2099-01-01」）连字号连起来 8 位会打码；没加千分位的 7 位以上金额（RM1000000、
+// Apple Pay 外币 IDR 1500000、JPY 1500000）整个变 xxx；括号隔开的电话「(03) 1234 5678」只打掉 8 位那段；
+// 「账户号码」繁体、英文版、四个字中间夹空白的 ① 打不到（7 位以上照 ② 打）；NFKC 才变成数字的字（圈号数字、上标数字）打不到；
+// 打码后的样本不能原样重放（充话费句的客服热线、日期都变 xxx，以后拿样本用新程式重分，结果会跟当时不同）。
+const TNG_SAMPLE_CONN = String.raw`(?:(?![\r\n])[\s\p{Cf}\p{Cc}\-])`;
+const TNG_SAMPLE_NL = String.raw`(?:\r\n|[\r\n])`;
+const TNG_SAMPLE_SEP = String.raw`(?:(?![\r\n])[\s:：\p{Cf}])`;
+const TNG_SAMPLE_ACC = String.raw`[\p{Nd}A-Za-zＡ-Ｚａ-ｚ]`;
+const TNG_SAMPLE_ACC_RUN = TNG_SAMPLE_ACC + '(?:' + TNG_SAMPLE_CONN + '*' + TNG_SAMPLE_ACC + ')*';
+const TNG_SAMPLE_ACCT = new RegExp(
+  String.raw`(账\p{Cf}*户\p{Cf}*号\p{Cf}*码` + TNG_SAMPLE_SEP + '*(?:' + TNG_SAMPLE_NL + TNG_SAMPLE_SEP + '*)?)'
+  + String.raw`\+?` + TNG_SAMPLE_ACC_RUN + '(?:' + TNG_SAMPLE_CONN + '*' + TNG_SAMPLE_NL + TNG_SAMPLE_CONN + '*' + TNG_SAMPLE_ACC_RUN + ')?',
+  'gu');
+const TNG_SAMPLE_PHONE = new RegExp(String.raw`(?<!\p{Nd}[.,]?)\+?\p{Nd}(?:` + TNG_SAMPLE_CONN + String.raw`*\p{Nd}){6,}`, 'gu');
+
+export function tngSampleMask(s: string): string {
+  if (typeof s !== 'string') return '';
+  return s.replace(TNG_SAMPLE_ACCT, (_m, head: string) => head + 'xxx').replace(TNG_SAMPLE_PHONE, 'xxx');
 }

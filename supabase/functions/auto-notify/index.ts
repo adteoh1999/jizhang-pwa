@@ -15,7 +15,7 @@
 // 打包规则：这个档自己的顶层名字一律 an／An／AN_ 开头；提到共用档的行只能是下面的单行 import。
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
-import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts, TNG_TOPUP_NAME } from '../_shared/tng-parse.ts';
+import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts, tngSampleMask, TNG_TOPUP_NAME } from '../_shared/tng-parse.ts';
 import { wpParse, wpLines, wpDedupeText, wpSampleText, type WpFields } from '../_shared/wallet-parse.ts';
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
@@ -102,7 +102,7 @@ const AN_WINDOW_AT = 172800;
 const AN_WINDOW_NO_AT = 30;
 const AN_SRC_RAW_MAX = 40;
 const AN_RPC_MS = 4000;          // svc_auto_*（含 svc_auto_category；待商家接收的记号 K 登记例外，见 anPendingClaim）：比 SQL 的 lock_timeout 3 秒长
-const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）；待商家接收的记号 K 登记（整段审核 M-1）
+const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）；待商家接收的记号 K 登记（整段审核 M-1）；anPendingTx（svc_auto_pending_tx，Task 16b）也用它
 const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
 const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
 const AN_PENDING_CLAIM_SEC = 30; // 待商家接收那笔的记号 K 用的去重窗口（svc_auto_claim 只收 30／172800；30 秒＝同一则重送才算重复）
@@ -127,7 +127,7 @@ const AN_AP_TAIL = ' · Apple Pay 自动';
 type AnAutoDef = { id: string; name: string; icon: string };
 const AN_TNG_AUTO: AnAutoDef = { id: AN_CAT_ID, name: AN_CAT_NAME, icon: AN_CAT_ICON };
 const AN_AP_AUTO: AnAutoDef = { id: AN_AP_CAT_ID, name: AN_AP_CAT_NAME, icon: AN_AP_CAT_ICON };
-// 样本原文拿掉 Postgres 存不了的：NUL、落单的代理字元（成对的表情符号照留）
+// 样本原文拿掉 Postgres 存不了的：NUL、落单的代理字元（成对的表情符号照留）；拿掉之后才打码（anSample，Task 16d）
 const AN_SAMPLE_BAD = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 const AN_MSG_METHOD = '只接受 POST';
@@ -786,12 +786,15 @@ async function anClaim(s: AnState, tg: number, hash: string, window: number): Pr
   }
 }
 
-// 试用期样本（SQL 会再查一次是不是站主）：存原文，只拿掉 NUL 与落单的代理字元（Postgres 存不了）；
-// at 只传 autoAtSec 认过的时间。同步做（不放背景），逾时 2 秒
+// 试用期样本（SQL 会再查一次是不是站主）：存原文（不正规化），先拿掉 NUL 与落单的代理字元（Postgres 存不了），
+// 再打码（tngSampleMask，第二批 Task 16d，用户 12-20：「账户号码」后面的号码、像电话的数字换成 xxx；所有来源的样本都过）。
+// 顺序不能反过来（方案审核必须改 3）：先打码的话，号码中间夹落单代理字元、或「账户号码」四个字与分隔里夹 NUL／落单代理字元时对不上，
+// 拿掉之后完整号码就存进去了（号码中间夹 NUL 不受影响：NUL 是控制字元，本来就算连接字元）。
+// 去重 hash、记账、AI 都照原文（不经过这里）。at 只传 autoAtSec 认过的时间。同步做（不放背景），逾时 2 秒
 async function anSample(s: AnState, t: string, atSec: number | null, result: string): Promise<void> {
   try {
     await s.call('svc_auto_sample', {
-      p_user: s.who.user, p_src: s.src, p_text: t.replace(AN_SAMPLE_BAD, ''),
+      p_user: s.who.user, p_src: s.src, p_text: tngSampleMask(t.replace(AN_SAMPLE_BAD, '')),
       p_at: atSec === null ? null : new Date(atSec * 1000).toISOString(), p_result: result, p_src_raw: s.sampleSrcRaw,
     }, AN_SAMPLE_MS);
   } catch (e) {
