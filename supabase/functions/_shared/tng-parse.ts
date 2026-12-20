@@ -293,8 +293,9 @@ function tngWholeSentence(t: string): TngResult | null {
   if (m) {
     // 金额不合格、商家是空的、商家名字不合格（含商家里有 RM 金额）→ 这条不算、往下比（对不上就退回认不出）。
     // Task 16c：商家里有「账户号码」（名字检查一定挡：有「账户」）→ 照样交 tngNamed 回 has_number（因为号码才不记），
-    // 不管名字检查还挡了什么（同付款⑧不合格「不管原因」）。这句没有钱字眼，但有「扣除」：往下比到最后（tngUnknown）
-    // 也会因为扣钱字眼回 has_number（Task 16e 修正第 1 轮）；这里先交 tngNamed，金额照句型的金额、不用第一个 RM 金额
+    // 不管名字检查还挡了什么（同付款⑧不合格「不管原因」）。这句没有钱字眼，但有「扣除」：往下比的话，一般会比到最后（tngUnknown）、
+    // 因为扣钱字眼回 has_number（Task 16e 修正第 1 轮）；不过商家名里另有充值、要丢这类字眼的，会先被前面的规则接走
+    // （例如变成分不出的充值、或被丢掉），走不到那里。所以这里先交 tngNamed，金额照句型的金额、不用第一个 RM 金额
     const amountMinor = tngMinor(m[2]);
     const merchant = tngCleanDeductName(m[1]);   // 结尾的「.」照留（用户 2026-12-14），不用 tngCleanName
     if (amountMinor !== null && merchant !== '' && (tngRemitNameOk(merchant) || merchant.includes(TNG_ACCT_WORD))) {

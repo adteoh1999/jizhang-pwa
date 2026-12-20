@@ -612,14 +612,15 @@ begin
   total := total + 1;
   begin
     v := '';
-    if not exists (select 1 from public.transactions t where t.user_id = uh and t.id = q2 and t.note = '.' and t.amount_minor = 9500
+    if not exists (select 1 from public.transactions t where t.user_id = uh and t.id = q1 and t.note = 'FAKE SDN. BHD.')
+       or not exists (select 1 from public.transactions t where t.user_id = uh and t.id = q2 and t.note = '.' and t.amount_minor = 9500
                     and t.source = 'bot' and t.via = 'tng' and t.kind = 'expense' and not t.deleted
                     and t.created_at > now() - interval '48 hours')
        or not exists (select 1 from private.auto_recent r where r.user_id = uh and r.hash = 'fake-k-both' and r.at > now() - interval '48 hours')
        or not exists (select 1 from public.transactions t where t.user_id = uh and t.id = q3 and strpos(t.note, '  ') > 0)
        or not exists (select 1 from public.transactions t where t.user_id = uh and t.id = q4
                        and strpos(t.note, chr(9)) > 0 and strpos(t.note, chr(10)) > 0 and strpos(t.note, chr(13)) > 0) then
-      v := v || 'q2、q3、q4 或记号没准备好 ';
+      v := v || 'q1、q2、q3、q4 或记号没准备好 ';
     end if;
     j := svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, 'fake sdn. bhd');
     if j is distinct from private.bot_tx_json(uh, q1) or j->>'id' is distinct from q1::text then
@@ -629,6 +630,9 @@ begin
     if svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, 'FAKE SDN BHD') is not null then v := v || '中间没点也对上 '; end if;
     if svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, '..') is not null then v := v || '比对式空的没回null '; end if;
     if svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, ' . ') is not null then v := v || '只有空白和点没回null '; end if;
+    -- 不该拿的没拿（整段审核 M1）：不换行空格 chr(160)、非 ASCII 大写（带重音的 E）chr(201) 不在比对式的字表里，照留 → 跟 q1 对不上
+    if svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, 'FAKE' || chr(160) || 'SDN. BHD.') is not null then v := v || '不换行空格被拿掉 '; end if;
+    if svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, 'FAKE' || chr(201) || 'SDN. BHD.') is not null then v := v || '非ASCII大写被拿掉 '; end if;
     if (svc.svc_auto_pending_tx(uh, 'fake-k-both', 9600, 'FAKE SDN. BHD.'))->>'id' is distinct from q3::text then v := v || '小写多空格找不到 '; end if;
     if (svc.svc_auto_pending_tx(uh, 'fake-k-both', 9700, 'FAKE SDN. BHD.'))->>'id' is distinct from q4::text then v := v || '有tab换行找不到 '; end if;
     ok := v = '';

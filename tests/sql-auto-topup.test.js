@@ -240,6 +240,7 @@ const pgMatch = (x) => {
 };
 const cp = (...codes) => String.fromCodePoint(...codes);
 
+// 这条会真的载入 auto-notify 的 index.ts，只对原始档；打包档的 anNoteKey 由 tests/auto-notify.test.js 逐例测（整段审核 16f M2）
 test('Task 16f：SQL 比对式跟 auto-notify 的 anNoteKey 规则一样——照 SQL 字表模拟的结果，跟 anNoteKey 逐例相同（含不换行空格、全形空格、VT、FF、带点大写 I、开尔文符号、非 ASCII 大写、表情符号）', async () => {
   const { anNoteKey } = await import('../supabase/functions/auto-notify/index.ts');
   assert.equal(typeof anNoteKey, 'function', 'auto-notify 要 export anNoteKey');
@@ -482,7 +483,7 @@ test('verify-auto-topup.sql：AT13 商家取消——最新一笔（1 小时前�
   }
 });
 
-test('verify-auto-topup.sql：AT14 待商家接收对账名（Task 16f，用户 12-20 答 U8）——账「FAKE SDN. BHD.」：p_note「fake sdn. bhd」「FAKE SDN. BHD」找到、「FAKE SDN BHD」（中间没点）找不到、「..」「 . 」（比对式空的）→ null（对照账：同人、同金额、有记号、备注「.」）；账「fake  sdn.bhd..」（小写多空格）、账里有 tab／CR／LF → 标准写法找得到', () => {
+test('verify-auto-topup.sql：AT14 待商家接收对账名（Task 16f，用户 12-20 答 U8）——账「FAKE SDN. BHD.」：p_note「fake sdn. bhd」「FAKE SDN. BHD」找到、「FAKE SDN BHD」（中间没点）找不到、「..」「 . 」（比对式空的）→ null（对照账：同人、同金额、有记号、备注「.」）；账「fake  sdn.bhd..」（小写多空格）、账里有 tab／CR／LF → 标准写法找得到；p_note 有不换行空格、非 ASCII 大写（不会被拿掉）→ null（整段审核 M1）', () => {
   const s = verify();
   const at14 = verifyItem(s, 'AT14');
   for (const must of [
@@ -493,9 +494,16 @@ test('verify-auto-topup.sql：AT14 待商家接收对账名（Task 16f，用户 
     assert.equal(count(at14, must), 1, must);
   }
   assert.equal(count(at14, 'q1::text'), 2, '小写没结尾点、大写少结尾点，两次都要回 q1');
-  assert.equal(count(at14, CALL_P), 7);
-  // 资料先确认准备好了（对照账真的是「.」、多空格真的有两个空格、tab／CR／LF 真的在账里），不然「找不到／找得到」可能是空过
-  for (const must of ["t.id = q2 and t.note = '.'", "strpos(t.note, chr(9)) > 0", "strpos(t.note, chr(10)) > 0", "strpos(t.note, chr(13)) > 0"]) {
+  // 整段审核 M1：在真 Postgres 上证明「不该拿的没拿」——不换行空格 chr(160)、非 ASCII 大写（带重音的 E）chr(201) 不会被比对式拿掉，
+  // 所以跟 q1「FAKE SDN. BHD.」对不上（拿掉的话就会变成 fakesdn.bhd、找到 q1）
+  for (const must of [`${CALL_P}uh, 'fake-k-both', 9500, 'FAKE' || chr(160) || 'SDN. BHD.') is not null`,
+    `${CALL_P}uh, 'fake-k-both', 9500, 'FAKE' || chr(201) || 'SDN. BHD.') is not null`]) {
+    assert.equal(count(at14, must), 1, must);
+  }
+  assert.equal(count(at14, CALL_P), 9);
+  // 资料先确认准备好了（q1 真的是「FAKE SDN. BHD.」（整段审核 M4）、对照账真的是「.」、多空格真的有两个空格、tab／CR／LF 真的在账里），
+  // 不然「找不到／找得到」可能是空过
+  for (const must of ["t.id = q1 and t.note = 'FAKE SDN. BHD.'", "t.id = q2 and t.note = '.'", "strpos(t.note, chr(9)) > 0", "strpos(t.note, chr(10)) > 0", "strpos(t.note, chr(13)) > 0"]) {
     assert.equal(count(at14, must), 1, must);
   }
   for (const must of ["(uh, q1, 'expense', 9500, 'auto_tng', d, 'FAKE SDN. BHD.', now() - interval '1 hour', now(), 'bot', 'tng', false)",

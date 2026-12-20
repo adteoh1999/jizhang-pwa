@@ -21,7 +21,9 @@ export const BOT_CONSENT = '第一次用 AI 记账前请先看：你传的截图
   + '我们这里不存截图；截图只留在你和 bot 的聊天记录里，可以自己删。\n同意后，请再传一次这笔。';
 export const BOT_CONSENT_OK = '✅ 已同意。现在可以传付款截图，或打「午餐 12.50」记账了。';
 
-// 按按钮后的短字（answerCallbackQuery，0–200 字）
+// 按按钮后的短字（answerCallbackQuery，0–200 字）。
+// BOT_ANS_DELETED 也当整则讯息的内容用：按［撤销］（u）、［改分类］（c）、［取消］（b）、选分类（s）碰到已删的账，
+// 讯息改成这句、拿掉按钮，改不了才当短字（第二批 Task 15b、15d）
 export const BOT_ANS_EXPIRED = '这个按钮已经过期了。';
 export const BOT_ANS_DELETED = '这笔已经删除了。';
 export const BOT_ANS_CAT_CHANGED = '分类有变动，请重新按［改分类］。';

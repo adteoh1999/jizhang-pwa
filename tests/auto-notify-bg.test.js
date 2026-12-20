@@ -1489,12 +1489,15 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
         assert.deepEqual(eventKinds(f), ['drop'], what);
         assert.deepEqual(texts(f), [base], what);
       }
-      for (const [what, h] of [['500', () => jsonRes(500, {})], ['连不上', () => { throw new TypeError('FAKE 50.00'); }],
-        ['格式不对', () => jsonRes(200, 'x')]]) {
+      // 第三栏＝有没有日志（整段审核 16e M2：every 碰到空阵列会空过）：500、连不上丢错 → 至少 1 行；格式不对（200 回 'x'）不丢错 → 0 行
+      for (const [what, h, logged] of [['500', () => jsonRes(500, {}), true], ['连不上', () => { throw new TypeError('FAKE 50.00'); }, true],
+        ['格式不对', () => jsonRes(200, 'x'), false]]) {
         const f = routes({ svc_auto_event: h });
         const { logs } = await go(job, f);
         assert.deepEqual(eventKinds(f), ['drop'], `${job.msg} event ${what}`);
         assert.deepEqual(texts(f), [base], `${job.msg} event ${what}`);
+        if (logged) assert.ok(logs.length >= 1, `${job.msg} ${what}：要有日志`);
+        else assert.equal(logs.length, 0, `${job.msg} ${what}：${logs.join(' | ')}`);
         assert.ok(logs.every((l) => l.startsWith('[auto-notify] event drop: ')), `${job.msg} ${what}：${logs.join(' | ')}`);
         for (const s of ['50.00', '100.00', '5000', '10000']) assert.ok(!logs.join('\n').includes(s), `${job.msg} ${what}：日志不能含 ${s}`);
       }

@@ -183,7 +183,7 @@ const anMsgHasNumber = (amt: string) => `TNG 有一笔 ${amt} 带账户或电话
 const anMsgAcctOnly = (amt: string) => `有一则 TNG 通知 ${amt} 带账户号码，我没处理，是付款的话自己记一下。`;
 // 一定发、不占每天 AN_NOTICE_MAX 则的提醒（第二批 Task 16e，用户 12-20 答 U2「两句都不占额度，一定发」）：取消对不上、带号码。
 // 只写 event 'drop'（不写 'notice'，别的提醒的次数不会变多）、句子后面不接任何字（anBgNotice）
-const AN_NOTICE_SURE: readonly AnNoticeMsg[] = ['tng_cancel', 'tng_number'];
+const AN_NOTICE_SURE: readonly AnTngNoticeMsg[] = ['tng_cancel', 'tng_number'];
 // Apple Pay 的 bot 句子（第一批 Task 4；设计附录 A，用户 12-13 答 A7「照草稿」，逐字；退款、外币结尾统一「要的话自己记一下」）。
 // 已记照 botRecordedText（结尾 AN_AP_TAIL，anSendRecorded）；先问的句子在 anBgAsked（TNG 的句型，「TNG」换成「Apple Pay」）。
 // 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则加 AN_AP_MSG_NOTICE_MORE
@@ -355,7 +355,8 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
     // 一般付款（付款①–⑦，第二批 Task 16b）：记账前用同一个 K（同金额、备注的比对名相同）查待接收那笔（pendingKey，anPay 里查）；
     // 待接收那则自己不查（同一家同金额连付两次待接收，第二次照记）。
     // K 用备注的比对名算（anNoteKey，Task 16f：结尾的点、空格、大小写不算）；比对名是空的（备注是空的、或只有点和空白）
-    // → 不登记、不查：SQL 只收 1–500 字的备注、比对式空的一律回 null，叫了也查不到（结果一样是照记）
+    // → 不登记、不查：备注是空的，SQL 会报「参数不合格」（只收 1–500 字）；备注不空但比对式是空的，SQL 回 null。
+    // 两种都查不到，结果一样是照记
     const note = tngSafeNote(parsed.merchant);
     const key = anNoteKey(note) === '' ? null : await anPendingKey(parsed.amountMinor, note);
     return await anPay(s, tg, {
@@ -535,7 +536,8 @@ function anPendingKey(amountMinor: number, note: string): Promise<string> {
 //   别种空白已变半形空格）；所有位置的都拿（主控裁定：只差空格的两家同金额会先问一次，不会漏记）；
 // ③拿掉结尾的「.」（一个或几个；在拿掉空白之后：「FAKE. .」→「fake」）。
 // 跟 supabase/sql/10-auto-topup.sql 的比对式 rtrim(translate(x, 'A–Z' || chr(32) || chr(9) || chr(10) || chr(13), 'a–z'), '.')
-// 规则一样（改一边要两边一起改；tests/sql-auto-topup.test.js 照 SQL 字表逐例对照）。结果是空字串 → 呼叫端不登记、不查
+// 规则一样（改一边要两边一起改；tests/sql-auto-topup.test.js 照 SQL 字表逐例对照）。结果是空字串 → 呼叫端不登记、不查。
+// export 只为了让测试直接测（原始档与打包档），程式里没有别的档用它
 export function anNoteKey(note: string): string {
   return note
     .replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32))
@@ -1098,7 +1100,8 @@ async function anBgCancelTx(ctx: AnCtx, amountMinor: number, withinSec: number):
 // TNG 只有账户号码（第二批 Task 16e，msg 'tng_acct'）也共用、占这 3 则。
 // 例外（第二批 Task 16e，用户 12-20 答 U2「两句都不占额度，一定发」）：TNG 取消对不上、带号码（AN_NOTICE_SURE）不占这 3 则——
 // 写 event 'drop'（不写 'notice'，别的提醒的次数不会变多；回传数不看；写不进去照发），当天已有几则提醒都发、句子后面不接任何字；
-// skipSureEvent＝商家取消找账出错那条路（已经写了 'error'），连 'drop' 也不写。
+// skipSureEvent＝商家取消找账出错那条路（已经写了 'error'），连 'drop' 也不写；只对 AN_NOTICE_SURE 里的 msg 有效
+// （其他提醒传了也照旧写 'notice'、照算次数）。
 // 提醒的内容：TNG 认不出的只有金额、不带 msg（同步段只在认出金额时才交）；TNG 取消对不上、带号码、只有账户号码的带 msg 'tng_cancel'／
 // 'tng_number'／'tng_acct'（rmMinor 一定是合格金额）；Apple Pay 的带 msg（退款带金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
 type AnNoticeIn =
@@ -1113,7 +1116,9 @@ async function anBgNotice(ctx: AnCtx, note: AnNoticeIn, { skipSureEvent = false 
     anLog('notice', '金额不合格');
     return;
   }
-  if (note.msg !== undefined && AN_NOTICE_SURE.includes(note.msg)) {
+  // 例外（见上面段落说明的「例外」那段）：取消对不上、带号码不占每天 3 则、一定发。
+  // 用 some 比、不用 includes：AN_NOTICE_SURE 的型别只收 TNG 的 msg，note.msg 也可能是 Apple Pay 的
+  if (note.msg !== undefined && AN_NOTICE_SURE.some((m) => m === note.msg)) {
     if (!skipSureEvent) await anBgEvent(ctx, 'drop');
     await anSend(ctx, text);
     return;

@@ -1660,6 +1660,8 @@ test('Task 16e 对照：拿掉金额（或金额不合格）→ 照旧认不出�
   assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额'), unknown(null, false), '没有金额');
   assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额 RM0.00'), unknown(null, false), '金额 0');
   assert.deepEqual(tngParse('FAKE 账户号码 0000000000 余额 RM100,000,000.00'), unknown(null, false), '金额超过上限');
+  // 整段审核（16e r1-M2）：扣钱字眼的判断在「有金额」里面——有「账户号码」、写着扣除、但没有金额 → 照旧认不出（不是 has_number）
+  assert.deepEqual(tngParse('FAKE 账户号码 0000000000 已扣除'), unknown(null, false), '没有金额、有扣除');
   const noAcct = ACCT_ONLY_BASE.replace('账户号码 ', '');
   assert.ok(!noAcct.includes('账户号码'));
   assert.deepEqual(tngParse(noAcct), unknown(1000, false), '拿掉四个字');
