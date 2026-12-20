@@ -432,15 +432,21 @@ export function tngSafeNote(s: string): string {
 // 结尾保护（① ② 都用，修正第 1 轮 M-1）：号码最后一个字后面不能还是数字、不能是「冒号＋数字」（时间）、不能是「. , ． ，＋数字」
 //    （金额的小数、千分位；例外同起点保护：后面是 7 位以上紧挨的数字就可以），对不上就往回退到前一段：
 //    「0123456 50.00」→「xxx 50.00」、「2099-01-01 12:30」→「xxx 12:30」、「账户号码 00000 50.00」→「账户号码 xxx 50.00」。
+//    退得回去才退；退不回去（① 号码是一串纯数字、② 每个 7 位以上的结尾都被挡）就整串照打（修正第 2 轮 N-1）：
+//    「0312345678，24小时」→「xxx，24小时」、「012-345 6789,24小时」→「xxx,24小时」、「0123456789:5」→「xxx:5」、
+//    「账户号码 00000,2笔」→「账户号码 xxx,2笔」。
 // 先 ① 后 ②。不是字串 → 空字串（不 throw）。
-// 已知限制（用户 12-20 知道；修正第 1 轮补齐）：日期（例「2099-01-01」）连字号连起来 8 位会打码；前面不是 RM／MYR 的 7 位以上
+// 已知限制（用户 12-20 知道；修正第 1、2 轮补齐）：日期（例「2099-01-01」）连字号连起来 8 位会打码；前面不是 RM／MYR 的 7 位以上
 // 没千分位数字（Apple Pay 外币 IDR 1500000、JPY 1500000）整个变 xxx；括号隔开的电话「(03) 1234 5678」只打掉 8 位那段；
 // 点、斜线隔开的电话（012.345.6789、012/345/6789）原样存；U+2065（看不见字元表区段里的未分配码位）不算连接；
 // 「账户号码」繁体、英文版、四个字中间夹空白或控制字元的 ① 打不到，跟号码之间夹控制字元、号码以全形「＋」开头、
 // 或后面先接括号、#、「是」时，短账号也打不到（7 位以上照 ② 打）；NFKC 才变成数字的字（圈号数字、上标数字）打不到；
 // 空格当千分位的金额（RM 1 234 567.89）没特别处理；打码后可能比原文长（超过 1000 字由 SQL 的 left 截掉）；
-// 紧跟在 RM／MYR 后面（同一行）的那串数字一律当金额（「RM 0123456789」不打）；号码后面接「. , ． ，＋6 位以下数字」会当成金额往回退
-// （「0123456.012345」整串不打）；① 的号码有英文字母时往回退到字母为止（「账户号码 FAKE50.00」→「账户号码 xxxE50.00」）；
+// 紧跟在 RM／MYR 后面（同一行）的那串数字一律当金额（「RM 0123456789」不打）；没有币别的金额，整数部分 7 位以上紧挨时
+// 退不回去、整数部分照打（「0123456.012345」→「xxx.012345」、Apple Pay「IDR 1500000.50」→「IDR xxx.50」）；
+// ① 的号码有英文字母时往回退到字母为止（「账户号码 FAKE50.00」→「账户号码 xxxE50.00」）；
+// 账号以 RM／MYR＋数字开头时整串不打（「账户号码 RM12345678」原样）；账号中间夹「RM／MYR＋数字」时 ① 只打到 RM 前面，
+// 后段 7 位以上才由 ② 打（「账户号码 123RM45678」→「账户号码 xxxRM45678」、「账户号码 123RM4567890」→「账户号码 xxxRMxxx」）；
 // 连字号用 Pd，波浪号「〜」、破折号等夹在数字中间也会连起来打（宁可多打）；
 // 打码后的样本不能原样重放（充话费句的客服热线、日期都变 xxx，以后拿样本用新程式重分，结果会跟当时不同）。
 const TNG_SAMPLE_CONN = String.raw`(?:(?![\r\n])[\s\p{Cf}\p{Cc}\p{Pd}])`;
@@ -452,14 +458,19 @@ const TNG_SAMPLE_CUR = '(?<![' + TNG_SAMPLE_LETTER + '])(?:[RrＲｒ][MmＭｍ]|
 const TNG_SAMPLE_ACC = String.raw`(?!` + TNG_SAMPLE_CUR + String.raw`\s*\p{Nd})[\p{Nd}` + TNG_SAMPLE_LETTER + ']';
 const TNG_SAMPLE_ACC_RUN = TNG_SAMPLE_ACC + '(?:' + TNG_SAMPLE_CONN + '*' + TNG_SAMPLE_ACC + ')*';
 const TNG_SAMPLE_END = String.raw`(?!\p{Nd}|[:：]\p{Nd}|[.,．，](?!\p{Nd}{7})\p{Nd})`;
+const TNG_SAMPLE_ACCT_BODY = String.raw`\+?` + TNG_SAMPLE_ACC_RUN
+  + String.raw`(?:(?<=\p{Nd})` + TNG_SAMPLE_CONN + '*' + TNG_SAMPLE_NL + TNG_SAMPLE_CONN + String.raw`*(?=\p{Nd})` + TNG_SAMPLE_ACC_RUN + ')?';
+// ① 先照结尾保护往回退；退不回去（号码是一串纯数字，每个结尾都被挡）才走后备：整串照打（修正第 2 轮 N-1）
 const TNG_SAMPLE_ACCT = new RegExp(
   String.raw`(账\p{Cf}*户\p{Cf}*号\p{Cf}*码` + TNG_SAMPLE_SEP + '*(?:' + TNG_SAMPLE_NL + TNG_SAMPLE_SEP + '*)?)'
-  + String.raw`\+?` + TNG_SAMPLE_ACC_RUN
-  + String.raw`(?:(?<=\p{Nd})` + TNG_SAMPLE_CONN + '*' + TNG_SAMPLE_NL + TNG_SAMPLE_CONN + String.raw`*(?=\p{Nd})` + TNG_SAMPLE_ACC_RUN + ')?'
-  + TNG_SAMPLE_END,
+  + '(?:' + TNG_SAMPLE_ACCT_BODY + TNG_SAMPLE_END + String.raw`|\+?\p{Nd}+)`,
   'gu');
 const TNG_SAMPLE_START = String.raw`(?<!\p{Nd})(?<!` + TNG_SAMPLE_CUR + String.raw`[^\S\r\n]*)(?:(?<!\p{Nd}[.,．，])|(?=\+?\p{Nd}{7}))`;
-const TNG_SAMPLE_PHONE = new RegExp(TNG_SAMPLE_START + String.raw`\+?\p{Nd}(?:` + TNG_SAMPLE_CONN + String.raw`*\p{Nd}){6,}` + TNG_SAMPLE_END, 'gu');
+const TNG_SAMPLE_PHONE_BODY = String.raw`\+?\p{Nd}(?:` + TNG_SAMPLE_CONN + String.raw`*\p{Nd}){6,}`;
+// ② 同上：先照结尾保护往回退；退不回去（每个 7 位以上的结尾都被挡）才走后备：整段照打（修正第 2 轮 N-1）
+const TNG_SAMPLE_PHONE = new RegExp(
+  TNG_SAMPLE_START + '(?:' + TNG_SAMPLE_PHONE_BODY + TNG_SAMPLE_END + '|' + TNG_SAMPLE_PHONE_BODY + ')',
+  'gu');
 
 export function tngSampleMask(s: string): string {
   if (typeof s !== 'string') return '';
