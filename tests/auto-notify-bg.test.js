@@ -1334,13 +1334,16 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   // ======================= 商家取消（第二批 Task 16，用户 12-15 答 P3）=======================
   // 背景 pay_cancel：先等 10 秒 → svc_auto_cancel_tx（只找 10 分钟内新增的）→ 找不到再等 20 秒 → 放宽到 48 小时再找一次；
   // 找到（没删）→ event 'drop'＋问句（用户逐字定稿）＋［撤销 u:］［不用 k:］；两次都找不到（或找到的已删，主控裁定当成找不到）
-  // → 照旧发「看不懂」提醒（rmMinor＝取消的金额，占每天提醒额度）；rpc 出错、格式不对 → 固定日志＋event 'error'，再照发「看不懂」提醒
-  // （修正 M-2，照 anBgUnknown 的先例）。假商家、假金额。
+  // → 发提醒（rmMinor＝取消的金额，占每天提醒额度）；rpc 出错、格式不对 → 固定日志＋event 'error'，再发同一句提醒
+  // （修正 M-2，照 anBgUnknown 的先例）。Task 16c（用户 12-20 答 R2）起提醒换成「没对上是哪一笔」那句（msg 'tng_cancel'），
+  // 不再发「看不懂」；第 3 则接「这类通知」那句。假商家、假金额。
   const PC_TX = { id: TXID, kind: 'expense', amount_minor: 10000, category_id: 'auto_tng', occurred_on: TODAY, note: 'FAKE TELCO', deleted: false };
   const pcJob = (o = {}) => ({ kind: 'pay_cancel', user: UID, tg: TG, amountMinor: 10000, ...o });
   const kbCancel = (id) => ({ inline_keyboard: [[{ text: '撤销', callback_data: `u:${id}` }, { text: '不用', callback_data: `k:${id}` }]] });
   const PC_Q = 'TNG 那笔 RM 100.00（FAKE TELCO）被商家取消了，已经自动记了，要撤销吗？';
-  const PC_NOTICE = '有一则 RM 100.00 的 TNG 通知我看不懂，没记到，截图传给我就好。';
+  // 用户 12-20 答 R2 逐字定稿
+  const PC_NOTICE = 'TNG 有一笔 RM 100.00 被商家取消了，我没对上是哪一笔。你记过的话，记得删掉。';
+  const OLD_UNCLEAR = '有一则 RM 100.00 的 TNG 通知我看不懂，没记到，截图传给我就好。';
   // svc_auto_cancel_tx 依序回 handlers（用完就一直用最后一个），其他照 routes(o)；order 记下 sleep 与 cancel_tx 的先后
   const pcRun = async (handlers, o = {}, job = pcJob()) => {
     const order = [];
@@ -1394,21 +1397,22 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f), [PC_Q]);
   });
 
-  test(`${label}：商家取消：两次都找不到 → 照旧发「看不懂」提醒（RM＝取消的金额；event 'notice'；第 3 则加一句、第 4 则起不发，同 notice）；不写 'drop'、没有按钮`, async () => {
+  test(`${label}：商家取消：两次都找不到 → 发「${PC_NOTICE}」（Task 16c，用户 12-20 答 R2 逐字；RM＝取消的金额；event 'notice'；第 3 则接「这类通知」那句、第 4 则起不发，同 notice）；不写 'drop'、没有按钮；不再是「看不懂」`, async () => {
     const r1 = await pcRun([() => jsonRes(200, null)]);
     assert.deepEqual(r1.order, [['sleep', 10000], ['cancel_tx', 600], ['sleep', 20000], ['cancel_tx', 172800]]);
     assert.deepEqual(eventKinds(r1.f), ['notice']);
     assert.deepEqual(sent(r1.f), [{ chat_id: TG, text: PC_NOTICE, link_preview_options: { is_disabled: true } }]);
+    assert.ok(!texts(r1.f).includes(OLD_UNCLEAR));
     const r3 = await pcRun([() => jsonRes(200, null)], { svc_auto_event: () => jsonRes(200, 3) });
-    assert.deepEqual(texts(r3.f), [PC_NOTICE + MORE]);
+    assert.deepEqual(texts(r3.f), [PC_NOTICE + AP_MORE]);
     const r4 = await pcRun([() => jsonRes(200, null)], { svc_auto_event: () => jsonRes(200, 4) });
     assert.deepEqual(texts(r4.f), []);
     // 金额跟着 job（取消那则的金额）
     const r5 = await pcRun([() => jsonRes(200, null)], {}, pcJob({ amountMinor: 123450 }));
-    assert.deepEqual(texts(r5.f), ['有一则 RM 1,234.50 的 TNG 通知我看不懂，没记到，截图传给我就好。']);
+    assert.deepEqual(texts(r5.f), ['TNG 有一笔 RM 1,234.50 被商家取消了，我没对上是哪一笔。你记过的话，记得删掉。']);
   });
 
-  test(`${label}：商家取消：找到的已删（deleted true，防御）＝当成找不到——第一次已删 → 照样等 20 秒找第二次；两次都已删 → 发「看不懂」提醒；第二次没删 → 问那笔`, async () => {
+  test(`${label}：商家取消：找到的已删（deleted true，防御）＝当成找不到——第一次已删 → 照样等 20 秒找第二次；两次都已删 → 发「没对上是哪一笔」提醒（Task 16c）；第二次没删 → 问那笔`, async () => {
     const del = () => jsonRes(200, { ...PC_TX, deleted: true });
     const a = await pcRun([del]);
     assert.deepEqual(a.order, [['sleep', 10000], ['cancel_tx', 600], ['sleep', 20000], ['cancel_tx', 172800]]);
@@ -1419,7 +1423,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(b.f), [PC_Q]);
   });
 
-  test(`${label}：商家取消：svc_auto_cancel_tx 出错、格式不对（第一次或第二次）→ 日志固定字＋event 'error'（逾时 1.5 秒）、不再找，然后照发「看不懂」提醒（修正 M-2：跟钱有关的通知不能无声消失）`, async () => {
+  test(`${label}：商家取消：svc_auto_cancel_tx 出错、格式不对（第一次或第二次）→ 日志固定字＋event 'error'（逾时 1.5 秒）、不再找，然后发「没对上是哪一笔」提醒（修正 M-2：跟钱有关的通知不能无声消失；Task 16c，用户 12-20 答 R2「查询出错」也用这句）`, async () => {
     const bad = [
       ['HTTP 500', () => jsonRes(500, { code: '55P03', message: 'FAKE TELCO 100.00' })],
       ['连不上', () => { throw new TypeError('FAKE 100.00'); }],
@@ -1441,6 +1445,71 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
         for (const s of ['100.00', '10000', '55P03', 'TELCO']) assert.ok(!logs.join('\n').includes(s), `${w}：日志不能含 ${s}`);
       }
     }
+  });
+
+  // ======================= 取消对不上、带号码的提醒（第二批 Task 16c，用户 12-20 逐字定稿）=======================
+  // notice 带 msg 'tng_cancel'／'tng_number'（同步段、背景交出来的 rmMinor 一定是合格金额）：句子逐字；跟其他提醒共用每天 3 则
+  // （event 'notice'）；第 3 则接「这类通知」那句（AP_MORE：现有「有 msg 就用这句」的规则）、第 4 则起不发；
+  // 防御：rmMinor 不是正的安全整数 → 只记一行固定日志、不写 event、不发（绝不退回 Apple Pay「看不懂」那句）。不看 ctx.src
+  const tngCancel = (o = {}) => noticeJob({ rmMinor: 10000, msg: 'tng_cancel', ...o });
+  const tngNumber = (o = {}) => noticeJob({ rmMinor: 5000, msg: 'tng_number', ...o });
+  // 用户 12-20 另加的那句，逐字定稿
+  const NUM_NOTICE = 'TNG 有一笔 RM 50.00 带账户或电话号码，我没自动记，要记的话自己记一下。';
+
+  test(`${label}：带号码（tng_number，Task 16c）→ 逐字「${NUM_NOTICE}」；取消对不上（tng_cancel）→ 逐字「${PC_NOTICE}」；纯文字没有按钮、event 'notice'（tng）、不叫 notified、不叫 AI；金额千分位；ctx.src 是什么都一样`, async () => {
+    for (const [job, want] of [[tngNumber(), NUM_NOTICE], [tngCancel(), PC_NOTICE]]) {
+      const f = routes();
+      await go(job, f);
+      assert.deepEqual(sent(f), [{ chat_id: TG, text: want, link_preview_options: { is_disabled: true } }], job.msg);
+      assert.deepEqual(bodies(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'notice', p_src_raw: null }], job.msg);
+      assert.equal(bodies(f, 'svc_auto_notified').length, 0, job.msg);
+      assert.equal(aiCalls(f).length, 0, job.msg);
+      const f2 = routes();
+      await go(job, f2, AP);
+      assert.deepEqual(texts(f2), [want], `${job.msg} ctx.src applepay`);
+    }
+    let f = routes();
+    await go(tngNumber({ rmMinor: 123450 }), f);
+    assert.deepEqual(texts(f), ['TNG 有一笔 RM 1,234.50 带账户或电话号码，我没自动记，要记的话自己记一下。']);
+    f = routes();
+    await go(tngCancel({ rmMinor: 1 }), f);
+    assert.deepEqual(texts(f), ['TNG 有一笔 RM 0.01 被商家取消了，我没对上是哪一笔。你记过的话，记得删掉。']);
+  });
+
+  test(`${label}：带号码、取消对不上（Task 16c）跟其他提醒共用每天 3 则——第 1、2 则照发、第 3 则接「接下来再有这类通知，我先不一则一则说了。」、第 4 则起不发；event 写不进去 → 照发、不加句`, async () => {
+    for (const [job, base] of [[tngNumber(), NUM_NOTICE], [tngCancel(), PC_NOTICE]]) {
+      for (const [n, want] of [[1, [base]], [2, [base]], [3, [base + AP_MORE]], [4, []], [9, []]]) {
+        const f = routes({ svc_auto_event: () => jsonRes(200, n) });
+        await go(job, f);
+        const what = `${job.msg} 第 ${n} 则`;
+        assert.deepEqual(eventKinds(f), ['notice'], what);
+        assert.deepEqual(texts(f), want, what);
+      }
+      const f = routes({ svc_auto_event: () => jsonRes(500, {}) });
+      await go(job, f);
+      assert.deepEqual(texts(f), [base], `${job.msg} event 写不进去`);
+    }
+    assert.equal(AP_MORE, '接下来再有这类通知，我先不一则一则说了。');
+    assert.notEqual(AP_MORE, MORE);   // 第 3 则接的不是 TNG「看不懂的」那句（两句真的不同，上面的对照不是空过）
+  });
+
+  test(`${label}：带号码、取消对不上（Task 16c 防御）：rmMinor 不是正的安全整数（null、0、负数、小数、字串、NaN、太大）→ 只记一行固定日志、不写 event、不发（不退回 Apple Pay「看不懂」那句）`, async () => {
+    const bads = [null, undefined, 0, -1, -10000, 43.5, '10000', NaN, Infinity, Number.MAX_SAFE_INTEGER + 1];
+    for (const mk of [tngNumber, tngCancel]) {
+      for (const rmMinor of bads) {
+        const job = mk({ rmMinor });
+        const what = `${job.msg} ${String(rmMinor)}`;
+        const f = routes();
+        const { logs } = await go(job, f);
+        assert.deepEqual(texts(f), [], what);
+        assert.deepEqual(eventKinds(f), [], what);
+        assert.deepEqual(logs, ['[auto-notify] notice: 金额不合格'], what);
+      }
+    }
+    // 对照：合格的金额照发（确认上面不是一律不发）
+    const f = routes();
+    await go(tngNumber(), f);
+    assert.deepEqual(texts(f), [NUM_NOTICE]);
   });
 
   // ======================= 待接收那笔记了之后，同家同金额的付款先问（第二批 Task 16b，用户 12-20 答 R3 逐字定稿）=======================
