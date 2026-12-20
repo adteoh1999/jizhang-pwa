@@ -100,8 +100,8 @@ for (const [label, mod] of await loadBoth('telegram-bot')) {
     assert.equal(edits(f)[0].text, '↩️ 已撤销收入：工资 +RM 3,000.00');
   });
 
-  test(`${label}：撤销：already → 已删除；not_found → 过期；busy → 现在记不了（绝不说已撤销）`, async () => {
-    for (const [status, ans] of [['already', R.BOT_ANS_DELETED], ['not_found', R.BOT_ANS_EXPIRED], ['busy', R.BOT_DOWN]]) {
+  test(`${label}：撤销：not_found → 过期；busy → 现在记不了（绝不说已撤销）`, async () => {
+    for (const [status, ans] of [['not_found', R.BOT_ANS_EXPIRED], ['busy', R.BOT_DOWN]]) {
       const f = routes({ svc_bot_undo: () => jsonRes(200, { status }) });
       await run(cbUpdate(`u:${TX}`), f);
       assert.equal(answers(f)[0].text, ans, status);
@@ -343,5 +343,58 @@ for (const [label, mod] of await loadBoth('telegram-bot')) {
     assert.deepEqual(rpcBody(f, 'svc_bot_undo'), [{ p_telegram_id: TID, p_tx_id: TX }]);
     assert.equal(edits(f)[0].text, '↩️ 已撤销：TNG 自动 RM 50.00（话费充值）');
     assert.equal(edits(f)[0].reply_markup, undefined);
+  });
+}
+
+// ======================= 第二批 Task 15b：撤销碰到已删的账 =======================
+// 用户 12-15 答 P2、12-20 答 R1：按［撤销］时这笔已经删掉（svc_bot_undo 回 already）→ 讯息改成「这笔已经删除了。」、
+// 按钮拿掉（同 k、n 的改法）；改不了（讯息太旧）才用弹出短字。not_found、busy、出错照旧：不改讯息。
+// 带［撤销］的讯息有两种（已记的［改分类］［撤销］、充值失败问句的［撤销］［不用］），按钮资料都是 u:，走同一段程式。全是假资料。
+const T15B_DELETED = '这笔已经删除了。';
+for (const [label, mod] of await loadBoth('telegram-bot')) {
+  const go15b = async (body, f) => {
+    const { r: res, logs } = await quiet(() => mod.handleTelegramBot(req(body), { env: (k) => ENV_OBJ[k], fetch: f, nowMs: () => NOW }));
+    for (const l of logs) for (const s of [BOT, String(TID), '早餐', TX]) assert.ok(!l.includes(s), `日志出现 ${s}`);
+    assert.equal(answers(f).length, 1, '要回 answerCallbackQuery 一次');
+    assert.equal(answers(f)[0].callback_query_id, 'cbq-1');
+    return res.status;
+  };
+  const already = () => jsonRes(200, { status: 'already' });
+
+  test(`${label}：Task 15b：常数逐字＝「这笔已经删除了。」`, () => {
+    assert.equal(R.BOT_ANS_DELETED, T15B_DELETED);
+  });
+
+  test(`${label}：Task 15b：撤销碰到已删的账（already）→ 讯息改成「这笔已经删除了。」、没有按钮；answer 不带字；只叫一次 svc_bot_undo`, async () => {
+    const keyboards = [['已记的按钮', R.botRecordedKeyboard(TX)], ['充值失败问句的按钮', R.botTopupFailKeyboard(TX)]];
+    for (const [name, kb] of keyboards) {
+      const f = routes({ svc_bot_undo: already });
+      assert.equal(await go15b(cbUpdate(`u:${TX}`, { msg: { reply_markup: kb } }), f), 200, name);
+      assert.deepEqual(edits(f), [{ chat_id: TID, message_id: 55, text: T15B_DELETED, link_preview_options: { is_disabled: true } }], name);
+      assert.equal('reply_markup' in edits(f)[0], false, name);
+      assert.equal(answers(f)[0].text, undefined, name);
+      assert.equal(markups(f).length, 0, name);
+      assert.deepEqual(f.calls.filter((c) => c.url.includes('/rpc/')).map((c) => c.url.slice(c.url.indexOf('/rpc/'))), ['/rpc/svc_bot_undo'], name);
+      assert.deepEqual(rpcBody(f, 'svc_bot_undo'), [{ p_telegram_id: TID, p_tx_id: TX }], name);
+    }
+  });
+
+  test(`${label}：Task 15b：already 但讯息改不了（太旧）→ answer「这笔已经删除了。」`, async () => {
+    const f = routes({ svc_bot_undo: already, editText: () => jsonRes(400, { ok: false }) });
+    assert.equal(await go15b(cbUpdate(`u:${TX}`, { msg: { date: 0 } }), f), 200);
+    assert.equal(edits(f).length, 1, '有试着改讯息');
+    assert.equal(edits(f)[0].reply_markup, undefined);
+    assert.equal(answers(f)[0].text, T15B_DELETED);
+    assert.equal(markups(f).length, 0);
+  });
+
+  test(`${label}：Task 15b：撤销出错（rpc 500、回 null）照旧：不改讯息、不换按钮`, async () => {
+    for (const [name, h, ans] of [['rpc 500', () => jsonRes(500, {}), R.BOT_DOWN], ['回 null', () => jsonRes(200, null), R.BOT_ANS_EXPIRED]]) {
+      const f = routes({ svc_bot_undo: h });
+      await go15b(cbUpdate(`u:${TX}`), f);
+      assert.equal(answers(f)[0].text, ans, name);
+      assert.equal(edits(f).length, 0, name);
+      assert.equal(markups(f).length, 0, name);
+    }
   });
 }

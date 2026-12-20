@@ -502,7 +502,8 @@ async function tbCallbackOp(ctx: TbCtx, cb: ReturnType<typeof botParseCallback>)
 
   if (cb.op === 'u') {
     const r = await tbRpc(ctx, 'svc_bot_undo', { p_telegram_id: tg, p_tx_id: cb.id }, TB_RPC_WRITE_MS);
-    if (r?.status === 'already') return BOT_ANS_DELETED;
+    // 这笔已经删掉（第二批 Task 15b）：讯息改成「这笔已经删除了。」、拿掉按钮（同 k、n）；改不了才用短字
+    if (r?.status === 'already') return (await tbEditText(ctx, BOT_ANS_DELETED)) ? '' : BOT_ANS_DELETED;
     if (r?.status === 'busy') return BOT_DOWN;
     if (r?.status !== 'done' || !r.tx) return BOT_ANS_EXPIRED;
     const cats = await tbCategoriesAfterWrite(ctx);
