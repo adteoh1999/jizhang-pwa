@@ -3206,7 +3206,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const fw = apRoutes({ begin: beginWith({ keep_samples: true }) });
     const rw = await run(noteW(fields, { src: '钱包' }), fw);
     assertOk(rw, 'Apple Pay');
-    assert.deepEqual(bodiesOf(fw, 'svc_auto_sample').map((x) => x.p_text), ['标题：FAKEBANK\n副标题：FAKE SHELL\n正文：账户号码 xxx\nMYR 43.15']);
+    assert.deepEqual(bodiesOf(fw, 'svc_auto_sample').map((x) => x.p_text), [`标题：FAKEBANK\n副标题：${AP_SHOP}\n正文：账户号码 xxx\nMYR 43.15`]);
     const fu = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW({ t: '账户号码\nFAKE SHOP\nMYR 43.15' }, { src: 'FakeBank' }), fu);
     assert.deepEqual(bodiesOf(fu, 'svc_auto_sample').map((x) => x.p_text), ['账户号码\nxxx\nMYR 43.15']);

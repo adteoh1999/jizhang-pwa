@@ -1808,8 +1808,8 @@ test('样本打码 ② 起点保护：金额后面隔空格接电话 → 金额�
 });
 
 test('样本打码：不含号码的句子原样不变（TNG 付款、转账、RFID 的日期时间只连成 6 位、Apple Pay 三段格式、验证码 6 位、空字串）；不是字串 → 空字串、不 throw', () => {
-  for (const s of ['您已支付了RM16.40给 FAKE KOPI SDN BHD。', 'AH FAKE已转账 RM 300.00 给您。', RFID, '标题：FAKEBANK\n副标题：FAKE SHELL\n正文：MYR 43.15',
-    '标题：\n副标题：\n正文：FAKE SHELL\nMYR 43.15', '您的验证码是 123456，请勿告诉他人', '']) {
+  for (const s of ['您已支付了RM16.40给 FAKE KOPI SDN BHD。', 'AH FAKE已转账 RM 300.00 给您。', RFID, '标题：FAKEBANK\n副标题：FAKE SHOP\n正文：MYR 43.15',
+    '标题：\n副标题：\n正文：FAKE SHOP\nMYR 43.15', '您的验证码是 123456，请勿告诉他人', '']) {
     assert.equal(sampleMask(s), s, JSON.stringify(s));
   }
   for (const v of [undefined, null, 123, {}, ['0123456789']]) assert.equal(sampleMask(v), '');
