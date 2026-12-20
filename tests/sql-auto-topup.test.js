@@ -84,6 +84,18 @@ const PARAM_CHECK_P = 'if p_user is null or p_hash is null or char_length(p_hash
   + "or p_note is null or char_length(p_note) not between 1 and 500 then raise exception '参数不合格'; end if;";
 const KEY_CHECK = 'if not exists (select 1 from private.auto_recent r where r.user_id = p_user and r.hash = p_hash '
   + "and r.at > now() - interval '48 hours') then return null; end if;";
+// Task 16f（用户 12-20 答 U8）：待商家接收对账名用「比对式」——英文大写 A–Z 变小写、拿掉半形空格／tab／LF／CR、拿掉结尾的点
+// （一个或几个；translate 在里面、rtrim 在外面＝先拿空白再拿结尾的点）。跟 auto-notify 的 anNoteKey 同一套（下面有逐例对照）。
+// Postgres translate：from 比 to 长，多出来的字（这四个空白）被删掉
+const PG_FROM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const PG_FROM_DEL = [32, 9, 10, 13];   // chr(32) 半形空格、chr(9) tab、chr(10) LF、chr(13) CR
+const PG_TO = 'abcdefghijklmnopqrstuvwxyz';
+const MATCH = (x) => `rtrim(translate(${x}, '${PG_FROM}'${PG_FROM_DEL.map((c) => ` || chr(${c})`).join('')}, '${PG_TO}'), '.')`;
+const NOTE_P = `${MATCH('t.note')} = ${MATCH('p_note')}`;
+const NOTE_EMPTY_P = `if ${MATCH('p_note')} = '' then return null; end if;`;
+const SELECT_P = 'return (select private.bot_tx_json(p_user, t.id) from public.transactions t where '
+  + `${COND.user} and ${COND.source} and ${COND.via} and ${COND.kind} and ${COND.deleted} `
+  + `and ${COND.amount} and ${NOTE_P} and ${WINDOW_48H} ${ORDER_2});`;
 const SIGS_SHORT = ['svc.svc_auto_topup_tx(uuid, bigint, text)', 'svc.svc_auto_cancel_tx(uuid, bigint, integer)',
   'svc.svc_auto_pending_tx(uuid, text, bigint, text)'];
 
@@ -166,28 +178,82 @@ test('svc_auto_cancel_tx：条件逐字——同 svc_auto_topup_tx 但不看备�
 });
 
 // ---------- svc_auto_pending_tx（Task 16） ----------
-test('svc_auto_pending_tx：先检查参数（null、hash 1–128 字、金额 1–9999999999、备注 1–500 字）→ 再看记号（auto_recent 48 小时内，没有就 null）→ 才找账', () => {
+test('svc_auto_pending_tx：先检查参数（null、hash 1–128 字、金额 1–9999999999、备注 1–500 字）→ 备注的比对式是空的回 null（Task 16f）→ 再看记号（auto_recent 48 小时内，没有就 null）→ 才找账', () => {
   const { body } = FN_P();
-  inOrder(body, [PARAM_CHECK_P, KEY_CHECK, SELECT]);
-  assert.match(body, /^ begin if /);
+  inOrder(body, [PARAM_CHECK_P, NOTE_EMPTY_P, KEY_CHECK, SELECT_P]);
+  assert.match(body, /^ begin if /);   // 不加 declare 区块：比对式直接写在句子里
   assert.match(body, / end; $/);
 });
 
-test('svc_auto_pending_tx：记号只认这个人的、同 hash、48 小时内；账的条件同 svc_auto_topup_tx（备注＝参数、48 小时内、两键取最新）', () => {
+test('svc_auto_pending_tx：记号只认这个人的、同 hash、48 小时内；账的条件同 svc_auto_topup_tx，但备注两边都过比对式（Task 16f）、48 小时内、两键取最新', () => {
   const { body } = FN_P();
   at1(body, KEY_CHECK);
-  at1(body, SELECT);
-  for (const [k, c] of Object.entries(COND)) assert.equal(count(body, c), 1, `${k}：${c}`);
+  at1(body, SELECT_P);
+  for (const [k, c] of Object.entries(COND)) assert.equal(count(body, c), k === 'note' ? 0 : 1, `${k}：${c}`);
+  at1(body, NOTE_P);
   for (const c of ['r.user_id = p_user', 'r.hash = p_hash', "r.at > now() - interval '48 hours'"]) at1(body, c);
   assert.equal(count(body, "interval '48 hours'"), 2, '记号与账各一个 48 小时');
-  assert.equal(count(body, 'return null;'), 1);
+  assert.equal(count(body, 'return null;'), 2, '比对式空的、记号没有，各回一次 null');
+  // p_note 的比对式两次（一次判空、一次比对），t.note 的一次；没有不经过比对式的备注比较
+  assert.equal(count(body, MATCH('p_note')), 2);
+  assert.equal(count(body, MATCH('t.note')), 1);
+  assert.equal(count(body, 't.note'), 1);
+  assert.equal(count(body, 'translate('), 3);
+  assert.equal(count(body, 'rtrim('), 3);
 });
 
 // Task 16 变异 m23（pending_tx 找账前多一句 return '{}'::jsonb）上面几条都没红：inOrder／at1 只看「有、顺序对」，不挡多出来的句子
-test('三个函数的函数体逐字：只有「参数检查 →（pending_tx 才有的记号检查）→ 找账」这几句，多一句、少一句都不行', () => {
+test('三个函数的函数体逐字：只有「参数检查 →（pending_tx 才有的比对式判空、记号检查）→ 找账」这几句，多一句、少一句都不行', () => {
   assert.equal(FN().body, ` begin ${PARAM_CHECK} ${SELECT} end; `);
   assert.equal(FN_C().body, ` begin ${PARAM_CHECK_C} ${SELECT_C} end; `);
-  assert.equal(FN_P().body, ` begin ${PARAM_CHECK_P} ${KEY_CHECK} ${SELECT} end; `);
+  assert.equal(FN_P().body, ` begin ${PARAM_CHECK_P} ${NOTE_EMPTY_P} ${KEY_CHECK} ${SELECT_P} end; `);
+});
+
+// ---------- Task 16f：比对式（用户 12-20 答 U8） ----------
+test('Task 16f：比对式逐字——translate 的 from 是 A–Z 照顺序＋chr(32)、chr(9)、chr(10)、chr(13)，to 是 a–z 照顺序（多出来的四个空白被删）；外面 rtrim 点；只用在 pending_tx（topup_tx 照旧 t.note = p_note、cancel_tx 不看备注）', () => {
+  // 字表本身不能打错：跟程式产生的 A–Z、a–z 逐字比
+  assert.equal(PG_FROM, Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)).join(''));
+  assert.equal(PG_TO, Array.from({ length: 26 }, (_, i) => String.fromCharCode(97 + i)).join(''));
+  assert.deepEqual(PG_FROM_DEL, [32, 9, 10, 13]);
+  const s = sql();
+  assert.equal(count(s, 'translate('), 3, '整份只有 pending_tx 的三个比对式');
+  assert.equal(count(s, 'rtrim('), 3);
+  assert.equal(count(s, MATCH('p_note')), 2);
+  assert.equal(count(s, MATCH('t.note')), 1);
+  // 对照：topup_tx 照旧逐字比备注
+  assert.equal(count(FN().body, COND.note), 1);
+  assert.equal(count(FN().body, 'translate('), 0);
+  assert.equal(count(FN_C().body, 'translate('), 0);
+});
+
+// 照 SQL 的字表模拟 Postgres translate（逐个字元：在 from 里而且 to 有对应 → 换；在 from 里但 to 没有 → 删；不在 → 不变）＋ rtrim(x, '.')
+const pgMatch = (x) => {
+  const from = [...PG_FROM, ...PG_FROM_DEL.map((c) => String.fromCharCode(c))];
+  let out = '';
+  for (const ch of x) {
+    const i = from.indexOf(ch);
+    if (i < 0) out += ch;
+    else if (i < PG_TO.length) out += PG_TO[i];
+  }
+  while (out.endsWith('.')) out = out.slice(0, -1);
+  return out;
+};
+const cp = (...codes) => String.fromCodePoint(...codes);
+
+test('Task 16f：SQL 比对式跟 auto-notify 的 anNoteKey 规则一样——照 SQL 字表模拟的结果，跟 anNoteKey 逐例相同（含不换行空格、全形空格、VT、FF、带点大写 I、开尔文符号、非 ASCII 大写、表情符号）', async () => {
+  const { anNoteKey } = await import('../supabase/functions/auto-notify/index.ts');
+  assert.equal(typeof anNoteKey, 'function', 'auto-notify 要 export anNoteKey');
+  const samples = [
+    'FAKE SDN. BHD.', 'FAKE SDN. BHD', 'fake sdn. bhd', 'FAKE  SDN.BHD.', 'FAKE SDN BHD', 'SDN. BHD..', 'FAKE. .', 'FAKE...',
+    '.', '..', ' . ', '', '.FAKE', 'FAKE.SDN', '假商家', `假商家${cp(0x1f600)}`,
+    `FAKE${cp(9)}SDN${cp(13, 10)}BHD.`, `FAKE${cp(0xa0)}SDN`, `FAKE${cp(0x3000)}SDN`, `FAKE${cp(11)}SDN`, `FAKE${cp(12)}SDN`,
+    `FAKE${cp(0x130)}`, `FA${cp(0x212a)}E`, `FAK${cp(0xc9)}`, `${cp(0x3a3)}FAKE`, `${cp(0xff21)}FAKE`, `FAKE.${cp(0xa0)}`,
+  ];
+  for (const x of samples) assert.equal(anNoteKey(x), pgMatch(x), JSON.stringify(x));
+  // 对照：模拟本身做得出三件事（不然上面全是空过）
+  assert.equal(pgMatch('FAKE SDN. BHD..'), 'fakesdn.bhd');
+  assert.equal(pgMatch(`FAKE${cp(9)}. .`), 'fake');
+  assert.equal(pgMatch(`FAKE${cp(0xa0)}`), `fake${cp(0xa0)}`);
 });
 
 test('svc_auto_topup_tx：48 小时那行逐字（created_at 在 48 小时内；同 Edge 去重窗口 AN_WINDOW_AT）', () => {
@@ -229,7 +295,7 @@ test('三个函数各自 revoke public／anon／authenticated、grant service_ro
 });
 
 // ---------- verify-auto-topup.sql ----------
-const ITEMS = ['AT0', 'AT1', 'AT2', 'AT3', 'AT4', 'AT5', 'AT6', 'AT7', 'AT8', 'AT9', 'AT10', 'AT11', 'AT12', 'AT13'];
+const ITEMS = ['AT0', 'AT1', 'AT2', 'AT3', 'AT4', 'AT5', 'AT6', 'AT7', 'AT8', 'AT9', 'AT10', 'AT11', 'AT12', 'AT13', 'AT14'];
 // verify 的一项：从这一项的「total := total + 1;」切到它自己的 exception（('k:' || sqlerrm)）
 const verifyItem = (s, k) => {
   const end = at1(s, `fails := array_append(fails, ('${k}:' || sqlerrm))`);
@@ -249,7 +315,7 @@ test('verify-auto-topup.sql：整段一个 do 区块、最后 raise exception �
   assert.equal(count(s, 'total := total + 1;'), ITEMS.length);
 });
 
-test('verify-auto-topup.sql：AT0–AT13 各有自己的 exception；没有 when others then null', () => {
+test('verify-auto-topup.sql：AT0–AT14 各有自己的 exception；没有 when others then null', () => {
   const s = verify();
   for (const k of ITEMS) {
     assert.equal(count(s, `fails := array_append(fails, ('${k}:' || sqlerrm))`), 1, `${k} 没有自己的 exception`);
@@ -414,6 +480,38 @@ test('verify-auto-topup.sql：AT13 商家取消——最新一笔（1 小时前�
     "c15 uuid := '00000000-0000-4000-8000-000000000e77';", "c16 uuid := '00000000-0000-4000-8000-000000000e78';"]) {
     at1(s, must);
   }
+});
+
+test('verify-auto-topup.sql：AT14 待商家接收对账名（Task 16f，用户 12-20 答 U8）——账「FAKE SDN. BHD.」：p_note「fake sdn. bhd」「FAKE SDN. BHD」找到、「FAKE SDN BHD」（中间没点）找不到、「..」「 . 」（比对式空的）→ null（对照账：同人、同金额、有记号、备注「.」）；账「fake  sdn.bhd..」（小写多空格）、账里有 tab／CR／LF → 标准写法找得到', () => {
+  const s = verify();
+  const at14 = verifyItem(s, 'AT14');
+  for (const must of [
+    `${CALL_P}uh, 'fake-k-both', 9500, 'fake sdn. bhd')`, `${CALL_P}uh, 'fake-k-both', 9500, 'FAKE SDN. BHD')`,
+    `${CALL_P}uh, 'fake-k-both', 9500, 'FAKE SDN BHD')`, `${CALL_P}uh, 'fake-k-both', 9500, '..')`, `${CALL_P}uh, 'fake-k-both', 9500, ' . ')`,
+    `${CALL_P}uh, 'fake-k-both', 9600, 'FAKE SDN. BHD.')`, `${CALL_P}uh, 'fake-k-both', 9700, 'FAKE SDN. BHD.')`,
+    'private.bot_tx_json(uh, q1)', 'q3::text', 'q4::text']) {
+    assert.equal(count(at14, must), 1, must);
+  }
+  assert.equal(count(at14, 'q1::text'), 2, '小写没结尾点、大写少结尾点，两次都要回 q1');
+  assert.equal(count(at14, CALL_P), 7);
+  // 资料先确认准备好了（对照账真的是「.」、多空格真的有两个空格、tab／CR／LF 真的在账里），不然「找不到／找得到」可能是空过
+  for (const must of ["t.id = q2 and t.note = '.'", "strpos(t.note, chr(9)) > 0", "strpos(t.note, chr(10)) > 0", "strpos(t.note, chr(13)) > 0"]) {
+    assert.equal(count(at14, must), 1, must);
+  }
+  for (const must of ["(uh, q1, 'expense', 9500, 'auto_tng', d, 'FAKE SDN. BHD.', now() - interval '1 hour', now(), 'bot', 'tng', false)",
+    "(uh, q2, 'expense', 9500, 'auto_tng', d, '.', now() - interval '1 hour', now(), 'bot', 'tng', false)",
+    "(uh, q4, 'expense', 9700, 'auto_tng', d, 'FAKE' || chr(9) || 'SDN.' || chr(13) || chr(10) || 'BHD.', now() - interval '1 hour', now(), 'bot', 'tng', false)",
+    "q1 uuid := '00000000-0000-4000-8000-000000000e94';", "q2 uuid := '00000000-0000-4000-8000-000000000e95';",
+    "q3 uuid := '00000000-0000-4000-8000-000000000e96';", "q4 uuid := '00000000-0000-4000-8000-000000000e97';"]) {
+    at1(s, must);
+  }
+  // 多空格那笔：verify() 会把连续空白压成一个，这里用只去注释的原文找
+  at1(stripChecked(VERIFY_PATH), "(uh, q3, 'expense', 9600, 'auto_tng', d, 'fake  sdn.bhd..', now() - interval '1 hour', now(), 'bot', 'tng', false)");
+  at1(stripChecked(VERIFY_PATH), "strpos(t.note, '  ') > 0");
+  // 金额避开 AT11 用过的（8000–9100）：9500 只有 q1、q2 两笔，9600、9700 各一笔
+  assert.equal(count(s, "'expense', 9500,"), 2);
+  assert.equal(count(s, "'expense', 9600,"), 1);
+  assert.equal(count(s, "'expense', 9700,"), 1);
 });
 
 test('verify-auto-topup.sql：测试用户一律 …000000000e0x 的假 id、邮箱一律 @test.invalid', () => {

@@ -352,14 +352,16 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
   if (parsed.type === 'pay') {
     // TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款、充话费、待商家接收）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类（跟 Apple Pay 共用 anPay）。
     // 待商家接收（第二批 Task 16）：照付款记；记好或先问之后登记记号 K（anPendingKey，claimKey）。
-    // 一般付款（付款①–⑦，第二批 Task 16b）：记账前用同一个 K（同金额、同备注）查待接收那笔（pendingKey，anPay 里查）；
-    // 待接收那则自己不查（同一家同金额连付两次待接收，第二次照记）。备注是空的不查：SQL 只收 1–500 字的备注，叫了一定出错（结果一样是照记）
+    // 一般付款（付款①–⑦，第二批 Task 16b）：记账前用同一个 K（同金额、备注的比对名相同）查待接收那笔（pendingKey，anPay 里查）；
+    // 待接收那则自己不查（同一家同金额连付两次待接收，第二次照记）。
+    // K 用备注的比对名算（anNoteKey，Task 16f：结尾的点、空格、大小写不算）；比对名是空的（备注是空的、或只有点和空白）
+    // → 不登记、不查：SQL 只收 1–500 字的备注、比对式空的一律回 null，叫了也查不到（结果一样是照记）
     const note = tngSafeNote(parsed.merchant);
-    const key = await anPendingKey(parsed.amountMinor, note);
+    const key = anNoteKey(note) === '' ? null : await anPendingKey(parsed.amountMinor, note);
     return await anPay(s, tg, {
       def: AN_TNG_AUTO, mode: 'auto', reason: null, amountMinor: parsed.amountMinor, note,
       hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'pay', atSec,
-      ...(parsed.pending === true ? { claimKey: key } : note !== '' ? { pendingKey: key } : {}),
+      ...(key === null ? {} : parsed.pending === true ? { claimKey: key } : { pendingKey: key }),
     });
   }
 
@@ -454,7 +456,8 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 // note＝备注（也当 job 的 merchant／who）；
 // sampleText＝试用期样本要存的字（null＝不存）、result＝样本的 p_result；
 // claimKey（第二批 Task 16，选填）＝TNG 待商家接收那笔的记号 K：record 回 recorded／asked 之后登记（anPendingClaim），其他付款不带；
-// pendingKey（第二批 Task 16b，选填）＝同一个 K：只有 TNG 一般付款（付款①–⑦、备注不是空的）带，记账前查待接收那笔（anPendingTx）；
+// 备注的比对名是空的（Task 16f）也不带；
+// pendingKey（第二批 Task 16b，选填）＝同一个 K：只有 TNG 一般付款（付款①–⑦、备注的比对名不是空的，Task 16f）带，记账前查待接收那笔（anPendingTx）；
 // Apple Pay、分不出的充值、待接收那则自己不带（不查）；
 // similar（第二批 Task 16b，选填）＝查到的待接收那笔（anPay 自己填），交背景时优先用它（没有才用 rpc 回的）
 type AnPayIn = {
@@ -516,11 +519,27 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
   if (p.sampleText !== null) await anSample(s, p.sampleText, p.atSec, p.result);
 }
 
-// 待商家接收那笔的记号 K（第二批 Task 16）：金额（仙）＋备注（就是记进账的那个字，已过 tngSafeNote）算 hash、不带时间。
+// 待商家接收那笔的记号 K（第二批 Task 16）：金额（仙）＋备注的比对名（备注就是记进账的那个字、已过 tngSafeNote，
+// Task 16f 起再过 anNoteKey；登记与查都经过这里）算 hash、不带时间。比对名是空的不要叫（呼叫端先挡）。
 // 开头放 NUL 字元：TNG、Apple Pay 的原文正规化后都拿掉控制字元，不可能跟原文的去重 hash 撞（方案审核建议 5）。
 // 原始码里一律用 String.fromCharCode(0) 写，不写跳脱字（测试锁着、档里不能有真的 NUL 字元）
 function anPendingKey(amountMinor: number, note: string): Promise<string> {
-  return autoDedupeHash(String.fromCharCode(0) + 'tng-pending\n' + amountMinor + '\n' + note, null);
+  return autoDedupeHash(String.fromCharCode(0) + 'tng-pending\n' + amountMinor + '\n' + anNoteKey(note), null);
+}
+
+// 备注的比对名（第二批 Task 16f，用户 12-20 答 U8）：记号 K 与 svc_auto_pending_tx 比备注时，结尾的「.」、空格、大小写不算
+// （「FAKE SDN. BHD.」「FAKE SDN. BHD」「fake sdn. bhd」对得上；中间的点照算：「SDN. BHD」跟「SDN BHD」对不上）。三步、照这个顺序：
+// ①英文大写 A–Z 逐字换成 a–z（不用 toLowerCase：它还会改带点大写 I、开尔文符号等非 ASCII 字，SQL 的 translate 不会）；
+// ②拿掉半形空格、tab、LF、CR 这四种（不用 \s：它还会拿掉不换行空格、全形空格、VT、FF，SQL 不会；商家名已过 tngNormalize，
+//   别种空白已变半形空格）；所有位置的都拿（主控裁定：只差空格的两家同金额会先问一次，不会漏记）；
+// ③拿掉结尾的「.」（一个或几个；在拿掉空白之后：「FAKE. .」→「fake」）。
+// 跟 supabase/sql/10-auto-topup.sql 的比对式 rtrim(translate(x, 'A–Z' || chr(32) || chr(9) || chr(10) || chr(13), 'a–z'), '.')
+// 规则一样（改一边要两边一起改；tests/sql-auto-topup.test.js 照 SQL 字表逐例对照）。结果是空字串 → 呼叫端不登记、不查
+export function anNoteKey(note: string): string {
+  return note
+    .replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32))
+    .replace(/[ \t\n\r]/g, '')
+    .replace(/\.+$/, '');
 }
 
 // 登记记号 K（第二批 Task 16）：svc_auto_claim（p_hash K、30 秒窗口）。不用 anClaim：它出错会写 'error'，这里账已经记了。
@@ -539,8 +558,9 @@ async function anPendingClaim(s: AnState, tg: number, k: string): Promise<void> 
   }
 }
 
-// 查待商家接收那笔（第二批 Task 16b）：svc_auto_pending_tx（p_hash＝K，同金额、同备注）——记号还在（48 小时内）、
-// 账也还在（这个人自动记的 TNG 支出、同金额、同备注、没删）才回那笔，否则 null（SQL 两个都看）。只读，逾时 AN_READ_MS（2 秒）。
+// 查待商家接收那笔（第二批 Task 16b）：svc_auto_pending_tx（p_hash＝K，同金额、备注的比对名相同）——记号还在（48 小时内）、
+// 账也还在（这个人自动记的 TNG 支出、同金额、备注用比对式比（Task 16f：SQL 两边都过，规则同 anNoteKey）、没删）才回那笔，
+// 否则 null（SQL 两个都看）。p_note 照旧传原备注（SQL 自己过比对式）。只读，逾时 AN_READ_MS（2 秒）。
 // 回 null 或已删（防御）→ null；回传格式不对 → throw（rpc 出错、逾时也 throw）：anPay 只记固定日志、照记
 async function anPendingTx(s: AnState, k: string, amountMinor: number, note: string): Promise<AnTx | null> {
   const r = await s.call('svc_auto_pending_tx', { p_user: s.who.user, p_hash: k, p_amount_minor: amountMinor, p_note: note }, AN_READ_MS);

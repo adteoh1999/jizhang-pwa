@@ -2639,14 +2639,16 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
 
   // ======================= 待商家接收的付款、商家取消（第二批 Task 16，用户 12-15 答 P3）=======================
   // 付款⑧（pending）照付款记（anPay，不叫 svc_auto_pending_tx）；record 回 recorded／asked 之后登记记号 K（svc_auto_claim、30 秒）。
-  // K＝autoDedupeHash(NUL＋'tng-pending\n'＋金额（仙）＋'\n'＋备注, null)（测试自己算）：给 Task 16b 找「同家同金额」用（主控裁定先进来）。
+  // K＝autoDedupeHash(NUL＋'tng-pending\n'＋金额（仙）＋'\n'＋备注的比对名, null)（测试自己算）：给 Task 16b 找「同家同金额」用（主控裁定先进来）。
+  // 比对名（Task 16f，用户 12-20 答 U8）＝备注过 anNoteKey：英文大写 A–Z 变小写、拿掉半形空格／tab／LF／CR、拿掉结尾的点；
+  // pdKey 的第二个参数直接给比对名（测试照规则手写，例「FAKE TELCO」→「faketelco」），不经过 anNoteKey。比对名是空的 → 不登记、不查。
   // record 回 dup／gone／出错的那则不登记；登记出错只记固定日志、不写 'error'（账已经记了）；登记回 dup、gone 不写 event、不记日志。
   // 商家取消 → claim（原文 hash）→ 样本 'pay_cancel' → 交背景 pay_cancel（同步段不找账、不写 event）。
   // 全是假商家、假号码（10 个 0）、假编号。
   const PD_TEXT = 'FAKE TELCO: RM100.00已从您的TNG eWallet中扣除。您支付给FAKE TELCO 账户号码 0000000000 的款项正待商家接收。';
   const PD_ACCT = '0000000000';
-  const pdKey = (minor, noteText) => autoDedupeHash(String.fromCharCode(0) + 'tng-pending\n' + minor + '\n' + noteText, null);
-  const PD_K = await pdKey(10000, 'FAKE TELCO');
+  const pdKey = (minor, matchName) => autoDedupeHash(String.fromCharCode(0) + 'tng-pending\n' + minor + '\n' + matchName, null);
+  const PD_K = await pdKey(10000, 'faketelco');
   const PD_CLAIM = { p_user: UID, p_telegram_id: TG, p_hash: PD_K, p_window_sec: 30 };
   const PC_TEXT = '您的RM100.00 交易已被商家取消。交易参考(FAKE0000000000)。更多详情，请前往交易记录页面。';
   const pdNames = (f) => rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
@@ -2739,16 +2741,110 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  test(`${label}：待商家接收（Task 16）：K 用记进账的备注（过 tngSafeNote）——商家「FAKE www.TELCO」→ 备注「FAKE TELCO」、K 跟「FAKE TELCO」一样；金额不同 → K 不同`, async () => {
+  test(`${label}：待商家接收（Task 16）：K 用记进账的备注（过 tngSafeNote，Task 16f 起再过比对名）——商家「FAKE www.TELCO」→ 备注「FAKE TELCO」、K 跟「FAKE TELCO」一样；金额不同 → K 不同`, async () => {
     const f = routes();
     await run(note(PD_TEXT.replace('FAKE TELCO:', 'FAKE www.TELCO:')), f);
     assert.equal(rec1(f).p_note, 'FAKE TELCO');
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim').map((b) => b.p_hash), [PD_K]);
     const f2 = routes();
     await run(note(PD_TEXT.replace('RM100.00', 'RM100.01')), f2);
-    const k2 = await pdKey(10001, 'FAKE TELCO');
+    const k2 = await pdKey(10001, 'faketelco');
     assert.notEqual(k2, PD_K);
     assert.deepEqual(bodiesOf(f2, 'svc_auto_claim').map((b) => b.p_hash), [k2]);
+  });
+
+  // ---- Task 16f（用户 12-20 答 U8）：对账名不看结尾的「.」、空格、大小写 ----
+  // anNoteKey（比对名）只做三步：英文大写 A–Z 变小写（不用 toLowerCase：它还会改带点大写 I、开尔文符号等）、
+  // 拿掉半形空格／tab／LF／CR（不用 \s：它还会拿掉不换行空格、全形空格、VT、FF）、拿掉结尾的点（一个或几个；先拿空白再拿点）。
+  // 跟 SQL svc_auto_pending_tx 的比对式同一套（tests/sql-auto-topup.test.js 照 SQL 字表逐例对照）。特殊字元一律 String.fromCodePoint 组。
+  const nkc = (...codes) => String.fromCodePoint(...codes);
+  const NK_TAB = nkc(9);
+  const NK_LF = nkc(10);
+  const NK_VT = nkc(11);
+  const NK_FF = nkc(12);
+  const NK_CR = nkc(13);
+  const NK_NBSP = nkc(0xa0);      // 不换行空格
+  const NK_IDSP = nkc(0x3000);    // 全形空格
+  const NK_IDOT = nkc(0x130);     // 带点大写 I
+  const NK_KELVIN = nkc(0x212a);  // 开尔文符号（toLowerCase 会变成 ASCII 的 k）
+  const NK_EMOJI = nkc(0x1f600);
+  const pdTextOf = (m) => PD_TEXT.replaceAll('FAKE TELCO', m);   // 待接收那则，商家换掉（两处）
+
+  test(`${label}：Task 16f：anNoteKey 逐例——「FAKE SDN. BHD.」「FAKE SDN. BHD」「fake sdn. bhd」「FAKE  SDN.BHD.」都是 fakesdn.bhd；中间的点照留；结尾几个点都拿、先拿空白再拿点；只有点和空白 → 空字串；中文、表情符号、非 ASCII 大写、带点大写 I、开尔文符号、不换行空格、全形空格、VT、FF 都不动`, () => {
+    assert.equal(typeof mod.anNoteKey, 'function', 'auto-notify 要 export anNoteKey');
+    const cases = [
+      // 四种写法对得上
+      ['FAKE SDN. BHD.', 'fakesdn.bhd'], ['FAKE SDN. BHD', 'fakesdn.bhd'], ['fake sdn. bhd', 'fakesdn.bhd'], ['FAKE  SDN.BHD.', 'fakesdn.bhd'],
+      // 中间、开头的点不拿：「SDN. BHD」跟「SDN BHD」对不上
+      ['FAKE SDN BHD', 'fakesdnbhd'], ['SDN. BHD', 'sdn.bhd'], ['SDN BHD', 'sdnbhd'], ['.FAKE', '.fake'], ['FAKE.SDN', 'fake.sdn'],
+      // 结尾的点一个或几个都拿；先拿空白再拿点
+      ['SDN. BHD..', 'sdn.bhd'], ['FAKE...', 'fake'], ['FAKE. .', 'fake'], [`FAKE.${NK_TAB}.${NK_LF}`, 'fake'],
+      // tab、CR、LF 也拿
+      [`FAKE${NK_TAB}SDN${NK_CR}${NK_LF}BHD.`, 'fakesdnbhd'],
+      // 只有点和空白 → 空字串
+      ['.', ''], ['..', ''], [' . ', ''], [`${NK_TAB}.${NK_LF}.${NK_CR}`, ''], ['', ''],
+      // 中文、表情符号不变
+      ['假商家', '假商家'], [`FAKE 假商家${NK_EMOJI}.`, `fake假商家${NK_EMOJI}`],
+      // 只动 ASCII 的 A–Z：非 ASCII 大写（É、Σ、全形 A）、带点大写 I、开尔文符号不变
+      [`FAK${nkc(0xc9)}`, `fak${nkc(0xc9)}`], [`${nkc(0x3a3)}FAKE`, `${nkc(0x3a3)}fake`], [`${nkc(0xff21)}FAKE`, `${nkc(0xff21)}fake`],
+      [`FAKE${NK_IDOT}`, `fake${NK_IDOT}`], [`FA${NK_KELVIN}E`, `fa${NK_KELVIN}e`],
+      // 只拿四种空白：不换行空格、全形空格、VT、FF 照留（它们后面的点也就不是结尾）
+      [`FAKE${NK_NBSP}SDN`, `fake${NK_NBSP}sdn`], [`FAKE${NK_IDSP}SDN`, `fake${NK_IDSP}sdn`],
+      [`FAKE${NK_VT}SDN`, `fake${NK_VT}sdn`], [`FAKE${NK_FF}SDN`, `fake${NK_FF}sdn`], [`FAKE.${NK_NBSP}`, `fake.${NK_NBSP}`],
+    ];
+    for (const [x, want] of cases) assert.equal(mod.anNoteKey(x), want, JSON.stringify(x));
+  });
+
+  test(`${label}：Task 16f：待接收「FAKE SDN. BHD.」登记的 K ＝ 付款①「FAKE SDN. BHD」查的 K（svc_auto_claim 的 p_hash ＝ svc_auto_pending_tx 的 p_hash）；大小写不同、空格不同也相同；中间没点 → K 不同；记账备注、p_note 照旧用原备注`, async () => {
+    const K = await pdKey(10000, 'fakesdn.bhd');
+    const claimOf = async (m) => {
+      const f = routes();
+      const r = await run(note(pdTextOf(m)), f);
+      assertOk(r, m);
+      return { f, hashes: bodiesOf(f, 'svc_auto_claim').map((b) => b.p_hash) };
+    };
+    const queryOf = async (t) => {
+      const f = routes();
+      const r = await run(note(t), f);
+      assertOk(r, t);
+      return { f, bodies: bodiesOf(f, 'svc_auto_pending_tx') };
+    };
+    const p = await claimOf('FAKE SDN. BHD.');
+    assert.equal(rec1(p.f).p_note, 'FAKE SDN. BHD.');   // 记进账的备注照原样（结尾的点照留）
+    assert.deepEqual(p.hashes, [K]);
+    const q = await queryOf('您已支付了FAKE SDN. BHD RM100.00');
+    assert.deepEqual(q.bodies, [{ p_user: UID, p_hash: K, p_amount_minor: 10000, p_note: 'FAKE SDN. BHD' }]);
+    assert.equal(rec1(q.f).p_note, 'FAKE SDN. BHD');
+    // 大小写不同（待接收那则小写）、空格不同（付款①「FAKE  SDN.BHD.」→ 备注「FAKE SDN.BHD」）也相同
+    assert.deepEqual((await claimOf('fake sdn. bhd')).hashes, [K]);
+    const q2 = await queryOf('您已支付了FAKE  SDN.BHD. RM100.00');
+    assert.deepEqual(q2.bodies.map((b) => [b.p_hash, b.p_note]), [[K, 'FAKE SDN.BHD']]);
+    // 中间没点 → K 不同（两边都是）
+    const K3 = await pdKey(10000, 'fakesdnbhd');
+    assert.notEqual(K3, K);
+    assert.deepEqual((await queryOf('您已支付了FAKE SDN BHD RM100.00')).bodies.map((b) => b.p_hash), [K3]);
+    assert.deepEqual((await claimOf('FAKE SDN BHD')).hashes, [K3]);
+  });
+
+  test(`${label}：Task 16f：待接收、备注的比对名是空的（商家「www.」「www...」「www. .」→ 备注「」「..」「.」）→ 照记（auto）、交背景 recorded，但不登记 K（一次 svc_auto_claim 都没有）、不叫 svc_auto_pending_tx、日志空`, async () => {
+    for (const [m, noteText] of [['www.', ''], ['www...', '..'], ['www. .', '.']]) {
+      assert.deepEqual(tngParse(pdTextOf(m)), { type: 'pay', amountMinor: 10000, merchant: m, pending: true }, m);   // 对照：拆法
+      const f = routes({ begin: beginWith({ keep_samples: true }) });
+      const r = await run(note(pdTextOf(m)), f);
+      assertOk(r, m);
+      const b = rec1(f);
+      assert.deepEqual([b.p_mode, b.p_note], ['auto', noteText], m);
+      assert.equal(f.callsTo('svc_auto_claim').length, 0, m);
+      assert.equal(f.callsTo('svc_auto_pending_tx').length, 0, m);
+      assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], m);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['pay'], m);
+      assert.deepEqual(eventKinds(f), [], m);
+      assert.deepEqual(r.logs, [], m);
+    }
+    // 对照：同一个路由，比对名不是空的照样登记
+    const f0 = routes();
+    await run(note(PD_TEXT), f0);
+    assert.deepEqual(bodiesOf(f0, 'svc_auto_claim'), [PD_CLAIM]);
   });
 
   test(`${label}：一般付款（付款①–⑦）照旧：不登记 K；记账前叫一次 svc_auto_pending_tx（Task 16b，细节见下面那一段）`, async () => {
@@ -2965,23 +3061,25 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   });
 
   // ======================= 待接收那笔记了之后，同家同金额的付款先问（第二批 Task 16b，用户 12-15 答 P3、12-20 答 R3、R8）=======================
-  // 一般 TNG 付款（付款①–⑦）记账前叫 svc_auto_pending_tx（p_hash＝K：同金额＋记进账的备注，测试自己用 pdKey 算；逾时 2 秒），
+  // 一般 TNG 付款（付款①–⑦）记账前叫 svc_auto_pending_tx（p_hash＝K：同金额＋记进账的备注的比对名（Task 16f），测试自己用 pdKey 算；
+  // p_note 照旧传原备注；逾时 2 秒），
   // 跟专用分类、读分类三个一起并行：回一笔没删的账 → record 用 'ask'、job reason 'pending_dup'、similar＝回来的那笔、样本 'pay_dup'；
   // 回 null、已删 → 照记；回的不是账、出错、逾时 → 日志一行固定字、照记（宁可多记一笔让用户按撤销，也不要漏记）。
   // 待接收那则自己（付款⑧）、Apple Pay、分不出的充值、收到转账都不叫。读分类回 null → 照旧先回 'no_tg'。
-  // 备注清完是空的（例「给 www.」）→ 不叫（SQL 收不了空备注，叫了一定出错）、照记。
+  // 备注清完是空的（例「给 www.」）→ 不叫（SQL 收不了空备注，叫了一定出错）、照记；Task 16f 起备注的比对名是空的（例「给 ...」）也不叫。
   // K 登记逾时 2 秒、服务器可能其实已登记（d887063）：读 K 的结果只会是「多问一次」，这里不另外处理。全是假商家。
   const PD_TX = { id: OLDID, kind: 'expense', amount_minor: 10000, category_id: CAT_ID, occurred_on: '2026-11-30', note: 'FAKE TELCO', deleted: false };
   const PAY_TELCO = '您已支付了RM100.00给 FAKE TELCO。';   // 付款②：跟 PD_TEXT 同家（备注 FAKE TELCO）、同金额（RM100.00）
-  // [原文, 金额（仙）, 记进账的备注]：付款①–⑦各一句
+  // [原文, 金额（仙）, 记进账的备注, 备注的比对名（Task 16f，测试照规则手写）]：付款①–⑦各一句
   const PAY_NOTES = [
-    [PAY2, 1640, 'FAKE KOPI SDN BHD'], [PAY1, 6042, 'FAKESHOP'], [REMIT, 2600, 'FAKE PERSON'], [QR, 2430, 'FAKECHA'],
-    [RFID, 90, 'RFID 通行费'], [TOPUP, 5000, '话费充值'], [PAY_TELCO, 10000, 'FAKE TELCO'],
+    [PAY2, 1640, 'FAKE KOPI SDN BHD', 'fakekopisdnbhd'], [PAY1, 6042, 'FAKESHOP', 'fakeshop'], [REMIT, 2600, 'FAKE PERSON', 'fakeperson'],
+    [QR, 2430, 'FAKECHA', 'fakecha'], [RFID, 90, 'RFID 通行费', 'rfid通行费'], [TOPUP, 5000, '话费充值', '话费充值'],
+    [PAY_TELCO, 10000, 'FAKE TELCO', 'faketelco'],
   ];
   const pdTxRes = () => jsonRes(200, PD_TX);
 
   test(`${label}：Task 16b：一般付款（付款①–⑦）记账前叫 svc_auto_pending_tx——参数逐个对（这个人、K＝同金额＋记进账的备注、金额、备注）、逾时 2 秒（AN_READ_MS）、在 record 之前；回 null → 照记（auto）、不登记 K、日志空`, async () => {
-    for (const [t, minor, noteText] of PAY_NOTES) {
+    for (const [t, minor, noteText, matchName] of PAY_NOTES) {
       const f = routes();
       let r;
       const ms = await withTimeouts(async () => { r = await run(note(t), f); });
@@ -2989,7 +3087,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const b = rec1(f);
       assert.deepEqual([b.p_mode, b.p_amount_minor, b.p_note], ['auto', minor, noteText], t);
       assert.deepEqual(bodiesOf(f, 'svc_auto_pending_tx'),
-        [{ p_user: UID, p_hash: await pdKey(minor, noteText), p_amount_minor: minor, p_note: noteText }], t);
+        [{ p_user: UID, p_hash: await pdKey(minor, matchName), p_amount_minor: minor, p_note: noteText }], t);
       const names = pdNames(f);
       assert.ok(names.indexOf('svc_auto_pending_tx') >= 0 && names.indexOf('svc_auto_pending_tx') < names.indexOf('svc_auto_record'), t);
       assert.equal(ms.length, f.calls.length, t);
@@ -3000,7 +3098,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(r.logs, [], t);
     }
     // 对照：同家同金额的付款（PAY_TELCO）查的 K，就是待接收那则（PD_TEXT）登记的 K
-    assert.equal(await pdKey(10000, 'FAKE TELCO'), PD_K);
+    assert.equal(await pdKey(10000, 'faketelco'), PD_K);
   });
 
   test(`${label}：Task 16b：svc_auto_pending_tx 跟专用分类、读分类三个一起并行（同步段最坏不多等）`, async () => {
@@ -3143,6 +3241,20 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual([b.p_mode, b.p_note], ['auto', '']);
     assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded']);
     assert.deepEqual(r.logs, []);
+  });
+
+  test(`${label}：Task 16f：备注不是空的、但比对名是空的（商家「...」「www....」→ 备注「...」，tngCleanName 留着）→ 不叫 svc_auto_pending_tx（路由回一笔也照旧）、照记（auto、备注照原样）、日志空`, async () => {
+    for (const [t, merchant] of [['您已支付了RM16.40给 ...', '...'], ['您已支付了RM16.40给 www....', 'www....'], ['您已支付了... RM16.40', '...']]) {
+      assert.deepEqual(tngParse(t), { type: 'pay', amountMinor: 1640, merchant }, t);   // 对照：拆法
+      const f = routes({ pendingTx: pdTxRes });
+      const r = await run(note(t), f);
+      assertOk(r, t);
+      assert.equal(f.callsTo('svc_auto_pending_tx').length, 0, t);
+      const b = rec1(f);
+      assert.deepEqual([b.p_mode, b.p_note], ['auto', '...'], t);
+      assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], t);
+      assert.deepEqual(r.logs, [], t);
+    }
   });
 
   // ======================= 试用期样本打码（第二批 Task 16d，用户 12-20 答 R6）=======================

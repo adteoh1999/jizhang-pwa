@@ -6,7 +6,9 @@
 --   AT7 商家取消不看备注、多笔取最新、只差一个条件的 → null；AT8 商家取消的时间窗两侧（600 秒、48 小时）；
 --   AT9 商家取消：删了的、别人的 → null，同一个时间的两笔取 id 大的（topup_tx 也查）；AT10 商家取消参数不合格 → 报错；
 --   AT11 待商家接收：记号和账两个都有才回那笔（只有记号、只有账、记号过期、账删了、别人的、别的备注 → null）；AT12 参数不合格 → 报错；
---   AT13 商家取消：最新一笔删了、旧一笔还在 → 回旧的（修正 M-5）
+--   AT13 商家取消：最新一笔删了、旧一笔还在 → 回旧的（修正 M-5）；
+--   AT14 待商家接收对账名（Task 16f）：备注用比对式比——结尾的点、空格（含 tab、换行）、大小写不算，中间的点照算；
+--        p_note 的比对式是空的（只有点和空白）→ null（有对照账：同一个人、同金额、有记号、备注「.」）
 -- 用法：先跑过 10-auto-topup.sql，再 supabase db query --remote -f supabase/sql/verify-auto-topup.sql --yes（或贴到 SQL Editor 按 Run）。
 --       预演：把 10-auto-topup.sql 的内容（拿掉 begin; 与 commit;）接在这一段前面，包在同一个交易里跑，最后整个撤回。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY auto-topup: 通过数 / 总数 PASS。失败: …
@@ -75,6 +77,11 @@ declare
   p11 uuid := '00000000-0000-4000-8000-000000000e91'; -- uh 9000 同一个时间（id 小）
   p12 uuid := '00000000-0000-4000-8000-000000000e92'; -- uh 9000 同一个时间（id 大）
   p13 uuid := '00000000-0000-4000-8000-000000000e93'; -- uh 9100 不是 bot 记的（manual）
+  -- Task 16f：待商家接收对账名（AT14；金额避开 AT11 用过的 8000–9100）
+  q1 uuid := '00000000-0000-4000-8000-000000000e94';  -- uh 9500「FAKE SDN. BHD.」
+  q2 uuid := '00000000-0000-4000-8000-000000000e95';  -- uh 9500「.」（对照账：比对式是空的）
+  q3 uuid := '00000000-0000-4000-8000-000000000e96';  -- uh 9600 小写、多空格、结尾两个点
+  q4 uuid := '00000000-0000-4000-8000-000000000e97';  -- uh 9700 备注里有 tab、CR、LF
   kt text := 'FAKE TELCO';
   nt text := '话费充值';
   d  date := current_date;
@@ -114,7 +121,7 @@ begin
          (ua, x5, 'expense', 5105, 'auto_tng', d, nt, now() - interval '1 hour', now(), 'bot', 'applepay', false),
          (ua, x6, 'expense', 5106, 'auto_tng', d, nt, now() - interval '1 hour', now(), 'bot', null, false),
          (ua, x7, 'income', 5107, 'auto_tng', d, nt, now() - interval '1 hour', now(), 'bot', 'tng', false);
-  -- Task 16：商家取消（AT7–AT9）、待商家接收（AT11）的账。同样每一笔只差一个条件；
+  -- Task 16：商家取消（AT7–AT9）、待商家接收（AT11；Task 16f 的 AT14 接在最后四笔）的账。同样每一笔只差一个条件；
   -- 48 小时边界两侧写成 2879 分钟（47 小时 59 分）、2940 分钟（49 小时），跟上面 AT4 的写法分开
   insert into public.transactions (user_id, id, kind, amount_minor, category_id, occurred_on, note, created_at, updated_at, source, via, deleted)
   values (uf, c1, 'expense', 6000, 'auto_tng', d, kt, now() - interval '3 hours', now(), 'bot', 'tng', false),
@@ -147,7 +154,11 @@ begin
          (uh, p10, 'expense', 8900, 'auto_tng', d, kt, now() - interval '2879 minutes', now(), 'bot', 'tng', false),
          (uh, p11, 'expense', 9000, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'bot', 'tng', false),
          (uh, p12, 'expense', 9000, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'bot', 'tng', false),
-         (uh, p13, 'expense', 9100, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'manual', 'tng', false);
+         (uh, p13, 'expense', 9100, 'auto_tng', d, kt, now() - interval '1 hour', now(), 'manual', 'tng', false),
+         (uh, q1, 'expense', 9500, 'auto_tng', d, 'FAKE SDN. BHD.', now() - interval '1 hour', now(), 'bot', 'tng', false),
+         (uh, q2, 'expense', 9500, 'auto_tng', d, '.', now() - interval '1 hour', now(), 'bot', 'tng', false),
+         (uh, q3, 'expense', 9600, 'auto_tng', d, 'fake  sdn.bhd..', now() - interval '1 hour', now(), 'bot', 'tng', false),
+         (uh, q4, 'expense', 9700, 'auto_tng', d, 'FAKE' || chr(9) || 'SDN.' || chr(13) || chr(10) || 'BHD.', now() - interval '1 hour', now(), 'bot', 'tng', false);
   -- 待商家接收的记号（auto-notify 平常用 svc_auto_claim 登记；这里直接写，at 才能设成过去的时间）。
   -- 只有账的那项（8200）用一个没登记的记号，所以那个记号整个档只在 AT11 出现一次
   insert into private.auto_recent (user_id, hash, at)
@@ -592,6 +603,37 @@ begin
     ok := v = '';
     if ok then pass := pass + 1; else fails := array_append(fails, ('AT13 商家取消删了最新那笔不对:' || v)); end if;
   exception when others then fails := array_append(fails, ('AT13:' || sqlerrm));
+  end;
+
+  -- AT14. 待商家接收对账名（Task 16f，用户 12-20 答 U8）：备注用比对式比（英文大写变小写、拿掉空格／tab／LF／CR、拿掉结尾的点）。
+  --       账「FAKE SDN. BHD.」：p_note 小写没结尾点、大写少结尾点 → 找到；中间没点 → null；
+  --       p_note「..」「 . 」（比对式是空的）→ null——对照账 q2（同一个人、同金额、记号 'fake-k-both' 在、备注「.」）：
+  --       拿掉「比对式空回 null」的话 q2 就会被找到；账是小写多空格（q3）、有 tab／CR／LF（q4）→ 标准写法找得到
+  total := total + 1;
+  begin
+    v := '';
+    if not exists (select 1 from public.transactions t where t.user_id = uh and t.id = q2 and t.note = '.' and t.amount_minor = 9500
+                    and t.source = 'bot' and t.via = 'tng' and t.kind = 'expense' and not t.deleted
+                    and t.created_at > now() - interval '48 hours')
+       or not exists (select 1 from private.auto_recent r where r.user_id = uh and r.hash = 'fake-k-both' and r.at > now() - interval '48 hours')
+       or not exists (select 1 from public.transactions t where t.user_id = uh and t.id = q3 and strpos(t.note, '  ') > 0)
+       or not exists (select 1 from public.transactions t where t.user_id = uh and t.id = q4
+                       and strpos(t.note, chr(9)) > 0 and strpos(t.note, chr(10)) > 0 and strpos(t.note, chr(13)) > 0) then
+      v := v || 'q2、q3、q4 或记号没准备好 ';
+    end if;
+    j := svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, 'fake sdn. bhd');
+    if j is distinct from private.bot_tx_json(uh, q1) or j->>'id' is distinct from q1::text then
+      v := v || '小写没结尾点找不到:' || coalesce(j::text, 'null') || ' ';
+    end if;
+    if (svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, 'FAKE SDN. BHD'))->>'id' is distinct from q1::text then v := v || '少结尾点找不到 '; end if;
+    if svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, 'FAKE SDN BHD') is not null then v := v || '中间没点也对上 '; end if;
+    if svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, '..') is not null then v := v || '比对式空的没回null '; end if;
+    if svc.svc_auto_pending_tx(uh, 'fake-k-both', 9500, ' . ') is not null then v := v || '只有空白和点没回null '; end if;
+    if (svc.svc_auto_pending_tx(uh, 'fake-k-both', 9600, 'FAKE SDN. BHD.'))->>'id' is distinct from q3::text then v := v || '小写多空格找不到 '; end if;
+    if (svc.svc_auto_pending_tx(uh, 'fake-k-both', 9700, 'FAKE SDN. BHD.'))->>'id' is distinct from q4::text then v := v || '有tab换行找不到 '; end if;
+    ok := v = '';
+    if ok then pass := pass + 1; else fails := array_append(fails, ('AT14 待商家接收对账名不对:' || v)); end if;
+  exception when others then fails := array_append(fails, ('AT14:' || sqlerrm));
   end;
 
   -- ======================= 结尾（之后的检查加在这一段前面） =======================
