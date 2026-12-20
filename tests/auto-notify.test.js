@@ -2996,6 +2996,20 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(r5.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: 1000 }]);
   });
 
+  test(`${label}：Task 16e 修正第 1 轮（主控裁定 B）：带「账户号码」、有 RM 金额、写着扣除 → has_number：样本 'has_number'、交 notice tng_number（不是 tng_acct）；对照：拿掉「账户号码」→ 照旧认不出，同意 AI 也不交 ai_unknown（扣除不算钱字眼）`, async () => {
+    const t = 'FAKE 账户号码 00000 RM50.00 已扣除';
+    const f = routes({ begin: beginWith({ ai_ok: true, keep_samples: true }) });
+    const r = await run(note(t), f);
+    assertOk(r, '扣除');
+    assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: 5000, msg: 'tng_number' }]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => [x.p_text, x.p_result]), [['FAKE 账户号码 xxx RM50.00 已扣除', 'has_number']]);
+    assert.equal(f.callsTo('svc_auto_record').length, 0);
+    const t0 = t.replace('账户号码 ', '');
+    const f0 = routes({ begin: beginWith({ ai_ok: true }) });
+    const r0 = await run(note(t0), f0);
+    assert.deepEqual(r0.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: 5000 }]);
+  });
+
   test(`${label}：只有账户号码（acct_only，Task 16e）：claim 回 dup → 没有 job、不存样本、不写 event；gone → 照原因写 event、没有 job、不存样本；claim 出错 → 'error'、没有 job`, async () => {
     let f = routes({ begin: beginWith({ keep_samples: true }), claim: () => jsonRes(200, { status: 'dup' }) });
     let r = await run(note(ACCT_TEXT), f);

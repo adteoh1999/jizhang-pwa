@@ -1598,9 +1598,10 @@ test('修正 I-1／整段审核 I-1／Task 16c：tng-parse.ts 组「认不出」
 });
 
 // ======================= 只有账户号码的通知（第二批 Task 16e，用户 12-20 答 U9）=======================
-// 最后认不出（tngUnknown）时：文字有「账户号码」、有合格的 RM 金额（rmMinor 不是 null）、原本 moneyish 是 false（没有付款、扣钱这类字眼）
-// → acct_only（amountMinor＝第一个 RM 金额，可能是余额）。原本 moneyish true 的照旧 has_number；没有金额的照旧认不出＋moneyish false。
-// 全是假商家、假号码（10 个 0）
+// 最后认不出（tngUnknown）时：文字有「账户号码」、有合格的 RM 金额（rmMinor 不是 null）、原本 moneyish 是 false、也没有扣钱字眼
+// → acct_only（amountMinor＝第一个 RM 金额，可能是余额）。原本 moneyish true 的、或有扣钱字眼（TNG_DEDUCT_WORDS，修正第 1 轮
+// 主控裁定 B）的 → has_number；没有金额的照旧认不出＋moneyish false。扣钱字眼只影响有「账户号码」这一支：没有账户号码的句子
+// moneyish 照旧只看钱字眼（不会因为「扣除」被送 AI）。全是假商家、假号码（0 开头）
 const ACCT_ONLY_BASE = 'FAKE 账户号码 0000000000 余额 RM10.00';
 
 test('Task 16e：有「账户号码」、有 RM 金额、没有钱字眼 → acct_only（金额＝第一个 RM 金额；千分位；有两个 RM 金额取第一个）', () => {
@@ -1610,11 +1611,49 @@ test('Task 16e：有「账户号码」、有 RM 金额、没有钱字眼 → acc
   assert.deepEqual(tngParse('账户号码 0000000000\nRM 10.00'), acctOnly(1000), '换行、RM 后有空格');
 });
 
-test('Task 16e 对照：同一句加上任何一个钱字眼（TNG_MONEY_WORDS）→ 照旧 has_number（原本 moneyish true 的不变 acct_only）', () => {
+test('Task 16e 对照（修正第 1 轮加扣钱字眼）：同一句加上任何一个钱字眼（TNG_MONEY_WORDS）或扣钱字眼（TNG_DEDUCT_WORDS）→ has_number（不是 acct_only）', () => {
   assert.ok(TNG_MONEY_WORDS.length >= 10, '钱字眼清单要读得到');
-  for (const w of TNG_MONEY_WORDS) {
+  assert.ok(TNG_DEDUCT_WORDS.length >= 5, '扣钱字眼清单要读得到');
+  for (const w of [...TNG_MONEY_WORDS, ...TNG_DEDUCT_WORDS]) {
     assert.deepEqual(tngParse(`${ACCT_ONLY_BASE} ${w}`), hasNumber(1000), w);
   }
+});
+
+// 修正第 1 轮（主控裁定 B）：扣钱字眼照 TNG_DEDUCT_WORDS 原本的比法（tngHasWord：英文整个词、不分大小写；中文照包含）
+test('Task 16e 修正第 1 轮：有「账户号码」、有 RM 金额、写着扣除／扣款／deducted → has_number；英文大写也算；英文不是整个词（deductible）→ 照旧 acct_only', () => {
+  assert.deepEqual(tngParse('FAKE 账户号码 00000 RM50.00 已扣除'), hasNumber(5000));
+  assert.deepEqual(tngParse('账户号码 0000000000 扣款 RM10.00'), hasNumber(1000));
+  assert.deepEqual(tngParse(`${ACCT_ONLY_BASE} DEDUCTED`), hasNumber(1000), '大写');
+  assert.deepEqual(tngParse(`${ACCT_ONLY_BASE} Deduction`), hasNumber(1000), '首字大写');
+  assert.deepEqual(tngParse(`${ACCT_ONLY_BASE} deductible`), acctOnly(1000), '不是整个词');
+  assert.deepEqual(tngParse(`${ACCT_ONLY_BASE} undeducted`), acctOnly(1000), '前面接英文字母');
+});
+
+test('Task 16e 修正第 1 轮对照：扣钱字眼只影响有「账户号码」这一支——同样的句子拿掉「账户号码」→ 照旧认不出、moneyish false（不会因为扣除被送 AI）', () => {
+  for (const s of ['FAKE 账户号码 00000 RM50.00 已扣除', '账户号码 0000000000 扣款 RM50.00', `FAKE 账户号码 0000000000 RM50.00 deducted`]) {
+    assert.equal(tngParse(s).type, 'has_number', s);
+    const t = s.replace('账户号码 ', '');
+    assert.ok(!t.includes('账户号码'), t);
+    assert.deepEqual(tngParse(t), unknown(5000, false), t);
+  }
+});
+
+// 审核 M6：付款⑤（扫码扣款）句型落空（编号后面、中间多了字），文字别处有「账户号码」→ 往下比到最后（tngUnknown）；
+// 句子本身有「扣除」→ has_number（不是 acct_only）。名字检查不过（商家有「您」）又落空也一样。假商家、0 开头假号码
+test('Task 16e 修正第 1 轮（审核 M6）：付款⑤句型落空、别处有「账户号码」→ has_number（句子的「扣除」算扣钱字眼）；对照：拿掉「账户号码」→ 照旧认不出＋moneyish false；句型对上 → 照旧付款', () => {
+  const qr = (merchant, tail = '') => `${merchant}: RM100.00 已从您的 TNG eWallet 中扣除。商家参考编号 FAKE0000000001${tail}`;
+  const cases = [
+    [qr('FAKECHA', '。账户号码 0000000000'), '编号后面多了账户号码'],
+    ['FAKECHA: RM100.00 已从您的 TNG eWallet 中扣除。账户号码 0000000000。商家参考编号 FAKE0000000001', '中间多了账户号码'],
+    [qr('您的 FAKE', ' 账户号码 0000000000'), '商家名字检查不过、又落空'],
+  ];
+  for (const [s, why] of cases) {
+    assert.deepEqual(tngParse(s), hasNumber(10000), why);
+    const t = s.replace('账户号码 ', '');
+    assert.ok(!t.includes('账户号码'), why);
+    assert.deepEqual(tngParse(t), unknown(10000, false), `${why}：拿掉四个字`);
+  }
+  assert.deepEqual(tngParse(qr('FAKECHA', '。')), pay(10000, 'FAKECHA'), '对照：句型对上');
 });
 
 test('Task 16e 对照：拿掉金额（或金额不合格）→ 照旧认不出＋moneyish false；拿掉「账户号码」→ 照旧认不出（金额照拆、moneyish false）', () => {

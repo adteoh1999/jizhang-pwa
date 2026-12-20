@@ -39,8 +39,8 @@ export type AnPending = { id: string; kind: string; amount_minor: number; catego
 type AnSrc = 'tng' | 'applepay';
 // 提醒的种类（背景照它选句子）：Apple Pay 三种（第一批 Task 4）；TNG 三种（用户 12-20 逐字定稿）——
 // 'tng_cancel'＝商家取消、找不到对应的账或找账出错；'tng_number'＝带账户或电话号码、所以不自动记（这两种是第二批 Task 16c；
-// Task 16e 起不占每天提醒额度、一定发，见 AN_NOTICE_SURE）；'tng_acct'＝只有账户号码、有 RM 金额、没有付款扣钱字眼（Task 16e，
-// 用户答 U9；照旧占每天 3 则）。TNG 认不出的提醒不带 msg
+// Task 16e 起不占每天提醒额度、一定发，见 AN_NOTICE_SURE）；'tng_acct'＝只有账户号码、有 RM 金额、钱字眼与扣钱字眼都没有（Task 16e，
+// 用户答 U9；判断在 tng-parse 的 tngUnknown；照旧占每天 3 则）。TNG 认不出的提醒不带 msg
 type AnApNoticeMsg = 'applepay_refund' | 'applepay_foreign' | 'applepay_unclear';
 type AnTngNoticeMsg = 'tng_cancel' | 'tng_number' | 'tng_acct';
 export type AnNoticeMsg = AnApNoticeMsg | AnTngNoticeMsg;
@@ -179,7 +179,7 @@ const anMsgPendingDup = (amt: string, who: string) => `TNG 那笔 ${amt}${who}�
 const anMsgCancelMiss = (amt: string) => `TNG 有一笔 ${amt} 被商家取消了，我没对上是哪一笔。你记过的话，记得删掉。`;
 // 因为「账户号码」或商家像电话才不自动记（用户另加的：也不发「看不懂…截图传给我」）
 const anMsgHasNumber = (amt: string) => `TNG 有一笔 ${amt} 带账户或电话号码，我没自动记，要记的话自己记一下。`;
-// 只有账户号码、有 RM 金额、没有付款扣钱字眼（第二批 Task 16e，用户 12-20 答 U9 逐字定稿；amt＝botFormatRM，没有按钮；不叫截图）
+// 只有账户号码、有 RM 金额、钱字眼与扣钱字眼都没有（第二批 Task 16e，用户 12-20 答 U9 逐字定稿；amt＝botFormatRM，没有按钮；不叫截图）
 const anMsgAcctOnly = (amt: string) => `有一则 TNG 通知 ${amt} 带账户号码，我没处理，是付款的话自己记一下。`;
 // 一定发、不占每天 AN_NOTICE_MAX 则的提醒（第二批 Task 16e，用户 12-20 答 U2「两句都不占额度，一定发」）：取消对不上、带号码。
 // 只写 event 'drop'（不写 'notice'，别的提醒的次数不会变多）、句子后面不接任何字（anBgNotice）
@@ -420,7 +420,8 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
     return;
   }
   if (parsed.type === 'acct_only') {
-    // 只有账户号码、有 RM 金额、没有付款扣钱字眼（Task 16e，用户 12-20 答 U9）：样本 'acct_only'（照样打码）→ 交背景提醒 tng_acct
+    // 只有账户号码、有 RM 金额、钱字眼与扣钱字眼都没有（Task 16e，用户 12-20 答 U9；有扣钱字眼的是 has_number，修正第 1 轮）：
+    // 样本 'acct_only'（照样打码）→ 交背景提醒 tng_acct
     // （「有一则 TNG 通知 RM … 带账户号码，我没处理…」）。不叫 AI（就算 ai_ok）、不 record、不读分类；
     // event 由背景写（'notice'，照旧占每天 3 则）
     if (who.keep_samples) await anSample(s, t, atSec, 'acct_only');
