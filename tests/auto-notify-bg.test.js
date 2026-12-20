@@ -1442,4 +1442,63 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       }
     }
   });
+
+  // ======================= 待接收那笔记了之后，同家同金额的付款先问（第二批 Task 16b，用户 12-20 答 R3 逐字定稿）=======================
+  // reason 'pending_dup'：问句不带日期开头（主控裁定照原句）；金额、括号照「待接收那笔」（job.similar；名字先过 botCleanMerchant，
+  // 它会先截到 30 字，所以 anParen 不会再加「…」，同商家取消问句）；similar 万一是 null（防御）→ 用这则的金额（pending）与 job.who。
+  // 来源名固定「TNG」（只有 TNG 走这条）；按钮［要记 y:］［不用 n:］（botAskKeyboard 'big'）；照旧 notified。假商家、假金额。
+  const DUP_PEND = { id: PID, kind: 'expense', amount_minor: 10000, category_id: 'auto_tng', occurred_on: TODAY, note: 'FAKE TELCO' };
+  const DUP_TX = { id: OLDID, kind: 'expense', amount_minor: 10000, category_id: 'auto_tng', occurred_on: YDAY, note: 'FAKE TELCO', deleted: false };
+  const dupJob = (similar = DUP_TX, o = {}) => askJob({ reason: 'pending_dup', pending: DUP_PEND, similar, who: 'FAKE TELCO', ...o });
+  const dupQ = (amt, paren) => `TNG 那笔 ${amt}${paren}已经记过了，这则像是同一笔，还要再记吗？`;
+  const DUP_Q = 'TNG 那笔 RM 100.00（FAKE TELCO）已经记过了，这则像是同一笔，还要再记吗？';
+
+  test(`${label}：待接收那笔已经记过（reason 'pending_dup'，Task 16b）→ 问句逐字「${DUP_Q}」＋［要记 y:］［不用 n:］；纯文字关预览；notified true；不叫 AI、不改账`, async () => {
+    assert.equal(dupQ('RM 100.00', '（FAKE TELCO）'), DUP_Q);   // 对照：辅助函数跟定稿原句一样
+    const f = routes();
+    await go(dupJob(), f);
+    assert.deepEqual(sent(f), [{ chat_id: TG, text: DUP_Q, link_preview_options: { is_disabled: true }, reply_markup: kbAsk(PID, '要记') }]);
+    assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
+    assert.deepEqual(f.calls.filter((c) => c.url.includes('/rpc/')).map((c) => c.url.split('/rpc/')[1]), ['svc_auto_notified']);
+    assert.equal(aiCalls(f).length, 0);
+    assert.equal(eventKinds(f).length, 0);
+    // 送不到 → notified false（照旧）
+    const f2 = routes({ send: tgErr(400) });
+    await go(dupJob(), f2);
+    assert.deepEqual(bodies(f2, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: false }]);
+  });
+
+  test(`${label}：pending_dup 问句不带日期开头（这则、那笔都不是今天也一样）；来源名固定「TNG」（ctx.src 是 applepay 也一样）`, async () => {
+    let f = routes();
+    await go(dupJob({ ...DUP_TX, occurred_on: '2026-11-29' }, { pending: { ...DUP_PEND, occurred_on: YDAY } }), f);
+    assert.deepEqual(texts(f), [DUP_Q]);
+    f = routes();
+    await go(dupJob(), f, { today: '2026-12-02' });
+    assert.deepEqual(texts(f), [DUP_Q]);
+    f = routes();
+    await go(dupJob(), f, { src: 'applepay' });
+    assert.deepEqual(texts(f), [DUP_Q]);
+    assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '要记'));
+  });
+
+  test(`${label}：pending_dup 问句的金额、名字照待接收那笔（job.similar，不照这则）：空名字不带括号、超过 30 字截 30、@／指令／网址字元拿掉；千分位；similar 是 null（防御）→ 用这则的金额与 who`, async () => {
+    const cases = [
+      [{ ...DUP_TX, note: '' }, dupQ('RM 100.00', '')],
+      [{ ...DUP_TX, note: 'FAKE' + 'X'.repeat(36) }, dupQ('RM 100.00', `（FAKE${'X'.repeat(26)}）`)],
+      [{ ...DUP_TX, note: 'FAKE MART @x /start a.example' }, dupQ('RM 100.00', '（FAKE MART x start a example）')],
+      [{ ...DUP_TX, note: '@/#' }, dupQ('RM 100.00', '')],
+      [{ ...DUP_TX, amount_minor: 123450 }, dupQ('RM 1,234.50', '（FAKE TELCO）')],
+      // 这则的金额、who 跟那笔不同 → 照那笔
+      [{ ...DUP_TX, amount_minor: 123450, note: 'FAKE OLD' }, dupQ('RM 1,234.50', '（FAKE OLD）'), { who: 'FAKE NEW', pending: { ...DUP_PEND, amount_minor: 4200 } }],
+      // similar null（防御）→ 这则的金额＋who（who 一样先过 botCleanMerchant）
+      [null, dupQ('RM 42.00', '（FAKE NEW x）'), { who: 'FAKE NEW @x', pending: { ...DUP_PEND, amount_minor: 4200 } }],
+      [null, dupQ('RM 42.00', ''), { who: '', pending: { ...DUP_PEND, amount_minor: 4200 } }],
+    ];
+    for (const [similar, want, o] of cases) {
+      const f = routes();
+      await go(dupJob(similar, o), f);
+      assert.deepEqual(texts(f), [want], JSON.stringify(similar));
+      assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '要记'), JSON.stringify(similar));
+    }
+  });
 }

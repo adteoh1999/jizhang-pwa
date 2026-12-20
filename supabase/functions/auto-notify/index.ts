@@ -41,14 +41,16 @@ type AnSrc = 'tng' | 'applepay';
 export type AnNoticeMsg = 'applepay_refund' | 'applepay_foreign' | 'applepay_unclear';
 
 // 交给背景的工作。'asked' 的 reason：'big'／'similar' 照 rpc；'income' 是转账、'unsure' 是 Apple Pay 排法对不上、
-// 'topup' 是 TNG 分不出的充值（第二批 Task 11 加、Task 13 从 'unsure' 分出来换问句）（都是 Edge 自己定的显示值，rpc 存的是 'big'）。
+// 'topup' 是 TNG 分不出的充值（第二批 Task 11 加、Task 13 从 'unsure' 分出来换问句）、
+// 'pending_dup' 是待商家接收那笔记了之后、同家同金额的一般 TNG 付款（第二批 Task 16b；similar＝待接收那笔）
+// （都是 Edge 自己定的显示值，rpc 存的是 'big'）。
 // 'notice'：TNG 的只有 rmMinor、不带 msg（形状锁在测试里；背景看到没有 msg 就是 TNG）；
 // Apple Pay 的带 msg（退款 rmMinor＝退款金额；外币、看不懂 rmMinor 是 null，外币另带 amountText，例「SGD 10.00」）
 // 'topup_fail'（第二批 Task 13）：TNG 充值失败、找得到 48 小时内自动记的同金额话费 → 问要不要撤销（tx＝那笔）
 // 'pay_cancel'（第二批 Task 16）：TNG「交易已被商家取消」→ 背景等一下再找刚自动记的同金额付款（amountMinor＝取消的金额）
 export type AnJob =
   | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string }
-  | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income' | 'unsure' | 'topup'; pending: AnPending; similar: AnTx | null; who: string }
+  | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income' | 'unsure' | 'topup' | 'pending_dup'; pending: AnPending; similar: AnTx | null; who: string }
   | { kind: 'ai_unknown'; user: string; tg: number; text: string; rmMinor: number; hash: string; window: number; occurredOn: string }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number | null; msg: AnNoticeMsg; amountText?: string }
@@ -162,6 +164,9 @@ const AN_MSG_LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不�
 const anMsgTopupFail = (amt: string) => `TNG 那笔话费充值 ${amt} 没成功，已经自动记了，要撤销吗？`;
 // 商家取消、找得到自动记的那笔（第二批 Task 16，用户 12-15 答 P3 逐字定稿；who＝「（那笔的备注）」，空的不带括号）：按钮同上
 const anMsgPayCancel = (amt: string, who: string) => `TNG 那笔 ${amt}${who}被商家取消了，已经自动记了，要撤销吗？`;
+// 待商家接收那笔记了之后、同家同金额的一般付款先问（第二批 Task 16b，用户 12-20 答 R3 逐字定稿；不带日期开头；
+// amt、who 照待接收那笔，who＝「（那笔的备注）」，空的不带括号）：按钮［要记］［不用］（botAskKeyboard 'big'）
+const anMsgPendingDup = (amt: string, who: string) => `TNG 那笔 ${amt}${who}已经记过了，这则像是同一笔，还要再记吗？`;
 // Apple Pay 的 bot 句子（第一批 Task 4；设计附录 A，用户 12-13 答 A7「照草稿」，逐字；退款、外币结尾统一「要的话自己记一下」）。
 // 已记照 botRecordedText（结尾 AN_AP_TAIL，anSendRecorded）；先问的句子在 anBgAsked（TNG 的句型，「TNG」换成「Apple Pay」）。
 // 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则加 AN_AP_MSG_NOTICE_MORE
@@ -327,13 +332,15 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 
   if (parsed.type === 'pay') {
     // TNG 付款（支付、汇款、「付款」页扫码扣款、RFID 扣款、充话费、待商家接收）一律记进 TNG 专用分类（2026-12-02）：不套关键词、不叫 AI 猜分类（跟 Apple Pay 共用 anPay）。
-    // 待商家接收（第二批 Task 16）：照付款记；记好或先问之后登记记号 K（anPendingKey）。K 给 Task 16b「同家同金额的付款先问」用，
-    // 在那之前没人读（主控裁定先进来）
+    // 待商家接收（第二批 Task 16）：照付款记；记好或先问之后登记记号 K（anPendingKey，claimKey）。
+    // 一般付款（付款①–⑦，第二批 Task 16b）：记账前用同一个 K（同金额、同备注）查待接收那笔（pendingKey，anPay 里查）；
+    // 待接收那则自己不查（同一家同金额连付两次待接收，第二次照记）。备注是空的不查：SQL 只收 1–500 字的备注，叫了一定出错（结果一样是照记）
     const note = tngSafeNote(parsed.merchant);
+    const key = await anPendingKey(parsed.amountMinor, note);
     return await anPay(s, tg, {
       def: AN_TNG_AUTO, mode: 'auto', reason: null, amountMinor: parsed.amountMinor, note,
       hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'pay', atSec,
-      ...(parsed.pending === true ? { claimKey: await anPendingKey(parsed.amountMinor, note) } : {}),
+      ...(parsed.pending === true ? { claimKey: key } : note !== '' ? { pendingKey: key } : {}),
     });
   }
 
@@ -408,28 +415,46 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 }
 
 // 付款（anPay 的参数）：def＝记进哪个专用分类；mode 'auto'（大额、相似由 SQL 决定先问）／'ask'（一律先问）；
-// reason＝交背景的问句要显示的原因（null＝照 rpc 的 big／similar；'unsure'＝Apple Pay 排法对不上；'topup'＝TNG 分不出的充值）；
+// reason＝交背景的问句要显示的原因（null＝照 rpc 的 big／similar；'unsure'＝Apple Pay 排法对不上；'topup'＝TNG 分不出的充值；
+// 'pending_dup'＝待商家接收那笔已经记过，anPay 查到那笔时自己改）；
 // note＝备注（也当 job 的 merchant／who）；
 // sampleText＝试用期样本要存的字（null＝不存）、result＝样本的 p_result；
-// claimKey（第二批 Task 16，选填）＝TNG 待商家接收那笔的记号 K：record 回 recorded／asked 之后登记（anPendingClaim），其他付款不带
+// claimKey（第二批 Task 16，选填）＝TNG 待商家接收那笔的记号 K：record 回 recorded／asked 之后登记（anPendingClaim），其他付款不带；
+// pendingKey（第二批 Task 16b，选填）＝同一个 K：只有 TNG 一般付款（付款①–⑦、备注不是空的）带，记账前查待接收那笔（anPendingTx）；
+// Apple Pay、分不出的充值、待接收那则自己不带（不查）；
+// similar（第二批 Task 16b，选填）＝查到的待接收那笔（anPay 自己填），交背景时优先用它（没有才用 rpc 回的）
 type AnPayIn = {
-  def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | 'topup' | null; amountMinor: number; note: string;
+  def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | 'topup' | 'pending_dup' | null; amountMinor: number; note: string;
   hash: string; window: number; day: string; today: string; sampleText: string | null; result: string; atSec: number | null;
   claimKey?: string;
+  pendingKey?: string;
+  similar?: AnTx;
 };
 
 // 付款（TNG 支付／汇款／扫码扣款／RFID 扣款／充话费、TNG 分不出的充值（先问）、Apple Pay 直接记与先问）：只记支出、不套关键词、不叫 AI 猜分类。
 // TNG 与 Apple Pay 共用这一段（同步段拿专用分类只有这一个呼叫点，分类代号、名字、图示由 p.def 决定）。
-// 同时做两件事：拿专用分类（没有就替这个人建，逾时 4 秒）、读分类（bot 讯息用名字、判断有没有连 Telegram，逾时 2 秒）。
+// 同时做两件事：拿专用分类（没有就替这个人建，逾时 4 秒）、读分类（bot 讯息用名字、判断有没有连 Telegram，逾时 2 秒）；
+// 带 pendingKey 的（TNG 一般付款，第二批 Task 16b）再一起查待商家接收那笔（anPendingTx，逾时 2 秒），三个并行。
 // 最坏要等 4 秒（以前 2 秒）。专用分类在去重与记账之前就建：重复通知、记账出错、先问后按［不用］都可能留下空分类（无害）。
-// 读分类回 null（没连接）→ 当 no_tg、不记；读不到（出错）→ 照记（U-2）。
+// 读分类回 null（没连接）→ 当 no_tg、不记、不问（查到待接收那笔也一样）；读不到（出错）→ 照记（U-2）。
+// 查到待接收那笔（记号还在、账也还在、没删）→ 不直接记，改成先问：mode 'ask'、reason 'pending_dup'、similar＝那笔、样本 'pay_dup'
+// （用户 12-15 答 P3、12-20 答 R3）；查不到（null、已删）→ 照旧；查询出错、逾时、格式不对 → 只记固定日志、照旧
+// （宁可多记一笔让用户按撤销，也不要漏记）。已知：K 登记逾时时服务器可能其实已登记（d887063），读到的结果只会是「多问一次」；
+// K 真的没登记成功时，之后的成功通知会照记第二笔（按撤销就好；不重试，免得同步段再多等 2 秒）。
 // 专用分类不能用（用户删了、不是支出、格式不对、出错、逾时）→ 后备分类（「其他」，没有就第一个支出分类）。
 // 不 claim：record 自己用 p_hash 登记去重；dup、gone、出错都不存样本
 async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
   const { who } = s;
-  const [autoR, catsR] = await Promise.allSettled([anAutoCat(s.call, who.user, p.def), anCats(s, tg)]);
+  const [autoR, catsR, dupR] = await Promise.allSettled([
+    anAutoCat(s.call, who.user, p.def), anCats(s, tg),
+    p.pendingKey === undefined ? null : anPendingTx(s, p.pendingKey, p.amountMinor, p.note),
+  ]);
   if (catsR.status === 'fulfilled' && catsR.value === null) return await anEvent(s, 'no_tg');
   if (catsR.status === 'rejected') anLog('categories', anErr(catsR.reason));
+  if (dupR.status === 'rejected') anLog('pending_tx', anErr(dupR.reason));
+  if (dupR.status === 'fulfilled' && dupR.value !== null) {
+    p = { ...p, mode: 'ask', reason: 'pending_dup', similar: dupR.value, result: 'pay_dup' };
+  }
   const auto = autoR.status === 'fulfilled' ? autoR.value : null;   // anAutoCat 不会 throw
   const cats = catsR.status === 'fulfilled' && catsR.value ? catsR.value : [];
   // 读到的分类里还没有它（第一次建、跟读分类同时发生；或读分类失败）→ 补进去，bot 讯息才写得出名字（不然是「未分类」）
@@ -449,7 +474,7 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
   } else {
     anHandOff(s, {
       kind: 'asked', user: who.user, tg, eventId: out.eventId, reason: p.reason ?? out.reason,
-      pending: out.pending, similar: out.similar, who: p.note,
+      pending: out.pending, similar: p.similar ?? out.similar, who: p.note,
     }, ctx);
   }
   // 待商家接收（Task 16）：记好或先问才登记 K（dup、gone、出错在上面已经返回，不登记）
@@ -467,9 +492,9 @@ function anPendingKey(amountMinor: number, note: string): Promise<string> {
 // 登记记号 K（第二批 Task 16）：svc_auto_claim（p_hash K、30 秒窗口）。不用 anClaim：它出错会写 'error'，这里账已经记了。
 // 回 new、dup（SQL 另写一笔 dup event，已知小事）、gone（主控裁定：不写 event、不记日志）都不用再做什么；
 // 出错、格式不对 → 只记固定日志。
-// 逾时用 AN_READ_MS（2 秒，整段审核 M-1）：K 要等 Task 16b 才有人读，这次登记不到只是少一个记号；
+// 逾时用 AN_READ_MS（2 秒，整段审核 M-1）：K 由 Task 16b 的 anPendingTx 读，这次登记不到只是之后同家同金额的付款会照记（不先问）；
 // 它在同步段、账已经记好，用 2 秒让同步段最坏少等 2 秒。2 秒比 SQL 的 lock_timeout 3 秒短：这边逾时时
-// 服务器可能还是登记成功，只是多记一行固定日志，无害
+// 服务器可能还是登记成功，只是多记一行固定日志（之后读到的结果只会是「多问一次」）
 async function anPendingClaim(s: AnState, tg: number, k: string): Promise<void> {
   try {
     const r = await s.call('svc_auto_claim', { p_user: s.who.user, p_telegram_id: tg, p_hash: k, p_window_sec: AN_PENDING_CLAIM_SEC }, AN_READ_MS);
@@ -478,6 +503,16 @@ async function anPendingClaim(s: AnState, tg: number, k: string): Promise<void> 
   } catch (e) {
     anLog('pending_claim', anErr(e));
   }
+}
+
+// 查待商家接收那笔（第二批 Task 16b）：svc_auto_pending_tx（p_hash＝K，同金额、同备注）——记号还在（48 小时内）、
+// 账也还在（这个人自动记的 TNG 支出、同金额、同备注、没删）才回那笔，否则 null（SQL 两个都看）。只读，逾时 AN_READ_MS（2 秒）。
+// 回 null 或已删（防御）→ null；回传格式不对 → throw（rpc 出错、逾时也 throw）：anPay 只记固定日志、照记
+async function anPendingTx(s: AnState, k: string, amountMinor: number, note: string): Promise<AnTx | null> {
+  const r = await s.call('svc_auto_pending_tx', { p_user: s.who.user, p_hash: k, p_amount_minor: amountMinor, p_note: note }, AN_READ_MS);
+  if (r === null) return null;
+  if (!anTxOk(r)) throw new Error('rpc svc_auto_pending_tx 失败：回传格式不对');
+  return r.deleted === true ? null : r;
 }
 
 // ---- TNG 充值失败（第二批 Task 13，用户答第 7 题）----
@@ -866,7 +901,7 @@ async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number): Promise<vo
   await anNotified(ctx, eventId, await anSend(ctx, text, botRecordedKeyboard(tx.id)));
 }
 
-// ---- 先问（大额、相似、转账；Apple Pay 的排法对不上、TNG 分不出的充值）----
+// ---- 先问（大额、相似、转账；Apple Pay 的排法对不上、TNG 分不出的充值、待商家接收那笔已经记过）----
 // 来源名照 ctx.src（第一批 Task 4，设计附录 A）：Apple Pay →「Apple Pay」，其他照旧「TNG」（TNG 的句子不变）
 async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Promise<void> {
   const p = job.pending;
@@ -895,6 +930,13 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
     // TNG 分不出的充值（第二批 Task 13，用户答第 3 题逐字定稿）：日期后一个半形空格、不带备注括号；按钮［要记］［不用］。
     // 按［要记］由 telegram-bot 现有的 confirm 照备注（「话费充值」）记
     text = `${day} TNG 有一笔充值 ${amt}，看不出是充话费还是充进你自己的 TNG，要记吗？`;
+    markup = botAskKeyboard(p.id, 'big');
+  } else if (job.reason === 'pending_dup') {
+    // 待商家接收那笔记了之后、同家同金额的一般 TNG 付款（第二批 Task 16b，用户 12-20 答 R3 逐字定稿）：不带日期开头；
+    // 金额、括号照待接收那笔（job.similar，名字先过 botCleanMerchant，同商家取消问句）；similar 万一是 null（防御）→ 用这则的金额与 who。
+    // 来源名固定「TNG」（只有 TNG 走这条）；按钮［要记］［不用］
+    const dup = job.similar;
+    text = dup ? anMsgPendingDup(botFormatRM(dup.amount_minor), anParen(botCleanMerchant(dup.note))) : anMsgPendingDup(amt, who);
     markup = botAskKeyboard(p.id, 'big');
   } else {
     text = `${day} ${srcName} 付款 ${amt}${who}，金额比较大，要记吗？`;
