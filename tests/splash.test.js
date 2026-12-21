@@ -288,6 +288,19 @@ async function removedWhileHeld() {
   return s;
 }
 
+test('挡着的 0.4 秒里又按一下 → 从新的那一下重新算 0.4 秒', async () => {
+  const s = setup();
+  splashExitHome(s.update(), { onError: s.onError });
+  await s.clock.to(END);
+  s.op.tapAt = END;
+  await s.clock.to(END + 300);
+  s.op.tapAt = END + 300;
+  await s.clock.to(END + 699);
+  assert.equal(s.el.removed, false);
+  await s.clock.to(END + 700);
+  assert.equal(s.el.removed, true);
+});
+
 test('按着超过 0.4 秒还没放开 → 照常移除（不会一直等）；放开时浏览器算在首页上的那一下被吃掉，只吃一下', async () => {
   const s = await removedWhileHeld();
   await s.clock.advance(5000);
