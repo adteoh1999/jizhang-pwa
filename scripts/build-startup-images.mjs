@@ -1,17 +1,16 @@
 // 主屏幕 App 的开头图（第 6 件 Task 12，设计 §7.3）：用无头 Chrome 拍 scripts/startup-render.html，
-// 每个大小存一张 startup/<w>x<h>@<dpr>.png（只有底色、没有字）。
+// 每个大小存一张 startup/<w>x<h>@<dpr>.png＝开场第一格（黑底＋$ 圆扣；C 款，2026-12-21）。
 // 开场不分深浅（用户 12-13 上线后修改）：每个大小在浅、深两种模拟下各拍一张，两张 PNG 要一个位元组都不差（不一样就丢错，
 // 印出差几个像素、范围、最大通道差＝开场还有跟深浅变的地方），只存一张；index.html 的 media 不写深浅。
 // 比对之前先确认：深色真的套上了（<html> 的 color-scheme、--sky-top 是深色值）；同一张连拍两次也一样（噪声底是 0）。
-// 拍开头图之前，先用网页第一个画面的大小（390×797：扣掉状态栏、高是单数）浅深各拍一张，量最上面有没有缝；有就停下、一张都不写。
 //
 // 用法：node scripts/build-startup-images.mjs [--profile-dir 资料夹] [--out 资料夹] [--format png|jpeg] [--quality 1-100]
-//   - 改了开场样式（css/app.css 的 .splash*、index.html 的 #splash）就重跑。
+//   - 改了开场（js/splash-c.js、css/app.css 的 .splash*、index.html 的 #splash）就重跑。
 //     改了尺寸表要同步改 index.html 的 <link> 与 tests/startup-images.test.js 的表。
 //   - --format jpeg：浅深比对照样用 PNG 拍，比对过了再拍一张 jpeg 存档。
 //   - Chrome 预设用 macOS 标准位置，环境变数 CHROME_BIN 可以换。
 //   - Chrome 的设定档：在 --profile-dir（没给就用系统暂存）底下开一个新资料夹，跑完删掉。
-//   - 只开 file://（这页与 css/app.css）；其他请求一律拦下，网域名称一律解析失败。跑完关掉 Chrome。
+//   - 只开 file://（这页、css/app.css、js/splash-c.js）；其他请求一律拦下，网域名称一律解析失败。跑完关掉 Chrome。
 // import 这个档不会开 Chrome、不会写档（tests/startup-images 会 import 它拿 STARTUP_SIZES）。
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,22 +18,23 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// 设计 §7.3 的表（点 × 倍率；iPhone 直向），顺序照表
+// 设计 §7.3 的表（点 × 倍率；iPhone 直向），顺序照表。bar＝那款手机的状态栏高（点）：Apple 官方页没有这些数字，照一般资料填、要真机看；
+// 差 1 点圆扣只会偏半点。同一个大小有两种高的取中间（375×812：44／50 → 47）
 export const STARTUP_SIZES = [
-  { w: 440, h: 956, dpr: 3 },
-  { w: 402, h: 874, dpr: 3 },
-  { w: 420, h: 912, dpr: 3 },
-  { w: 430, h: 932, dpr: 3 },
-  { w: 393, h: 852, dpr: 3 },
-  { w: 390, h: 844, dpr: 3 },
-  { w: 428, h: 926, dpr: 3 },
-  { w: 360, h: 780, dpr: 3 },
-  { w: 414, h: 896, dpr: 3 },
-  { w: 375, h: 812, dpr: 3 },
-  { w: 414, h: 896, dpr: 2 },
-  { w: 414, h: 736, dpr: 3 },
-  { w: 375, h: 667, dpr: 2 },
-  { w: 320, h: 568, dpr: 2 },
+  { w: 440, h: 956, dpr: 3, bar: 62 },
+  { w: 402, h: 874, dpr: 3, bar: 62 },
+  { w: 420, h: 912, dpr: 3, bar: 68 },
+  { w: 430, h: 932, dpr: 3, bar: 59 },
+  { w: 393, h: 852, dpr: 3, bar: 59 },
+  { w: 390, h: 844, dpr: 3, bar: 47 },
+  { w: 428, h: 926, dpr: 3, bar: 47 },
+  { w: 360, h: 780, dpr: 3, bar: 50 },
+  { w: 414, h: 896, dpr: 3, bar: 44 },
+  { w: 375, h: 812, dpr: 3, bar: 47 },
+  { w: 414, h: 896, dpr: 2, bar: 48 },
+  { w: 414, h: 736, dpr: 3, bar: 20 },
+  { w: 375, h: 667, dpr: 2, bar: 20 },
+  { w: 320, h: 568, dpr: 2, bar: 20 },
 ];
 export const startupFile = (s, ext = 'png') => `${s.w}x${s.h}@${s.dpr}.${ext}`;
 // 浅、深各拍一次比对用；页面上 --sky-top 应该是这个值（＝js/tg-chrome.js 的 TG_SKY_TOP），用来证明深浅真的切过去了
@@ -125,24 +125,26 @@ async function connect(url) {
   return { send, on, close: () => ws.close() };
 }
 
-// 在开头图那页量：视窗、深浅（媒体查询、<html> 的 color-scheme、--sky-top）、开场有没有显示、字有没有藏、柠檬卡的位置
+// 载入前先套：rAF、setTimeout 换成空的，开场停在第一格
+const FREEZE = 'window.requestAnimationFrame = () => 0; window.setTimeout = () => 0;';
+
+// 在开头图那页：先把状态栏高写进 --bar、叫开场重量一次画布，再量视窗、深浅（媒体查询、<html> 的 color-scheme、--sky-top）、开场有没有显示、停在第一格、画布的位置
 // （不是 JS 的 eval：CDP 在本机页面执行这段写死的程式）
-const CHECK = `(async () => {
-  await document.fonts.ready;
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+const CHECK = (bar) => `(async () => {
+  document.documentElement.style.setProperty('--bar', '${bar}px');
+  dispatchEvent(new Event('resize'));
   const cs = (s) => getComputedStyle(document.querySelector(s));
   const root = getComputedStyle(document.documentElement);
-  const card = document.querySelector('.splash-card').getBoundingClientRect();
+  const box = document.querySelector('.splash-canvas').getBoundingClientRect();
   return {
     w: innerWidth, h: innerHeight, dpr: devicePixelRatio,
     dark: matchMedia('(prefers-color-scheme: dark)').matches,
     colorScheme: root.colorScheme,
     skyTop: root.getPropertyValue('--sky-top').trim().toUpperCase(),
     t: document.timeline.currentTime,
-    splash: { visibility: cs('.splash').visibility, display: cs('.splash').display, image: cs('.splash').backgroundImage },
-    word: cs('.splash-word').visibility,
-    status: cs('.splash-status').visibility,
-    card: { x: card.x, y: card.y, w: card.width, h: card.height },
+    splash: { visibility: cs('.splash').visibility, display: cs('.splash').display },
+    frozen: !!window.__splashC && !document.documentElement.classList.contains('splash-lit'),
+    box: { x: box.x, y: box.y, w: box.width, h: box.height },
   };
 })()`;
 
@@ -155,11 +157,9 @@ function checkPage(r, s, scheme) {
   if (r.skyTop !== SKY_TOP[scheme]) bad.push(`--sky-top 不对（${r.skyTop}，应该是 ${SKY_TOP[scheme]}）`);
   if (!(r.t < 12000)) bad.push(`页面开太久（${r.t}ms），开场 15 秒保底会把它藏起来`);
   if (r.splash.visibility !== 'visible' || r.splash.display === 'none') bad.push(`开场没显示（${r.splash.visibility}／${r.splash.display}）`);
-  if (r.word !== 'hidden' || r.status !== 'hidden') bad.push(`字没藏起来（${r.word}／${r.status}）`);
+  if (!r.frozen) bad.push('开场没画、或没停在第一格');
   const near = (a, b) => Math.abs(a - b) < 0.5;
-  // 开场不分深浅：浅深都是整片柠檬（底有渐层、柠檬卡盖满）
-  if (!r.splash.image.includes('gradient')) bad.push('开场的底没有柠檬渐层');
-  if (!(near(r.card.x, 0) && near(r.card.y, 0) && near(r.card.w, s.w) && near(r.card.h, s.h))) bad.push(`柠檬卡没盖满：${JSON.stringify(r.card)}`);
+  if (!(near(r.box.x, 0) && near(r.box.y, s.bar) && near(r.box.w, s.w) && near(r.box.h, s.h - s.bar))) bad.push(`画布位置不对：${JSON.stringify(r.box)}`);
   if (bad.length) throw new Error(`${startupFile(s)}（${scheme}）：${bad.join('；')}`);
 }
 
@@ -190,30 +190,6 @@ export async function describeDiff(a, b, s, labels = ['第一张', '第二张'])
     }
   }
   return n === 0 ? '像素都一样（只差在 PNG 编码）' : `${n} 个像素不同，范围 (${box.x0}, ${box.y0})–(${box.x1}, ${box.y1})，最大通道差 ${max}`;
-}
-
-// 网页第一个画面：状态栏样式 default 时网页从状态栏下面开始，高常常是单数（390×844 扣 47pt 状态栏＝797）。
-// 12-13 截图量到：.splash-card 用 top: 50%＋translate(-50%) 时，797 高会落在半个点上、最上面第 2 列漏出白光（差 16）；
-// 开头图都是双数高，量不到，所以拍开头图之前先用这个大小拍一张，量最上面（同 tests/startup-images 的无缝条件）。
-const WEB_TOP = { w: 390, h: 797, dpr: 3 };
-// 回 null＝没有缝；否则回一句话说哪里有缝（tests/startup-images 用小 PNG 测它）
-export async function webTopProblem(buf, s) {
-  const { decodeTopRows } = await import('../tests/helpers/png.js');
-  const rows = 200 * s.dpr;
-  const img = decodeTopRows(buf, rows + 1, '网页第一个画面');
-  const near = (p, q, tol) => p.every((v, k) => Math.abs(v - q[k]) <= tol);
-  for (let x = 0; x < img.w; x += 1) {
-    const p = img.px(x, 0);
-    if (!near(p, [0xEC, 0xFF, 0x6E], 2)) return `最上面一列 x=${x} 是 rgb(${p.join(', ')})，不是平柠檬 #ECFF6E`;
-  }
-  for (let x = 0; x < img.w; x += 3) {
-    for (let y = 0; y < rows; y += 1) {
-      const a = img.px(x, y);
-      const b = img.px(x, y + 1);
-      if (!near(a, b, 4)) return `x=${x}、y=${y}→${y + 1} 突然从 rgb(${a.join(', ')}) 跳到 rgb(${b.join(', ')})`;
-    }
-  }
-  return null;
 }
 
 export async function renderStartupImages({
@@ -257,6 +233,7 @@ export async function renderStartupImages({
     await send('Log.enable');
     await send('Page.enable');
     // 照这个大小、深浅重新载入那页、量过、拍一张（shotFormat：png 或 jpeg）
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: FREEZE });
     const shoot = async (s, scheme, shotFormat) => {
       await send('Emulation.setDeviceMetricsOverride', {
         width: s.w, height: s.h, deviceScaleFactor: s.dpr, mobile: true,
@@ -273,7 +250,7 @@ export async function renderStartupImages({
       const nav = await send('Page.navigate', { url: PAGE });
       if (nav.errorText) throw new Error(`打不开 ${PAGE}：${nav.errorText}`);
       await withTimeout(loaded, 15000, '载入开头图页面').finally(off);
-      const r = await send('Runtime.evaluate', { expression: CHECK, awaitPromise: true, returnByValue: true });
+      const r = await send('Runtime.evaluate', { expression: CHECK(s.bar), awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(`量页面时出错：${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
       checkPage(r.result.value, s, scheme);
       const shot = await send('Page.captureScreenshot', { format: shotFormat, ...(shotFormat === 'jpeg' ? { quality } : {}), fromSurface: true, captureBeyondViewport: false });
@@ -287,12 +264,6 @@ export async function renderStartupImages({
       if (errors.length) throw new Error(`页面有错误：${errors.join('；')}`);
       return buf;
     };
-    // 先量网页第一个画面（单数高）最上面有没有缝；有就停下，一张都不写
-    for (const scheme of SCHEMES) {
-      const problem = await webTopProblem(await shoot(WEB_TOP, scheme, 'png'), WEB_TOP);
-      if (problem) throw new Error(`网页第一个画面（${WEB_TOP.w}×${WEB_TOP.h}@${WEB_TOP.dpr}，${scheme}）最上面有缝：${problem}`);
-    }
-    log(`网页第一个画面 ${WEB_TOP.w}×${WEB_TOP.h}@${WEB_TOP.dpr}（浅、深）最上面没有缝`);
     for (const [i, s] of STARTUP_SIZES.entries()) {
       const [lightPng, darkPng] = [await shoot(s, SCHEMES[0], 'png'), await shoot(s, SCHEMES[1], 'png')];
       // 噪声底：第一个大小的浅色再拍一次，要一模一样；不一样的话，下面的浅深比对就没有意义

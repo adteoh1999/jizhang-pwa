@@ -32,6 +32,7 @@ import { tgLogin, tgLink } from './tg-api.js';
 import { runTgBoot, runTgCheck, checkDue, TG_TEXT } from './tg-boot.js';
 import { runTgGone, TG_GONE_EXPORT_FAIL } from './ui/tg-gone.js';
 import { renderFatal, renderDbError, renderLoading } from './ui/fatal.js';
+import { renderHomeWait } from './ui/fatal.js';
 import { HIDE_KEY } from './ui/home.js';
 import { announceLedgerReset } from './ledger-channel.js';
 import { createRealtime } from './realtime.js';
@@ -100,7 +101,7 @@ export function showLedgerChangedNotice() {
 }
 
 // 阻挡画面已经出现过（Task 11 修正 11-1）。jizhang:blocked 派发中才挂上的监听，这一次不会被呼叫（DOM 规定）：
-// 开场还在等字出完时出现阻挡画面，splashLeave 会在派发中当下执行 mountShell，它那时才挂的监听收不到这次事件；
+// 开场还在播时出现阻挡画面，splashLeave 会在派发中当下执行 mountShell，它那时才挂的监听收不到这次事件；
 // 更早出现也一样（例如 boot 在 await loadSession 时：那时 mountShell 根本还没挂监听）。mountShell 挂好监听后自己看这个旗标停掉同步与 Realtime。
 let blockingShown = false;
 
@@ -273,7 +274,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
     document.documentElement.classList.toggle('has-layer', d > 0);
   };
   onDepthChange((d) => syncLayer(d));
-  // 挂好之后自己先套一次现在的深度：mountShell 是在派发中才挂上去的话（例如首页等字出完时有对话框打开，
+  // 挂好之后自己先套一次现在的深度：mountShell 是在派发中才挂上去的话（例如首页在等开场播完时有对话框打开，
   // splashLeave 当下跑 mountShell），nav.js 的 notify 先复制了监听清单，这一次收不到（整条分支最后审核 M-1）
   syncLayer(depth());
 
@@ -328,22 +329,19 @@ function mountShell(root, store, session, { telegram = null } = {}) {
 
 /**
  * 登录成功后进 App（PWA 与 Telegram 共用）：挂好画面、焦点移到目前分页的大标题（深链进来时是卡包）。
- * 开场还在（Telegram 启动直接进 App）→ 等字出完才退场，首页卡由开场卡缩过来；深链进卡包不缩（第 6 件 Task 11）。
- * splashExitHome 给的 exit.morph＝这次真的缩卡了 → 后叠两张依序滑上来（Task 12d；减少动态、不支援时 splashExitHome 给 false）。
+ * 开场还在（Telegram 启动直接进 App）→ 等 C 款播完才淡掉。
+ * splashExitHome 给的 exit.reveal＝开场播完才露出首页 → 后叠两张依序滑上来（Task 12d；减少动态、已经先进首页时给 false；深链进卡包不播）。
  */
 function enterApp(root, store, s, opts) {
   window.scrollTo(0, 0); // 键盘曾让页面滚动过：首页从顶端开始
-  const morph = initialTab(location.search) === 'home';
   splashExitHome((exit = {}) => {
     mountShell(root, store, s, opts);
-    if (morph) { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = 'hero'; }
-    if (exit.morph) playStackIn(root.querySelector('#screen-home .home-card-wrap'));
+    if (exit.reveal && initialTab(location.search) === 'home') playStackIn(root.querySelector('#screen-home .home-card-wrap'));
     const title = root.querySelector('.screen:not([hidden]) .large-title');
     if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
   }, {
-    morph,
     onError: (err) => { console.error(err); renderDbError(root, err); }, // 不要留白屏：显示「重新整理」
-  }).finally(() => { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = ''; });
+  });
 }
 
 /** Telegram Mini App 启动（3b-9）。 */
@@ -422,9 +420,9 @@ async function registerServiceWorker() {
 
 async function boot() {
   installTapRelay(); // 动画中点到画面：先结束动画，切换深浅色时再补送给手指下的按钮（设计 §6、§12 第 14 项）
-  // 开场（第 6 件 Task 11）：开始等字出完；浮层打开、阻挡画面、10 秒到就先退。开始退的那一刻状态栏从柠檬换回来
-  startSplash({ onDepthChange, onEnd: () => endSplashBar() });
   const root = document.getElementById('app');
+  // 开场：等 C 款播完；浮层打开、阻挡画面就先退；4 秒还没好就先进首页的样子。开始退的那一刻状态栏换回来
+  startSplash({ onDepthChange, onEnd: () => endSplashBar(), onSlow: () => renderHomeWait(root) });
   document.body.prepend(h('div', { class: 'sky', 'aria-hidden': 'true' }));
   initAnnouncer(); // 读屏朗读区：先放好，之后才念得出来
   window.addEventListener('jizhang:db-versionchange', showDbClosedNotice);
@@ -476,16 +474,13 @@ async function boot() {
         onSignedIn: (s) => enterApp(root, store, s),
       });
     } else {
-      // 等字出完才退场（首页卡由开场卡缩过来；深链进卡包不缩；真的缩卡那次后叠两张滑上来）。这条照旧不移焦点
-      const morph = initialTab(location.search) === 'home';
+      // 等开场播完才淡掉（首页先画在底下，后叠两张滑上来）。这条照旧不移焦点
       await splashExitHome((exit = {}) => {
         mountShell(root, store, session);
-        if (morph) { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = 'hero'; }
-        if (exit.morph) playStackIn(root.querySelector('#screen-home .home-card-wrap'));
+        if (exit.reveal && initialTab(location.search) === 'home') playStackIn(root.querySelector('#screen-home .home-card-wrap'));
       }, {
-        morph,
         onError: (err) => { console.warn('boot failed:', err); renderDbError(root, err); },
-      }).finally(() => { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = ''; });
+      });
     }
   } catch (err) {
     console.warn('boot failed:', err);

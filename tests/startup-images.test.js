@@ -1,13 +1,11 @@
-// 第 6 件 Task 12：主屏幕 App 的开头图（设计 §7.3）。
-// 图由 scripts/build-startup-images.mjs 用无头 Chrome 拍 scripts/startup-render.html（只有底色、没有字），
+// 主屏幕 App 的开头图：网页出来之前 iOS 先显示这张。图由 scripts/build-startup-images.mjs 用无头 Chrome 拍 scripts/startup-render.html，
 // 存在顶层 startup/（不放 icons/：tests/sw-assets.test.js 会要求 icons/ 底下的 png 都进离线清单；开头图照设计不进）。
-// 用户 12-13 上线后修改（用户同意改这个档的旧测试，账本 fix6）：开场不分深浅 → 每个大小只有一张（28 → 14），
-// media 不写 prefers-color-scheme、档名不带深浅；开头图最上面不准有缝（量像素）。
+// 2026-12-21 换 C 款时照新的改（用户同意）：开头图＝开场第一格（黑底＋$ 圆扣）。网页从状态栏下面开始，所以圆扣要往下移半个状态栏高，
+// 接到网页时才不会跳；每个大小的状态栏高（bar）写在工具的 STARTUP_SIZES。开场不分深浅，每个大小只有一张。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { deflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeTopRows } from './helpers/png.js';
@@ -19,20 +17,20 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
 // 设计 §7.3 的尺寸表（点 × 倍率），顺序照表；下面另抄一份「像素」那栏互相核对
 const TABLE = [
-  { w: 440, h: 956, dpr: 3 },
-  { w: 402, h: 874, dpr: 3 },
-  { w: 420, h: 912, dpr: 3 },
-  { w: 430, h: 932, dpr: 3 },
-  { w: 393, h: 852, dpr: 3 },
-  { w: 390, h: 844, dpr: 3 },
-  { w: 428, h: 926, dpr: 3 },
-  { w: 360, h: 780, dpr: 3 },
-  { w: 414, h: 896, dpr: 3 },
-  { w: 375, h: 812, dpr: 3 },
-  { w: 414, h: 896, dpr: 2 },
-  { w: 414, h: 736, dpr: 3 },
-  { w: 375, h: 667, dpr: 2 },
-  { w: 320, h: 568, dpr: 2 },
+  { w: 440, h: 956, dpr: 3, bar: 62 },
+  { w: 402, h: 874, dpr: 3, bar: 62 },
+  { w: 420, h: 912, dpr: 3, bar: 68 },
+  { w: 430, h: 932, dpr: 3, bar: 59 },
+  { w: 393, h: 852, dpr: 3, bar: 59 },
+  { w: 390, h: 844, dpr: 3, bar: 47 },
+  { w: 428, h: 926, dpr: 3, bar: 47 },
+  { w: 360, h: 780, dpr: 3, bar: 50 },
+  { w: 414, h: 896, dpr: 3, bar: 44 },
+  { w: 375, h: 812, dpr: 3, bar: 47 },
+  { w: 414, h: 896, dpr: 2, bar: 48 },
+  { w: 414, h: 736, dpr: 3, bar: 20 },
+  { w: 375, h: 667, dpr: 2, bar: 20 },
+  { w: 320, h: 568, dpr: 2, bar: 20 },
 ];
 const TABLE_PX = ['1320×2868', '1206×2622', '1260×2736', '1290×2796', '1179×2556', '1170×2532', '1284×2778',
   '1080×2340', '1242×2688', '1125×2436', '828×1792', '1242×2208', '750×1334', '640×1136'];
@@ -96,7 +94,6 @@ function cssRules(css) {
   return [...noCssComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .map((m) => ({ sels: m[1].split(',').map((x) => x.trim()), body: m[2].trim() }));
 }
-const hidesVisibility = (body) => body.split(';').some((d) => /^\s*visibility\s*:\s*hidden\s*$/.test(d));
 
 // sw.js 离线清单 ASSETS 的每一项（写法同 tests/sw-assets.test.js）
 function swAssets() {
@@ -149,87 +146,34 @@ test('每个 href 的档案存在，PNG 宽高（读 IHDR）＝ w×dpr、h×dpr'
   }
 });
 
-// 用户 12-13：浅色开场最上面看得到一条缝（右上白光从状态栏下缘突然开始）。开头图是整个萤幕、用同一份 css 拍的，
-// 所以量开头图：最上面那一列整列＝状态栏的平柠檬 #ECFF6E（每个通道差 ≤ 2），而且最上面 200 点里一列一列往下没有突然的跳动
-// （任一行相邻两列每个通道差 ≤ 4；用户量到的缝是 #ECFF6F → #F6FFA6，差 55）。
-const TOP_PT = 200;
-const near = (p, q, tol) => p.every((v, k) => Math.abs(v - q[k]) <= tol);
-test('开头图最上面没有缝：最上面一列整列是 #ECFF6E（±2）；最上面 200 点（淡出拉长时到淡完再往下 16 点）里相邻两列每个通道差 ≤ 4', async () => {
-  const list = await sizes();
-  const pt = Math.max(TOP_PT, fadeFromCss().fadeEnd + 16);   // 复审 N-9：淡出以后拉过 200 点，扫描也要盖到整段
-  for (const s of list) {
+// 圆扣的位置、大小照 js/splash-c.js 的 frame()：t＝0 时是半径 100 单位的圆，圆心在画布正中；单位＝min(.365 宽, .29 高) ÷ 400
+test('开头图＝开场第一格：最上面整列是 #1C1C1B；黄绿圆扣的圆心在「状态栏下面那块」的正中（差 ≤ 1 点）、直径照 C 款（差 ≤ 2 点）；圆扣里有黑色的 $', async () => {
+  const DARK = [0x1C, 0x1C, 0x1B];
+  for (const s of await sizes()) {
     const f = fileOf(s);
     assert.ok(existsSync(join(root, f)), `${f} 不存在`);
-    const img = decodeTopRows(readFileSync(join(root, f)), pt * s.dpr + 1, f);
+    const H = s.h * s.dpr;
+    const img = decodeTopRows(readFileSync(join(root, f)), H, f);
     assert.equal(img.w, s.w * s.dpr, `${f} 的宽`);
-    for (let x = 0; x < img.w; x += 1) {
-      const p = img.px(x, 0);
-      assert.ok(near(p, [0xEC, 0xFF, 0x6E], 2), `${f} 最上面一列 x=${x} 是 rgb(${p.join(', ')})，不是平柠檬 #ECFF6E`);
-    }
-    for (let x = 0; x < img.w; x += 3) {
-      for (let y = 0; y < pt * s.dpr; y += 1) {
-        const a = img.px(x, y);
-        const b = img.px(x, y + 1);
-        assert.ok(near(a, b, 4), `${f} 在 x=${x}、y=${y}→${y + 1} 突然从 rgb(${a.join(', ')}) 跳到 rgb(${b.join(', ')})`);
+    const box = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
+    for (let x = 0; x < img.w; x += 1) assert.deepEqual([...img.px(x, 0)].slice(0, 3), DARK, `${f} 最上面一列 x=${x}`);
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < img.w; x += 1) {
+        const p = img.px(x, y);
+        if (p[0] > 200 && p[1] > 200) { box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y); }
       }
     }
-  }
-});
-
-// 顶端淡出层的数字直接从 css/app.css 读（.splash 的 --splash-lemon 第一层），开头图要跟它对得上：改了 css 没重拍开头图会红（fix6 审核 S1）。
-// 回传 { flatEnd：最后一个不透明的位置、mid：透明度 0.5 的位置、fadeEnd：完全透明的位置 }（单位都是点）
-function fadeFromCss() {
-  const css = noCssComments(read('css/app.css'));
-  const rule = cssRules(css).filter((r) => r.sels.length === 1 && r.sels[0] === '.splash');
-  assert.equal(rule.length, 1, 'css 里 .splash 规则要刚好一条');
-  const m = rule[0].body.match(/--splash-lemon\s*:\s*linear-gradient\(180deg,([^;]*?)\),\s*radial-gradient\(/);
-  assert.ok(m, '找不到 --splash-lemon 的第一层（180deg 淡出层）');
-  const stops = [...m[1].matchAll(/rgba\(236, 255, 110, ([\d.]+)\) (\d+)(?:px)?/g)].map((x) => [Number(x[1]), Number(x[2])]);
-  assert.ok(stops.length >= 3, `淡出层的停点太少：${m[1]}`);
-  const flat = stops.filter(([a]) => a === 1);
-  const mid = stops.find(([a]) => a === 0.5);
-  const end = stops.find(([a]) => a === 0);
-  assert.ok(flat.length && mid && end, `淡出层要有不透明、0.5、完全透明三种停点：${JSON.stringify(stops)}（这是测试的假设，换淡出曲线要一起改测试）`);
-  return { flatEnd: flat[flat.length - 1][1], mid: mid[1], fadeEnd: end[1] };
-}
-const blueRminusL = (img, s, pt) => img.px(img.w - 1 - 6 * s.dpr, pt * s.dpr)[2] - img.px(6 * s.dpr, pt * s.dpr)[2];
-
-// 右减左（同一列、右边往内 6 点减左边往内 6 点的蓝色）＝白光透出来多少，上下的底色变化大致抵消。
-// 12-13 量到：不透明那段是 0；淡到一半（124 点）约 18–24；淡完（184 点）约 22–40；一半÷淡完 0.59–0.82。
-// 挡得到：不透明那段拉长、淡到一半那点往上移（没重拍开头图）。挡不到（复审 S-2）：只改淡完那点、只改 0.84／0.16、
-// 改白光强度或 170deg 的颜色——这些不会红，所以改了开场颜色一律重跑 node scripts/build-startup-images.mjs。
-test('开头图跟 css 的顶端淡出层对得上：不透明那段结束前 4 点整列是 #ECFF6E（±2）；淡到一半那点的白光至少有淡完那点的 0.4 倍', async () => {
-  const F = fadeFromCss();
-  const list = await sizes();
-  for (const s of list) {
-    const f = fileOf(s);
-    assert.ok(existsSync(join(root, f)), `${f} 不存在`);
-    const img = decodeTopRows(readFileSync(join(root, f)), F.fadeEnd * s.dpr + 1, f);
-    const y = (F.flatEnd - 4) * s.dpr;
-    for (let x = 0; x < img.w; x += 1) {
-      const p = img.px(x, y);
-      assert.ok(near(p, [0xEC, 0xFF, 0x6E], 2), `${f} 第 ${F.flatEnd - 4} 点那列 x=${x} 是 rgb(${p.join(', ')})：css 说到 ${F.flatEnd} 点都是平柠檬（开头图要重拍？）`);
-    }
-    const mid = blueRminusL(img, s, F.mid);
-    const end = blueRminusL(img, s, F.fadeEnd);
-    assert.ok(end >= 10 && mid >= 0.4 * end, `${f}：第 ${F.mid} 点白光 ${mid}、第 ${F.fadeEnd} 点 ${end}，跟 css 的淡出对不上（开头图要重拍？）`);
-  }
-});
-
-// 反向检查：淡出层只盖最上面，右上白光要还在（不然把白光整个拿掉也会过上面那条）。淡完再往下 16 点（现在是 200 点），右边（往内 6 点）要比左边（往内 6 点）亮。
-// 12-13 量到的余量：320×568@2 是 19（最小，以后调弱白光会最先红），其他 25–38。
-test('开头图的右上白光还在：淡完再往下 16 点那一列，右边比左边的蓝色通道至少亮 10', async () => {
-  const F = fadeFromCss();
-  const list = await sizes();
-  for (const s of list) {
-    const f = fileOf(s);
-    assert.ok(existsSync(join(root, f)), `${f} 不存在`);
-    const pt = F.fadeEnd + 16;
-    const img = decodeTopRows(readFileSync(join(root, f)), pt * s.dpr + 1, f);
-    const y = pt * s.dpr;
-    const left = img.px(6 * s.dpr, y);
-    const right = img.px(img.w - 1 - 6 * s.dpr, y);
-    assert.ok(right[2] - left[2] >= 10, `${f}：第 ${pt} 点右边 rgb(${right.join(', ')}) 没有比左边 rgb(${left.join(', ')}) 亮`);
+    const web = s.h - s.bar;
+    const unit = Math.min(0.365 * s.w, 0.29 * web) / 400;
+    const cx = (box.x0 + box.x1 + 1) / 2 / s.dpr;
+    const cy = (box.y0 + box.y1 + 1) / 2 / s.dpr;
+    assert.ok(Math.abs(cx - s.w / 2) <= 1, `${f} 圆心 x ${cx}`);
+    assert.ok(Math.abs(cy - (s.bar + web / 2)) <= 1, `${f} 圆心 y ${cy}，应该 ${s.bar + web / 2}`);
+    for (const d of [box.x1 - box.x0 + 1, box.y1 - box.y0 + 1]) assert.ok(Math.abs(d / s.dpr - 200 * unit) <= 2, `${f} 直径 ${d / s.dpr}，应该 ${200 * unit}`);
+    let ink = 0;
+    const my = Math.round(cy * s.dpr);
+    for (let x = Math.round((cx - 60 * unit) * s.dpr); x < (cx + 60 * unit) * s.dpr; x += 1) if (img.px(x, my)[0] < 60) ink += 1;
+    assert.ok(ink > 0, `${f}：圆扣中间那列要碰到 $`);
   }
 });
 
@@ -247,46 +191,7 @@ test('开头图工具 describeDiff：一样的图说「像素都一样」；解�
   assert.doesNotMatch(msg, /\n/, `回一句话、不换行（复审 S-4）：${JSON.stringify(msg)}`);
 });
 
-// 复审 S-3：工具拍开头图前量「网页第一个画面」顶端的 webTopProblem 要有不开 Chrome 的测试。
-// 做一张小 PNG（png.js 不验 CRC，CRC 写 0）：rows(y) 给第 y 列的颜色。
-function tinyPng(w, h, rowColor) {
-  const raw = Buffer.alloc(h * (1 + w * 3));
-  for (let y = 0; y < h; y += 1) {
-    const c = rowColor(y);
-    for (let x = 0; x < w; x += 1) c.forEach((v, k) => { raw[y * (1 + w * 3) + 1 + x * 3 + k] = v; });
-  }
-  const chunk = (type, data) => {
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(data.length);
-    return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 2;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-}
-test('开头图工具 webTopProblem：平的回 null；最上面一列不是柠檬、或第 2 列突然变亮（单数高漏光那种）要回一句话', async () => {
-  const { webTopProblem } = await import(pathToFileURL(TOOL).href);
-  assert.equal(typeof webTopProblem, 'function', '工具要导出 webTopProblem');
-  const s = { w: 6, h: 210, dpr: 1 };
-  const LEMON = [0xEC, 0xFF, 0x6E];
-  assert.equal(await webTopProblem(tinyPng(6, 210, () => LEMON), s), null);
-  // 真的开头图（最上面是平的）也要回 null
-  const real = { w: 390, h: 844, dpr: 3 };
-  assert.equal(await webTopProblem(readFileSync(join(root, fileOf(real))), real), null);
-  // 12-13 量到的漏光：第 2 列从 #ECFF6E 变 #EEFF7E（差 16）
-  const leak = await webTopProblem(tinyPng(6, 210, (y) => (y === 1 ? [0xEE, 0xFF, 0x7E] : LEMON)), s);
-  assert.match(leak ?? '', /y=0→1/, `要抓到第 1→2 列：${leak}`);
-  const top = await webTopProblem(tinyPng(6, 210, () => [0xF6, 0xFF, 0xA6]), s);
-  assert.match(top ?? '', /最上面一列/, `最上面不是柠檬要抓到：${top}`);
-  // 门槛跟上面「开头图最上面没有缝」那条一样：差 4 不算、差 5 算
-  assert.equal(await webTopProblem(tinyPng(6, 210, (y) => (y >= 100 ? [0xEC, 0xFF, 0x72] : LEMON)), s), null, '差 4 不算缝');
-  assert.match(await webTopProblem(tinyPng(6, 210, (y) => (y >= 100 ? [0xEC, 0xFF, 0x73] : LEMON)), s) ?? '', /y=99→100/, '差 5 算缝');
-});
-
-test('STARTUP_SIZES 跟设计 §7.3 的表一样（逐项；核对后删掉的要在设计 r3 同步删）', async () => {
+test('STARTUP_SIZES 跟表一样（逐项；bar＝状态栏高，Apple 官方页没有这些数字，照一般资料填、要真机看）', async () => {
   assert.deepEqual(TABLE.map((s) => `${s.w * s.dpr}×${s.h * s.dpr}`), TABLE_PX, '测试里抄的表：点 × 倍率要等于像素那栏');
   const list = await sizes();
   assert.deepEqual(list, TABLE);
@@ -304,34 +209,24 @@ test('startup-render.html 的开场标记跟 index.html 的 #splash 逐字相同
   assert.ok(existsSync(RENDER), 'scripts/startup-render.html 还没有');
   const page = readFileSync(RENDER, 'utf8');
   const want = splashMarkup(read('index.html'), 'index.html');
-  assert.ok(want.includes('splash-card') && want.includes('splash-status'), 'index.html 的 #splash 切得不完整');
+  assert.ok(want.includes('splash-canvas') && want.includes('splash-status'), 'index.html 的 #splash 切得不完整');
   assert.equal(splashMarkup(page, 'startup-render.html'), want);
-  // 只放开场那段标记：<body> 里除了开场什么都没有；不放 script（工具用 prefers-color-scheme 模拟浅、深各拍一次，两张要一模一样）
+  // <body> 里只放开场＋画它的那支（跟 index.html 同一支 js/splash-c.js）
   const a = page.indexOf('<body>');
   const b = page.indexOf('</body>');
   assert.ok(a >= 0 && b > a, 'startup-render.html 找不到 <body>…</body>');
-  assert.equal(noHtmlComments(page.slice(a + '<body>'.length, b)).trim(), want, '<body> 里只放开场');
-  assert.doesNotMatch(page, /<script\b/i, '这页不放 script');
+  assert.equal(noHtmlComments(page.slice(a + '<body>'.length, b)).replace(/>\s+</g, '><').trim(), `${want}<script src="../js/splash-c.js"></script>`);
 });
 
-test('startup-render.html 把 .splash-word、.splash-status 设成 visibility: hidden；app.css 没有这条（开头图没有字，网页上的字照常出来）', () => {
-  assert.ok(existsSync(RENDER), 'scripts/startup-render.html 还没有');
-  const page = readFileSync(RENDER, 'utf8');
-  assert.ok(noHtmlComments(page).includes('<link rel="stylesheet" href="../css/app.css">'), '要用 index.html 同一份 css/app.css');
-  const styles = [...noHtmlComments(page).matchAll(/<style>([\s\S]*?)<\/style>/g)];
+test('startup-render.html 用 index.html 同一份 css/app.css；自己的 <style> 只把开场往下移一个状态栏高、最上面补同一个黑', () => {
+  const page = noHtmlComments(readFileSync(RENDER, 'utf8'));
+  assert.ok(page.includes('<link rel="stylesheet" href="../css/app.css">'));
+  const styles = [...page.matchAll(/<style>([\s\S]*?)<\/style>/g)];
   assert.equal(styles.length, 1, '这页刚好一段 <style>');
-  const rules = cssRules(styles[0][1]);
-  for (const sel of ['.splash-word', '.splash-status']) {
-    assert.ok(rules.some((r) => r.sels.includes(sel) && hidesVisibility(r.body)), `${sel} 要 visibility: hidden`);
-  }
-  for (const r of rules) {
-    assert.ok(r.sels.every((x) => x === '.splash-word' || x === '.splash-status'), `这页的 <style> 只藏字：${r.sels.join(', ')}`);
-  }
-  for (const r of cssRules(read('css/app.css'))) {
-    if (r.sels.some((x) => x.includes('.splash-word') || x.includes('.splash-status'))) {
-      assert.ok(!hidesVisibility(r.body), `app.css 不准把开场的字藏起来：${r.sels.join(', ')}`);
-    }
-  }
+  assert.deepEqual(cssRules(styles[0][1]), [
+    { sels: ['body'], body: 'background: #1C1C1B' },
+    { sels: ['.splash'], body: 'top: var(--bar)' },
+  ]);
 });
 
 test('开头图都在 startup/、icons/ 底下没有开头图；sw.js 的 ASSETS 没有 startup/ 的档', async () => {

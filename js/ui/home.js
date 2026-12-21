@@ -143,10 +143,10 @@ const STACK_IN_NAME = 'stack-in';     // css @keyframes stack-in
 const STACK_IN_SAFETY_MS = 1500;
 
 /**
- * 开场缩卡退场那一次：结余卡后面两张（.home-card-wrap::before 青、::after 米）依序从卡片下面滑上来（第 6 件 Task 12d，
+ * 开场播完、露出首页那一次：结余卡后面两张（.home-card-wrap::before 青、::after 米）依序从卡片下面滑上来（第 6 件 Task 12d，
  * 手机样品 renderHome(true) 的 p1／p2；动画写在 css .home-card-wrap.is-stack-in::before／::after）。
- * app.js 只在 splashExitHome 给 { morph: true }（真的缩卡）时呼叫，传首页那个 wrap（卡包大卡不传）。
- * class 不能在 splashExitHome 结束时拿（缩卡 0.5 秒就结束，米色那张还没播完会跳回原位），也不能一直留着（首页藏起来再显示，
+ * app.js 只在 splashExitHome 给 { reveal: true } 时呼叫，传首页那个 wrap（卡包大卡不传）。
+ * class 不能在 splashExitHome 结束时拿（开场 0.18 秒就淡完，米色那张还没播完会跳回原位），也不能一直留着（首页藏起来再显示，
  * CSS 动画会重播）：米色那张的 stack-in 播完（animationend）或被取消（animationcancel，例如切到别页、首页 hidden），
  * 或保险计时先到，就拿掉 class，监听与计时一起清掉。class 已经在（还在播）→ 不再挂一次。
  */
@@ -437,7 +437,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   });
 
   // ---------- 静态骨架 ----------
-  // 结余卡（改版 C 柠檬卡）：后面叠的两张是 .home-card-wrap::before／::after（在卡片后面；平常静态，开场缩卡那次由 app.js 叫 playStackIn 滑上来）
+  // 结余卡（改版 C 柠檬卡）：后面叠的两张是 .home-card-wrap::before／::after（在卡片后面；平常静态，开场退掉那次由 app.js 叫 playStackIn 滑上来）
   // 视觉上拆成三段（aria-hidden），读屏读完整金额（.sr-only）；隐藏金额时读屏读「已隐藏」
   // 隐藏状态在第一次 render 之前就读好，启动时金额不会先闪一下
   let hidden = readHidden(storage);

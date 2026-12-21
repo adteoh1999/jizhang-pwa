@@ -203,7 +203,7 @@ export async function askReset(store, { txCount }, { choice = choiceDialog, conf
  * 回 { destroy() }。登录成功时会先自动 destroy 再叫 onSignedIn。
  */
 export function mountLogin(root, { store, fetchFn, onSignedIn, now = () => Date.now(), telegram = null }) {
-  splashLeaveWhenReady(); // 开场还在：登录页先画在开场底下，开场等字出完（＋停 0.3 秒）才淡掉（第 6 件 Task 12e，用户 12-13 选）
+  splashLeaveWhenReady(); // 开场还在：登录页先画在开场底下，开场播完才淡掉（第 6 件 Task 12e，用户 12-13 选）
   const T = LOGIN_TEXT;
   const cleanups = [];
   let destroyed = false;

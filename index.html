@@ -12,8 +12,9 @@
   <meta name="theme-color" content="#121310" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <title>记账</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <!-- 主屏幕 App 的开头图（第 6 件 Task 12，设计 §7.3）：网页出来之前 iOS 先显示这张，只有底色、没有字。
+  <!-- 主屏幕 App 的开头图（第 6 件 Task 12，设计 §7.3）：网页出来之前 iOS 先显示这张＝开场第一格（黑底＋$ 圆扣）。
        开场不分深浅（用户 12-13 上线后修改）：每个大小只有一张，media 不写 prefers-color-scheme，手机深色、浅色都用这张。
        图由 scripts/build-startup-images.mjs 产生（改了开场样式就重跑）；放顶层 startup/，不进离线清单。 -->
   <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="startup/440x956@3.png">
@@ -58,7 +59,7 @@
         }
       } catch (e3) { /* 无痕模式、localStorage 丢错：当「跟随」 */ }
       // 开场（第 6 件 Task 10，设计 §7.1）：两小段各自包 try。开场不分深浅（用户 12-13 上线后修改），这里不读深浅。
-      // 读不到这次是怎么打开的（没有 performance 等）→ 当一般打开：照样画开场，状态栏也跟着变柠檬。
+      // 读不到这次是怎么打开的（没有 performance 等）→ 当一般打开：照样画开场，状态栏也跟着变黑。
       var nav = '';
       try {
         nav = String(w.performance.getEntriesByType('navigation')[0].type);
@@ -69,12 +70,12 @@
         }
       } catch (e5) { /* 读不到：nav 留空字串，当一般打开 */ }
       try {
-        // 开场期间（深浅都一样）：两个 theme-color 先改柠檬（iOS 18 以前的状态栏），<html> 加 splash-bar；开场开始退时 endSplashBar 改回来。
+        // 开场期间（深浅都一样）：两个 theme-color 先改成第一格的黑（iOS 18 以前的状态栏；画面转亮时再换），<html> 加 splash-bar；开场开始退时 endSplashBar 改回来。
         // 色号要等于 js/appearance.js 的 SPLASH_BAR 与 css .splash 的 background-color（tests/splash-markup 检查）。
         if (nav !== 'reload') {
           var r2 = w.document.documentElement;
           var bars = w.document.querySelectorAll('meta[name="theme-color"]');
-          for (var j = 0; j < bars.length; j += 1) bars[j].setAttribute('content', '#ECFF6E');
+          for (var j = 0; j < bars.length; j += 1) bars[j].setAttribute('content', '#1C1C1B');
           r2.className = r2.className ? r2.className + ' splash-bar' : 'splash-bar';
         }
       } catch (e6) { /* 读不到就不改状态栏 */ }
@@ -95,7 +96,8 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <div id="splash" class="splash" aria-hidden="true"><div class="splash-card"></div><div class="splash-word"><span class="splash-w"><span class="splash-ch splash-c1">m</span><span class="splash-ch splash-c2">y</span></span> <span class="splash-w"><span class="splash-ch splash-c3">l</span><span class="splash-ch splash-c4">e</span><span class="splash-ch splash-c5">d</span><span class="splash-ch splash-c6">g</span><span class="splash-ch splash-c7">e</span><span class="splash-ch splash-c8">r</span></span></div><div class="splash-status"></div></div>
+  <div id="splash" class="splash" aria-hidden="true"><canvas class="splash-canvas"></canvas><div class="splash-status"></div></div>
+  <script src="js/splash-c.js"></script>
   <div id="app"></div>
   <noscript>记账需要启用 JavaScript。</noscript>
 </body>

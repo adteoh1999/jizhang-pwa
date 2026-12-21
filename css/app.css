@@ -860,76 +860,25 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   font: var(--font-headline);
 }
 
-/* ---------- 11b. 开场（第 6 件 Task 10，设计 §7；数值照手机样品 docs/nav-theme/sample 开场的 --sp-*、.fx-rise、.c1–.c8） ----------
-   index.html 里 <body> 第一个元素就是开场（第一帧就看得到）；退场与开机接线在 js/splash.js（Task 11），藏起来一律用 hidden。
-   开场不分深浅（用户 12-13 上线后修改）：手机、App 是深是浅，开场一律整片柠檬、字升起、最后缩成首页柠檬卡；深色时退场后露出深色首页。
-   所以开场规则不准用会跟深浅变的 token（用到的 var() 三块颜色区都要同值，tests/splash-markup 检查）；选择器一律用 class（用 ID 的话 .no-splash .splash 盖不过）。 */
+/* ---------- 11b. 开场（C 款，用户 2026-12-20 选） ----------
+   index.html 里 <body> 第一个元素就是开场；画面全在画布上（js/splash-c.js），什么时候退、怎么淡在 js/splash.js。
+   开场不分深浅（用户 12-13）：开场规则不准用会跟深浅变的 token（tests/splash-markup 检查）；选择器一律用 class（用 ID 的话 .no-splash .splash 盖不过）。 */
 .splash {
   position: fixed;
   inset: 0;
   z-index: 400;   /* 比其他所有浮层（阻挡画面 300）都高 */
-  /* 开场的柠檬（.splash 底与 .splash-card 共用，卡继承这个属性）＝顶端淡出层＋首页卡共用柠檬规则的两层（白光、170deg）。
-     顶端淡出层（用户 12-13：最上面不能有缝）：网页最上缘就是状态栏下缘，状态栏是平的 #ECFF6E；右上白光从这里直接开始会看到一条横线。
-     所以最上面 64px 先盖一层不透明的平柠檬（比多数 iPhone 状态栏高，超出一点也落在淡出最平的那段；开头图是整个萤幕，假设最上面被状态栏盖住、真机看），
-     再用 120px 照 smoothstep（0.84／0.5／0.16）淡掉、露出白光。网页与开头图同一份。 */
-  --splash-lemon: linear-gradient(180deg, rgba(236, 255, 110, 1) 0, rgba(236, 255, 110, 1) 64px, rgba(236, 255, 110, 0.84) 94px, rgba(236, 255, 110, 0.5) 124px, rgba(236, 255, 110, 0.16) 154px, rgba(236, 255, 110, 0) 184px), radial-gradient(120% 100% at 100% 0%, rgba(255, 255, 255, 0.45), transparent 50%), linear-gradient(170deg, #ECFF6E 0%, #E7FE54 55%, #DFF645 100%);
-  /* 底色给 iOS 26 状态栏取样（纯色，＝js/appearance.js SPLASH_BAR＝index.html 内嵌 script 那个字串）；渐层另放 background-image */
-  background-color: #ECFF6E;
-  background-image: var(--splash-lemon);
-  display: grid;
-  place-items: center;
-  --splash-letters: .8s;   /* 字出来要多久：第一个字母开始到最后一个出完（用户 12-11 定 0.8 秒） */
+  background-color: #1C1C1B;   /* 第一格的黑；iOS 26 状态栏看这个底色（＝js/appearance.js SPLASH_BAR），画面转亮时 js/splash-c.js 换成黄绿 */
+  touch-action: manipulation;  /* 点一下跳过：不等双击放大 */
   /* 保底：JS 没载到（模组 404、旧快取混新档）或没开 JavaScript 时，15 秒后自己消失、露出底下（<noscript> 那句也看得到）。
-     JS 正常时 10 秒保险（js/splash.js）一定先到。visibility 是计时用、不是动效。
+     JS 正常时 4 秒上限（js/splash.js）一定先到。visibility 是计时用、不是动效。
      from、to 都写 hidden＋forwards（Task 12c）：只写 to 的话，Chrome 1ms 播完进度是 0.9999999999998899、visibility 永远算 visible；
      不能用 both／backwards，不然 15 秒延迟期间就被填成 hidden、开场一开始就看不见 */
   animation: splash-give-up 1ms linear 15s forwards;
 }
 @keyframes splash-give-up { from, to { visibility: hidden; } }
 .no-splash .splash { display: none; }   /* 重新整理不画开场（index.html 内嵌 script 加 no-splash）；写在 .splash 后面多一层保险 */
-/* 柠檬卡：盖满整个画面（整片柠檬）。退场时被 View Transitions 单独拍走（名字 hero），缩成首页柠檬卡。
-   用 inset: 0、不用 top: 50%＋translate(-50%)：网页高是单数（例如 390×844 扣 47pt 状态栏＝797）时会落在半个点上，最上面第 2 列漏出白光 */
-.splash-card {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  background: var(--splash-lemon);   /* 后两层＝首页卡共用柠檬规则（tests/splash-markup 对照） */
-  view-transition-name: hero;
-}
-.splash-word {
-  position: relative;
-  view-transition-name: splash-word;
-  font-size: 38px;
-  font-weight: 700;
-  letter-spacing: -0.035em;
-  line-height: 1.2;
-  color: var(--card-ink);
-  white-space: nowrap;
-}
-/* 字的外框静态裁切（不是动画）：字母在框下面的部分看不到，「升起」时从框下冒出来 */
-.splash-w {
-  display: inline-block;
-  position: relative;
-  padding: .1em .08em .2em;
-  margin: -.1em -.08em -.2em;
-  clip-path: inset(0);
-}
-/* 字母一个一个升起：只动 transform。--k＝这个字母开始的位置（0～1，间隔越来越短，my 与 ledger 之间多一拍） */
-.splash-ch {
-  display: inline-block;
-  animation: splash-letter-up calc(var(--splash-letters) * .55) cubic-bezier(.2, .9, .25, 1) calc(var(--splash-letters) * .45 * var(--k)) both;
-}
-.splash-c1 { --k: 0; }
-.splash-c2 { --k: .176; }
-.splash-c3 { --k: .422; }
-.splash-c4 { --k: .572; }
-.splash-c5 { --k: .71; }
-.splash-c6 { --k: .832; }
-.splash-c7 { --k: .934; }
-.splash-c8 { --k: 1; }
-@keyframes splash-letter-up { from { transform: translateY(1.3em); } to { transform: none; } }
-/* 开机慢时「正在准备资料…」（js/splash.js 写字） */
+.splash-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* 播完还没好时「正在读取…」（js/splash.js 写字，这时画面已经是黄绿） */
 .splash-status {
   position: absolute;
   left: 0;
@@ -939,13 +888,6 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   font-size: 14px;
   color: var(--card-ink-2);   /* 深浅三块同值 rgba(40, 40, 40, 0.72) */
 }
-/* 减少动态效果：不一个一个出来，整个字淡入 */
-@media (prefers-reduced-motion: reduce) {
-  .splash-ch { animation: none; }
-  .splash-word { animation: splash-word-in .3s ease both; }
-}
-@keyframes splash-word-in { from { opacity: 0; } to { opacity: 1; } }
-
 /* ---------- 12. Reduce Motion：取消缩放 / 位移，只留淡入淡出 ---------- */
 @media (prefers-reduced-motion: reduce) {
   .pressable:active { transform: none; }
@@ -1375,9 +1317,9 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 /* 按下结余卡：后叠两张往上收 3／5px（Task 19，样品 v3 .card-wrap.is-pressed .peek-1／-2）；is-pressed 由 js/ui/spotlight.js 跟卡片一起加 */
 .home-card-wrap.is-pressed::before { transform: translateY(-3px); transition: transform 160ms ease-out; }
 .home-card-wrap.is-pressed::after { transform: translateY(-5px); transition: transform 160ms ease-out; }
-/* 开场缩卡退场那一次：后叠两张依序从卡片下面淡入滑上来（第 6 件 Task 12d；手机样品 renderHome(true) 的 p1 420ms 延迟 260ms、p2 420ms 延迟 330ms、@keyframes up）。
+/* 开场播完、露出首页那一次：后叠两张依序从卡片下面淡入滑上来（第 6 件 Task 12d；手机样品 renderHome(true) 的 p1 420ms 延迟 260ms、p2 420ms 延迟 330ms、@keyframes up）。
    keyframes 只写 from（结束回到上面的样式）；backwards（不是 both）：播完不留填充，按压下沉的 transform 照常有效。
-   is-stack-in 由 js/ui/home.js 的 playStackIn 加（只在真的缩卡那次），米色那张播完就拿掉 */
+   is-stack-in 由 js/ui/home.js 的 playStackIn 加（只在那一次），米色那张播完就拿掉 */
 .home-card-wrap.is-stack-in::before { animation: stack-in 420ms cubic-bezier(.2, .8, .2, 1) 260ms backwards; }
 .home-card-wrap.is-stack-in::after { animation: stack-in 420ms cubic-bezier(.2, .8, .2, 1) 330ms backwards; }
 @keyframes stack-in { from { opacity: 0; transform: translateY(26px); } }
@@ -2662,13 +2604,10 @@ button.inset-row:active { background: var(--press-bg); }
 /* 第 6 件 Task 9：View Transitions（js/view-fx.js；设计 §6，数值照手机样品 docs/nav-theme/sample/index.html）。
    动画全部由 JS 控制：这里只关掉浏览器预设的淡入淡出，而且只在 <html> 有动效 class 时生效。
    虚拟元素挂在根元素自己身上：class 与 :: 中间不能有空格（写成后代选择器会对不到）。
-   vt-theme＝切换深浅色；vt-splash＝开场缩成首页卡（group(hero) 0.5s＝SPLASH_FX.heroMs、old(splash-word) 0.2s＝SPLASH_FX.wordMs）。
+   vt-theme＝切换深浅色。
    光晕 .theme-glow：只在新画面出现的圆圈（自己的 view-transition-name），圆心由 JS 放在右上角；三色由 JS 用 --g1–--g3 给。 */
 :root.vt-theme::view-transition-old(root), :root.vt-theme::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 :root.vt-theme::view-transition-new(theme-glow) { animation: none; }
-:root.vt-splash::view-transition-old(root), :root.vt-splash::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-:root.vt-splash::view-transition-group(hero) { animation-duration: 0.5s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
-:root.vt-splash::view-transition-old(splash-word) { animation-duration: 0.2s; }
 .theme-glow {
   position: fixed;
   width: 400px;

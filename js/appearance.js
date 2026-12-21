@@ -72,11 +72,12 @@ export function appearanceLabel(pref, platform) {
   return platform === 'telegram' ? '跟随 Telegram' : '跟随手机';
 }
 
-// 开场期间的状态栏颜色（第 6 件 Task 10，设计 §7.1 写法 1；用户 12-13 起深浅都一样）：首页卡柠檬渐层 0% 那一色。
-// index.html 内嵌 script 抄了一份、css .splash 的 background-color 也是这个色号（tests/splash-markup 检查）。
-export const SPLASH_BAR = '#ECFF6E';
+// 开场期间的状态栏颜色（开场不分深浅）：先是 C 款第一格的黑，画面转亮后（<html> 有 splash-lit）换黄绿，跟着动画走（用户 2026-12-21 定）。
+// index.html 内嵌 script、css .splash 的 background-color 抄了黑的；js/splash-c.js 抄了亮的（tests/splash-markup 对照）。
+export const SPLASH_BAR = '#1C1C1B';
+export const SPLASH_BAR_LIT = '#F2FC85';
 
-// 两个 theme-color：开场柠檬（bar）→ 两个都是 SPLASH_BAR；选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；其他 → 各回自己 media 的颜色。
+// 两个 theme-color：开场还在（bar 是开场的颜色）→ 两个都是它；选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；其他 → 各回自己 media 的颜色。
 // media 用 getAttribute 读：旧浏览器的 meta 元素可能没有 media 这个 DOM 属性（审核 Minor 1）。
 function applyThemeColor(doc, forced, follows, bar) {
   const metas = doc.querySelectorAll('meta[name="theme-color"]');
@@ -84,14 +85,14 @@ function applyThemeColor(doc, forced, follows, bar) {
     const m = metas[i];
     attempt(() => {
       const own = /dark/.test(String(m.getAttribute('media') ?? '')) ? 'dark' : 'light';
-      m.setAttribute('content', bar ? SPLASH_BAR : TG_SKY_TOP[forced && follows ? forced : own]);
+      m.setAttribute('content', bar || TG_SKY_TOP[forced && follows ? forced : own]);
     });
   }
 }
 
 /**
  * 照设定写两个 theme-color（applyAppearance 用的就是这个）。不丢错。
- * 开场还没退（<html> 有 splash-bar；开场不分深浅，用户 12-13）→ 两个都写 SPLASH_BAR：开场期间 boot 再套一次外观也不会把柠檬盖掉。
+ * 开场还没退（<html> 有 splash-bar）→ 两个都写开场现在的颜色：开场期间 boot 再套一次外观也不会盖掉它。
  * win：现在用不到（以前用来读画面深浅），呼叫的地方都还在传，参数留着。
  * themeColorFollowsChoice：测试注入用（同 applyAppearance），App 程式不准传。
  */
@@ -99,19 +100,19 @@ export function syncThemeColor(pref, {
   root = globalThis.document?.documentElement, doc = globalThis.document, win = globalThis.window,
   themeColorFollowsChoice = THEME_COLOR_FOLLOWS_CHOICE,
 } = {}) {
-  let bar = false;
-  attempt(() => { bar = root.classList.contains('splash-bar'); });
+  let bar = null;
+  attempt(() => { if (root.classList.contains('splash-bar')) bar = root.classList.contains('splash-lit') ? SPLASH_BAR_LIT : SPLASH_BAR; });
   attempt(() => applyThemeColor(doc, forcedOf(pref), themeColorFollowsChoice === true, bar));
 }
 
 /**
- * 开场开始退的那一刻（Task 11 呼叫）：拿掉 <html> 的 splash-bar，两个 theme-color 照 <html> 现在的 data-theme
+ * 开场开始退的那一刻（Task 11 呼叫）：拿掉 <html> 的 splash-bar、splash-lit，两个 theme-color 照 <html> 现在的 data-theme
  * （'light'／'dark'；没有或怪值就当 'system'）写回去。不丢错。
  */
 export function endSplashBar({
   root = globalThis.document?.documentElement, doc = globalThis.document, win = globalThis.window,
 } = {}) {
-  attempt(() => root.classList.remove('splash-bar'));
+  attempt(() => root.classList.remove('splash-bar', 'splash-lit'));
   let pref = 'system';
   attempt(() => { pref = forcedOf(root.dataset.theme) ?? 'system'; });
   attempt(() => syncThemeColor(pref, { root, doc, win }));

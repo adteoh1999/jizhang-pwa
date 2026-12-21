@@ -1,4 +1,4 @@
-// 第 6 件 Task 12d：开场缩卡退场后，首页柠檬卡后面两张（青 ::before、米 ::after）依序滑上来
+// 第 6 件 Task 12d：开场退场后（2026-12-21 起 C 款淡掉，不再缩卡；用户同意照新的改），首页柠檬卡后面两张（青 ::before、米 ::after）依序滑上来
 // （简报 .superpowers/sdd/2026-12-11-nav-theme/task-12d-brief.md；主控裁定 12d-1、12d-2、减少动态那条）。
 // 数值照手机样品（抄成下面的 SAMPLE 常数，执行时不读 docs/：docs/ 在 .gitignore 里，新 clone、worktree、git archive 都没有）：
 // renderHome(true) 的 go(p1, 'up', 420, 260)、go(p2, 'up', 420, 330)，go 的 cubic-bezier(.2,.8,.2,1)，
@@ -6,7 +6,7 @@
 // - CSS：两条规则在顶层、fill 用 backwards（播完不留填充，按压下沉照常）；keyframes 只写 from、只动 opacity／transform；
 //   减少动态写进现有那块（有 .home-card-wrap.is-pressed::before 的那块），不新增 @media 区块。
 // - js/ui/home.js 的 playStackIn：加 is-stack-in；米色那张（::after）的 stack-in 播完或被取消、或保险计时先到，就拿掉（两者都清干净）。
-// - app.js：只在 splashExitHome 给的 { morph: true }（真的缩卡那次）才呼叫，在 update 里 mountShell 之后；不自己判断减少动态、VT。
+// - app.js：只在 splashExitHome 给的 { reveal: true }（开场播完才露出首页那次）而且进的是首页才呼叫，在 update 里 mountShell 之后；不自己判断减少动态。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -271,8 +271,7 @@ function between(src, a, b) {
   assert.ok(j > i, `找不到 ${a} 之后的 ${JSON.stringify(b)}`);
   return src.slice(i, j);
 }
-const CALL = "if (exit.morph) playStackIn(root.querySelector('#screen-home .home-card-wrap'));";
-const HERO = "if (morph) { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = 'hero'; }";
+const CALL = "if (exit.reveal && initialTab(location.search) === 'home') playStackIn(root.querySelector('#screen-home .home-card-wrap'));";
 
 test('app.js：playStackIn 从 ./ui/home.js 引入；整份只呼叫两次（enterApp、boot 各一次）；app.js 自己不写 is-stack-in', () => {
   assert.match(app, /^import \{ mountHome, playStackIn \} from '\.\/ui\/home\.js';$/m);
@@ -280,18 +279,15 @@ test('app.js：playStackIn 从 ./ui/home.js 引入；整份只呼叫两次（ent
   assert.doesNotMatch(app, /is-stack-in/);
 });
 
-test('app.js：两处 splashExitHome 的 update 收 (exit = {})；只有 exit.morph（真的缩卡）才 playStackIn 首页那个 .home-card-wrap（#screen-home 里，卡包大卡不算），在 mountShell 与 hero 名之后；不自己判断减少动态、VT；finally 不拿掉', () => {
+test('app.js：两处 splashExitHome 的 update 收 (exit = {})；只有 exit.reveal（开场播完才露出首页）而且进的是首页才 playStackIn 首页那个 .home-card-wrap（#screen-home 里，卡包大卡不算），在 mountShell 之后；不自己判断减少动态', () => {
   const fns = [['enterApp', between(app, 'function enterApp(', '\n}\n')], ['boot', between(app, 'async function boot() {', '\n}\n')]];
   for (const [name, fn] of fns) {
-    const m = fn.match(/splashExitHome\(\(exit = \{\}\) => \{([\s\S]*?)\n\s*\}, \{[\s\S]*?\}\)\.finally\(\(\) => \{([^}]*)\}\);/);
-    assert.ok(m, `${name}：找不到 splashExitHome((exit = {}) => { … }, { … }).finally(() => { … });`);
-    const [, update, after] = m;
+    const m = fn.match(/splashExitHome\(\(exit = \{\}\) => \{([\s\S]*?)\n\s*\}, \{/);
+    assert.ok(m, `${name}：找不到 splashExitHome((exit = {}) => { … }, { … });`);
+    const update = m[1];
     assert.equal(update.split(CALL).length - 1, 1, `${name}：update 里刚好一句 ${CALL}`);
-    const at = update.indexOf(CALL);
-    assert.ok(at > update.indexOf('mountShell('), `${name}：在 mountShell 之后（卡片那时才在）`);
-    assert.ok(update.indexOf(HERO) >= 0 && at > update.indexOf(HERO), `${name}：在 hero 名那句之后`);
-    assert.doesNotMatch(update, /reducedMotion|vtSupported|startViewTransition|matchMedia/, `${name}：不自己判断减少动态、VT（交给 splashExitHome）`);
-    assert.doesNotMatch(after, /playStackIn|is-stack-in|classList/, `${name}：finally 不拿掉（缩卡 0.5 秒就结束，米色那张要 750ms）`);
+    assert.ok(update.indexOf(CALL) > update.indexOf('mountShell('), `${name}：在 mountShell 之后（卡片那时才在）`);
+    assert.doesNotMatch(update, /reducedMotion|startViewTransition|matchMedia/, `${name}：不自己判断减少动态（交给 splashExitHome）`);
   }
 });
 

@@ -1,12 +1,13 @@
 // 第 6 件 Task 11：开场接到 fatal.js、login.js、app.js（简报 .superpowers/sdd/2026-12-11-nav-theme/task-11-brief.md Step 2）。
 // fatal.js 用最小的假 DOM 真的跑（照 tests/tg-gone.test.js 的写法）；app.js、login.js 不能在 Node 跑，读原文（去注释）检查接线。
+// 2026-12-21 换 C 款时照新的改（用户同意）：等 C 款播完（1650ms）、退场 0.18 秒、上限 4 秒到了先进首页的样子、不再缩成首页卡。
 // 注意：renderLoading 那条要是这个档第一个呼叫 announce 的（announce.js 第一次呼叫时才用当下的 document 建读屏区）。
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripComments } from './helpers/strip-comments.js';
-import { startSplash, splashActive, _resetSplash, SPLASH_MAX_MS } from '../js/splash.js';
-import { renderFatal, renderDbError, renderLoading } from '../js/ui/fatal.js';
+import { startSplash, splashActive, _resetSplash, SPLASH_MAX_MS, SPLASH_WAIT_TEXT } from '../js/splash.js';
+import { renderFatal, renderDbError, renderLoading, renderHomeWait } from '../js/ui/fatal.js';
 import { mountLogin, askReset } from '../js/ui/login.js';
 import { pushLayer, onDepthChange, depth } from '../js/ui/nav.js';
 
@@ -52,7 +53,6 @@ function fakeSplash(clock) {
     ownerDocument: { documentElement: { classList: { contains: () => false } } },
     querySelector(sel) {
       if (sel === '.splash-status') return status;
-      if (sel === '.splash-word') return { getAnimations: () => [] };
       return null;
     },
     animate(keyframes, options) {
@@ -67,8 +67,8 @@ function fakeSplash(clock) {
   };
 }
 
-// 启动一个假开场。onDepth：接哪个 onDepthChange（默认不接）；letters：waitLetters（默认 800ms 出完）
-function start({ onDepth, letters } = {}) {
+// 启动一个假开场（C 款 1650ms 播完）。onDepth：接哪个 onDepthChange（默认不接）；onSlow：上限到时做什么
+function start({ onDepth, onSlow } = {}) {
   _resetSplash();
   const clock = fakeClock();
   const el = fakeSplash(clock);
@@ -77,10 +77,10 @@ function start({ onDepth, letters } = {}) {
     el,
     win: { addEventListener() {}, removeEventListener() {} },
     reduced: () => false,
-    vt: () => false,
-    exitFx: () => { throw new Error('这个档不走 exitFx'); },
     setTimer: clock.setTimer,
-    waitLetters: letters ?? (() => new Promise((r) => { clock.setTimer(() => r(0), 800); })),
+    now: () => clock.now,
+    opening: { at: 0, done: new Promise((r) => { clock.setTimer(r, 1650); }), stop() {} },
+    onSlow,
     onDepthChange: onDepth,
     onEnd: () => { ends += 1; },
   });
@@ -138,9 +138,9 @@ test('renderFatal（假 root）→ 呼叫 splashLeave；renderDbError 也是', a
       const root = doc.createElement('div');
       draw(root);
       assert.equal(splashActive(), false, `${name}：开场被叫走`);
-      assert.equal(s.el.fades.length, 1, `${name}：开场马上淡出（不等字母）`);
-      assert.equal(s.el.fades[0].options.duration, 200, `${name}：splashLeave 的 0.2 秒`);
-      assert.equal(s.clock.now, 0, `${name}：字母还没出完`);
+      assert.equal(s.el.fades.length, 1, `${name}：开场马上淡出（不等播完）`);
+      assert.equal(s.el.fades[0].options.duration, 180, `${name}：0.18 秒`);
+      assert.equal(s.clock.now, 0, `${name}：还没播完`);
       assert.equal(s.ends(), 1, `${name}：onEnd 一次`);
       assert.equal(root.textContent, text, `${name}：错误画面照样画进 #app`);
       await s.clock.advance(200);
@@ -149,46 +149,54 @@ test('renderFatal（假 root）→ 呼叫 splashLeave；renderDbError 也是', a
   });
 });
 
-test('renderLoading → #app 里有载入字、有 announce、开场里也有同一句', async () => {
+test('renderLoading → #app 里有载入字、有 announce；开场还在时照样盖着，开场上不写这句（等的那句由 js/splash.js 写「正在读取…」）', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await withDom(async (doc) => {
       const s = start();
       const root = doc.createElement('div');
-      renderLoading(root, '正在准备资料…');
-      assert.equal(root.textContent, '正在准备资料…', '#app 里有载入字');
-      assert.equal(s.el.status.textContent, '正在准备资料…', '开场里也有同一句（只给眼睛看）');
+      renderLoading(root, '正在载入…');
+      assert.equal(root.textContent, '正在载入…', '#app 里有载入字');
+      assert.equal(s.el.status.textContent, '', '开场上不写这句');
       assert.equal(splashActive(), true, '载入字不会把开场叫走');
       assert.equal(s.el.fades.length, 0);
       mock.timers.tick(100); // announce：先清空，100ms 后才放字
       const region = doc.body.children.find((c) => c.attrs && c.attrs.role === 'status');
       assert.ok(region, '有读屏朗读区（announce 建的）');
-      assert.equal(region.textContent, '正在准备资料…', '读屏念得到');
+      assert.equal(region.textContent, '正在载入…', '读屏念得到');
     });
   } finally {
     mock.timers.reset();
   }
 });
 
-test('10 秒保险之后：#app 里有 renderLoading 画的字（不是空的）', async () => {
+test('上限到了资料还没好 → #app 换成首页的样子：标题「记账」＋柠檬卡写「正在读取…」，没有金额、没有按钮；之后的 renderLoading（Telegram 等服务器）不会把它退回载入画面', async () => {
   await withDom(async (doc) => {
-    const s = start({ letters: () => new Promise(() => {}) }); // 字母一直没出完也一样
     const root = doc.createElement('div');
-    renderLoading(root, '正在准备资料…');
+    const s = start({ onSlow: () => renderHomeWait(root) });
     await s.clock.advance(SPLASH_MAX_MS - 1);
-    assert.equal(splashActive(), true, '9999ms 开场还盖着');
+    assert.equal(splashActive(), true, '3999ms 开场还盖着');
+    assert.equal(root.children.length, 0);
     await s.clock.advance(1);
-    assert.equal(splashActive(), false, '10 秒到：开场退');
-    await s.clock.advance(200);
-    assert.equal(s.el.removed, true, '开场移除');
-    assert.equal(root.textContent, '正在准备资料…', '底下 #app 有载入字，不是空白');
+    assert.equal(splashActive(), false, '4 秒到：开场退');
+    assert.equal(root.textContent, `记账${SPLASH_WAIT_TEXT}`, '底下已经是首页的样子，不是空白；只有这两句（没有 RM 0.00）');
+    const shell = root.children[0];
+    assert.match(shell.className, /(^| )shell( |$)/, '同首页的外壳（位置一样）');
+    const all = [];
+    (function walk(n) { all.push(n); for (const c of n.children || []) walk(c); })(root);
+    assert.ok(all.some((n) => n.className === 'home-card'), '有柠檬卡');
+    assert.ok(all.every((n) => n.tagName !== 'BUTTON'), '还不能用：不放按钮');
+    renderLoading(root, '正在载入…');
+    assert.equal(root.children[0], shell, '已经进首页了：不退回载入画面');
+    renderFatal(root, { title: '需要网络', message: '连上网络后再试。' });
+    assert.equal(root.textContent, '需要网络连上网络后再试。', '错误画面照样换掉');
   });
 });
 
 // ---------------- login.js ----------------
 // Task 12e（用户 12-13 停点 3 选「等字出完」）：第一句原本是 splashLeave()（马上 0.2 秒淡掉，字母只升起 m 和一点 y），
-// 改成 splashLeaveWhenReady()：登录页照样马上画在开场底下，开场等字出完（＋停 0.3 秒）才照一般退场淡出 0.3 秒。
-test('mountLogin 一开始呼叫 splashLeaveWhenReady：登录页画在开场底下，开场等字出完（800＋300ms）才淡出 0.3 秒', async () => {
+// 改成 splashLeaveWhenReady()：登录页照样马上画在开场底下，开场播完（C 款 1.65 秒）才淡掉。
+test('mountLogin 一开始呼叫 splashLeaveWhenReady：登录页画在开场底下，开场播完（1650ms）才淡掉 0.18 秒', async () => {
   const src = stripComments(read('js/ui/login.js'));
   assert.match(src, /^import \{ splashLeaveWhenReady \} from '\.\.\/splash\.js';$/m);
   assert.doesNotMatch(src, /\bsplashLeave\(/, 'login.js 不再马上叫走开场');
@@ -199,38 +207,37 @@ test('mountLogin 一开始呼叫 splashLeaveWhenReady：登录页画在开场底
   const b = src.indexOf(open, a);
   assert.ok(b > a, '找不到 mountLogin 参数列的结尾');
   assert.match(src.slice(b + open.length), /^\s*splashLeaveWhenReady\(\);/, 'mountLogin 的第一句');
-  // 真的跑一次：Node 里没有 DOM，mountLogin 画到一半会丢错；第一句已经排好「等字出完才退」
+  // 真的跑一次：Node 里没有 DOM，mountLogin 画到一半会丢错；第一句已经排好「播完才退」
   const s = start();
   try {
     mountLogin({ replaceChildren() {} }, { store: {}, fetchFn: async () => ({}), onSignedIn: () => {} });
   } catch { /* 预期：没有 document */ }
-  assert.equal(splashActive(), true, '登录页挂了：开场还盖着（在等字）');
+  assert.equal(splashActive(), true, '登录页挂了：开场还盖着（还在播）');
   assert.equal(s.el.fades.length, 0, '没有马上淡');
-  await s.clock.advance(1099);
-  assert.equal(s.el.fades.length, 0, '1099ms 还没淡');
+  await s.clock.advance(1649);
+  assert.equal(s.el.fades.length, 0, '1649ms 还没淡');
   assert.equal(s.ends(), 0, '还没开始退：onEnd 还没叫');
   await s.clock.advance(1);
-  assert.equal(splashActive(), false, '1100ms（字出完 800＋停 300）开始退');
+  assert.equal(splashActive(), false, '1650ms 开始退');
   assert.equal(s.el.fades.length, 1);
-  assert.equal(s.el.fades[0].options.duration, 300, '一般退场 0.3 秒（不是 splashLeave 的 0.2 秒）');
+  assert.equal(s.el.fades[0].options.duration, 180);
   assert.equal(s.ends(), 1);
-  await s.clock.advance(300);
+  await s.clock.advance(180);
   assert.equal(s.el.removed, true, '淡完移除');
   _resetSplash();
 });
 
-test('mountLogin 挂了、开场还在等字时出现错误页（renderFatal）→ 照旧马上 0.2 秒淡掉；之后 ready 到了不再淡', async () => {
+test('mountLogin 挂了、开场还在播时出现错误页（renderFatal）→ 照旧马上淡掉；之后 ready 到了不再淡', async () => {
   const s = start();
   try {
     mountLogin({ replaceChildren() {} }, { store: {}, fetchFn: async () => ({}), onSignedIn: () => {} });
   } catch { /* 预期：没有 document */ }
   await s.clock.advance(500);
-  assert.equal(splashActive(), true, '500ms 还在等字');
+  assert.equal(splashActive(), true, '500ms 还在播');
   await withDom(async (doc) => {
     renderFatal(doc.createElement('div'), { title: '需要网络', message: '连上网络后再试。' });
     assert.equal(splashActive(), false, '错误页一出现就叫走开场');
     assert.equal(s.el.fades.length, 1);
-    assert.equal(s.el.fades[0].options.duration, 200, 'splashLeave 的 0.2 秒');
     assert.equal(s.ends(), 1);
     await s.clock.advance(SPLASH_MAX_MS);
     assert.equal(s.el.fades.length, 1, 'ready 到了不再淡');
@@ -274,12 +281,12 @@ function between(src, a, b) {
 }
 const enterFn = () => between(app, 'function enterApp(', '\n}\n');
 const bootFn = () => between(app, 'async function boot() {', '\n}\n');
-// splashExitHome((exit = {}) => { update }, { morph, onError: (err) => { … } }).finally(() => { … });
-// Task 12d（裁定 12d-1）：update 收 splashExitHome 给的 { morph }（真的缩卡那次才 true），所以参数是 (exit = {})
+// splashExitHome((exit = {}) => { update }, { onError: (err) => { … } });
+// update 收 splashExitHome 给的 { reveal }（开场播完才露出首页那次是 true），所以参数是 (exit = {})
 function exitCall(fn, name) {
-  const m = fn.match(/splashExitHome\(\(exit = \{\}\) => \{([\s\S]*?)\n\s*\}, \{\s*morph,\s*onError: \(err\) => \{([^}]*)\},?\s*\}\)\.finally\(\(\) => \{([^}]*)\}\);/);
-  assert.ok(m, `${name}：找不到 splashExitHome((exit = {}) => { … }, { morph, onError: (err) => { … } }).finally(() => { … });`);
-  return { update: m[1], onError: m[2], after: m[3] };
+  const m = fn.match(/splashExitHome\(\(exit = \{\}\) => \{([\s\S]*?)\n\s*\}, \{\s*onError: \(err\) => \{([^}]*)\},?[^\n]*\s*\}\);/);
+  assert.ok(m, `${name}：找不到 splashExitHome((exit = {}) => { … }, { onError: (err) => { … } });`);
+  return { update: m[1], onError: m[2] };
 }
 
 test('app.js：boot 有 startSplash(，参数里 onEnd 呼叫 endSplashBar(（import 自 ./splash.js、./appearance.js）', () => {
@@ -290,6 +297,8 @@ test('app.js：boot 有 startSplash(，参数里 onEnd 呼叫 endSplashBar(（im
   assert.ok(m, 'boot 里有 startSplash({ … });');
   assert.match(m[1], /\bonDepthChange\b/, '浮层打开就退：接 ui/nav.js 的 onDepthChange');
   assert.match(m[1], /onEnd: \(\) => endSplashBar\(\)/);
+  assert.match(m[1], /onSlow: \(\) => renderHomeWait\(root\)/, '上限到了、资料还没好：先进首页的样子');
+  assert.match(app, /^import \{ renderHomeWait \} from '\.\/ui\/fatal\.js';$/m);
   assert.equal(app.split('startSplash(').length - 1, 1, '整个 app.js 只呼叫一次');
   // 在 boot 里任何会画画面、开对话框的呼叫之前
   const at = boot.indexOf('startSplash(');
@@ -300,17 +309,17 @@ test('app.js：boot 有 startSplash(，参数里 onEnd 呼叫 endSplashBar(（im
   }
 });
 
-test("app.js：进首页的两处都经过 splashExitHome(；morph 用 initialTab(location.search) === 'home'", () => {
+test('app.js：进首页的两处都经过 splashExitHome(；不再有缩卡（viewTransitionName、hero）', () => {
   for (const [name, fn, call] of [['enterApp', enterFn(), 'mountShell(root, store, s, opts);'], ['boot', bootFn(), 'mountShell(root, store, session);']]) {
     assert.equal(fn.split('splashExitHome(').length - 1, 1, `${name}：刚好一个 splashExitHome(`);
     assert.equal(fn.split('mountShell(').length - 1, 1, `${name}：刚好一个 mountShell(`);
-    assert.match(fn, /const morph = initialTab\(location\.search\) === 'home';/, `${name}：深链进卡包时不缩卡`);
     const { update } = exitCall(fn, name);
     assert.ok(update.includes(call), `${name}：mountShell 在 update 里`);
   }
   assert.match(bootFn(), /await splashExitHome\(/, 'boot 等退场结束（之后才注册 Service Worker）');
   // 整个 app.js 的 mountShell( 只有定义本身＋这两处
   assert.equal(app.split('mountShell(').length - 1, 3);
+  assert.doesNotMatch(app, /viewTransitionName|hero/);
 });
 
 test('app.js：enterApp 的焦点（.screen:not([hidden]) .large-title）在 update 里、仍在 function enterApp( 的范围内；enterApp 里不再有 try {；onError 照旧 console.error＋renderDbError', () => {
@@ -331,18 +340,7 @@ test('app.js：boot 进首页那条的 update 里没有 .large-title（照旧不
   assert.match(boot, /\} catch \(err\) \{\s*console\.warn\('boot failed:', err\);\s*renderDbError\(root, err\);\s*\}\s*$/, '外层 try/catch（开库等其他错）不动');
 });
 
-test("app.js：首页柠檬卡的 viewTransitionName = 'hero' 在 update 里、mountShell 之后（只在 morph 时）；splashExitHome 结束后清成 ''", () => {
-  for (const [name, fn] of [['enterApp', enterFn()], ['boot', bootFn()]]) {
-    const { update, after } = exitCall(fn, name);
-    const hero = "if (morph) { const card = root.querySelector('.home-card'); if (card) card.style.viewTransitionName = 'hero'; }";
-    const at = update.indexOf(hero);
-    assert.ok(at >= 0, `${name}：update 里有 ${hero}`);
-    assert.ok(at > update.indexOf('mountShell('), `${name}：在 mountShell 之后（卡片那时才在）`);
-    assert.match(after, /^\s*const card = root\.querySelector\('\.home-card'\); if \(card\) card\.style\.viewTransitionName = '';\s*$/, `${name}：finally 清成 ''（出错那条路也清）`);
-  }
-});
-
-// 修正回合 1（裁定 11-1）：等字出完时出现阻挡画面 → jizhang:blocked 派发中 splashLeave 当下执行 mountShell，
+// 修正回合 1（裁定 11-1）：开场还在播时出现阻挡画面 → jizhang:blocked 派发中 splashLeave 当下执行 mountShell，
 // mountShell 在派发中才挂的 { once: true } 监听这一次不会被呼叫（DOM 规定），同步与 Realtime 停不掉。
 // 改法：showBlockingNotice 派发前设模组旗标 blockingShown；mountShell 挂好监听后看到旗标就马上停。
 // app.js 一 import 就会跑 boot，所以读原文（去注释）；tests/realtime.test.js:420–421 锁的两段写法原样留着。
@@ -401,17 +399,17 @@ test('mountShell：浮层监听是具名函数（inert、has-layer 照旧），o
   assert.match(app, /^import \{[^}]*\bdepth\b[^}]*\} from '\.\/ui\/nav\.js';$/m, 'depth import 自 ./ui/nav.js');
 });
 
-test('sw.js 离线清单有 splash.js（一行一个、两格缩排）', () => {
+test('sw.js 离线清单有 splash.js、splash-c.js（一行一个、两格缩排）', () => {
   assert.match(read('sw.js'), /\n {2}'\.\/js\/splash\.js',\n/);
+  assert.match(read('sw.js'), /\n {2}'\.\/js\/splash-c\.js',\n/);
 });
 
-test('fatal.js：renderFatal 第一句 splashLeave()；renderLoading 照旧画、照旧 announce，再 splashStatus(text)；import 自 ../splash.js', () => {
+test('fatal.js：renderFatal 第一句 splashLeave()；renderLoading 照旧画、照旧 announce；import 自 ../splash.js', () => {
   const src = stripComments(read('js/ui/fatal.js'));
-  assert.match(src, /^import \{ splashLeave, splashStatus \} from '\.\.\/splash\.js';$/m);
+  assert.match(src, /^import \{ splashLeave, SPLASH_WAIT_TEXT \} from '\.\.\/splash\.js';$/m);
   assert.match(src, /export function renderFatal\(root, \{ title, message, buttonLabel, onClick \}\) \{\s*splashLeave\(\);/);
   const loading = between(src, 'export function renderLoading(', '\n}\n');
   const i = loading.indexOf('root.replaceChildren(');
   const j = loading.indexOf('announce(text)');
-  const k = loading.indexOf('splashStatus(text)');
-  assert.ok(i > 0 && j > i && k > j, `renderLoading 顺序：画 → announce → splashStatus（${i}、${j}、${k}）`);
+  assert.ok(i > 0 && j > i, `renderLoading 顺序：画 → announce（${i}、${j}）`);
 });
