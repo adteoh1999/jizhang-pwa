@@ -190,13 +190,14 @@ const AN_NOTICE_SURE: readonly AnTngNoticeMsg[] = ['tng_cancel', 'tng_number'];
 // 三种提醒跟 TNG 共用每天 AN_NOTICE_MAX 则（svc_auto_event 'notice' 只按人数、不分来源），第 3 则加 AN_AP_MSG_NOTICE_MORE
 // （用户 12-14 答第 14 题：退款、外币接「看不懂的」意思怪，改「这类通知」；只改 Apple Pay，TNG 认不出照旧 AN_MSG_NOTICE_MORE）。
 // TNG 只有账户号码的提醒（第二批 Task 16e，有 msg 'tng_acct'）也占这 3 则、第 3 则也接 AN_AP_MSG_NOTICE_MORE（规则是「有 msg 就用这句」；
-// 主控裁定：这句不是「看不懂」，接「看不懂的」意思怪）。取消对不上、带号码（AN_NOTICE_SURE）不占、不接句
+// 主控裁定：这句不是「看不懂」，接「看不懂的」意思怪）。取消对不上、带号码（AN_NOTICE_SURE）不占、不接句。
+// 小轮 A4（用户 12-21 逐字定稿）：退款、外币、看不懂、只有账户号码四种都用「24 小时内…」这句（SQL 的 3 则是往前算 24 小时，不是过了半夜重来）
 const anApMsgRefund = (amt: string) => `有一则 ${amt} 的 Apple Pay 退款通知，我没记，要的话自己记一下。`;
 const anApMsgForeign = (amt: string) => `有一则 ${amt} 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。`;
 const AN_AP_MSG_UNCLEAR = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
 // 油站加油前先扣的那笔（小轮 A3，用户逐字定稿；amt 照那笔账的金额）
 const anMsgFuelHold = (amt: string): string => `这笔可能是油站加油前先扣的 ${amt}，加完油记得改成实际金额。`;
-const AN_AP_MSG_NOTICE_MORE = '接下来再有这类通知，我先不一则一则说了。';
+const AN_AP_MSG_NOTICE_MORE = '24 小时内再有这类通知，我就先不一则一则说了。';
 const AN_AP_MSG_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
 const AN_RESERVE_WHY = ['src', 'user', 'site'];   // 日志只记这几个认得的原因
 

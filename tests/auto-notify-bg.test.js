@@ -1019,7 +1019,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   const AP_UNCLEAR_Q = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
   const AP_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
   // 第 3 则提醒的结尾（用户 12-14 答第 14 题：只改 Apple Pay；TNG 照旧 MORE）
-  const AP_MORE = '接下来再有这类通知，我先不一则一则说了。';
+  const AP_MORE = '24 小时内再有这类通知，我就先不一则一则说了。';
 
   test(`${label}：Apple Pay：大额问句逐字「今天 Apple Pay 付款 RM 1,200.00（店名 · 卡名），金额比较大，要记吗？」＋［要记］［不用］；不是今天带「M月D日」；店名空的不带括号；notified true`, async () => {
     let f = routes();
@@ -1144,7 +1144,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f), ['有一则 USD 1,234.50 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。']);
   });
 
-  test(`${label}：Apple Pay：提醒跟 TNG 共用每天 3 则（同一种 event 'notice'）——第 1、2 则照发、第 3 则加「接下来再有这类通知…」（用户 12-14 第 14 题）、第 4 则起不发；event 写不进去 → 照发、不加句`, async () => {
+  test(`${label}：Apple Pay：提醒跟 TNG 共用每天 3 则（同一种 event 'notice'）——第 1、2 则照发、第 3 则加「24 小时内再有这类通知…」（用户 12-14 第 14 题）、第 4 则起不发；event 写不进去 → 照发、不加句`, async () => {
     for (const [job, base] of [[apRefund(), AP_REFUND_Q], [apForeign(), AP_FOREIGN_Q], [apUnclear(), AP_UNCLEAR_Q]]) {
       for (const [n, want] of [[1, [base]], [2, [base]], [3, [base + AP_MORE]], [4, []], [9, []]]) {
         const f = routes({ svc_auto_event: () => jsonRes(200, n) });
@@ -1159,9 +1159,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  // 第一批 Task 4b ②（用户 12-14 答第 14 题）：第 3 则的结尾照提醒有没有 msg 选——有 msg（Apple Pay）接「接下来再有这类通知…」、
+  // 第一批 Task 4b ②（用户 12-14 答第 14 题）：第 3 则的结尾照提醒有没有 msg 选——有 msg（Apple Pay）接「24 小时内再有这类通知…」、
   // 没有 msg（TNG）照旧接「接下来再有看不懂的…」；跟 ctx.src 无关（同 anNoticeText）
-  test(`${label}：Apple Pay：第 3 则结尾——退款／外币／看不懂接「接下来再有这类通知，我先不一则一则说了。」；TNG（没有 msg）照旧接「接下来再有看不懂的…」；ctx.src 是什么都一样；第 4 则都不发（用户 12-14 第 14 题）`, async () => {
+  test(`${label}：Apple Pay：第 3 则结尾——退款／外币／看不懂接「24 小时内再有这类通知，我就先不一则一则说了。」；TNG（没有 msg）照旧接「接下来再有看不懂的…」；ctx.src 是什么都一样；第 4 则都不发（用户 12-14 第 14 题）`, async () => {
     const TNG_Q = '有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。';
     const cases = [[apRefund(), AP_REFUND_Q + AP_MORE], [apForeign(), AP_FOREIGN_Q + AP_MORE], [apUnclear(), AP_UNCLEAR_Q + AP_MORE], [noticeJob(), TNG_Q + MORE]];
     for (const [job, want] of cases) {
@@ -1558,7 +1558,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f4), ['有一则 TNG 通知 RM 0.01 带账户号码，我没处理，是付款的话自己记一下。']);
   });
 
-  test(`${label}：只有账户号码（tng_acct，Task 16e）照旧占每天 3 则——第 1、2 则照发、第 3 则接「接下来再有这类通知，我先不一则一则说了。」（不是「看不懂的」那句）、第 4 则起不发；event 写不进去 → 照发、不加句`, async () => {
+  test(`${label}：只有账户号码（tng_acct，Task 16e）照旧占每天 3 则——第 1、2 则照发、第 3 则接「24 小时内再有这类通知，我就先不一则一则说了。」（不是「看不懂的」那句）、第 4 则起不发；event 写不进去 → 照发、不加句`, async () => {
     for (const [n, want] of [[1, [ACCT_NOTICE]], [2, [ACCT_NOTICE]], [3, [ACCT_NOTICE + AP_MORE]], [4, []], [9, []]]) {
       const f = routes({ svc_auto_event: () => jsonRes(200, n) });
       await go(tngAcct(), f);
@@ -1569,7 +1569,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     await go(tngAcct(), f);
     assert.deepEqual(eventKinds(f), ['notice']);
     assert.deepEqual(texts(f), [ACCT_NOTICE], 'event 写不进去');
-    assert.equal(AP_MORE, '接下来再有这类通知，我先不一则一则说了。');
+    assert.equal(AP_MORE, '24 小时内再有这类通知，我就先不一则一则说了。');
     assert.notEqual(AP_MORE, MORE);   // 第 3 则接的不是 TNG「看不懂的」那句（两句真的不同，上面的对照不是空过）
   });
 
