@@ -69,9 +69,13 @@ const WP_PLACE = new RegExp('^(?:'
   + '(?:柔佛|吉打|吉兰丹|马六甲|森美兰|彭亨|槟城|槟|霹雳|玻璃市|雪兰莪|登嘉楼|沙巴|砂拉越|砂劳越)州(?: ?[^,]{1,40})?'
   + '|(?:吉隆坡|布城|纳闽)(?:联邦直辖区)?(?: [^,]{1,40})?'
   + ')$', 'u');
-// 油站名（小轮 A3，用户 12-21 定的五家）：整个词才算（SEASHELL、SHELLOUT 不算）、不分大小写
-const WP_FUEL = /(?<![a-z0-9])(?:shell|petronas|petron|caltex|bhp(?:etrol)?)(?![a-z0-9])/i;
+// 油站名（小轮 A3，用户 12-21 定的五家）：整个词才算（SEASHELL、SHELLOUT 不算）、不分大小写；
+// 名字中间的空格不管（用户 12-21：「BH PETROL」「Bhpetrol」也算），前后照旧不能接英文字母、数字
+const WP_FUEL = new RegExp('(?<![a-z0-9])(?:'
+  + ['shell', 'petronas', 'petron', 'caltex', 'bhpetrol', 'bhp'].map((w) => [...w].join(String.raw`\s*`)).join('|')
+  + ')(?![a-z0-9])', 'i');
 const WP_FUEL_HOLD_MINOR = 20000;   // 油站加油前先扣的金额（仙）：RM 200.00
+const WP_TAIL_COMMA = /[ ,]+$/;   // 结尾的逗号与空格（正规化后全形逗号已变半形、各种空白已变半形空格）
 // 任何字母（各种文字都算；名字要有字母才像名字）
 const WP_LETTER = /\p{L}/u;
 // 样本要拿掉的：NUL 与落单的代理字元（Postgres 存不了）。同一次比对：夹着 NUL 的高、低代理照原文算落单，一起拿掉
@@ -197,13 +201,14 @@ function wpGuessMerchant(lines: string[], found: WpAmt[]): string {
 }
 
 // 店名拆成「店名」与「地点」（小轮 A2）：最后一个逗号后面整段像地点（WP_PLACE）、前面有字母才拆；
-// 认不出 → 店名原样、地点空的。wpParse 照旧回整行店名，要不要拆由呼叫端决定
+// 认不出 → 整句当店名、地点空的。店名最后多出来的逗号（半形、全形，一个或几个）拿掉，「.」照留（用户 12-21；拆不拆得出地点都一样）。
+// wpParse 照旧回整行店名，要不要拆由呼叫端决定
 export function wpSplitPlace(merchant: string): { name: string; place: string } {
-  const s = wpNormalize(merchant);
+  const s = wpNormalize(merchant).replace(WP_TAIL_COMMA, '');
   const at = s.lastIndexOf(',');
-  const name = s.slice(0, Math.max(at, 0)).trim();
+  const name = s.slice(0, Math.max(at, 0)).replace(WP_TAIL_COMMA, '');
   const place = s.slice(at + 1).trim();
-  return WP_LETTER.test(name) && WP_PLACE.test(place) ? { name, place } : { name: merchant, place: '' };
+  return WP_LETTER.test(name) && WP_PLACE.test(place) ? { name, place } : { name: s, place: '' };
 }
 
 // 像不像油站加油前先扣的那笔（小轮 A3）：店名有油站名、金额刚好 RM 200.00。

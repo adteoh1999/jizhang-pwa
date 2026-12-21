@@ -556,3 +556,28 @@ test('wpFuelHold：不是整个词、别的店、金额不是刚好 RM 200.00 �
   }
   for (const n of [12000, 19999, 20001, 25000, 200, 0]) assert.equal(WP.wpFuelHold('FAKE SHELL', n), false, String(n));
 });
+
+// 用户 12-21 第 2 点：油站名单比对忽略空格、大小写；店名最后多出来的逗号拿掉
+test('wpFuelHold：油站名中间夹着空格、大小写混着写也算（BH PETROL、Bhpetrol）；别的店照旧不算', () => {
+  for (const s of [
+    'BH PETROL', 'Bhpetrol', 'bh petrol fake', 'FAKE BH  PETROL STATION', 'B H P FAKE', 'BHP ETROL', 'PETRO NAS FAKE', 'Pet Ron', 'CAL TEX', 'SH ELL FAKE',
+    'BH' + NBSP + 'PETROL',
+  ]) assert.equal(WP.wpFuelHold(s, 20000), true, s);
+  for (const s of [
+    'BH FAKE', 'BH PARK', 'BH PETROLEUM FAKE', 'FAKEBH PETROL', 'BH PETROLFAKE', 'FAKE SEA SHELLS', 'SHELLOUT FAKE', 'BH-PETROL2U',
+  ]) assert.equal(WP.wpFuelHold(s, 20000), false, s);
+  assert.equal(WP.wpFuelHold('BH PETROL', 20001), false);
+});
+
+test('wpSplitPlace：店名最后多出来的逗号（半形、全形，一个或几个、夹着空格）拿掉；最后的「.」、中间的逗号照旧留着', () => {
+  const FC = fw(',');
+  for (const [s, name, p] of [
+    ['FAKE SHOP,', 'FAKE SHOP', ''], [`FAKE SHOP${FC}`, 'FAKE SHOP', ''], [`FAKE SHOP , ${FC},`, 'FAKE SHOP', ''],
+    ['FAKE SDN. BHD.,', 'FAKE SDN. BHD.', ''], ['FAKE SDN. BHD.', 'FAKE SDN. BHD.', ''], ['FAKE, SDN BHD', 'FAKE, SDN BHD', ''],
+    ['FAKE,, 彭亨州', 'FAKE', '彭亨州'], [`FAKE${FC}${FC} 彭亨州 FAKETOWN`, 'FAKE', '彭亨州 FAKETOWN'],
+    ['FAKE SDN. BHD.,, 彭亨州 FAKETOWN', 'FAKE SDN. BHD.', '彭亨州 FAKETOWN'],
+    ['FAKE SHELL, 彭亨州 FAKETOWN,', 'FAKE SHELL', '彭亨州 FAKETOWN'],   // 逗号多在整行最后：照样拆得出地点
+    ['123,, 彭亨州', '123,, 彭亨州', ''],                                  // 前面没有字母：不拆、中间的逗号照留
+    [',,', '', ''],
+  ]) assert.deepEqual(WP.wpSplitPlace(s), place(name, p), s);
+});

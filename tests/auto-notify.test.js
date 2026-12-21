@@ -1766,6 +1766,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [{ ti: 'www.', st, t: 'MYR 43.15' }, 'auto', 'FAKE SHELL · 彭亨州 FAKETOWN'],                                         // 卡名过完是空的
       [{ ti: AP_CARD, t: `MYR 43.15\n${st}` }, 'ask', 'FAKE SHELL · 彭亨州 FAKETOWN'],                                      // 排法对不上：先问
       [{ ti: AP_CARD, st: 'FAKE SHELL, 彭亨州 www.', t: 'MYR 43.15' }, 'auto', 'FAKE SHELL · FAKEBANK · 彭亨州'],           // 地点也要去网址
+      [{ ti: AP_CARD, st: 'FAKE SDN. BHD.,, 彭亨州 FAKETOWN', t: 'MYR 43.15' }, 'auto', 'FAKE SDN. BHD. · FAKEBANK · 彭亨州 FAKETOWN'],   // 店名最后多的逗号拿掉、「.」留着
+      [{ ti: AP_CARD, st: 'FAKE SHOP,', t: 'MYR 43.15' }, 'auto', 'FAKE SHOP · FAKEBANK'],                                  // 没地点也一样
       [{ ti: AP_CARD, st: 'FAKE SHOP, Singapore', t: 'MYR 43.15' }, 'auto', 'FAKE SHOP, Singapore · FAKEBANK'],             // 认不出地点：照旧整行
       [AP_FIELDS, 'auto', AP_NOTE],                                                                                         // 没地点：照旧
     ];
@@ -1806,6 +1808,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual([b.p_mode, b.p_note, b.p_amount_minor], ['auto', 'FAKE CALTEX · FAKEBANK · 彭亨州 FAKETOWN', 20000]);
     assert.deepEqual(r.jobs.map((j) => keysOf(j.job)), [[...REC_KEYS, 'hold'].sort()]);
     assert.equal(r.jobs[0].job.hold, true);
+    const rb = await run(noteW(shop('BH PETROL, 彭亨州 FAKETOWN')), apRoutes());   // 名字中间有空格也算
+    assert.deepEqual(rb.jobs.map((j) => j.job.hold), [true]);
     for (const [fields, what] of [
       [shop('FAKE CALTEX', { t: 'MYR 120.00' }), '120.00'],
       [shop('FAKE CALTEX', { t: 'MYR 250.00' }), '250.00'],
