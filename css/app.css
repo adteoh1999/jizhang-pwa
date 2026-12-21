@@ -100,10 +100,10 @@
   --seg-thumb: #FAFBF5;
   --seg-shadow: 0 1px 2px rgba(40, 40, 30, 0.08), 0 3px 10px rgba(40, 40, 30, 0.08);
   --accent-text: #282828;
-  /* 改版 C 选中色（设计 §4.2）：选中的分类圆、首页「记一笔」的「＋」、TNG 开关打开时（Task 16）、欢迎页「账」徽章；浅＝深底柠檬字、深＝柠檬底深字 */
+  /* 改版 C 选中色（设计 §4.2）：选中的分类圆、首页「记一笔」的「＋」、TNG 开关打开时（Task 16）；浅＝深底柠檬字、深＝柠檬底深字 */
   --sel-bg: #282828;
   --sel-ink: #E7FE54;
-  /* 改版 C 投影（照样品 v3，浅深同值）：首页「记一笔」深色胶囊（.add）、选中的分类圆（.e-cat）与欢迎页「账」徽章（--sel-shadow） */
+  /* 改版 C 投影（照样品 v3，浅深同值）：首页「记一笔」深色胶囊（.add）、选中的分类圆（.e-cat）与欢迎页小标志（--sel-shadow） */
   --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6);
   --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
   /* TNG「认不出的交给 AI」开关的圆钮（设计 §5.10，浅深同值）：关着照旧白钮＋投影；打开时换 --sel-ink（规则在 TNG 区） */
@@ -2860,26 +2860,14 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .login-hint { margin: 8px 0 4px; padding-right: 14px; }   /* 没有关闭键，右边留和左边一样的内距 */
 .login-welcome { padding-bottom: calc(var(--safe-bottom) + 20px); isolation: isolate; }   /* 隔离层叠：光球（z-index -1）在晨雾上、所有文字下 */
 
-/* ---------- 欢迎页（3c-1）：「账」徽章、示例卡（结余卡＋两张账单卡）、单行大标题 ----------
+/* ---------- 欢迎页（3c-1）：小标志（App 图标）、示例卡（结余卡＋两张账单卡）、单行大标题 ----------
    示例卡是装饰（aria-hidden），字级用 px、不跟 Dynamic Type 放大（放大会撑破叠层）；标题与按钮照常跟字级。
    光球是静态 radial-gradient，挂在 .wl-hero::before、z-index -1（在所有文字下面），左右伸到屏幕边（宽屏不切直边），
    纵向框以舞台中心为准、每个光球在 70% 半径淡完（不切横边，测试会算）；没有模糊、没有 CSS 动画。
    只有 .wl-hero 本身不能建层叠上下文（否则光球会困在里面、整层画到标题上面）；.wl-stage 可以（很矮屏会 scale），光球不在它里面。
    倾斜写在内层（.wl-card / .wl-tx），进场动画（js）只动外层 .wl-layer，两者不抢 transform。 */
 .wl-brand { display: flex; align-items: center; gap: 10px; min-height: var(--hit); margin-top: 10px; }
-.wl-badge {
-  position: relative;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  background: var(--sel-bg);   /* 改版 C（设计 §5.12）：浅＝深底柠檬字、深＝柠檬底深字，只走 token（不写深色 @media） */
-  color: var(--sel-ink);
-  font: 800 19px/1 var(--font-family);
-  box-shadow: var(--sel-shadow);
-}
-.wl-badge::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--sel-ink); }
+.wl-badge { width: 34px; height: 34px; border-radius: 10px; box-shadow: var(--sel-shadow); }
 .wl-name { font: 700 0.9412rem/1.2 var(--font-family); letter-spacing: 0.08em; }
 .wl-hero {
   flex: 1 1 auto;

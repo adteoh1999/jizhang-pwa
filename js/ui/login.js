@@ -1,4 +1,4 @@
-// 登录画面：欢迎 → 邮箱（＋邀请码）→ 6 位数验证码 →（Telegram 模式）确认连接。欢迎页（3c-1）：倾斜的示例结余卡＋两张账单卡、左上「账」徽章、单行标题；其余照登录页预览（晨雾背景、按钮紧跟输入框）。
+// 登录画面：欢迎 → 邮箱（＋邀请码）→ 6 位数验证码 →（Telegram 模式）确认连接。欢迎页（3c-1）：倾斜的示例结余卡＋两张账单卡、左上小标志（App 图标）、单行标题；其余照登录页预览（晨雾背景、按钮紧跟输入框）。
 // 流程逻辑都在 js/login-flow.js；这里只负责画、绑事件、键盘、倒数。
 // 规则：DOM 一次建好，状态变化只改文字与属性，不重建输入框（内容、焦点、键盘不丢）。
 import { h } from './dom.js';
@@ -261,7 +261,7 @@ export function mountLogin(root, { store, fetchFn, onSignedIn, now = () => Date.
     : null);
 
   // ---------- 1. 欢迎 ----------
-  const brand = h('div', { class: 'wl-brand' }, h('span', { class: 'wl-badge', 'aria-hidden': 'true' }, '账'), h('span', { class: 'wl-name' }, T.brandName));
+  const brand = h('div', { class: 'wl-brand' }, h('img', { class: 'wl-badge', src: './icons/icon-180.png', alt: '', width: 34, height: 34 }), h('span', { class: 'wl-name' }, T.brandName));
   const hero = welcomeHero();
   const welcomeTitle = h('h1', { class: 'login-title login-title-welcome', id: 'login-title-welcome', tabindex: '-1' }, T.welcomeTitle);
   const welcomeCta = h('div', { class: 'wl-cta' },

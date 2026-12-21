@@ -172,7 +172,7 @@ export const SCENARIOS = [
   { id: 'toast-plain', covers: [], open: dlg(`import('./js/ui/toast.js').then((m) => m.showToast('已导入 3 笔，略过 0 笔', { duration: Infinity }))`) },
   { id: 'blocking', covers: ['js/app.js#showDbClosedNotice'], press: false, open: dlg(`import('./js/app.js').then((m) => m.showDbClosedNotice())`) },
   { id: 'fatal', covers: ['js/ui/fatal.js#renderDbError'], url: '?simulateDbError=1', ready: '.fatal-button', zero: '只有标题、说明和一颗按钮，都直接放在页面底上（没有看得到边的父容器，手机屏幕不算父），没有嵌套的盒子', open: async () => {} },
-  { id: 'loading', covers: ['js/ui/fatal.js#renderLoading'], press: false, ready: '.fatal-message', zero: '只有一行字，没有盒子', open: dlg(`import('./js/ui/fatal.js').then((m) => m.renderLoading(document.getElementById('app'), '正在准备资料…'))`) },
+  { id: 'loading', covers: ['js/ui/fatal.js#renderLoading'], press: false, ready: '.fatal-message', zero: '只有一行字，没有盒子', open: dlg(`import('./js/ui/fatal.js').then((m) => m.renderLoading(document.getElementById('app'), '正在读取…'))`) },
   { id: 'welcome', origin: 'login', covers: ['js/ui/login.js#mountLogin'], open: async () => {} },
   { id: 'login-email', origin: 'login', covers: [], ready: '#login-email', zero: '两个输入框、发送按钮都直接放在页面底上（没有看得到边的父容器），没有嵌套的盒子', open: async (S) => { await S.click('.wl-cta .login-primary', undefined, 1200); },
     states: [{ id: 'error', apply: async (S) => { await S.run(`(() => { const i = document.getElementById('login-email'); i.value = 'abc'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.login-step[data-step="email"] .login-primary', undefined, 1000); } }] },

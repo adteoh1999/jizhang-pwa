@@ -1,6 +1,6 @@
 // 改版 C Task 17：欢迎页、登录、验证码换新样子（设计 §5.12；值照 cfull.css:163、:174-190；主控裁定 task-17-rulings.md）。
 // 文字一律不改；文字、效能守则、进场、矮屏的测试照旧在 tests/login-ui.test.js。
-// 对比度：输入字压 --drawer、次要字压淡柠檬光晕在 tests/contrast.test.js（裁定 3、9）；徽章、圆环头端、错误框、小卡圆标在这里（裁定 14）。
+// 对比度：输入字压 --drawer、次要字压淡柠檬光晕在 tests/contrast.test.js（裁定 3、9）；圆环头端、错误框、小卡圆标在这里（裁定 14）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,25 +42,16 @@ function tokenOf(sel, prop) {
   return m[1];
 }
 
-// ---------- 「账」徽章（裁定 5；设计 §4.1、§5.12） ----------
-test('「账」徽章：底 --sel-bg、字 --sel-ink、小点 --sel-ink、投影 --sel-shadow（浅＝深底柠檬字、深＝柠檬底深字）；不写色号，也没有别的规则（深色 @media 等）改它的颜色', () => {
-  assert.equal(tokenOf('.wl-badge', 'background'), '--sel-bg');
-  assert.equal(tokenOf('.wl-badge', 'color'), '--sel-ink');
-  assert.equal(tokenOf('.wl-badge', 'box-shadow'), '--sel-shadow');
-  assert.equal(tokenOf('.wl-badge::after', 'background'), '--sel-ink');
-  // Telegram 用 data-theme 决定深浅：徽章的深浅只能走 token（cfull.css:191 那条 @media dark 不抄）
-  const COLOR_PROP = /(^|;)\s*(background(-color|-image)?|color|box-shadow)\s*:/;
-  const touching = allRules().filter((r) => r.sel.split(',').some((s) => /\.wl-badge\b/.test(s)) && COLOR_PROP.test(r.body)).map((r) => r.sel);
-  assert.deepEqual(touching, ['.wl-badge', '.wl-badge::after']);
-  for (const sel of touching) assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(base(sel)), `${sel} 不写色号`);
+// ---------- 左上角小标志（用户 12-21：旧的「账」字换成新钱包图标） ----------
+test('欢迎页左上角小标志＝新图标那张图（离线清单里有）：装饰、不念；34px、圆角 10、投影 --sel-shadow，没有旧的「账」字和小点', () => {
+  const login = readFileSync(new URL('../js/ui/login.js', import.meta.url), 'utf8');
+  assert.match(login, /h\('div', \{ class: 'wl-brand' \}, h\('img', \{ class: 'wl-badge', src: '\.\/icons\/icon-180\.png', alt: '', width: 34, height: 34 \}\), h\('span', \{ class: 'wl-name' \}, T\.brandName\)\)/);
+  assert.ok(!login.includes("'账'"));
+  assert.ok(readFileSync(new URL('../sw.js', import.meta.url), 'utf8').includes("'./icons/icon-180.png'"));
+  assert.deepEqual(decls(base('.wl-badge')), { width: '34px', height: '34px', 'border-radius': '10px', 'box-shadow': 'var(--sel-shadow)' });
+  // 深浅只走 token：没有别的规则（深色 @media 等）改它，旧的小点也拿掉
+  assert.deepEqual(allRules().filter((r) => /\.wl-badge\b/.test(r.sel)).map((r) => r.sel.replace(/^[\s\S]*\*\/\s*/, '')), ['.wl-badge']);
 });
-
-for (const theme of ['light', 'dark']) {
-  test(`${theme}「账」徽章：字压徽章底 ≥ 4.5`, () => {
-    const r = contrast(color(theme, tokenOf('.wl-badge', 'color')), stackBg(theme, [tokenOf('.wl-badge', 'background')]));
-    assert.ok(r >= 4.5, `${r.toFixed(2)} < 4.5`);
-  });
-}
 
 // ---------- 示意卡（裁定 6、7；cfull.css:177-186） ----------
 test('示意卡：圆角 26；「本月结余」标签 600、15px、--card-ink-2（卡片家族只用 --card-* 字色）；收入支出那排右边留 70px 给小圆环', () => {

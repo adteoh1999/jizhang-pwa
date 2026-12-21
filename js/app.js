@@ -438,10 +438,10 @@ async function boot() {
     }
     // 开库与判断平台同时进行（判断平台最多等 SDK 8 秒；一般浏览器马上回 pwa）。
     // Telegram：SDK 一载完就套主题、接返回键（3c-2），不等资料库，第一个画面就是对的深浅色（外观设定；「跟随」时照 Telegram）
-    // 开库超过 1 秒（例如别的分页占着、正在升级）→ 显示「正在准备资料…」，不让画面一直空白
+    // 开库超过 1 秒（例如别的分页占着、正在升级）→ 显示「正在读取…」，不让画面一直空白
     // 外观（第 6 件）：Telegram 装上前先把设定交给 tg-chrome（装上时第一次就照设定）；
     // PWA 再套一次自己的设定（内嵌 script 用网址猜平台，可能猜错；不播动效）
-    const [db, tg] = await Promise.all([whenSlow(openDatabase(), 1000, () => renderLoading(root, '正在准备资料…')), detectTelegram().then((t) => {
+    const [db, tg] = await Promise.all([whenSlow(openDatabase(), 1000, () => renderLoading(root, '正在读取…')), detectTelegram().then((t) => {
       if (t.mode === 'telegram') {
         setTgAppearance(readAppearance('telegram'));
         installTgChrome(t.webApp, { nav: { depth, canPop, popLayer, onDepthChange } });

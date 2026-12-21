@@ -52,9 +52,9 @@ test('审核 M-2：whenSlow——超过时间还没好才叫 onSlow；先好就�
   await assert.rejects(whenSlow(Promise.reject(new Error('坏')), 1000, () => {}, { setTimer: t2.setTimer, clearTimer: t2.clearTimer }), /坏/);
 });
 
-test('审核 M-2：App 开库等超过 1 秒显示「正在准备资料…」（不是空白）', () => {
+test('审核 M-2：App 开库等超过 1 秒显示「正在读取…」（不是空白）', () => {
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /whenSlow\(openDatabase\(\), 1000, \(\) => renderLoading\(root, '正在准备资料…'\)\)/);
+  assert.match(app, /whenSlow\(openDatabase\(\), 1000, \(\) => renderLoading\(root, '正在读取…'\)\)/);
 });
 
 test('STORES：三张资料表', () => {
