@@ -230,10 +230,9 @@ test('样式：字级 14–53px，标签左上角都在卡片圆角里面，不�
   assert.match(rule('.home-row'), /border-radius:\s*20px;/);
   const row = rule('.home-row-content');
   assert.match(row, /padding: calc\(10rem \/ 17\) calc\(16rem \/ 17\) calc\(10rem \/ 17\) calc\(12rem \/ 17\);/);
-  assert.match(row, /min-height: calc\(66rem \/ 17\);/);
   for (let fs = 14; fs <= 53; fs += 1) {
     const x = (fs * 12) / 17 + px(left, fs);
-    const y = Math.max((fs * 10) / 17, ((fs * 66) / 17 - 40) / 2) + px(top, fs);   // 图标上下置中，最少留内距
+    const y = (fs * 10) / 17 + px(top, fs);   // 最挤的情况：没有备注、金额换到第二行，图标离卡片上缘只剩内距（平常的列图标上下置中，只会更低）
     const r = (Math.min(13, Math.max(11, (fs * 11) / 17)) + 5) / 2;                 // 标签是胶囊：圆角＝高的一半
     const far = Math.hypot(Math.max(0, 20 - x - r), Math.max(0, 20 - y - r)) + r;
     assert.ok(x >= 0 && y >= 0 && far <= 20, `字级 ${fs}：离卡片左 ${x.toFixed(2)} 上 ${y.toFixed(2)}，最远 ${far.toFixed(2)}`);
