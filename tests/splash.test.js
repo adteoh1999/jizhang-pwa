@@ -1033,3 +1033,32 @@ test('splashLeaveWhenReady：开场不在（没启动、重新整理、已经退
   assert.equal(x.el.fades.length, 0, '开场被换掉：不淡');
   assert.equal(x.log.ends, 0, '开场被换掉：onEnd 不叫');
 });
+
+// ---------------- splashGone（每天一次、新版第一次的完整对账要等开场退完；用户 2026-12-21） ----------------
+test('splashGone：没有开场（重新整理、已经退完）→ null（不用等）；开场盖着、正在退 → 一个 promise，开场真的移除才 resolve', async () => {
+  const { splashGone } = await import('../js/splash.js');
+  _resetSplash();
+  assert.equal(splashGone(), null, '没有开场');
+  for (const [name, opts, morph] of [['缩卡', {}, true], ['淡出', { vt: false }, true], ['深链进卡包', {}, false]]) {
+    const s = setup(opts);
+    let atUpdate;
+    splashExitHome(() => { atUpdate = splashGone(); }, { morph, onError: s.onError });
+    await s.clock.advance(1100 + 16);
+    assert.ok(atUpdate && typeof atUpdate.then === 'function', `${name}：画首页的当下还在退`);
+    assert.equal(s.el.removed, false, `${name}：还没移除`);
+    assert.equal(await stateOf(atUpdate), 'pending', `${name}：还没退完`);
+    await s.clock.advance(1000);
+    assert.equal(s.el.removed, true, name);
+    assert.equal(await stateOf(atUpdate), 'resolved', `${name}：移除了才 resolve`);
+    assert.equal(splashGone(), null, `${name}：退完以后不用等`);
+  }
+  // 还盖着就被叫走（错误页、对话框、10 秒保险走的都是 splashLeave）：一样等到移除
+  const s = setup();
+  const shown = splashGone();
+  assert.equal(await stateOf(shown), 'pending', '还盖着');
+  splashLeave();
+  assert.equal(await stateOf(shown), 'pending', '正在淡出');
+  await s.clock.advance(1000);
+  assert.equal(s.el.removed, true);
+  assert.equal(await stateOf(shown), 'resolved', '叫走的也会 resolve');
+});

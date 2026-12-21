@@ -364,7 +364,9 @@ test('App 版本变了 → 先清掉 sync_error 重试一次；同版本不清',
   assert.equal(r.fetchFn.calls.length, 0); // 同版本：不清、没东西可传
   await r.store.setMeta('syncErrorVersion', 'v-old');
   await r.sync.syncNow();
-  assert.equal(r.fetchFn.calls.length, 1);
+  // 换新版第一次也会完整对账一次（tests/sync-new-version），所以不数总请求数：只看第一个请求就是那笔、只有那笔
+  assert.equal(r.fetchFn.calls[0].rows.length, 1);
+  assert.equal(r.fetchFn.calls[0].rows[0].id, t.id);
   assert.equal(await r.store.getMeta('syncErrorVersion'), 'v-new');
   assert.equal(r.store.syncCounts().errors, 0);
 });

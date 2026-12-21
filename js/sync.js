@@ -68,7 +68,7 @@ export const DEBOUNCE_MS = 1000;
 export const BACKOFF_BASE_MS = 5000;
 export const BACKOFF_MAX_MS = 300_000;
 export const POLL_MS = 60_000; // 前景每 60 秒检查一次（尊重退避）
-export const FULL_SYNC_EVERY_MS = 24 * 3600_000; // 完整对账最多 24 小时一次（用户 2026-11-25 决定）
+export const FULL_SYNC_EVERY_MS = 24 * 3600_000; // 完整对账最多 24 小时一次（用户 2026-11-25 决定）；另外 App 换新版的第一次提前做（用户 2026-12-21）
 const CURSOR_OVERLAP_MS = 60_000; // 增量从游标往回 60 秒（晚提交的交易不会漏）
 const CURSOR_SETTLE_MS = 5 * 60_000; // 游标到达超过这么久，就不用再回退
 export const ROUND_TIMEOUT_MS = 120_000; // 一轮最多这么久：卡住（锁、IDB、请求）就放弃、当失败，之后照常重试
@@ -112,6 +112,7 @@ export function createSync({
   win = globalThis.window, doc = globalThis.document,
   locks,
   onPulled = () => {}, // 一轮采用了远端资料：通知其他分页重新载入（2e-3）
+  whenCalm = () => null, // 完整对账之前先等它（app.js：开场退完），大量下载、写入、重画才不会跟开场动画抢
 }) {
   const lockApi = locks === undefined ? (globalThis.navigator && globalThis.navigator.locks) : locks;
   const listeners = new Set();
@@ -174,6 +175,10 @@ export function createSync({
     // 归属核对过才动资料：App 更新了 → 坏资料重试一次
     if ((await store.getMeta('syncErrorVersion')) !== appVersion) {
       if ((await store.clearSyncErrors({ owner: userId })) === null) { setState('other-owner'); return 'halt'; }
+      // 新版第一次：每天一次的完整对账提前做，旧账缺的栏位（例如 source）马上补上（用户 2026-12-21）。
+      // 只把上次时间清掉，做完才会再写；中途断线，下一轮照样是完整对账。要写在 syncErrorVersion 前面：中间断掉，下一轮整段重来
+      // 已知限制：两个分页开着新旧两版时，会轮流触发完整对账，直到旧的那个重新整理（只是多下载，资料不会错）
+      if ((await store.setMeta('fullSyncAt', null, { owner: userId })) === null) { setState('other-owner'); return 'halt'; }
       if ((await store.setMeta('syncErrorVersion', appVersion, { owner: userId })) === null) { setState('other-owner'); return 'halt'; }
     }
 
@@ -275,6 +280,8 @@ export function createSync({
       const fullAt = await store.getMeta('fullSyncAt');
       // 在未来（时钟曾经快）也算到期（审核 S-3）
       const fullDue = !(typeof fullAt === 'number' && fullAt <= now() && now() - fullAt < FULL_SYNC_EVERY_MS);
+      if (fullDue) await whenCalm();
+      if (dead()) return 'halt';
       let missing = 0;
       for (const table of TABLES) {
         // 游标经 store.cursorOf 读：卡片的游标不是目前账本的 → null（完整拉取）；其他表照原值
@@ -289,7 +296,7 @@ export function createSync({
           if (age >= CURSOR_SETTLE_MS) after = { ts: stored.ts, id: stored.id };
           else since = new Date(Date.parse(curTs) - CURSOR_OVERLAP_MS).toISOString();
         }
-        // S9 只在 24 小时一次的完整对账做（没游标的完整拉取不做）：服务器若拉取永远回空，也不会无限重传
+        // S9 只在完整对账（24 小时一次、新版第一次）做（没游标的完整拉取不做）：服务器若拉取永远回空，也不会无限重传
         const ids = fullDue ? new Set() : null;
         for (;;) { // 拉到空页才算完
           if (dead()) return 'halt';

@@ -170,6 +170,11 @@ export function splashActive() {
   return !!S && S.phase === 'shown';
 }
 
+/** 开场还没退完（盖着、缩卡中、淡出中）→ 移除时 resolve 的 promise；开场不在、已经退完 → null（不用等）。 */
+export function splashGone() {
+  return S && S.phase !== 'gone' ? S.gone : null;
+}
+
 /** 开场还盖着 → 字放进 .splash-status（只给眼睛看；读屏靠 renderLoading 的 announce）。其他时候什么都不做。 */
 export function splashStatus(text) {
   if (!splashActive()) return;

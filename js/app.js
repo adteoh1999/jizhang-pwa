@@ -27,6 +27,7 @@ import { setTgAppearance } from './tg-chrome.js';
 import { readAppearance, applyAppearance, endSplashBar } from './appearance.js';
 import { installTapRelay } from './view-fx.js';
 import { startSplash, splashExitHome } from './splash.js';
+import { splashGone } from './splash.js';
 import { tgLogin, tgLink } from './tg-api.js';
 import { runTgBoot, runTgCheck, checkDue, TG_TEXT } from './tg-boot.js';
 import { runTgGone, TG_GONE_EXPORT_FAIL } from './ui/tg-gone.js';
@@ -55,6 +56,8 @@ const TABS = [
 
 // 同步引擎在这些状态时，Realtime 不连线（登录过期、换了账号、账本不是这个账号的、还没开始同步、已停止）
 const REALTIME_BLOCKED = new Set(['signed-out', 'stale', 'other-owner', 'unclaimed', 'stopped']);
+
+const CALM_AFTER_SPLASH_MS = 1000; // 开场退完再多等这么久才做完整对账：首页的圆环、列表进场也播完了
 
 const isDevHost = () => location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
@@ -153,8 +156,11 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   root.replaceChildren(shell);
 
   // 同步（2e）：背景上传；账本还没归属时先问一次（用户决定 3）。引擎与认领在 mountShell 最后才开始。
+  // 画首页的当下问：开场还在退才要等（重新整理、刚登录时开场已经不在，照旧马上）。一定等得到：splash.js 每条退场路都有计时保险
+  const gone = splashGone();
   const sync = createSync({
     store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id, appVersion: APP_VERSION, onPulled: announcePulled,
+    whenCalm: () => gone && gone.then(() => new Promise((r) => setTimeout(r, CALM_AFTER_SPLASH_MS))),
   });
   let userStarted = false; // 这次是不是用户自己按了「开始同步」
   const runClaim = createClaimRunner({
