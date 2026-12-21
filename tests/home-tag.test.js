@@ -150,6 +150,7 @@ test('createCutWatch：整个列表只用一个 ResizeObserver；很旧的浏览
 });
 
 // ---------- home.js 原始码形状（fillRow 在 mountHome 闭包里，Node 没有 DOM，只能读原始码；画面另外用真浏览器看过） ----------
+// 两个前提在别的档：h() 遇到 hidden: false 不放属性（js/ui/dom.js）；全局 [hidden] { display: none !important } 压得过标签的 display（css/app.css）
 const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
 function slice(src, a, b) {
   const s = src.indexOf(a);
@@ -210,6 +211,34 @@ test('样式：标签字最小 11px（HIG 下限）、最大 13px，不挡点按
   assert.match(b, /font:\s*600 clamp\(11px, 11rem \/ 17, 13px\)\/1 var\(--font-family\);/);
   assert.match(b, /pointer-events:\s*none;/);
   assert.doesNotMatch(b, /animation|transition/);
+});
+
+// 列的内距跟着字级缩（10rem/17、12rem/17），标签往外凸的量也要跟着收，不然小字级时左上角会被卡片圆角切掉（审核 I-1，真浏览器量到 14、15px 被切）。
+// 用 CSS 里的数值算：标签左上角那段圆弧离卡片圆角的圆心最远多少，不能超过卡片圆角
+test('样式：字级 14–53px，标签左上角都在卡片圆角里面，不会被切掉', () => {
+  const px = (decl, fs) => {   // 只认这里用到的写法：-8px、max(-8px, 8px - 1rem)
+    let m = decl.match(/^(-?\d+)px$/);
+    if (m) return Number(m[1]);
+    m = decl.match(/^max\((-?\d+)px, (\d+)px - 1rem\)$/);
+    assert.ok(m, `没见过的写法 ${decl}`);
+    return Math.max(Number(m[1]), Number(m[2]) - fs);
+  };
+  const tag = rule('.home-row-tag');
+  const [, top] = tag.match(/\n\s*top:\s*([^;]+);/) || [];
+  const [, left] = tag.match(/\n\s*left:\s*([^;]+);/) || [];
+  assert.ok(top && left, '找不到 top、left');
+  assert.match(rule('.home-row'), /border-radius:\s*20px;/);
+  const row = rule('.home-row-content');
+  assert.match(row, /padding: calc\(10rem \/ 17\) calc\(16rem \/ 17\) calc\(10rem \/ 17\) calc\(12rem \/ 17\);/);
+  assert.match(row, /min-height: calc\(66rem \/ 17\);/);
+  for (let fs = 14; fs <= 53; fs += 1) {
+    const x = (fs * 12) / 17 + px(left, fs);
+    const y = Math.max((fs * 10) / 17, ((fs * 66) / 17 - 40) / 2) + px(top, fs);   // 图标上下置中，最少留内距
+    const r = (Math.min(13, Math.max(11, (fs * 11) / 17)) + 5) / 2;                 // 标签是胶囊：圆角＝高的一半
+    const far = Math.hypot(Math.max(0, 20 - x - r), Math.max(0, 20 - y - r)) + r;
+    assert.ok(x >= 0 && y >= 0 && far <= 20, `字级 ${fs}：离卡片左 ${x.toFixed(2)} 上 ${y.toFixed(2)}，最远 ${far.toFixed(2)}`);
+  }
+  assert.deepEqual([px(top, 17), px(left, 17)], [-8, -6], '平常字级照用户挑的样子');
 });
 
 test('样式：自动＝浅青、AI＝柠檬，浅深色同一组；字压在上面对比 ≥ 4.5', () => {

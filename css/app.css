@@ -1760,14 +1760,15 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .home-row .home-row-icon.is-tng { border-radius: 12px; }
 /* 图标左上角的小标签（小轮 B，用户 2026-12-21 选「样子 2」彩色字牌）：TNG／Apple Pay 自动记的「自动」浅青、bot 打字截图记的「AI」柠檬；
    浅深色同一组颜色，靠字分辨、不只靠颜色。外面这层跟图标一样 40×40：TNG 图标那格会裁圆角，标签放里面会被切掉。
-   往上 8、往左 6：只压到图标的角，不压到图示。绝对定位，不占位置、不影响标题宽度 */
+   往上 8、往左 6：只压到图标的角，不压到图示。绝对定位，不占位置、不影响标题宽度。
+   字级 14、15px 时列的内距跟着缩，标签也少凸一点（1rem 每少 1px 就收 1px），不然左上角会被卡片圆角切掉；16px 起一样 */
 .home-row-mark { position: relative; flex: none; width: 40px; height: 40px; }
 /* 字 11px 起（HIG 下限）、跟着字级放大到 13px 封顶（再大会盖住图标）；字下面多 2px：中文字看起来才在正中。
    外圈 2px 是卡片底色，把标签跟图标隔开；不吃点按：照样能点进去、左滑 */
 .home-row-tag {
   position: absolute;
-  top: -8px;
-  left: -6px;
+  top: max(-8px, 8px - 1rem);
+  left: max(-6px, 10px - 1rem);
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;

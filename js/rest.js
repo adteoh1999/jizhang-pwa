@@ -13,7 +13,7 @@ export const UPLOAD_COLUMNS = Object.freeze({
 // 下载栏位（auto）：transactions 多拿 via（服务器标的「怎么记的」，'tng'＝TNG 通知自动记；服务器说了算，
 // 只下载、绝不上传——上面的 UPLOAD_COLUMNS 不能加）；其他表＝上传栏位。
 // source（小轮 B2）：服务器的「谁记的」（manual／bot／import，01-tables.sql 本来就有），同样只下载、绝不上传。
-// 部署顺序：一定先在服务器跑 SQL 加 via 栏，再上线这版 App；顺序反了 select=via 会 4xx，App 整个下载失败（这里不做后备）。
+// 部署顺序（只有 via 要，source 本来就有、不用跑 SQL）：一定先在服务器跑 SQL 加 via 栏，再上线这版 App；顺序反了 select=via 会 4xx，App 整个下载失败（这里不做后备）。
 export const PULL_COLUMNS = Object.freeze({
   transactions: Object.freeze([...UPLOAD_COLUMNS.transactions, 'via', 'source']),
   categories: UPLOAD_COLUMNS.categories,
