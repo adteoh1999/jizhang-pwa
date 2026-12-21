@@ -27,8 +27,15 @@ const withoutSyncError = (r) => { const { sync_error: _drop, ...rest } = r; retu
 // 格式同服务器的检查；不合格当 null。本机的 null 一律「不放键」（旧资料、旧测试的形状不变）。
 const VIA_RE = /^[a-z][a-z0-9_]{1,19}$/;
 function normVia(v) { return typeof v === 'string' && VIA_RE.test(v) ? v : null; }
-// 只换 via 这一栏（null → 拿掉键），其他栏位（dirty、updated_at、sync_error…）原样
-const withVia = (r, via) => { const { via: _drop, ...rest } = r; return via === null ? rest : { ...rest, via }; };
+// source（小轮 B2）：跟 via 同一套规则。本机只留 'bot'（bot 打字、截图、自动记账都是），manual、import、其他值一律当 null、不放键
+function normSource(v) { return v === 'bot' ? 'bot' : null; }
+// 只换 via、source 这两栏（null → 拿掉键），其他栏位（dirty、updated_at、sync_error…）原样
+const withMarks = (r, via, source) => {
+  const { via: _via, source: _source, ...rest } = r;
+  if (via !== null) rest.via = via;
+  if (source !== null) rest.source = source;
+  return rest;
+};
 
 export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) {
   const txs = new Map(); // 含已删除
@@ -623,8 +630,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
 
     /**
      * 套用拉回来的列（2e-2）。在队列里对「当下」的快取逐列判断 shouldTakeRemote；
-     * 采用的列只留上传栏位（账目另带合格的 via）、时间正规化、dirty 0（不带 sync_error）。meta（游标）同一次写入。
-     * 整列不采用但账目的 via 跟本机不同 → 只补 via（auto），也算进回传笔数（sync.js 靠它通知画面）。
+     * 采用的列只留上传栏位（账目另带合格的 via、source）、时间正规化、dirty 0（不带 sync_error）。meta（游标）同一次写入。
+     * 整列不采用但账目的 via 或 source 跟本机不同 → 只补这两栏，也算进回传笔数（sync.js 靠它通知画面）。
      * owner：写入前核对 owner_user_id 还是它，不是 → 回 null、什么都不写（别的分页换了账号）。
      * 回采用笔数；有采用且不 silent 才通知画面。时间看不懂的列跳过。
      */
@@ -644,16 +651,20 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           if (rec.updated_at === null || rec.created_at === null || typeof rec.id !== 'string') { skipped++; continue; }
           const local = map.get(rec.id);
           const via = table === 'transactions' ? normVia(r.via) : null;
+          const source = table === 'transactions' ? normSource(r.source) : null;
           if (!shouldTakeRemote(local, r)) {
-            // 整列不采用（时间相同；或本机待上传、远端较旧），但 via 跟本机不同 → 只补 via 这一栏，
+            // 整列不采用（时间相同；或本机待上传、远端较旧），但 via 或 source 跟本机不同 → 只补这两栏，
             // dirty、updated_at、sync_error 与其他栏位都不动。旧版 App 先拉过、或本机编辑后时间相同的列，
-            // via 才不会永久丢失（下一次下载／完整对账自己修好）。两边一样（都没有也算）→ 不写，免得每次回退都重写整本。
-            if (local && table === 'transactions' && (local.via ?? null) !== via) out.push(withVia(local, via));
+            // 这两栏才不会永久丢失（下一次下载／完整对账自己修好）。两边一样（都没有也算）→ 不写，免得每次回退都重写整本。
+            if (local && table === 'transactions' && ((local.via ?? null) !== via || (local.source ?? null) !== source)) {
+              out.push(withMarks(local, via, source));
+            }
             continue;
           }
           rec.deleted = rec.deleted === true;
           rec.dirty = 0;
           if (via !== null) rec.via = via;
+          if (source !== null) rec.source = source;
           out.push(rec);
         }
         if (skipped) console.warn(`[store] 拉回 ${table} 有 ${skipped} 笔时间看不懂，跳过`);

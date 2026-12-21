@@ -65,6 +65,8 @@ export function buildTransaction(input, existing, { now, uuid }) {
   // via（auto）：服务器标的「怎么记的」，App 自己不设（input 带了也不理）。有旧记录而且旧的有字串 via → 照抄，
   // 编辑、CSV 导入同 id 才不会把它弄丢；没有就不放键（不是 null）
   if (existing && typeof existing.via === 'string') rec.via = existing.via;
+  // source（小轮 B2）：同上，本机只会有 'bot'
+  if (existing && existing.source === 'bot') rec.source = 'bot';
   return rec;
 }
 
