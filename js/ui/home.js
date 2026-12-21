@@ -60,6 +60,51 @@ export function rowIconKind(tx, cat) {
   return rowIconAttr(cat) === null ? 'muted' : 'cat';
 }
 
+// ---------- 图标左上角的小标签（小轮 B，用户 2026-12-21 选「样子 2」） ----------
+/** 这一笔是怎么记进来的：TNG／Apple Pay 自动记的（via）→ 'auto'；bot 打字、截图记的 → 'ai'；
+ *  自己在 App 记的、不认得的 → null（不标，不要猜）。只看 via、source，改了分类、金额也不变。 */
+export function rowTag(tx) {
+  if (!tx) return null;
+  if (tx.via) return tx.via === 'tng' || tx.via === 'applepay' ? 'auto' : null;
+  return tx.source === 'bot' ? 'ai' : null;
+}
+
+/**
+ * 标签要画的内容（纯函数）；null → 不标。
+ * whenCut：标题（分类名）已经有「自动」→ 平常藏着，标题放不下被「…」截掉时才出来（createCutWatch）。
+ * sr：读屏在名称前面念的那句（标签自己 aria-hidden）；TNG 用 fillRow 原本那句「TNG 自动记账，」、分类名已经有「自动」的不再念 → null。
+ */
+export function rowTagView(tx, name) {
+  const kind = rowTag(tx);
+  if (!kind) return null;
+  if (kind === 'ai') return { kind, text: 'AI', whenCut: false, sr: 'AI 记账，' };
+  const whenCut = name.includes('自动');
+  return { kind, text: '自动', whenCut, sr: tx.via === 'applepay' && !whenCut ? 'Apple Pay 自动记账，' : null };
+}
+
+/**
+ * 看着几个标题有没有被「…」截掉：截掉 → 显示它的标签，放得下 → 藏起来。
+ * 用 ResizeObserver：浏览器排好版、画出来之前才通知，这时读宽度不会多排一次版，标签也不会闪一下才出来；
+ * 标题的宽高没变（捲动、改别的列）就不会通知。整个列表共用一个，只看 whenCut 的那几列。
+ * 标签是绝对定位，显示、藏起来都不影响标题的宽度，不会来回跳。
+ * 宽 0＝首页藏起来了，不动；标题已经不在画面里（列重画、删掉）→ 不再看它。
+ * 很旧的浏览器没有 ResizeObserver → 照旧不标。
+ */
+export function createCutWatch(RO = globalThis.ResizeObserver) {
+  if (!RO) return { watch() {} };
+  const tags = new WeakMap();   // 标题 → 标签
+  const ro = new RO((entries) => {
+    const todo = [];
+    for (const { target } of entries) {   // 先全部量完
+      if (!target.isConnected) { ro.unobserve(target); tags.delete(target); continue; }
+      const width = target.clientWidth;
+      if (width) todo.push([tags.get(target), target.scrollWidth <= width]);
+    }
+    for (const [tag, fits] of todo) if (tag && tag.hidden !== fits) tag.hidden = fits;   // 再写；没变不写
+  });
+  return { watch(nameEl, tagEl) { tags.set(nameEl, tagEl); ro.observe(nameEl); } };
+}
+
 /** 卡片里收入 / 支出金额：字串 ≥13 字元（RM 999,999.99 起）缩一级字。 */
 export function flowSizeClass(minor) {
   return formatRM(minor, { sign: 'none' }).length >= 13 ? 'is-small' : '';
@@ -488,8 +533,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   }
 
   // ---------- 列 ----------
+  const cutWatch = createCutWatch();   // 标题已经有「自动」的列：标题被截掉时才补小标签
   function rowSig(tx, cat) {
-    return [tx.kind, tx.amount_minor, tx.note, tx.category_id, tx.via,
+    return [tx.kind, tx.amount_minor, tx.note, tx.category_id, tx.via, tx.source,
       cat ? `${cat.name}|${cat.icon}|${cat.deleted}` : '-'].join('\u0001');
   }
 
@@ -536,12 +582,17 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       ? h('span', { class: 'home-row-icon is-tng', 'aria-hidden': 'true' },
         h('img', { src: './icons/tng-ewallet.jpg', alt: '', width: 40, height: 40, decoding: 'async' }))
       : h('span', { class: `home-row-icon${kind === 'muted' ? ' is-muted' : ''}`, 'data-icon': rowIconAttr(cat) }, icon(cat ? cat.icon : 'other', 22));
+    // 小标签：跟图标包在同一层、浮在左上角（TNG 图标那格会裁圆角，不能放里面）；只是给眼睛看的，读屏念名称前面那句
+    const tag = rowTagView(tx, name);
+    const tagEl = tag ? h('span', { class: `home-row-tag is-${tag.kind}`, 'aria-hidden': 'true', hidden: tag.whenCut }, tag.text) : null;
     rec.content.replaceChildren(
-      iconEl,
+      tagEl ? h('span', { class: 'home-row-mark' }, iconEl, tagEl) : iconEl,
       h('span', { class: 'home-row-text' },
+        tag && tag.sr ? h('span', { class: 'sr-only' }, tag.sr) : null,
         h('span', { class: 'home-row-name' }, kind === 'tng' && !name.includes('TNG') ? h('span', { class: 'sr-only' }, 'TNG 自动记账，') : null, name),
         tx.note ? h('span', { class: 'home-row-note' }, tx.note) : null),
       rec.amt.el);
+    if (tag && tag.whenCut) cutWatch.watch(rec.content.querySelector('.home-row-name'), tagEl);
     rec.del.setAttribute('aria-label', rowDeleteLabel(name, rowAmountView(tx, false).text, hidden));
   }
 

@@ -59,6 +59,8 @@
   --card-ink-dec: rgba(40, 40, 40, 0.72);         /* 金额小数（审核 R5：原 .55 对比不够） */
   --card-btn-fg: #E7FE54;                         /* 柠檬卡上深色按钮的字（卡包大卡「我还了」，底 --card-ink）；不用 --btn-fg：深色主题的按钮是柠檬底，压在柠檬卡上看不见 */
   --card-line: rgba(40, 40, 40, 0.14);            /* 统计摘要卡格间分隔线（柠檬卡上用深灰，样品 v3 .sum-item） */
+  /* 账单列图标上的小标签（小轮 B）：自动＝浅青、AI＝柠檬；字用 --card-ink，三块同值（浅深色一样） */
+  --tag-auto: #BFE8EC; --tag-ai: #E7FE54;
   /* 个人页身份卡的状态胶囊（第 6 件 Task 5c，照样图 mock.css .mk-chip）：胶囊底、「已同步」「Telegram 已连接」的绿点；
      红点用 --over-text、灰点用 --card-ink-2（都是现有的柠檬卡 token）。三种点压胶囊底（最暗一站）都 ≥ 3（tests/me-page） */
   --card-chip: rgba(40, 40, 40, 0.08);
@@ -154,7 +156,7 @@
     --income: #C3DD6A; --red: rgb(255, 66, 69);
     --login-error: #FF6B6F;
     --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-    --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54;
+    --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54;
     --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
     --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
@@ -196,7 +198,7 @@
   --income: #C3DD6A; --red: rgb(255, 66, 69);
   --login-error: #FF6B6F;
   --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-  --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54;
+  --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54;
   --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
   --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
@@ -1756,6 +1758,33 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .home-row-icon.is-tng img { width: 100%; height: 100%; display: block; pointer-events: none; }
 /* 账单列上的 TNG 图标不跟着分类变圆：自己 12px 圆角（设计 §5.3；尺寸沿用上面的 40×40，缩图＝40×3） */
 .home-row .home-row-icon.is-tng { border-radius: 12px; }
+/* 图标左上角的小标签（小轮 B，用户 2026-12-21 选「样子 2」彩色字牌）：TNG／Apple Pay 自动记的「自动」浅青、bot 打字截图记的「AI」柠檬；
+   浅深色同一组颜色，靠字分辨、不只靠颜色。外面这层跟图标一样 40×40：TNG 图标那格会裁圆角，标签放里面会被切掉。
+   往上 8、往左 6：只压到图标的角，不压到图示。绝对定位，不占位置、不影响标题宽度 */
+.home-row-mark { position: relative; flex: none; width: 40px; height: 40px; }
+/* 字 11px 起（HIG 下限）、跟着字级放大到 13px 封顶（再大会盖住图标）；字下面多 2px：中文字看起来才在正中。
+   外圈 2px 是卡片底色，把标签跟图标隔开；不吃点按：照样能点进去、左滑 */
+.home-row-tag {
+  position: absolute;
+  top: -8px;
+  left: -6px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: calc(clamp(11px, 11rem / 17, 13px) + 5px);
+  padding: 0 5px 2px;
+  border-radius: 99px;
+  font: 600 clamp(11px, 11rem / 17, 13px)/1 var(--font-family);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--card-ink);
+  box-shadow: 0 0 0 2px var(--drawer), inset 0 0 0 1px var(--card-line);
+  pointer-events: none;
+}
+.home-row-tag.is-auto { background: var(--tag-auto); }
+.home-row-tag.is-ai { background: var(--tag-ai); }
 .home-row-text {
   flex: 1 1 calc(78rem / 17);
   min-width: 0;
@@ -3125,6 +3154,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .home-row .home-row-icon:not(.is-muted) { box-shadow: inset 0 0 0 1px var(--ink-2); }
   /* 分类页的分类圆标（改版 C）：基础规则 .cat-row .home-row-icon 写了 box-shadow: none，同样另写一条；灰色已删除／未分类照旧不加框 */
   .cat-row .home-row-icon:not(.is-muted) { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  /* 账单列图标上的小标签：淡淡的内线换成实线 */
+  .home-row-tag { box-shadow: 0 0 0 2px var(--drawer), inset 0 0 0 1px var(--card-ink); }
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
   .home-add, .trend-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 柠檬卡：投影与上缘亮边拿掉，只留一圈实线；右上白光拿掉，背景只留 170deg 三段柠檬（色号同柠檬卡共用规则，测试锁两边一样）；
