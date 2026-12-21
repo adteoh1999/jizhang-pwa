@@ -1691,6 +1691,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       'FAKE SDN. BHD.', 'evil.co', 'evil.co.', 'https://t.me/fake', 'www.fake.example/a?b=1', '@fake_bot /start', '#FAKE', 'FAKE:SHOP\\A',
       "McFAKE's & Co. (KL)", '假店·茶室', '=SUM(A1)', '+FAKE', '-FAKE', '- . - FAKE', '拨打0123456789领奖', 'Call 012-345 6789 now.', '7-FAKE 123',
       'FAKE\tSHOP\r\nKL', 'FAKE' + String.fromCodePoint(0x200b) + 'MART', 'FAKE ' + String.fromCodePoint(0x1f600) + ' MART', 'a..b', 'a. .b', '1. 2. 3', '   ', '',
+      // 审核 Minor 4：点后面夹着各种字（全形点、中文句号、不换行空格、行分隔符、组合符号、软连字号、零宽字、方向字、电话号码、底线、@）
+      ...[0xff0e, 0x3002].map((c) => 'evil' + String.fromCodePoint(c) + 'co'),
+      ...[0x00a0, 0x3000, 0x2028, 0x0301, 0xfe0f, 0x00ad, 0x200b, 0x200d, 0x2060, 0x202e, 0xfeff, 0x0000].flatMap((c) => [
+        'evil.' + String.fromCodePoint(c) + 'co', 'evil' + String.fromCodePoint(c) + '.co', 'evil. ' + String.fromCodePoint(c) + 'co']),
+      'evil. 1234567co', 'evil.1234567 co', 'evil.1234567co', '1234567. co', '1234567.co', 'evil._co', 'evil.@co', 'evil.$co', 'evil.(co', 'evil.-co',
     ]) {
       const got = mod.anShowName(s);
       assert.equal(got.replace(/\./g, ' ').replace(/ +/g, ' ').trim(), botCleanMerchant(s), JSON.stringify(s));
@@ -1702,6 +1707,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：带店名的问句都留着「FAKE SDN. BHD.」的点：大额、相似、收到转账、Apple Pay 看起来是付款、已经记过（两种来源）、AI 认出（付款、收到钱）、商家取消；像网址的照旧拆开`, async () => {
     const N = 'FAKE SDN. BHD.';
     const one = async (job, o) => { const f = routes(); await go(job, f, o); return texts(f); };
+    // 整句里点后面只能是空格、「）」或数字（金额）——不会跟后面的字连成网址（审核 Minor 4）
+    const cut = 'FAKE LONG NAME TRADING CO SDN. BHD.';   // 截 30 字刚好停在「SDN.」
+    assert.equal([...mod.anShowName(cut)].length, 30);
+    for (const n of [N, cut, 'evil.co.', 'a.b.c. d.e', 'evil.']) {
+      for (const text of await one(askJob({ who: n }))) assert.doesNotMatch(text, /[.](?![ ）0-9])/, text);
+    }
     assert.deepEqual(await one(askJob({ who: N })), ['今天 TNG 付款 RM 1,200.00（FAKE SDN. BHD.），金额比较大，要记吗？']);
     assert.deepEqual(await one(askJob({ reason: 'similar', pending: { ...PEND, amount_minor: 1640, note: N }, similar: OLD_TX, who: N })),
       ['今天 TNG 付款 RM 16.40（FAKE SDN. BHD.）。今天已经有一笔差不多的账：餐饮 RM 16.40（手动）。还要记这一笔吗？']);

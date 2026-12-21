@@ -1823,6 +1823,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
     const r4 = await run(noteW({ ti: AP_CARD, t: 'MYR 200.00\nFAKE CALTEX' }), apRoutes({ record: asked('big') }));
     assert.deepEqual(r4.jobs.map((j) => [j.job.reason, keysOf(j.job)]), [['unsure', ASK_KEYS]]);
+    // 防御：排法对不上（'ask'）万一回 recorded → 照「已记」，但不加油站那句（审核 Minor 2）
+    const r4b = await run(noteW({ ti: AP_CARD, t: 'MYR 200.00\nFAKE CALTEX' }), apRoutes());
+    assert.deepEqual(r4b.jobs.map((j) => [j.job.kind, keysOf(j.job)]), [['recorded', REC_KEYS]]);
     // TNG 同店名、同金额：照旧（TNG 付的是真的加了多少油，不是先扣）
     const f5 = routes();
     const r5 = await run(note('您已支付了RM200.00给 FAKE CALTEX。'), f5);

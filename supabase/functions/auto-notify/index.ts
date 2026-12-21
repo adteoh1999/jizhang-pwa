@@ -621,8 +621,8 @@ async function anPayCancelled(
 
 // ---- Apple Pay（钱包 App 的通知；第一批 Task 3，设计 §5.3、§5.4）----
 // 标题、副标题、正文交给 wpParse 拆；不套关键词、不叫 AI（ai_ok 不看）：
-//   pay    → 照 TNG 付款（auto：大额、相似由 SQL 先问），备注「店名 · 卡名」；店名过完 tngSafeNote 是空的 → 当 unsure
-//   unsure → 一律先问（ask），备注只放猜的店名（排法对不上时卡名不可靠）
+//   pay    → 照 TNG 付款（auto：大额、相似由 SQL 先问），备注「店名 · 卡名 · 地点」（地点见 wpSplitPlace，没有就不接）；店名过完 tngSafeNote 是空的 → 当 unsure
+//   unsure → 一律先问（ask），备注只放猜的店名与它后面的地点（排法对不上时卡名不可靠，不放）
 //   （pay、unsure 都记进「Apple Pay 自动」分类、不 claim：record 自己去重）
 //   refund／foreign／unclear → 先 claim 去重，new 才交背景发提醒（notice 带 msg；外币另带 amountText）
 //   none（卡片加好了、票券…；金额全是 0.00 的加卡验证也是，用户 12-14 第 12 题）→ 只写 event 'unknown'：不发讯息、不存样本
@@ -662,7 +662,8 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
     const note = merchant === '' ? '' : tngSafeNote([merchant, card, split.place].filter((x) => x !== '').join(' · '));
     return await anPay(s, tg, {
       def: AN_AP_AUTO, mode: sure ? 'auto' : 'ask', reason: sure ? null : 'unsure', amountMinor: parsed.amountMinor, note,
-      hash, window, day, today, sampleText, result: sure ? 'pay' : 'unsure', atSec, hold: wpFuelHold(split.name, parsed.amountMinor),
+      hash, window, day, today, sampleText, result: sure ? 'pay' : 'unsure', atSec,
+      hold: sure && wpFuelHold(split.name, parsed.amountMinor),
     });
   }
 
@@ -939,7 +940,7 @@ function anDayLabel(day: string, today: string): string {
 // 问句显示用的店名／名字（小轮 A5，用户 12-21 答题 4）：每一步照 bot-extract.ts 的 botCleanMerchant（那边改了这边要跟着改，
 // 测试拿一组字逐个比），只多留「后面是空格或已经到结尾」的点（SDN. BHD.）；其他的点像网址（evil.co），照旧换成空格、
 // 开头的点拿掉。不改 botCleanMerchant 本身：telegram-bot 也用它。点后面紧接看不见的字、表情符号也当网址（那些字等一下会被拿掉）。
-// export 只为了让测试直接测（原始档与打包档）
+// 只收字串（呼叫端都验过，anTxOk）。export 只为了让测试直接测（原始档与打包档）
 export function anShowName(name: string): string {
   let r = name
     .replace(/\.(?!\s|$)/g, ' ')
