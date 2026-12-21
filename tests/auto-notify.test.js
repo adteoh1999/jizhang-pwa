@@ -1756,6 +1756,47 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodiesOf(f2, 'svc_auto_sample')[0].p_result, 'unsure');
   });
 
+  // 店名带地点（小轮 A2，用户 12-21 答题 2）：备注排成「店名 · 卡名 · 地点」；各段各自先过 tngSafeNote，空的不接
+  test(`${label}：Apple Pay：店名带地点 → 备注「店名 · 卡名 · 地点」；没卡名「店名 · 地点」；先问的不放卡名；没地点跟以前逐字一样；hash、样本照原文`, async () => {
+    const st = 'FAKE SHELL, 彭亨州 FAKETOWN';
+    const cases = [
+      [{ ti: AP_CARD, st, t: 'MYR 43.15' }, 'auto', 'FAKE SHELL · FAKEBANK · 彭亨州 FAKETOWN'],
+      [{ ti: AP_CARD, st: 'FAKE SHELL, 彭亨州假城市', t: 'MYR 43.15' }, 'auto', 'FAKE SHELL · FAKEBANK · 彭亨州假城市'],   // 州后面没空格
+      [{ ti: AP_CARD, st: 'FAKE, SDN BHD, 吉隆坡', t: 'MYR 43.15' }, 'auto', 'FAKE, SDN BHD · FAKEBANK · 吉隆坡'],
+      [{ ti: 'www.', st, t: 'MYR 43.15' }, 'auto', 'FAKE SHELL · 彭亨州 FAKETOWN'],                                         // 卡名过完是空的
+      [{ ti: AP_CARD, t: `MYR 43.15\n${st}` }, 'ask', 'FAKE SHELL · 彭亨州 FAKETOWN'],                                      // 排法对不上：先问
+      [{ ti: AP_CARD, st: 'FAKE SHELL, 彭亨州 www.', t: 'MYR 43.15' }, 'auto', 'FAKE SHELL · FAKEBANK · 彭亨州'],           // 地点也要去网址
+      [{ ti: AP_CARD, st: 'FAKE SHOP, Singapore', t: 'MYR 43.15' }, 'auto', 'FAKE SHOP, Singapore · FAKEBANK'],             // 认不出地点：照旧整行
+      [AP_FIELDS, 'auto', AP_NOTE],                                                                                         // 没地点：照旧
+    ];
+    for (const [fields, mode, want] of cases) {
+      const f = apRoutes({ begin: beginWith({ keep_samples: true }), ...(mode === 'ask' ? { record: asked('big') } : {}) });
+      const r = await run(noteW(fields), f);
+      assertOk(r, want);
+      const b = rec1(f);
+      assert.deepEqual([b.p_mode, b.p_note, b.p_hash], [mode, want, apHash(fields, AT_SEC)], want);
+      assert.deepEqual(r.jobs.map((j) => j.job.merchant ?? j.job.who), [want], want);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_text), [wpSampleText(fields)], want);
+    }
+  });
+
+  test(`${label}：Apple Pay：店名过完是空的（「www.t.me/」）→ 不接地点、照旧先问；很长的店名＋地点 ≤ 500`, async () => {
+    // 逗号前面是「www.t.me/」：有字母（拆得出地点），过完 tngSafeNote 是空的
+    const noName = { ti: AP_CARD, st: 'www.t.me/, 彭亨州 FAKETOWN', t: 'MYR 43.15' };
+    const f = apRoutes({ record: asked('big') });
+    const r = await run(noteW(noName), f);
+    const b = rec1(f);
+    assert.deepEqual([b.p_mode, b.p_note], ['ask', '']);
+    assert.deepEqual(r.jobs.map((j) => [j.job.reason, j.job.who]), [['unsure', '']]);
+    const long = { ti: 'K'.repeat(490), st: `${'S'.repeat(480)}, 彭亨州 FAKETOWN`, t: 'MYR 43.15' };
+    const f2 = apRoutes();
+    await run(noteW(long), f2);
+    const b2 = rec1(f2);
+    assert.equal(b2.p_mode, 'auto');
+    assert.equal(b2.p_note.length, 500);
+    assert.ok(b2.p_note.startsWith(`${'S'.repeat(480)} · KKK`), '店名在前、接着卡名');
+  });
+
   test(`${label}：Apple Pay：退款／外币／看不懂 → 先 claim（hash、48 小时）、new 才交背景 notice（带 msg；外币带 amountText）；不记、不建分类、不读分类、不叫 AI（同意 AI 也一样）`, async () => {
     for (const [type, fields, extra] of AP_NOTICES) {
       assert.equal(wpParse(fields).type, type);

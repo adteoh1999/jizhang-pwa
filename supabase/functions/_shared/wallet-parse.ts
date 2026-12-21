@@ -62,6 +62,13 @@ const WP_DECLINE_WORDS: readonly string[] = [
   '取消', 'cancelled', 'canceled', 'dibatalkan', '余额不足', '餘額不足', 'insufficient',
   'cancel', 'batal',
 ];
+// 店名后面的地点（小轮 A2）：真通知的店名常是「店名, 州名 城市」。只认中文州名（英文、马来文没有样本，不拆）：
+// 「州名＋州」后面可再接城市，州跟城市中间有没有空格都算；吉隆坡、布城、纳闽不带「州」、可接「联邦直辖区」，
+// 后面还有字一定要先隔空格（「吉隆坡茶餐室」是店名）。取舍：「彭亨州立…」这种店名会被当成地点（字不会丢，只是换到备注后面）
+const WP_PLACE = new RegExp('^(?:'
+  + '(?:柔佛|吉打|吉兰丹|马六甲|森美兰|彭亨|槟城|槟|霹雳|玻璃市|雪兰莪|登嘉楼|沙巴|砂拉越|砂劳越)州(?: ?[^,]{1,40})?'
+  + '|(?:吉隆坡|布城|纳闽)(?:联邦直辖区)?(?: [^,]{1,40})?'
+  + ')$', 'u');
 // 任何字母（各种文字都算；名字要有字母才像名字）
 const WP_LETTER = /\p{L}/u;
 // 样本要拿掉的：NUL 与落单的代理字元（Postgres 存不了）。同一次比对：夹着 NUL 的高、低代理照原文算落单，一起拿掉
@@ -184,6 +191,16 @@ function wpGuessMerchant(lines: string[], found: WpAmt[]): string {
   const amountLines = new Set(found.map((a) => a.line));
   const rest = lines.filter((line, i) => i > 0 && !amountLines.has(i) && wpNameLike(line));
   return rest.length === 1 ? rest[0] : '';
+}
+
+// 店名拆成「店名」与「地点」（小轮 A2）：最后一个逗号后面整段像地点（WP_PLACE）、前面有字母才拆；
+// 认不出 → 店名原样、地点空的。wpParse 照旧回整行店名，要不要拆由呼叫端决定
+export function wpSplitPlace(merchant: string): { name: string; place: string } {
+  const s = wpNormalize(merchant);
+  const at = s.lastIndexOf(',');
+  const name = s.slice(0, Math.max(at, 0)).trim();
+  const place = s.slice(at + 1).trim();
+  return WP_LETTER.test(name) && WP_PLACE.test(place) ? { name, place } : { name: merchant, place: '' };
 }
 
 export function wpParse(f: WpFields): WpResult {

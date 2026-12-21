@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import {
   wpNormalize, wpLines, wpParse, wpDedupeText, wpSampleText,
 } from '../supabase/functions/_shared/wallet-parse.ts';
+import * as WP from '../supabase/functions/_shared/wallet-parse.ts';
 import { tngNormalize } from '../supabase/functions/_shared/tng-parse.ts';
 import { SHARED_IMPORT_FORBIDDEN } from '../scripts/build-functions.mjs';
 
@@ -475,4 +476,68 @@ test('修正5 对照：千分位整数不算（Points 1,000、UOB 1,234 → none
 test('修正6 退款金额取第一个带负号的合格金额；没有负号（靠字眼）才取第一个金额', () => {
   assert.deepEqual(wpParse({ t: 'FAKE SHOP\nMYR 10.00\n-MYR 4.00' }), refund(400));
   assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL Refund', t: 'MYR 10.00\nMYR 4.00' }), refund(1000));
+});
+
+// ---------- 店名拆出地点（小轮 A2，用户 12-21 答题 2：地点移到备注最后）----------
+// 只认中文州名（英文、马来文没有样本，不拆）；wpParse 照旧回整行店名，拆是 wpSplitPlace 的事
+const place = (name, p) => ({ name, place: p });
+
+test('wpSplitPlace：最后一个逗号后面整段是「州名＋州」（可再接城市）→ 拆成店名、地点', () => {
+  const cases = [
+    ['FAKE SHELL, 彭亨州 FAKETOWN', 'FAKE SHELL', '彭亨州 FAKETOWN'],
+    [`FAKE SHELL${fw(',')} 彭亨州`, 'FAKE SHELL', '彭亨州'],                          // 全形逗号
+    ['FAKE SHELL,彭亨州 FAKETOWN', 'FAKE SHELL', '彭亨州 FAKETOWN'],                  // 逗号后面没空格
+    ['FAKE, SDN BHD, 雪兰莪州 FAKETOWN', 'FAKE, SDN BHD', '雪兰莪州 FAKETOWN'],       // 店名自己有逗号：只看最后一个
+    ['FAKE SHELL, 彭亨州假城市', 'FAKE SHELL', '彭亨州假城市'],                       // 州跟城市中间没空格
+    ['FAKE SHOP, 彭亨州立假馆', 'FAKE SHOP', '彭亨州立假馆'],                         // 取舍：会当地点（字不会丢，只是换到后面）
+    ['假店, 彭亨州 FAKETOWN', '假店', '彭亨州 FAKETOWN'],                             // 中文店名
+  ];
+  for (const [s, name, p] of cases) assert.deepEqual(WP.wpSplitPlace(s), place(name, p), s);
+});
+
+test('wpSplitPlace：每个州名两种写法（州后面有空格、没空格）都拆得出', () => {
+  const states = ['柔佛', '吉打', '吉兰丹', '马六甲', '森美兰', '彭亨', '槟城', '槟', '霹雳', '玻璃市', '雪兰莪', '登嘉楼', '沙巴', '砂拉越', '砂劳越'];
+  assert.equal(states.length, 15);
+  for (const st of states) {
+    for (const p of [`${st}州`, `${st}州 FAKE TOWN`, `${st}州假城市`]) {
+      assert.deepEqual(WP.wpSplitPlace(`FAKE SHOP, ${p}`), place('FAKE SHOP', p), p);
+    }
+  }
+});
+
+test('wpSplitPlace：吉隆坡、布城、纳闽 不用「州」；可接「联邦直辖区」；后面还有字要先隔空格', () => {
+  for (const ft of ['吉隆坡', '布城', '纳闽']) {
+    for (const p of [ft, `${ft}联邦直辖区`, `${ft} FAKETOWN`, `${ft}联邦直辖区 FAKETOWN`]) {
+      assert.deepEqual(WP.wpSplitPlace(`FAKE SHOP, ${p}`), place('FAKE SHOP', p), p);
+    }
+    assert.deepEqual(WP.wpSplitPlace(`FAKE SHOP, ${ft}茶餐室`), place(`FAKE SHOP, ${ft}茶餐室`, ''), ft);   // 店名的一部分
+  }
+});
+
+test('wpSplitPlace：认不出 → 整句照留、地点空的', () => {
+  for (const s of [
+    'FAKE SHOP, Pahang FAKETOWN', 'FAKE SHOP, Singapore',   // 英文地名没有样本，不拆
+    '彭亨州 FAKETOWN', '123, 彭亨州 FAKETOWN', ', 彭亨州',    // 逗号前面没有像店名的字
+    'FAKE SHOP, 彭亨', 'FAKE SHOP, 假州 FAKETOWN',            // 没有「州」、不认得的州
+    'FAKE SHOP 彭亨州 FAKETOWN',                              // 没有逗号
+    'FAKE SHOP, 彭亨州 FAKETOWN, LOT 5',                      // 州名不在最后一个逗号后面
+    `FAKE SHOP, 彭亨州 ${'长'.repeat(41)}`,                   // 后面太长（超过 40 字）
+    'FAKE SHOP', '',
+  ]) assert.deepEqual(WP.wpSplitPlace(s), place(s, ''), s);
+  assert.deepEqual(WP.wpSplitPlace(`FAKE SHOP, 彭亨州 ${'长'.repeat(40)}`), place('FAKE SHOP', `彭亨州 ${'长'.repeat(40)}`));   // 对照：刚好 40 字
+});
+
+test('wpSplitPlace：很长、很多逗号的字不会卡住（500 字内）', () => {
+  for (const s of [','.repeat(500), 'A,'.repeat(250), 'A, 彭亨州 '.repeat(62), `A${' '.repeat(498)},`]) {
+    const t0 = performance.now();
+    WP.wpSplitPlace(s);
+    assert.ok(performance.now() - t0 < 200, s.slice(0, 10));
+  }
+});
+
+test('wpParse 不变：店名带地点照旧整行回传（拆地点是 wpSplitPlace 的事）', () => {
+  assert.deepEqual(
+    wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL, 彭亨州 FAKETOWN', t: 'MYR 43.15' }),
+    pay(4315, 'FAKE SHELL, 彭亨州 FAKETOWN', 'FAKEBANK'),
+  );
 });

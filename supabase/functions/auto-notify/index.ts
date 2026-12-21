@@ -16,7 +16,7 @@
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
 import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts, tngSampleMask, TNG_TOPUP_NAME } from '../_shared/tng-parse.ts';
-import { wpParse, wpLines, wpDedupeText, wpSampleText, type WpFields } from '../_shared/wallet-parse.ts';
+import { wpParse, wpLines, wpDedupeText, wpSampleText, wpSplitPlace, type WpFields } from '../_shared/wallet-parse.ts';
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
@@ -644,12 +644,14 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
   const sampleText = who.keep_samples && !otpish ? wpSampleText(f) : null;
 
   if (!otpish && (parsed.type === 'pay' || parsed.type === 'unsure')) {
-    // 备注（用户答 A4、审核 r3 I9）：店名、卡名各自先过 tngSafeNote；卡名是空的只放店名（不加「 · 」），
-    // 不然「店名 · 卡名」整个再过一次 tngSafeNote（截到 500、不切开表情符号）
-    const merchant = tngSafeNote(parsed.merchant);
+    // 备注（用户答 A4、审核 r3 I9；地点移到最后：用户 12-21 答小轮题 2）：「店名 · 卡名 · 地点」。
+    // 店名、卡名各自先过 tngSafeNote，空的不接（不加「 · 」），连地点接起来整个再过一次（去网址、截到 500、不切开表情符号）；
+    // 先问的（排法对不上）不放卡名；店名过完是空的 → 备注空的（地点也不放）、照旧先问
+    const split = wpSplitPlace(parsed.merchant);
+    const merchant = tngSafeNote(split.name);
     const card = parsed.type === 'pay' ? tngSafeNote(parsed.card) : '';
     const sure = parsed.type === 'pay' && merchant !== '';
-    const note = sure && card !== '' ? tngSafeNote(`${merchant} · ${card}`) : merchant;
+    const note = merchant === '' ? '' : tngSafeNote([merchant, card, split.place].filter((x) => x !== '').join(' · '));
     return await anPay(s, tg, {
       def: AN_AP_AUTO, mode: sure ? 'auto' : 'ask', reason: sure ? null : 'unsure', amountMinor: parsed.amountMinor, note,
       hash, window, day, today, sampleText, result: sure ? 'pay' : 'unsure', atSec,
