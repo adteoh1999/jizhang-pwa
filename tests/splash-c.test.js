@@ -168,7 +168,7 @@ test('点一下＝跳过：马上画定稿、换好状态栏、done 好了、停
   assert.equal(s.frames(), n, '不重画');
 });
 
-test('手指按着（还没放开）→ held 是 true、不跳过；放开或被系统取消 → held 变回 false、记下时间（放开听 window：滑鼠拖出视窗也收得到）', async () => {
+test('手指按着（还没放开）→ held 是 true、不跳过；按下、放开（或被系统取消）都记下时间，放开后 held 变回 false（放开听 window：滑鼠拖出视窗也收得到）', async () => {
   for (const up of ['pointerup', 'pointercancel']) {
     const s = load();
     await s.to(300);
@@ -177,6 +177,7 @@ test('手指按着（还没放开）→ held 是 true、不跳过；放开或被
     await flush();
     assert.equal(s.api.held, true);
     assert.equal(s.done, false, '按下还不跳过');
+    assert.equal(s.api.tapAt, 400, '按下就记：连点时开场等得到这一下放开，不会移除到一半');
     await s.to(500);
     s.ls.win[up][0]({ pointerId: 1 });
     assert.equal(s.api.held, false, up);
@@ -193,6 +194,7 @@ test('两根手指：放开一根，另一根还按着 → held 还是 true；�
   s.ls.win.pointerup[0]({ pointerId: 1 });
   assert.equal(s.api.held, false);
   await s.to(500);
+  s.ls.el.pointerdown[0]({ pointerId: 9, button: 2 });
   s.ls.win.pointerup[0]({ pointerId: 9 });
   assert.equal(s.api.tapAt, 100, '不是按在开场上的，不更新时间');
 });

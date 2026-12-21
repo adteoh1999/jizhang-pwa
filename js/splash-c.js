@@ -1,6 +1,6 @@
 /* my ledger · C · zoom out from the wallet snap | Inter outlines, see licenses/Inter-OFL.txt */
 // 开场 C 款的画面（用户 2026-12-20 选）。普通 script、不是模组：放在 index.html 的 #splash 后面，第一次上色前就画好第一格，不等 app.js。
-// 画完、要不要退由 js/splash.js 决定，两边靠 window.__splashC 接：{ at 开始的时间, done 播完的 promise, held 还有手指按着, tapAt 最后一次按的时间, stop() }。
+// 画完、要不要退由 js/splash.js 决定，两边靠 window.__splashC 接：{ at 开始的时间, done 播完的 promise, held 还有手指按着, tapAt 最后一次按下或放开的时间, stop() }。
 // 下面到「以下是 App 自己的部分」为止，逐字照素材原档（tests/splash-c 用指纹锁住），不要改。
 (() => {
 'use strict';
@@ -165,7 +165,7 @@ window.__splashC = api;
 window.addEventListener('resize', resize);
 // 点一下＝跳过：直接到定稿。js/splash.js 靠 held、tapAt 挡住连点和按着不放，不会按到底下的首页。
 // 放开挂在 window：滑鼠拖到开场外面、视窗外面才放也收得到；右键不算（跳出选单后收不到放开）
-el.addEventListener('pointerdown', (e) => { if (e.button === 0) down.add(e.pointerId); });
+el.addEventListener('pointerdown', (e) => { if (e.button === 0) { down.add(e.pointerId); api.tapAt = performance.now(); } });
 for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, release, true);
 el.addEventListener('click', () => { api.tapAt = performance.now(); jump(); });
 safely(measure);

@@ -75,9 +75,15 @@ function fakeWin() {
   let ls = [];
   const cap = (o) => (typeof o === 'object' ? !!o.capture : !!o);
   return {
-    addEventListener(type, fn, o) { ls.push({ type, fn, capture: cap(o) }); },
+    addEventListener(type, fn, o) { ls.push({ type, fn, capture: cap(o), once: !!o?.once }); },
     removeEventListener(type, fn, o) { ls = ls.filter((l) => !(l.type === type && l.fn === fn && l.capture === cap(o))); },
-    fire(type, e = {}) { for (const l of [...ls]) if (l.type === type) l.fn({ type, ...e }); },
+    fire(type, e = {}) {
+      for (const l of [...ls]) {
+        if (l.type !== type) continue;
+        if (l.once) ls = ls.filter((x) => x !== l);
+        l.fn({ type, ...e });
+      }
+    },
     count: (type, capture) => ls.filter((l) => l.type === type && (capture === undefined || l.capture === capture)).length,
   };
 }
@@ -282,42 +288,18 @@ async function removedWhileHeld() {
   return s;
 }
 
-test('手指还按着开场 → 照常移除（不会一直等）；放开时浏览器算在首页上的那一下被吃掉，过 0.4 秒再点照常', async () => {
+test('按着超过 0.4 秒还没放开 → 照常移除（不会一直等）；放开时浏览器算在首页上的那一下被吃掉，只吃一下', async () => {
   const s = await removedWhileHeld();
   await s.clock.advance(5000);
   assert.equal(hit(s), false, '按多久才放开，都到不了首页');
-  await s.clock.advance(400);
-  s.win.fire('pointerdown');
-  assert.deepEqual([s.win.count('click'), s.win.count('pointerdown')], [0, 0], '监听拿掉');
-  assert.equal(hit(s), true, '之后照常');
+  assert.equal(hit(s), true, '之后照常（键盘、读屏器的点按没有按下，也有用）');
 });
 
-test('连点时有一下刚好跨在移除那一刻 → 放开后 0.4 秒内接着点的也到不了首页（复审抓到，真 Chrome 重现过）', async () => {
+// Safari 的引擎：按着的东西被移除后，放开时不给点按（2026-12-21 用系统 WebKit 量到）
+test('按着就移除、放开那一下没有来 → 下一次真的按下照常有用', async () => {
   const s = await removedWhileHeld();
-  assert.equal(hit(s), false, '跨着的那一下');
-  await s.clock.advance(150);
   s.win.fire('pointerdown');
-  await s.clock.advance(300);
-  assert.equal(hit(s), false, '0.15 秒后按下、按久一点才放开：还是连点');
-  await s.clock.advance(399);
-  s.win.fire('pointerdown');
-  assert.equal(hit(s), false, '从最后一下重新算 0.4 秒');
-  await s.clock.advance(400);
-  s.win.fire('pointerdown');
-  assert.equal(hit(s), true);
-});
-
-test('吃掉放开那一下之后，没有按下就来的点按（键盘、读屏器）过 0.4 秒照常有用', async () => {
-  const s = await removedWhileHeld();
-  hit(s);
-  await s.clock.advance(400);
-  assert.equal(hit(s), true);
   assert.equal(s.win.count('click'), 0);
-});
-
-test('手指还按着就移除、放开那一下没有来 → 下一次真的按下照常有用', async () => {
-  const s = await removedWhileHeld();
-  s.win.fire('pointerdown');
   assert.equal(hit(s), true, '新的一次按下＝不是开场那一下');
 });
 
