@@ -57,6 +57,7 @@ export const NOT_SCREEN = {
   'js/app.js#showBlockingNotice（overlay）': '阻挡画面本体：在 blocking 量',
   'js/app.js#renderClosed': 'Telegram「关不掉」挡画面＝renderFatal 同一个元件：在 fatal 量',
   'js/ui/fatal.js#renderFatal': 'renderDbError、renderClosed 都用它：在 fatal 量',
+  'js/ui/fatal.js#renderHomeWait': '开场等到 4 秒时「首页的样子」：柠檬卡、后叠两张跟首页同一个元件、同一份样式，里面只有一行字：在 home 量',
   'js/ui/sheet.js#openSheet（dialog）': '面板本体：在 entry-new 等面板画面量',
   'js/ui/sheet.js#openSheet（overlay）': '面板遮罩：在 entry-new 等面板画面量',
   // 第二批 Task 7：renderDevice 是 openRemindPage 里画「这台手机」那区的小函数（换状态时重建那一组列），不是另外的画面

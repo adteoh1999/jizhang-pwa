@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { css, blockAfter, namesAndValues, light, mediaDark, attrDark } from './helpers/css-tokens.js';
+import { SPLASH_BAR } from '../js/appearance.js';
 
 const root = new URL('../', import.meta.url);
 
@@ -120,7 +121,7 @@ test('no forbidden perf patterns', () => {
 
 test('manifest and theme-color use the sky colors（manifest 的 background_color 是开场第一格的黑，2026-12-21）', () => {
   const man = JSON.parse(readFileSync(new URL('manifest.webmanifest', root), 'utf8'));
-  assert.equal(man.background_color, '#1C1C1B');   // 安卓的启动画面底色＝C 款开场第一格
+  assert.equal(man.background_color, SPLASH_BAR);   // 安卓的启动画面底色＝C 款开场第一格
   assert.equal(man.theme_color, light['--sky-top']);
   const html = readFileSync(new URL('index.html', root), 'utf8');
   assert.ok(html.includes(`<meta name="theme-color" content="${light['--sky-top']}" media="(prefers-color-scheme: light)">`));

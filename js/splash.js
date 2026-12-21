@@ -2,7 +2,7 @@
 // - 进首页（splashExitHome）、登录页（splashLeaveWhenReady）：等 C 款播完才 0.18 秒淡掉（照原档）；首页先画在底下。
 // - 错误画面、对话框、阻挡画面要马上看得到：splashLeave 不等，马上淡掉（fatal.js 的 renderFatal、浮层打开、jizhang:blocked 会叫它）。
 // - 播完还没好：停在定稿，写「正在读取…」；从开场开始算 4 秒还没好，也先进首页的样子（onSlow；用户 12-21：不能一直卡在开场）。
-// - 点一下跳过时不能顺便按到首页：手指还按着、或最后一次按之后 0.4 秒内，淡完了还挡在最上面。
+// - 点一下跳过时不能顺便按到首页：最后一次按之后 0.4 秒内，淡完了还挡在最上面（连点）；移除时手指还按着 → 吃掉放开那一下和接着的连点。
 // - 模组单例（一页只有一个开场）。import 时不碰 document／window（fatal.js 在 Node 测试里也会 import）。
 // - 开场没启动（没有 #splash、重新整理时 <html> 有 no-splash）或已经退了：splashLeave／splashLeaveWhenReady 什么都不做；splashExitHome 同步执行 update。
 import { reducedMotion } from './ui/motion.js';
@@ -22,10 +22,35 @@ const noop = () => {};
 let S = null;
 
 function teardown(s) {
-  for (const off of s.cleanups.splice(0)) off();
+  for (const off of s.cleanups.splice(0)) {
+    try { off(); } catch (e) { console.error(e); }
+  }
+}
+
+// 手指按着开场、开场移除后才放开：浏览器会把这一下算在底下的首页 → 吃掉，连同放开后 0.4 秒内接着点的。
+// 不等放开才移除：放开的事件可能不来，会一直盖着
+function eatRelease({ win, now }) {
+  let pressed = true;     // 有一下还没放开（按在开场上的、或接着连点的）
+  let last = -Infinity;   // 最后一次吃掉的时间
+  const late = () => now() - last >= TAP_GUARD_MS;
+  const eat = (e) => {
+    if (!pressed && late()) { off(); return; }
+    pressed = false;
+    last = now();
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const press = () => { if (late()) off(); else pressed = true; };
+  const off = () => {
+    win.removeEventListener('click', eat, true);
+    win.removeEventListener('pointerdown', press, true);
+  };
+  win.addEventListener('click', eat, true);
+  win.addEventListener('pointerdown', press, true);
 }
 
 function removeNow(s) {
+  if (s.opening?.held) eatRelease(s);
   s.el.hidden = true;
   s.el.remove();
   s.phase = 'gone';
@@ -37,7 +62,7 @@ function removeNow(s) {
 function fadeAway(s) {
   let done = false;
   const end = () => {
-    const left = s.opening?.held ? TAP_GUARD_MS : (s.opening?.tapAt ?? -Infinity) + TAP_GUARD_MS - s.now();
+    const left = (s.opening?.tapAt ?? -Infinity) + TAP_GUARD_MS - s.now();
     if (left > 0) s.setTimer(end, left);
     else removeNow(s);
   };
@@ -51,7 +76,7 @@ function fadeAway(s) {
     anim = s.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: SPLASH_FADE_MS, easing: 'ease-out', fill: 'forwards' });
   } catch { /* 不支援 WAAPI：直接移除 */ }
   if (!anim) { finish(); return; }
-  anim.finished.then(finish, finish);
+  anim.finished?.then(finish, finish);   // 旧浏览器没有 finished：靠下面的计时
   s.setTimer(finish, SPLASH_FADE_MS + FADE_SPARE_MS);
 }
 
@@ -76,7 +101,7 @@ export function startSplash({
   setTimer = setTimeout, now = () => performance.now(), onDepthChange, onEnd = noop, onSlow = noop, win = globalThis.window,
 } = {}) {
   if (S || !el || el.ownerDocument.documentElement.classList.contains('no-splash')) return;
-  const s = { el, opening, reduced, setTimer: (fn, ms) => setTimer(fn, ms), now, onEnd, phase: 'shown', pending: null, waiting: null, cleanups: [] };
+  const s = { el, opening, reduced, setTimer: (fn, ms) => setTimer(fn, ms), now, win, onEnd, phase: 'shown', pending: null, waiting: null, cleanups: [] };
   s.gone = new Promise((r) => { s.markGone = r; });
   s.ready = Promise.resolve(opening?.done);
   S = s;

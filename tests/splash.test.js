@@ -72,12 +72,13 @@ function fakeSplash(clock, { htmlClasses = [] } = {}) {
 }
 
 function fakeWin() {
-  const ls = {};
+  let ls = [];
+  const cap = (o) => (typeof o === 'object' ? !!o.capture : !!o);
   return {
-    addEventListener(type, fn) { (ls[type] ||= []).push(fn); },
-    removeEventListener(type, fn) { ls[type] = (ls[type] || []).filter((f) => f !== fn); },
-    fire(type) { for (const fn of [...(ls[type] || [])]) fn({ type }); },
-    count: (type) => (ls[type] || []).length,
+    addEventListener(type, fn, o) { ls.push({ type, fn, capture: cap(o) }); },
+    removeEventListener(type, fn, o) { ls = ls.filter((l) => !(l.type === type && l.fn === fn && l.capture === cap(o))); },
+    fire(type, e = {}) { for (const l of [...ls]) if (l.type === type) l.fn({ type, ...e }); },
+    count: (type, capture) => ls.filter((l) => l.type === type && (capture === undefined || l.capture === capture)).length,
   };
 }
 
@@ -262,19 +263,100 @@ test('跳过后连点：最后一次点之后 0.4 秒内，看不见的开场还
   assert.equal(s.log.stops, 1);
 });
 
-test('手指还按着开场 → 淡完了也不移除（移除后才放开的话，浏览器会把这一下算在底下的首页）；放开后 0.4 秒才移除', async () => {
+// 放开的事件可能永远不来（滑鼠拖出视窗才放），所以不能等它：照常移除，改成吃掉放开时那一下（审核 12-21）
+// 首页会不会收到这一下点按
+function hit(s) {
+  const did = [];
+  s.win.fire('click', { preventDefault: () => did.push('prevent'), stopImmediatePropagation: () => did.push('stop') });
+  if (did.length) assert.deepEqual(did, ['prevent', 'stop']);
+  return did.length === 0;
+}
+async function removedWhileHeld() {
   const s = setup();
   splashExitHome(s.update(), { onError: s.onError });
   await s.clock.to(END);
   s.op.held = true;
-  await s.clock.to(END + 5000);
-  assert.equal(s.el.removed, false, '按多久都挡着');
-  s.op.held = false;
-  s.op.tapAt = END + 5000;
-  await s.clock.to(END + 5399);
-  assert.equal(s.el.removed, false);
-  await s.clock.to(END + 5400 + 400);
+  await s.clock.to(END + 180);
+  assert.equal(s.el.removed, true, '按着也照常移除，不会一直等');
+  assert.equal(s.win.count('click', true), 1, '在 capture 拦：首页的监听都还没轮到');
+  return s;
+}
+
+test('手指还按着开场 → 照常移除（不会一直等）；放开时浏览器算在首页上的那一下被吃掉，过 0.4 秒再点照常', async () => {
+  const s = await removedWhileHeld();
+  await s.clock.advance(5000);
+  assert.equal(hit(s), false, '按多久才放开，都到不了首页');
+  await s.clock.advance(400);
+  s.win.fire('pointerdown');
+  assert.deepEqual([s.win.count('click'), s.win.count('pointerdown')], [0, 0], '监听拿掉');
+  assert.equal(hit(s), true, '之后照常');
+});
+
+test('连点时有一下刚好跨在移除那一刻 → 放开后 0.4 秒内接着点的也到不了首页（复审抓到，真 Chrome 重现过）', async () => {
+  const s = await removedWhileHeld();
+  assert.equal(hit(s), false, '跨着的那一下');
+  await s.clock.advance(150);
+  s.win.fire('pointerdown');
+  await s.clock.advance(300);
+  assert.equal(hit(s), false, '0.15 秒后按下、按久一点才放开：还是连点');
+  await s.clock.advance(399);
+  s.win.fire('pointerdown');
+  assert.equal(hit(s), false, '从最后一下重新算 0.4 秒');
+  await s.clock.advance(400);
+  s.win.fire('pointerdown');
+  assert.equal(hit(s), true);
+});
+
+test('吃掉放开那一下之后，没有按下就来的点按（键盘、读屏器）过 0.4 秒照常有用', async () => {
+  const s = await removedWhileHeld();
+  hit(s);
+  await s.clock.advance(400);
+  assert.equal(hit(s), true);
+  assert.equal(s.win.count('click'), 0);
+});
+
+test('手指还按着就移除、放开那一下没有来 → 下一次真的按下照常有用', async () => {
+  const s = await removedWhileHeld();
+  s.win.fire('pointerdown');
+  assert.equal(hit(s), true, '新的一次按下＝不是开场那一下');
+});
+
+test('没有按着 → 移除后不会吃掉首页的任何一下', async () => {
+  const s = setup();
+  splashExitHome(s.update(), { onError: s.onError });
+  await s.clock.to(END + 180);
   assert.equal(s.el.removed, true);
+  assert.equal(s.win.count('click'), 0);
+});
+
+test('旧浏览器的 animate() 没有 finished → 照计时移除，不丢错', async () => {
+  const s = setup();
+  s.el.animate = function animate(k, o) { this.fades.push({ options: o }); return { cancel() {} }; };
+  const p = splashExitHome(s.update(), { onError: s.onError });
+  await s.clock.to(END + 280);
+  assert.equal(s.el.removed, true);
+  assert.equal(await stateOf(p), 'resolved');
+});
+
+test('拿掉监听时丢错 → 开场照样退、错误页照样画得出来（splashLeave 不丢错）', async () => {
+  _resetSplash();
+  const clock = fakeClock();
+  const el = fakeSplash(clock);
+  const err = console.error;
+  const seen = [];
+  console.error = (e) => { seen.push(e.message); };
+  try {
+    startSplash({
+      el, win: fakeWin(), opening: null, reduced: () => false, setTimer: clock.setTimer, now: () => clock.now,
+      onDepthChange: () => () => { throw new Error('拿不掉'); },
+    });
+    assert.doesNotThrow(() => splashLeave());
+    await clock.advance(SPLASH_FADE_MS);
+  } finally {
+    console.error = err;
+  }
+  assert.equal(el.removed, true);
+  assert.deepEqual(seen, ['拿不掉']);
 });
 
 test('点完很久才退（在定稿等资料）→ 不多挡；没点过 → 淡完就移除', async () => {

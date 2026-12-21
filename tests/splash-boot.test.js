@@ -238,6 +238,7 @@ test('mountLogin 挂了、开场还在播时出现错误页（renderFatal）→ 
     renderFatal(doc.createElement('div'), { title: '需要网络', message: '连上网络后再试。' });
     assert.equal(splashActive(), false, '错误页一出现就叫走开场');
     assert.equal(s.el.fades.length, 1);
+    assert.equal(s.el.fades[0].options.duration, 180);
     assert.equal(s.ends(), 1);
     await s.clock.advance(SPLASH_MAX_MS);
     assert.equal(s.el.fades.length, 1, 'ready 到了不再淡');

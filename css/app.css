@@ -1796,7 +1796,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 
 /* Reduce Motion：左滑放开后直接定位，不做弹回动画；按下不缩放，只留遮罩淡入淡出（样品 v3 第 346 行）。
    柠檬卡（首页结余卡、统计摘要卡，Task 19）：没有亮光、不下沉、后叠不动，只留淡色按下（样品 v3 第 344–350 行）。
-   开场后叠两张滑上来（Task 12d）也不播（减少动态本来就不缩卡、不会加 is-stack-in；这里再保险一次）。
+   开场后叠两张滑上来（Task 12d）也不播（减少动态时 js/splash.js 的 reveal 是 false、不会加 is-stack-in；这里再保险一次）。
    眼睛、「记一笔」按下不缩、不过渡（同第 12 节的 .pressable）：它们的基础规则写在第 12 节之后，覆盖要写在这里才盖得过 */
 @media (prefers-reduced-motion: reduce) {
   .home-row-content.is-animating, .home-row-delete.is-animating { transition: none; }

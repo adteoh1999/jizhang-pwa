@@ -168,20 +168,39 @@ test('点一下＝跳过：马上画定稿、换好状态栏、done 好了、停
   assert.equal(s.frames(), n, '不重画');
 });
 
-test('手指按着（还没放开）→ held 是 true、不跳过；放开或被系统取消 → held 变回 false、记下时间', async () => {
+test('手指按着（还没放开）→ held 是 true、不跳过；放开或被系统取消 → held 变回 false、记下时间（放开听 window：滑鼠拖出视窗也收得到）', async () => {
   for (const up of ['pointerup', 'pointercancel']) {
     const s = load();
     await s.to(300);
     assert.equal(s.api.held, false);
-    s.ls.el.pointerdown[0]({});
+    s.ls.el.pointerdown[0]({ pointerId: 1, button: 0 });
     await flush();
     assert.equal(s.api.held, true);
     assert.equal(s.done, false, '按下还不跳过');
     await s.to(500);
-    s.ls.el[up][0]({});
+    s.ls.win[up][0]({ pointerId: 1 });
     assert.equal(s.api.held, false, up);
     assert.equal(s.api.tapAt, 600, up);
   }
+});
+
+test('两根手指：放开一根，另一根还按着 → held 还是 true；没按过开场的那根放开 → 不算', async () => {
+  const s = load();
+  s.ls.el.pointerdown[0]({ pointerId: 1, button: 0 });
+  s.ls.el.pointerdown[0]({ pointerId: 2, button: 0 });
+  s.ls.win.pointerup[0]({ pointerId: 2 });
+  assert.equal(s.api.held, true, '第一根还按着');
+  s.ls.win.pointerup[0]({ pointerId: 1 });
+  assert.equal(s.api.held, false);
+  await s.to(500);
+  s.ls.win.pointerup[0]({ pointerId: 9 });
+  assert.equal(s.api.tapAt, 100, '不是按在开场上的，不更新时间');
+});
+
+test('滑鼠右键按开场 → 不算按着（右键选单出来后收不到放开）', () => {
+  const s = load();
+  s.ls.el.pointerdown[0]({ pointerId: 1, button: 2 });
+  assert.equal(s.api.held, false);
 });
 
 test('在背景（rAF 不来）→ 2.25 秒计时保底：画定稿、done 好了', async () => {
@@ -220,7 +239,7 @@ test('转横向（resize）→ 照同一个时间点重画；播完停在定稿�
   assert.deepEqual(s.last().glyphs.filter((n) => n >= 2), LETTERS, '还是定稿');
   s.api.stop();
   assert.deepEqual([s.canvas.width, s.canvas.height, s.made[0].width, s.made[0].height], [0, 0, 0, 0], '还回画布用的记忆体');
-  assert.deepEqual(s.ls.win.resize, []);
+  assert.deepEqual([s.ls.win.resize, s.ls.win.pointerup, s.ls.win.pointercancel], [[], [], []]);
 });
 
 test('播到一半就 stop()（开场被叫走）→ 不再排下一格、保底计时清掉、done 也好了（没人会一直等）', async () => {
