@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadBoth, fakeFetch, jsonRes } from './helpers/edge-fn.js';
 import { BOT_DEFAULT_CATEGORIES } from '../supabase/functions/_shared/bot-categories.ts';
+import { botCleanMerchant } from '../supabase/functions/_shared/bot-extract.ts';
 
 // 全是假的测试资料（假店名、假人名、假 uuid、假 telegram id、假 key）
 const BASE = 'https://p.supabase.co';
@@ -1665,5 +1666,63 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(texts(f), [want], JSON.stringify(similar));
       assert.deepEqual(sent(f)[0].reply_markup, kbAsk(PID, '要记'), JSON.stringify(similar));
     }
+  });
+
+  // ======================= 问句里的店名保留点（小轮 A5，用户 12-21 答题 4） =======================
+  // anShowName：每一步跟 botCleanMerchant 一样，只多留「后面是空格或已经到结尾」的点（SDN. BHD.）；像网址的点照旧换成空格
+  test(`${label}：anShowName：后面是空格或结尾的点留着；像网址的点、开头的点、别的符号照旧拿掉；电话、30 字照旧`, () => {
+    for (const [s, want] of [
+      ['FAKE SDN. BHD.', 'FAKE SDN. BHD.'],
+      ['evil.co', 'evil co'], ['evil.co.', 'evil co.'], ['MR.FAKE', 'MR FAKE'], ['S.A. FAKE', 'S A. FAKE'],
+      ['FAKE MART @x /start a.example', 'FAKE MART x start a example'],
+      ['@/#', ''], ['. . .', ''], ['...', ''], ['. FAKE', 'FAKE'], ['=. @FAKE', 'FAKE'],
+      ['FAKE. ' + 'a.example/x', 'FAKE. a example x'],
+      ['evil.' + String.fromCodePoint(0x200b) + 'co', 'evil co'],           // 点后面是看不见的字：不能变成 evil.co
+      ['evil.' + String.fromCodePoint(0x1f600) + 'co', 'evil co'],          // 点后面是会被拿掉的字：同上
+      ['FAKE.\nBHD.', 'FAKE. BHD.'],                                        // 换行当空格
+      ['012. 345. 6789 FAKE', 'FAKE'], ['FAKE 012.345.6789', 'FAKE'],       // 电话照旧拿掉
+      ['FAKE LONG NAME TRADING SDN. BHD. KL', 'FAKE LONG NAME TRADING SDN. BH'],   // 截 30 字
+      ['', ''],
+    ]) assert.equal(mod.anShowName(s), want, JSON.stringify(s));
+  });
+
+  test(`${label}：anShowName 防走样：去掉点、合并空格后跟 botCleanMerchant 一样（都短于 30 字）；结果里点后面一定是空格或结尾`, () => {
+    for (const s of [
+      'FAKE SDN. BHD.', 'evil.co', 'evil.co.', 'https://t.me/fake', 'www.fake.example/a?b=1', '@fake_bot /start', '#FAKE', 'FAKE:SHOP\\A',
+      "McFAKE's & Co. (KL)", '假店·茶室', '=SUM(A1)', '+FAKE', '-FAKE', '- . - FAKE', '拨打0123456789领奖', 'Call 012-345 6789 now.', '7-FAKE 123',
+      'FAKE\tSHOP\r\nKL', 'FAKE' + String.fromCodePoint(0x200b) + 'MART', 'FAKE ' + String.fromCodePoint(0x1f600) + ' MART', 'a..b', 'a. .b', '1. 2. 3', '   ', '',
+    ]) {
+      const got = mod.anShowName(s);
+      assert.equal(got.replace(/\./g, ' ').replace(/ +/g, ' ').trim(), botCleanMerchant(s), JSON.stringify(s));
+      assert.doesNotMatch(got, /\.(?! |$)/, JSON.stringify(s));
+      assert.doesNotMatch(got, /[@/:#\\]/, JSON.stringify(s));
+    }
+  });
+
+  test(`${label}：带店名的问句都留着「FAKE SDN. BHD.」的点：大额、相似、收到转账、Apple Pay 看起来是付款、已经记过（两种来源）、AI 认出（付款、收到钱）、商家取消；像网址的照旧拆开`, async () => {
+    const N = 'FAKE SDN. BHD.';
+    const one = async (job, o) => { const f = routes(); await go(job, f, o); return texts(f); };
+    assert.deepEqual(await one(askJob({ who: N })), ['今天 TNG 付款 RM 1,200.00（FAKE SDN. BHD.），金额比较大，要记吗？']);
+    assert.deepEqual(await one(askJob({ reason: 'similar', pending: { ...PEND, amount_minor: 1640, note: N }, similar: OLD_TX, who: N })),
+      ['今天 TNG 付款 RM 16.40（FAKE SDN. BHD.）。今天已经有一笔差不多的账：餐饮 RM 16.40（手动）。还要记这一笔吗？']);
+    assert.deepEqual(await one(askJob({ reason: 'income', pending: { ...PEND, kind: 'income', amount_minor: 30000, category_id: 'other_income', note: N }, who: N })),
+      ['今天收到转账 +RM 300.00（FAKE SDN. BHD.），要记成收入吗？']);
+    assert.deepEqual(await one(askJob({ reason: 'unsure', pending: { ...AP_PEND_S, note: N }, who: N }), AP),
+      ['今天有一则 Apple Pay 通知，看起来是付款 RM 43.15（FAKE SDN. BHD.），要记吗？']);
+    assert.deepEqual(await one(dupJob({ ...DUP_TX, note: N })), [dupQ('RM 100.00', '（FAKE SDN. BHD.）')]);
+    assert.deepEqual(await one(dupJob(null, { who: N })), [dupQ('RM 100.00', '（FAKE SDN. BHD.）')]);
+    for (const [o, want] of [
+      [{}, '今天有一则 TNG 通知，看起来是付款 RM 16.40（FAKE SDN. BHD.），要记吗？'],
+      [{ kind: 'income', category_id: 'other_income' }, '今天有一则 TNG 通知，看起来是收到钱 +RM 16.40（FAKE SDN. BHD.），要记成收入吗？'],
+    ]) {
+      const f = routes({ ai: () => aiReply(aiOut({ merchant: N, ...o })) });
+      await go(unkJob({ text: `You paid RM16.40 to ${N}` }), f);
+      assert.equal(bodies(f, 'svc_auto_record')[0].p_note, N);
+      assert.deepEqual(texts(f), [want]);
+    }
+    const { f } = await pcRun([() => jsonRes(200, { ...PC_TX, note: N })]);
+    assert.deepEqual(texts(f), ['TNG 那笔 RM 100.00（FAKE SDN. BHD.）被商家取消了，已经自动记了，要撤销吗？']);
+    // 对照：像网址的照旧拆开（不会变成可以点的）
+    assert.deepEqual(await one(askJob({ who: 'FAKE evil.co SDN. BHD.' })), ['今天 TNG 付款 RM 1,200.00（FAKE evil co SDN. BHD.），金额比较大，要记吗？']);
   });
 }

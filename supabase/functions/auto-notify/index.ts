@@ -18,7 +18,7 @@ import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_
 import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts, tngSampleMask, TNG_TOPUP_NAME } from '../_shared/tng-parse.ts';
 import { wpParse, wpLines, wpDedupeText, wpSampleText, wpSplitPlace, wpFuelHold, type WpFields } from '../_shared/wallet-parse.ts';
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
-import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
+import { botFallbackCategory, botToday, botCheckExtraction } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
 import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botTopupFailKeyboard, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
 import { tgBotTokenOk, tgBotCallResult } from '../_shared/telegram.ts';
@@ -936,6 +936,25 @@ function anDayLabel(day: string, today: string): string {
   return `${Number(m)}月${Number(d)}日`;
 }
 
+// 问句显示用的店名／名字（小轮 A5，用户 12-21 答题 4）：每一步照 bot-extract.ts 的 botCleanMerchant（那边改了这边要跟着改，
+// 测试拿一组字逐个比），只多留「后面是空格或已经到结尾」的点（SDN. BHD.）；其他的点像网址（evil.co），照旧换成空格、
+// 开头的点拿掉。不改 botCleanMerchant 本身：telegram-bot 也用它。点后面紧接看不见的字、表情符号也当网址（那些字等一下会被拿掉）。
+// export 只为了让测试直接测（原始档与打包档）
+export function anShowName(name: string): string {
+  let r = name
+    .replace(/\.(?!\s|$)/g, ' ')
+    .replace(/[/:#\\]/g, ' ')
+    .replace(/\s/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{Nd} .&'\-()·]/gu, '')
+    .replace(/ +/g, ' ')
+    // 电话号码：数字之间只隔着空格、标点，累计 7 个以上就整段拿掉
+    .replace(/\p{Nd}(?:[^\p{L}\p{M}\p{Nd}]*\p{Nd}){6,}/gu, '')
+    .replace(/ +/g, ' ')
+    .trim();
+  while (/^[=+\-@.]/.test(r)) r = r.slice(1).trim();
+  return [...r].slice(0, AN_NAME_SHOW).join('').trim();
+}
+
 // 问句里的「（商家）」：空的就不带括号；太长截 30 字加「…」
 function anParen(name: string): string {
   const cp = [...name];
@@ -979,7 +998,7 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
   const p = job.pending;
   const amt = botFormatRM(p.amount_minor);
   // 商家／名字显示前再清一次（@名字、/指令、网址字元），同「AI 认出」那条（整体审核 M-6）；存的备注不变
-  const who = anParen(botCleanMerchant(job.who));
+  const who = anParen(anShowName(job.who));
   const day = anDayLabel(p.occurred_on, ctx.today);   // 问句带日期、放最前面（用户 2026-12-02）
   const srcName = anIsAp(ctx) ? 'Apple Pay' : 'TNG';
   let text: string;
@@ -1005,10 +1024,10 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
     markup = botAskKeyboard(p.id, 'big');
   } else if (job.reason === 'pending_dup') {
     // 待商家接收那笔记了之后、同家同金额的一般 TNG 付款（第二批 Task 16b，用户 12-20 答 R3 逐字定稿）：不带日期开头；
-    // 金额、括号照待接收那笔（job.similar，名字先过 botCleanMerchant，同商家取消问句）；similar 万一是 null（防御）→ 用这则的金额与 who。
+    // 金额、括号照待接收那笔（job.similar，名字先过 anShowName，同商家取消问句）；similar 万一是 null（防御）→ 用这则的金额与 who。
     // 来源名固定「TNG」（只有 TNG 走这条）；按钮［要记］［不用］
     const dup = job.similar;
-    text = dup ? anMsgPendingDup(botFormatRM(dup.amount_minor), anParen(botCleanMerchant(dup.note))) : anMsgPendingDup(amt, who);
+    text = dup ? anMsgPendingDup(botFormatRM(dup.amount_minor), anParen(anShowName(dup.note))) : anMsgPendingDup(amt, who);
     markup = botAskKeyboard(p.id, 'big');
   } else {
     text = `${day} ${srcName} 付款 ${amt}${who}，金额比较大，要记吗？`;
@@ -1060,7 +1079,7 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
   // 商家／名字显示前再清一次（@名字、/指令、网址字元），存的备注不变
   const day = anDayLabel(p.occurred_on, ctx.today);
   const amt = botFormatRM(p.amount_minor);
-  const who = anParen(botCleanMerchant(p.note));
+  const who = anParen(anShowName(p.note));
   const text = p.kind === 'income'
     ? `${day}有一则 TNG 通知，看起来是收到钱 +${amt}${who}，要记成收入吗？`
     : `${day}有一则 TNG 通知，看起来是付款 ${amt}${who}，要记吗？`;
@@ -1071,7 +1090,7 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
 // 付款那则跟取消那则可能只差 1 秒、取消先到也要对得上：先等 AN_CANCEL_WAIT_MS（10 秒）再找，第一次只找 AN_CANCEL_NEW_SEC（10 分钟）
 // 内新增的（方案审核建议 2：找到的就是刚记的那笔，不会先找到 48 小时内别笔同金额的旧账）；找不到 → 再等 AN_CANCEL_WAIT2_MS（20 秒）、
 // 放宽到 48 小时（AN_WINDOW_AT）找一次。找到的已删＝找不到（主控裁定，第一次已删也照样找第二次）。
-// 找到 → event 'drop'＋问句（用户逐字定稿；名字先过 botCleanMerchant，同 anBgAsked）＋［撤销 u:］［不用 k:］（不写 notified：没有 event id）；
+// 找到 → event 'drop'＋问句（用户逐字定稿；名字先过 anShowName，同 anBgAsked）＋［撤销 u:］［不用 k:］（不写 notified：没有 event id）；
 // 两次都找不到 → 发「TNG 有一笔 RM …被商家取消了，我没对上是哪一笔。你记过的话，记得删掉。」（第二批 Task 16c，用户 12-20 答 R2 逐字定稿，
 // msg 'tng_cancel'，rmMinor＝取消的金额；不再发「看不懂」；Task 16e（用户答 U2）起不占每天提醒额度、一定发：event 'drop'、不接句）；
 // rpc 出错、格式不对 → 固定日志＋event 'error'、不再找，再发同一句（修正 M-2；R2「查询出错」也用这句；Task 16e：只写 'error'，
@@ -1094,7 +1113,7 @@ async function anBgPayCancel(job: Extract<AnJob, { kind: 'pay_cancel' }>, ctx: A
   }
   if (tx === null) return await anBgNotice(ctx, { rmMinor: job.amountMinor, msg: 'tng_cancel' });
   await anBgEvent(ctx, 'drop');
-  await anSend(ctx, anMsgPayCancel(botFormatRM(tx.amount_minor), anParen(botCleanMerchant(tx.note))), botTopupFailKeyboard(tx.id));
+  await anSend(ctx, anMsgPayCancel(botFormatRM(tx.amount_minor), anParen(anShowName(tx.note))), botTopupFailKeyboard(tx.id));
 }
 
 // svc_auto_cancel_tx（只读，逾时 4 秒）：回没删的那笔；null 或已删 → null；回传格式不对 → throw（rpc 出错也 throw）
