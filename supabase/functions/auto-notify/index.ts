@@ -16,7 +16,7 @@
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
 import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts, tngSampleMask, TNG_TOPUP_NAME } from '../_shared/tng-parse.ts';
-import { wpParse, wpLines, wpDedupeText, wpSampleText, wpSplitPlace, type WpFields } from '../_shared/wallet-parse.ts';
+import { wpParse, wpLines, wpDedupeText, wpSampleText, wpSplitPlace, wpFuelHold, type WpFields } from '../_shared/wallet-parse.ts';
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botFallbackCategory, botToday, botCheckExtraction, botCleanMerchant } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
@@ -45,7 +45,8 @@ type AnApNoticeMsg = 'applepay_refund' | 'applepay_foreign' | 'applepay_unclear'
 type AnTngNoticeMsg = 'tng_cancel' | 'tng_number' | 'tng_acct';
 export type AnNoticeMsg = AnApNoticeMsg | AnTngNoticeMsg;
 
-// 交给背景的工作。'asked' 的 reason：'big'／'similar' 照 rpc；'income' 是转账、'unsure' 是 Apple Pay 排法对不上、
+// 交给背景的工作。'recorded' 的 hold（小轮 A3，选填）：Apple Pay 油站刚好 RM 200.00 才放 true（讯息多一行），不是就不放这个键。
+// 'asked' 的 reason：'big'／'similar' 照 rpc；'income' 是转账、'unsure' 是 Apple Pay 排法对不上、
 // 'topup' 是 TNG 分不出的充值（第二批 Task 11 加、Task 13 从 'unsure' 分出来换问句）、
 // 'pending_dup' 是待商家接收那笔记了之后、同家同金额的一般 TNG 付款（第二批 Task 16b；similar＝待接收那笔）
 // （都是 Edge 自己定的显示值，rpc 存的是 'big'）。
@@ -55,7 +56,7 @@ export type AnNoticeMsg = AnApNoticeMsg | AnTngNoticeMsg;
 // 'topup_fail'（第二批 Task 13）：TNG 充值失败、找得到 48 小时内自动记的同金额话费 → 问要不要撤销（tx＝那笔）
 // 'pay_cancel'（第二批 Task 16）：TNG「交易已被商家取消」→ 背景等一下再找刚自动记的同金额付款（amountMinor＝取消的金额）
 export type AnJob =
-  | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string }
+  | { kind: 'recorded'; user: string; tg: number; eventId: number; tx: AnTx; merchant: string; hold?: true }
   | { kind: 'asked'; user: string; tg: number; eventId: number; reason: 'big' | 'similar' | 'income' | 'unsure' | 'topup' | 'pending_dup'; pending: AnPending; similar: AnTx | null; who: string }
   | { kind: 'ai_unknown'; user: string; tg: number; text: string; rmMinor: number; hash: string; window: number; occurredOn: string }
   | { kind: 'notice'; user: string; tg: number; rmMinor: number }
@@ -193,6 +194,8 @@ const AN_NOTICE_SURE: readonly AnTngNoticeMsg[] = ['tng_cancel', 'tng_number'];
 const anApMsgRefund = (amt: string) => `有一则 ${amt} 的 Apple Pay 退款通知，我没记，要的话自己记一下。`;
 const anApMsgForeign = (amt: string) => `有一则 ${amt} 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。`;
 const AN_AP_MSG_UNCLEAR = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
+// 油站加油前先扣的那笔（小轮 A3，用户逐字定稿；amt 照那笔账的金额）
+const anMsgFuelHold = (amt: string): string => `这笔可能是油站加油前先扣的 ${amt}，加完油记得改成实际金额。`;
 const AN_AP_MSG_NOTICE_MORE = '接下来再有这类通知，我先不一则一则说了。';
 const AN_AP_MSG_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
 const AN_RESERVE_WHY = ['src', 'user', 'site'];   // 日志只记这几个认得的原因
@@ -461,13 +464,15 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 // 备注的比对名是空的（Task 16f）也不带；
 // pendingKey（第二批 Task 16b，选填）＝同一个 K：只有 TNG 一般付款（付款①–⑦、备注的比对名不是空的，Task 16f）带，记账前查待接收那笔（anPendingTx）；
 // Apple Pay、分不出的充值、待接收那则自己不带（不查）；
-// similar（第二批 Task 16b，选填）＝查到的待接收那笔（anPay 自己填），交背景时优先用它（没有才用 rpc 回的）
+// similar（第二批 Task 16b，选填）＝查到的待接收那笔（anPay 自己填），交背景时优先用它（没有才用 rpc 回的）；
+// hold（小轮 A3，选填）＝像油站加油前先扣的那笔（wpFuelHold，只有 Apple Pay 带；真的直接记了才交给背景，先问的不带）
 type AnPayIn = {
   def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | 'topup' | 'pending_dup' | null; amountMinor: number; note: string;
   hash: string; window: number; day: string; today: string; sampleText: string | null; result: string; atSec: number | null;
   claimKey?: string;
   pendingKey?: string;
   similar?: AnTx;
+  hold?: boolean;
 };
 
 // 付款（TNG 支付／汇款／扫码扣款／RFID 扣款／充话费、TNG 分不出的充值（先问）、Apple Pay 直接记与先问）：只记支出、不套关键词、不叫 AI 猜分类。
@@ -509,7 +514,9 @@ async function anPay(s: AnState, tg: number, p: AnPayIn): Promise<void> {
   const ctx = anCtxOf(s, tg, cats, p.today);
   if (out.status === 'recorded') {
     // 'ask' 模式 SQL 一律先问、不会回 recorded；万一回了照「已记」交背景（不无声消失）
-    anHandOff(s, { kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant: p.note }, ctx);
+    anHandOff(s, {
+      kind: 'recorded', user: who.user, tg, eventId: out.eventId, tx: out.tx, merchant: p.note, ...(p.hold ? { hold: true as const } : {}),
+    }, ctx);
   } else {
     anHandOff(s, {
       kind: 'asked', user: who.user, tg, eventId: out.eventId, reason: p.reason ?? out.reason,
@@ -654,7 +661,7 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number, atSec: number
     const note = merchant === '' ? '' : tngSafeNote([merchant, card, split.place].filter((x) => x !== '').join(' · '));
     return await anPay(s, tg, {
       def: AN_AP_AUTO, mode: sure ? 'auto' : 'ask', reason: sure ? null : 'unsure', amountMinor: parsed.amountMinor, note,
-      hash, window, day, today, sampleText, result: sure ? 'pay' : 'unsure', atSec,
+      hash, window, day, today, sampleText, result: sure ? 'pay' : 'unsure', atSec, hold: wpFuelHold(split.name, parsed.amountMinor),
     });
   }
 
@@ -946,13 +953,14 @@ function anSimilarText(similar: AnTx | null, catName: string, today: string): st
 
 // ---- 已记 ----
 async function anBgRecorded(job: Extract<AnJob, { kind: 'recorded' }>, ctx: AnCtx): Promise<void> {
-  await anSendRecorded(ctx, job.tx, job.eventId);
+  await anSendRecorded(ctx, job.tx, job.eventId, job.hold === true);
 }
 
 // 结尾「 · TNG 自动」（用户 2026-12-03 Q7）：记进 TNG 专用分类（用 id 判断）而且它现在的名字（trim 后）还是 AN_CAT_NAME
 // → 不加（分类名已经说了）；其他一律加（记到「其他」、后备分类、用户改了名、找不到名字「未分类」）。
-// Apple Pay（ctx.src 'applepay'，第一批 Task 4、设计 §5.4 第 9 点）照同一条规则，换成 auto_applepay／「Apple Pay 自动」／AN_AP_TAIL
-async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number): Promise<void> {
+// Apple Pay（ctx.src 'applepay'，第一批 Task 4、设计 §5.4 第 9 点）照同一条规则，换成 auto_applepay／「Apple Pay 自动」／AN_AP_TAIL。
+// hold（小轮 A3）：像油站加油前先扣的那笔 → 结尾之后换一行加一句（anMsgFuelHold），金额照这笔账
+async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number, hold = false): Promise<void> {
   const categoryName = anCatName(ctx.cats, tx.category_id);
   const ap = anIsAp(ctx);
   const def = ap ? AN_AP_AUTO : AN_TNG_AUTO;
@@ -960,7 +968,7 @@ async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number): Promise<vo
   const text = botRecordedText({
     kind: tx.kind, amountMinor: tx.amount_minor, categoryName, note: tx.note,
     occurredOn: tx.occurred_on, today: ctx.today,
-  }) + tail;
+  }) + tail + (hold ? `\n${anMsgFuelHold(botFormatRM(tx.amount_minor))}` : '');
   await anNotified(ctx, eventId, await anSend(ctx, text, botRecordedKeyboard(tx.id)));
 }
 

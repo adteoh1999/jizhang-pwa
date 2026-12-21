@@ -1104,6 +1104,28 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       ['✅ 已记：Apple Pay 自动 RM 43.15（FAKE SHELL · FAKEBANK）' + TAIL]);
   });
 
+  // 油站加油前先扣的那笔（小轮 A3）：第二行那句是用户逐字定稿，金额照那笔账；其他（分类、结尾、日期、按钮）都在第一行、照旧
+  test(`${label}：Apple Pay：已记、job 带 hold → 换行加「这笔可能是油站加油前先扣的 RM 200.00，加完油记得改成实际金额。」；日期、结尾留在第一行；按钮照旧；没带 hold 就没有这句`, async () => {
+    const HOLD = '\n这笔可能是油站加油前先扣的 RM 200.00，加完油记得改成实际金额。';
+    const tx = { ...AP_TX, amount_minor: 20000, note: 'FAKE CALTEX · FAKEBANK' };
+    const cats = [...CATS, apCat(AP_CAT_NAME)];
+    let f = routes();
+    await go(recJob({ tx, merchant: tx.note, hold: true }), f, { ...AP, cats });
+    assert.deepEqual(sent(f), [{
+      chat_id: TG, text: '✅ 已记：Apple Pay 自动 RM 200.00（FAKE CALTEX · FAKEBANK）' + HOLD,
+      link_preview_options: { is_disabled: true }, reply_markup: kbRecorded(TXID),
+    }]);
+    assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 41, p_ok: true }]);
+    // 改过名、不是今天：都在第一行
+    f = routes();
+    await go(recJob({ tx: { ...tx, occurred_on: YDAY }, hold: true }), f, { ...AP, cats: [...CATS, apCat('假改过的名字')] });
+    assert.deepEqual(texts(f), ['✅ 已记：假改过的名字 RM 200.00（FAKE CALTEX · FAKEBANK） · 11月30日' + AP_TAIL + HOLD]);
+    // 对照：没带 hold（同一笔账）→ 没有这句
+    f = routes();
+    await go(recJob({ tx, merchant: tx.note }), f, { ...AP, cats });
+    assert.deepEqual(texts(f), ['✅ 已记：Apple Pay 自动 RM 200.00（FAKE CALTEX · FAKEBANK）']);
+  });
+
   test(`${label}：Apple Pay：提醒逐字——退款「有一则 RM 43.15 的 Apple Pay 退款通知…」、外币「有一则 SGD 10.00 的 Apple Pay 付款不是马币…」、看不懂「有一则 Apple Pay 通知我看不懂…」；纯文字没有按钮、event 'notice'（applepay）、不叫 notified`, async () => {
     for (const [job, want] of [[apRefund(), AP_REFUND_Q], [apForeign(), AP_FOREIGN_Q], [apUnclear(), AP_UNCLEAR_Q]]) {
       const f = routes();

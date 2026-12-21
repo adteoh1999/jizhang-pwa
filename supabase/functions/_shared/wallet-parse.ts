@@ -69,6 +69,9 @@ const WP_PLACE = new RegExp('^(?:'
   + '(?:柔佛|吉打|吉兰丹|马六甲|森美兰|彭亨|槟城|槟|霹雳|玻璃市|雪兰莪|登嘉楼|沙巴|砂拉越|砂劳越)州(?: ?[^,]{1,40})?'
   + '|(?:吉隆坡|布城|纳闽)(?:联邦直辖区)?(?: [^,]{1,40})?'
   + ')$', 'u');
+// 油站名（小轮 A3，用户 12-21 定的五家）：整个词才算（SEASHELL、SHELLOUT 不算）、不分大小写
+const WP_FUEL = /(?<![a-z0-9])(?:shell|petronas|petron|caltex|bhp(?:etrol)?)(?![a-z0-9])/i;
+const WP_FUEL_HOLD_MINOR = 20000;   // 油站加油前先扣的金额（仙）：RM 200.00
 // 任何字母（各种文字都算；名字要有字母才像名字）
 const WP_LETTER = /\p{L}/u;
 // 样本要拿掉的：NUL 与落单的代理字元（Postgres 存不了）。同一次比对：夹着 NUL 的高、低代理照原文算落单，一起拿掉
@@ -201,6 +204,12 @@ export function wpSplitPlace(merchant: string): { name: string; place: string } 
   const name = s.slice(0, Math.max(at, 0)).trim();
   const place = s.slice(at + 1).trim();
   return WP_LETTER.test(name) && WP_PLACE.test(place) ? { name, place } : { name: merchant, place: '' };
+}
+
+// 像不像油站加油前先扣的那笔（小轮 A3）：店名有油站名、金额刚好 RM 200.00。
+// 店名要给拆掉地点的（wpSplitPlace 的 name），免得地点里的字误中。真的刚好加了 RM 200.00 也会是 true（讯息只说「可能」）
+export function wpFuelHold(name: string, amountMinor: number): boolean {
+  return amountMinor === WP_FUEL_HOLD_MINOR && WP_FUEL.test(name);
 }
 
 export function wpParse(f: WpFields): WpResult {

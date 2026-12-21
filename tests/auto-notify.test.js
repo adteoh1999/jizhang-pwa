@@ -1797,6 +1797,39 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.ok(b2.p_note.startsWith(`${'S'.repeat(480)} · KKK`), '店名在前、接着卡名');
   });
 
+  // 油站加油前先扣的 RM 200.00（小轮 A3，用户 12-21 答题 5）：直接记的才在 job 放 hold: true；不是就不放这个键（形状照旧）
+  test(`${label}：Apple Pay：油站、刚好 RM 200.00、直接记 → job 多 hold: true（记的账不变）；别的金额、别的店、只有卡名或地点像油站、先问的、TNG 同店同额都没有这个键`, async () => {
+    const shop = (st, o = {}) => ({ ti: AP_CARD, st, t: 'MYR 200.00', ...o });
+    const f = apRoutes();
+    const r = await run(noteW(shop('FAKE CALTEX, 彭亨州 FAKETOWN')), f);
+    const b = rec1(f);
+    assert.deepEqual([b.p_mode, b.p_note, b.p_amount_minor], ['auto', 'FAKE CALTEX · FAKEBANK · 彭亨州 FAKETOWN', 20000]);
+    assert.deepEqual(r.jobs.map((j) => keysOf(j.job)), [[...REC_KEYS, 'hold'].sort()]);
+    assert.equal(r.jobs[0].job.hold, true);
+    for (const [fields, what] of [
+      [shop('FAKE CALTEX', { t: 'MYR 120.00' }), '120.00'],
+      [shop('FAKE CALTEX', { t: 'MYR 250.00' }), '250.00'],
+      [shop('FAKE SEASHELL CAFE'), '不是整个词'],
+      [shop('FAKE CAFE', { ti: 'FAKE SHELL CARD' }), '只有卡名像'],
+      [shop('FAKE CAFE, 彭亨州 SHELL TOWN'), '只有地点像'],
+    ]) {
+      const r2 = await run(noteW(fields), apRoutes());
+      assert.deepEqual(r2.jobs.map((j) => keysOf(j.job)), [REC_KEYS], what);
+    }
+    // 先问的（大额、相似、排法对不上）：问句没有这句，job 也不带
+    for (const reason of ['big', 'similar']) {
+      const r3 = await run(noteW(shop('FAKE CALTEX')), apRoutes({ record: asked(reason) }));
+      assert.deepEqual(r3.jobs.map((j) => keysOf(j.job)), [ASK_KEYS], reason);
+    }
+    const r4 = await run(noteW({ ti: AP_CARD, t: 'MYR 200.00\nFAKE CALTEX' }), apRoutes({ record: asked('big') }));
+    assert.deepEqual(r4.jobs.map((j) => [j.job.reason, keysOf(j.job)]), [['unsure', ASK_KEYS]]);
+    // TNG 同店名、同金额：照旧（TNG 付的是真的加了多少油，不是先扣）
+    const f5 = routes();
+    const r5 = await run(note('您已支付了RM200.00给 FAKE CALTEX。'), f5);
+    assert.deepEqual([rec1(f5).p_note, rec1(f5).p_amount_minor], ['FAKE CALTEX', 20000]);
+    assert.deepEqual(r5.jobs.map((j) => keysOf(j.job)), [REC_KEYS]);
+  });
+
   test(`${label}：Apple Pay：退款／外币／看不懂 → 先 claim（hash、48 小时）、new 才交背景 notice（带 msg；外币带 amountText）；不记、不建分类、不读分类、不叫 AI（同意 AI 也一样）`, async () => {
     for (const [type, fields, extra] of AP_NOTICES) {
       assert.equal(wpParse(fields).type, type);

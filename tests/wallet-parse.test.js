@@ -541,3 +541,18 @@ test('wpParse 不变：店名带地点照旧整行回传（拆地点是 wpSplitP
     pay(4315, 'FAKE SHELL, 彭亨州 FAKETOWN', 'FAKEBANK'),
   );
 });
+
+// ---------- 油站预授权（小轮 A3，用户 12-21 答题 5）：油站名＋金额刚好 RM 200.00 ----------
+test('wpFuelHold：店名里有五家油站的名字（整个词、不分大小写）而且刚好 RM 200.00 → true', () => {
+  for (const s of [
+    'FAKE SHELL', 'Shell Fake', 'FAKE PETRONAS', 'PETRON FAKE', 'fake caltex', 'BHP FAKE', 'FAKE BHPetrol',
+    'SHELL-FAKE STATION', 'FAKE (SHELL)', '假油站SHELL',
+  ]) assert.equal(WP.wpFuelHold(s, 20000), true, s);
+});
+
+test('wpFuelHold：不是整个词、别的店、金额不是刚好 RM 200.00 → false', () => {
+  for (const s of ['FAKE SEASHELL CAFE', 'FAKE SHELLOUT', 'SHELL2U FAKE', 'PETRONASFAKE', 'FAKE BHPS', 'FAKE CAFE', '']) {
+    assert.equal(WP.wpFuelHold(s, 20000), false, s);
+  }
+  for (const n of [12000, 19999, 20001, 25000, 200, 0]) assert.equal(WP.wpFuelHold('FAKE SHELL', n), false, String(n));
+});
