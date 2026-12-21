@@ -188,6 +188,13 @@ for (const [label, P] of await loadPushBoth()) {
     }
   });
 
+  // 上面那条准许空字串（金钥产生前的样子），两处一起被改回空的它照样绿、推送会静静变成「开不了」→ 另外锁「已经填好」。
+  // 第一个 byte 固定是 0x04，所以头两个字一定是 B 加 A–P 其中一个
+  test(`${label}：推送公钥已经填好（config.js 与 push.ts 都不是空字串，87 字、B 开头）`, () => {
+    assert.match(P.PUSH_VAPID_PUBLIC, /^B[A-P][A-Za-z0-9_-]{85}$/);
+    assert.match(CONFIG.VAPID_PUBLIC_KEY, /^B[A-P][A-Za-z0-9_-]{85}$/);
+  });
+
   test(`${label}：pushB64u／pushB64uBytes 来回一样；只收 [A-Za-z0-9_-]、不收 =、长度不合法、非字串`, () => {
     for (let n = 0; n <= 70; n++) {
       const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 37 + n * 11) % 256);

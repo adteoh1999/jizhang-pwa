@@ -74,8 +74,8 @@ test('pay：标题没送、正文自己三行也一样', () => {
 
 test('pay：店名带地点整行照留', () => {
   assert.deepEqual(
-    wpParse({ ti: 'FAKEBANK', st: 'FAKE PADINI, 霹雳州怡保', t: 'MYR 43.15' }),
-    pay(4315, 'FAKE PADINI, 霹雳州怡保', 'FAKEBANK'),
+    wpParse({ ti: 'FAKEBANK', st: 'FAKE PADINI, 假地名怡保', t: 'MYR 43.15' }),
+    pay(4315, 'FAKE PADINI, 假地名怡保', 'FAKEBANK'),
   );
 });
 
@@ -118,7 +118,7 @@ test('unsure：顺序不同（金额行不在最后）→ 先问，店名猜剩�
 });
 
 test('unsure：多出一行（4 行）→ 先问；剩下不只一行就不猜店名', () => {
-  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: '霹雳州怡保\nMYR 43.15' }), unsure(4315, ''));
+  assert.deepEqual(wpParse({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: '假地名怡保\nMYR 43.15' }), unsure(4315, ''));
 });
 
 test('unsure：两行整行金额 → 先问，金额用第一行整行金额', () => {
@@ -271,10 +271,10 @@ test('wpLines：标题、副标题、正文依序；各自按 \\r\\n、\\n、单
   assert.deepEqual(
     wpLines({
       ti: ' ' + fw('FAKEBANK') + ' ',
-      st: 'FAKE' + NBSP + NBSP + 'SHELL\r\n霹雳州',
+      st: 'FAKE' + NBSP + NBSP + 'SHELL\r\n假地名',
       t: 'A\rB' + LS + 'C' + PS + 'D\n\n' + IDSP + '\nE\r\n',
     }),
-    ['FAKEBANK', 'FAKE SHELL', '霹雳州', 'A', 'B', 'C', 'D', 'E'],
+    ['FAKEBANK', 'FAKE SHELL', '假地名', 'A', 'B', 'C', 'D', 'E'],
   );
 });
 
@@ -315,7 +315,7 @@ test('wpDedupeText：wpLines 用换行接起来（去重 hash 用）', () => {
 // ---------- wpSampleText ----------
 test('wpSampleText：三段「标题：／副标题：／正文：」，原文不正规化', () => {
   assert.equal(wpSampleText({ ti: 'FAKEBANK', st: 'FAKE SHELL', t: 'MYR 43.15' }), '标题：FAKEBANK\n副标题：FAKE SHELL\n正文：MYR 43.15');
-  const raw = { ti: ' ' + fw('FAKEBANK') + ZWSP, st: 'FAKE' + NBSP + 'SHELL\r\n霹雳州', t: 'MYR' + IDSP + '43.15' + LS + SMILE };
+  const raw = { ti: ' ' + fw('FAKEBANK') + ZWSP, st: 'FAKE' + NBSP + 'SHELL\r\n假地名', t: 'MYR' + IDSP + '43.15' + LS + SMILE };
   assert.equal(wpSampleText(raw), '标题：' + raw.ti + '\n副标题：' + raw.st + '\n正文：' + raw.t);
 });
 

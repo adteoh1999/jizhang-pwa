@@ -116,9 +116,9 @@ test('截名字：截出来的尾巴有好几个空白（第 10–12 个字都�
   assert.equal(text({ note: '一二三四五六七八九 \t abc', amount_minor: 100 }, null), '删掉了 一二三四五六七八九… RM 1.00');
   const ideo = String.fromCodePoint(0x3000); // 全角空格（不直接写进原始码，免得看不见）
   assert.equal(text({ note: `一二三四五六七八九${ideo}${ideo}${ideo}abc`, amount_minor: 100 }, null), '删掉了 一二三四五六七八九… RM 1.00');
-  // 分类名太长、第 12 个字是空格也一样（'Fake Teh Ah ' 刚好 12 个字）
-  assert.equal(Array.from('Fake Teh Ah ').length, 12);
-  assert.equal(text({ note: '', amount_minor: 100 }, { id: 'c3', name: 'Fake Teh Ah Bcd', kind: 'expense' }), '删掉了 Fake Teh Ah… RM 1.00');
+  // 分类名太长、第 12 个字是空格也一样（'Fake Qob Ah ' 刚好 12 个字）
+  assert.equal(Array.from('Fake Qob Ah ').length, 12);
+  assert.equal(text({ note: '', amount_minor: 100 }, { id: 'c3', name: 'Fake Qob Ah Bcd', kind: 'expense' }), '删掉了 Fake Qob Ah… RM 1.00');
 });
 
 // ---------- 第一批 Task 6e（圆环眼睛设计二；用户答 C3＋12-13 补充）：眼睛关着时提示条的金额也藏成「RM ••••」 ----------
