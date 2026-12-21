@@ -393,7 +393,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodies(f, 'svc_auto_notified'), [{ p_user: UID, p_event_id: 42, p_ok: true }]);
   });
 
-  test(`${label}：商家／名字是空的 → 不带括号；超过 30 字 → 截 30 字（显示前过 botCleanMerchant，同「AI 认出」）`, async () => {
+  test(`${label}：商家／名字是空的 → 不带括号；超过 30 字 → 截 30 字（显示前过 anShowName，同「AI 认出」）`, async () => {
     let f = routes();
     await go(askJob({ who: '' }), f);
     assert.deepEqual(texts(f), ['今天 TNG 付款 RM 1,200.00，金额比较大，要记吗？']);
@@ -402,7 +402,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f), [`今天 TNG 付款 RM 1,200.00（FAKE${'X'.repeat(26)}），金额比较大，要记吗？`]);
   });
 
-  test(`${label}：整体审核 M-6：大额、相似、转账问句的商家／名字显示前过 botCleanMerchant（@名字、/指令、网址字元拿掉）；不改存的备注`, async () => {
+  test(`${label}：整体审核 M-6：大额、相似、转账问句的商家／名字显示前过 anShowName（@名字、/指令、网址字元拿掉）；不改存的备注`, async () => {
     const who = 'FAKE MART @x /start a.example';
     let f = routes();
     await go(askJob({ who }), f);
@@ -552,7 +552,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(bodies(f, 'svc_auto_record')[0].p_note, 'FAKE.example');
   });
 
-  test(`${label}：修正 4：「AI 认出」问句显示的商家再过 botCleanMerchant（@名字、/指令、网址字元拿掉）；存的备注照旧`, async () => {
+  test(`${label}：修正 4：「AI 认出」问句显示的商家再过 anShowName（@名字、/指令、网址字元拿掉）；存的备注照旧`, async () => {
     const text = 'You paid RM16.40 to @FAKE_KOPI /start www.FAKE.example';
     const f = routes({ ai: () => aiReply(aiOut({ merchant: '@FAKE_KOPI /start www.FAKE.example' })) });
     await go(unkJob({ text }), f);
@@ -1019,7 +1019,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   const AP_FOREIGN_Q = '有一则 SGD 10.00 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。';
   const AP_UNCLEAR_Q = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
   const AP_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
-  // 第 3 则提醒的结尾（用户 12-14 答第 14 题：只改 Apple Pay；TNG 照旧 MORE）
+  // 第 3 则提醒的结尾（用户 12-14 答第 14 题，12-21 改字：只改 Apple Pay；TNG 照旧 MORE）
   const AP_MORE = '24 小时内再有这类通知，我就先不一则一则说了。';
 
   test(`${label}：Apple Pay：大额问句逐字「今天 Apple Pay 付款 RM 1,200.00（店名 · 卡名），金额比较大，要记吗？」＋［要记］［不用］；不是今天带「M月D日」；店名空的不带括号；notified true`, async () => {
@@ -1145,7 +1145,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(texts(f), ['有一则 USD 1,234.50 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。']);
   });
 
-  test(`${label}：Apple Pay：提醒跟 TNG 共用每天 3 则（同一种 event 'notice'）——第 1、2 则照发、第 3 则加「24 小时内再有这类通知…」（用户 12-14 第 14 题）、第 4 则起不发；event 写不进去 → 照发、不加句`, async () => {
+  test(`${label}：Apple Pay：提醒跟 TNG 共用每天 3 则（同一种 event 'notice'）——第 1、2 则照发、第 3 则加「24 小时内再有这类通知…」（用户 12-14 第 14 题，12-21 改字）、第 4 则起不发；event 写不进去 → 照发、不加句`, async () => {
     for (const [job, base] of [[apRefund(), AP_REFUND_Q], [apForeign(), AP_FOREIGN_Q], [apUnclear(), AP_UNCLEAR_Q]]) {
       for (const [n, want] of [[1, [base]], [2, [base]], [3, [base + AP_MORE]], [4, []], [9, []]]) {
         const f = routes({ svc_auto_event: () => jsonRes(200, n) });
@@ -1160,9 +1160,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     }
   });
 
-  // 第一批 Task 4b ②（用户 12-14 答第 14 题）：第 3 则的结尾照提醒有没有 msg 选——有 msg（Apple Pay）接「24 小时内再有这类通知…」、
+  // 第一批 Task 4b ②（用户 12-14 答第 14 题，12-21 改字）：第 3 则的结尾照提醒有没有 msg 选——有 msg（Apple Pay）接「24 小时内再有这类通知…」、
   // 没有 msg（TNG）照旧接「接下来再有看不懂的…」；跟 ctx.src 无关（同 anNoticeText）
-  test(`${label}：Apple Pay：第 3 则结尾——退款／外币／看不懂接「24 小时内再有这类通知，我就先不一则一则说了。」；TNG（没有 msg）照旧接「接下来再有看不懂的…」；ctx.src 是什么都一样；第 4 则都不发（用户 12-14 第 14 题）`, async () => {
+  test(`${label}：Apple Pay：第 3 则结尾——退款／外币／看不懂接「24 小时内再有这类通知，我就先不一则一则说了。」；TNG（没有 msg）照旧接「接下来再有看不懂的…」；ctx.src 是什么都一样；第 4 则都不发（用户 12-14 第 14 题，12-21 改字）`, async () => {
     const TNG_Q = '有一则 RM 16.40 的 TNG 通知我看不懂，没记到，截图传给我就好。';
     const cases = [[apRefund(), AP_REFUND_Q + AP_MORE], [apForeign(), AP_FOREIGN_Q + AP_MORE], [apUnclear(), AP_UNCLEAR_Q + AP_MORE], [noticeJob(), TNG_Q + MORE]];
     for (const [job, want] of cases) {
@@ -1398,7 +1398,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(aiCalls(f).length, 0);
   });
 
-  test(`${label}：商家取消：问句的名字——空的不带括号、超过 30 字截 30、@／指令／网址字元拿掉（过 botCleanMerchant）；金额照找到的那笔（千分位）`, async () => {
+  test(`${label}：商家取消：问句的名字——空的不带括号、超过 30 字截 30、@／指令／网址字元拿掉（过 anShowName）；金额照找到的那笔（千分位）`, async () => {
     const cases = [
       ['', 10000, 'TNG 那笔 RM 100.00被商家取消了，已经自动记了，要撤销吗？'],
       ['FAKE' + 'X'.repeat(36), 10000, `TNG 那笔 RM 100.00（FAKE${'X'.repeat(26)}）被商家取消了，已经自动记了，要撤销吗？`],
@@ -1610,7 +1610,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   });
 
   // ======================= 待接收那笔记了之后，同家同金额的付款先问（第二批 Task 16b，用户 12-20 答 R3 逐字定稿）=======================
-  // reason 'pending_dup'：问句不带日期开头（主控裁定照原句）；金额、括号照「待接收那笔」（job.similar；名字先过 botCleanMerchant，
+  // reason 'pending_dup'：问句不带日期开头（主控裁定照原句）；金额、括号照「待接收那笔」（job.similar；名字先过 anShowName，
   // 它会先截到 30 字，所以 anParen 不会再加「…」，同商家取消问句）；similar 万一是 null（防御）→ 用这则的金额（pending）与 job.who。
   // 来源名固定「TNG」（只有 TNG 走这条）；按钮［要记 y:］［不用 n:］（botAskKeyboard 'big'）；照旧 notified。假商家、假金额。
   const DUP_PEND = { id: PID, kind: 'expense', amount_minor: 10000, category_id: 'auto_tng', occurred_on: TODAY, note: 'FAKE TELCO' };
@@ -1656,7 +1656,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [{ ...DUP_TX, amount_minor: 123450 }, dupQ('RM 1,234.50', '（FAKE TELCO）')],
       // 这则的金额、who 跟那笔不同 → 照那笔
       [{ ...DUP_TX, amount_minor: 123450, note: 'FAKE OLD' }, dupQ('RM 1,234.50', '（FAKE OLD）'), { who: 'FAKE NEW', pending: { ...DUP_PEND, amount_minor: 4200 } }],
-      // similar null（防御）→ 这则的金额＋who（who 一样先过 botCleanMerchant）
+      // similar null（防御）→ 这则的金额＋who（who 一样先过 anShowName）
       [null, dupQ('RM 42.00', '（FAKE NEW x）'), { who: 'FAKE NEW @x', pending: { ...DUP_PEND, amount_minor: 4200 } }],
       [null, dupQ('RM 42.00', ''), { who: '', pending: { ...DUP_PEND, amount_minor: 4200 } }],
     ];
