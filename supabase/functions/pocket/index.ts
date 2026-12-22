@@ -1,7 +1,8 @@
 // Pocket（几个人一起记的预算袋）：App 叫 Pocket 的唯一入口。要用户 token（邮箱登录）。App 送 { action, … }：
 //   list                       → 200 { pockets: [pocket…] }
 //   rows   { pocket, n }       → 200 { pocket, rows, more }（别人的账，新到旧前 n 笔，1–3000）
-//   create { name, limit, me } → 200 { id }／409 { code: 'many' }（已经建了 20 个）
+//   create { id, name, limit, me } → 200 { id }／409 { code: 'many' }（已经建了 20 个）。id 由 App 产生：没收到回应就带同一个再送，不会多一个；
+//                                       编号是别人的或用过的 → 503（App 的编号是随机的，碰不到，不另外分）
 //   edit   { pocket, name, limit }｜delete { pocket }｜revoke { pocket }｜leave { pocket }｜remove { pocket, no }｜rename { pocket, me } → 200 { ok: true }
 //   invite { pocket }          → 200 { code, expires_at }
 //   join   { code, me }        → 200 { id }／400 { code: 'bad' }／409 { code: 'full' }／409 { code: 'already', id }／429 { code: 'limited' }
@@ -67,7 +68,7 @@ const PK_ACTIONS = new Map<string, PkAction>([
     args: (x) => {
       const name = pkPocketName(x.name);
       const me = pkMe(x.me);
-      return name && me && pkInt(x.limit, 9999999999) ? { p_name: name, p_limit: x.limit, p_me: me } : null;
+      return pkId(x.id) && name && me && pkInt(x.limit, 9999999999) ? { p_id: x.id, p_name: name, p_limit: x.limit, p_me: me } : null;
     },
     back: (r) => (r === null ? [409, { code: 'many' }] : pkId(r) ? [200, { id: r }] : null),
   }],

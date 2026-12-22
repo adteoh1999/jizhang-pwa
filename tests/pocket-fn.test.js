@@ -34,7 +34,7 @@ const INVITE = { code: CODE, expires_at: '2026-12-29T04:00:00+00:00' };
 const OK = [
   [{ action: 'list' }, 'svc_pocket_list', {}, [POCKET], 200, { pockets: [POCKET] }],
   [{ action: 'rows', pocket: PID, n: 30 }, 'svc_pocket_rows', { p_pocket: PID, p_n: 30 }, ROWS, 200, ROWS],
-  [{ action: 'create', name: '出去玩', limit: 100000, me: '甲' }, 'svc_pocket_create', { p_name: '出去玩', p_limit: 100000, p_me: '甲' }, PID, 200, { id: PID }],
+  [{ action: 'create', id: PID, name: '出去玩', limit: 100000, me: '甲' }, 'svc_pocket_create', { p_id: PID, p_name: '出去玩', p_limit: 100000, p_me: '甲' }, PID, 200, { id: PID }],
   [{ action: 'edit', pocket: PID, name: '新名字', limit: 1 }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1 }, true, 200, { ok: true }],
   [{ action: 'delete', pocket: PID }, 'svc_pocket_delete', { p_pocket: PID }, true, 200, { ok: true }],
   [{ action: 'invite', pocket: PID }, 'svc_pocket_invite_new', { p_pocket: PID }, INVITE, 200, INVITE],
@@ -216,6 +216,7 @@ for (const [label, mod] of await loadBoth('pocket')) {
       ...['create', 'edit'].flatMap((a) => [undefined, null, 5, '', '   ', '长'.repeat(21), `换${ch(10)}行`, ch(0x200b, 0x202e), `a${ch(0x2028)}b`, `a${ch(0xd800)}b`].map((name) => with_(a, { name }))),
       ...['create', 'join', 'rename'].flatMap((a) => [undefined, null, 5, '', ' ', '长'.repeat(13), 'a@b', `a${ch(9)}b`].map((me) => with_(a, { me }))),
       ...[undefined, null, 5].map((code) => with_('join', { code })),
+      ...[undefined, null, '', 'abc', 5, `${PID}x`, [PID]].map((id) => with_('create', { id })),
     ];
     assert.ok(cases.length > 100);
     for (const b of cases) {
@@ -230,7 +231,7 @@ for (const [label, mod] of await loadBoth('pocket')) {
     const messy = `  ${ch(0x200b)}小${ch(0x3000, 0xa0)} 明${ch(0x202e, 0xfeff)} `;
     assert.equal((await send({ action: 'rename', pocket: PID, me: messy })).p_me, '小 明');
     assert.equal((await send({ action: 'edit', pocket: PID, name: messy, limit: 9999999999 })).p_name, '小 明');
-    assert.equal((await send({ action: 'create', name: 'Trip @ JB', limit: 1, me: '甲' })).p_name, 'Trip @ JB');
+    assert.equal((await send({ action: 'create', id: PID, name: 'Trip @ JB', limit: 1, me: '甲' })).p_name, 'Trip @ JB');
     const emoji = ch(0x1f600).repeat(12);
     assert.equal((await send({ action: 'rename', pocket: PID, me: emoji })).p_me, emoji, '12 个表情算 12 个字');
   });

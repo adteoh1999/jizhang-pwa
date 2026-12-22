@@ -5,14 +5,14 @@
 --   PK5 最近几笔、还有没有更早的、合计算全部；PK6 退出后改金额、加新账，合计不变；PK7 重新加入不算两次、编号不变；
 --   PK8 移出、旧码不能用；PK9 邀请码换新、作废、过期、已经在里面；PK10 第 9 个人进不来、有人退出就空出来；
 --   PK11 一小时试 10 次；PK12 未登录、一般登录的人叫不到、读不到，账目表还是只看得到自己的；
---   PK13 照 App 的上传法：没带 pocket_id 留着旧的、带 null 才清掉；PK14 名字、额度不合格，一人最多 20 个；
+--   PK13 照 App 的上传法：没带 pocket_id 留着旧的、带 null 才清掉；PK14 名字、额度不合格，一人最多 20 个，同一个编号重按不会多一个；
 --   PK15 不是建的人改不了，建的人不能退出，改名、改额度有效；PK16 删 Pocket、成员删号、建的人删号（放最后）
 -- 用法：先跑过 11-pocket.sql，再 supabase db query --remote -f supabase/sql/verify-pocket.sql --yes（或贴到 SQL Editor 按 Run）。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY pocket: 通过数 / 总数 PASS。失败: …
 --       这是故意的：用错误结束，脚本里建的临时用户、账目、Pocket 会全部自动撤回，不留垃圾。
 --       看到「失败:」后面有项目名称，就把整段讯息贴给 Claude；红字开头不是 VERIFY pocket 也请整段贴回来。
 -- 每一项都包在自己的 begin … exception 里：某一项出错只记成失败，其他项照样检查（后面的项用到前面建的东西，前面坏了后面也会跟着报）。
--- 「预期会报错」只认对应的错误：参数不合格＝raise_exception、表的检查＝check_violation、没权限＝insufficient_privilege。
+-- 「预期会报错」只认对应的错误：参数不合格＝raise_exception、表的检查＝check_violation、编号是别人的＝unique_violation、没权限＝insufficient_privilege。
 -- 测试用户、账目一律 …-000000000bxx 的假号段，邮箱一律假网域 @test.invalid，店名、卡名、地点都是假的。
 -- 切换身份照 verify-push.sql：request.jwt.claims 决定 auth.uid() 是谁，role 决定用哪个角色的权限；做完切回 postgres。
 -- 同一个交易里 now() 不会变：账目的时间一律自己给（t0 加几分钟）。
@@ -43,7 +43,7 @@ declare
   t0  timestamptz := now() - interval '1 hour';
   tbs  text[] := array['private.pockets', 'private.pocket_members', 'private.pocket_frozen', 'private.pocket_tries'];
   inns text[] := array['private.pocket_shown(uuid)', 'private.pocket_json(uuid,uuid)', 'private.pocket_out(uuid,uuid)'];
-  svcs text[] := array['svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int)', 'svc.svc_pocket_create(uuid,text,bigint,text)', 'svc.svc_pocket_edit(uuid,uuid,text,bigint)', 'svc.svc_pocket_delete(uuid,uuid)', 'svc.svc_pocket_invite_new(uuid,uuid)', 'svc.svc_pocket_invite_revoke(uuid,uuid)', 'svc.svc_pocket_join(uuid,text,text)', 'svc.svc_pocket_leave(uuid,uuid)', 'svc.svc_pocket_remove(uuid,uuid,int)', 'svc.svc_pocket_rename_me(uuid,uuid,text)'];
+  svcs text[] := array['svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int)', 'svc.svc_pocket_create(uuid,uuid,text,bigint,text)', 'svc.svc_pocket_edit(uuid,uuid,text,bigint)', 'svc.svc_pocket_delete(uuid,uuid)', 'svc.svc_pocket_invite_new(uuid,uuid)', 'svc.svc_pocket_invite_revoke(uuid,uuid)', 'svc.svc_pocket_join(uuid,text,text)', 'svc.svc_pocket_leave(uuid,uuid)', 'svc.svc_pocket_remove(uuid,uuid,int)', 'svc.svc_pocket_rename_me(uuid,uuid,text)'];
   ros  text[] := array['private.pocket_shown(uuid)', 'private.pocket_json(uuid,uuid)', 'svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int)'];
   pass  int := 0;
   total int := 0;
@@ -131,7 +131,7 @@ begin
   total := total + 1;
   begin
     v := '';
-    p := svc.svc_pocket_create(a, '出去玩', 100000, '甲');
+    p := svc.svc_pocket_create(a, gen_random_uuid(), '出去玩', 100000, '甲');
     cd := svc.svc_pocket_invite_new(a, p)->>'code';
     j := svc.svc_pocket_join(b, cd, '乙');
     if p is null or j is distinct from jsonb_build_object('r', 'ok', 'id', p) then v := v || '建立或加入=' || coalesce(j::text, 'null') || ' '; end if;
@@ -337,7 +337,7 @@ begin
   total := total + 1;
   begin
     v := '';
-    q := svc.svc_pocket_create(d, '家用', 5000, '丁');
+    q := svc.svc_pocket_create(d, gen_random_uuid(), '家用', 5000, '丁');
     cd := svc.svc_pocket_invite_new(d, q)->>'code';
     foreach u in array ms[1:7] loop
       if svc.svc_pocket_join(u, cd, '朋友')->>'r' is distinct from 'ok' then v := v || '加不进 '; end if;
@@ -388,7 +388,7 @@ begin
       begin perform private.pocket_out(p, a); v := v || rl || '叫得到out '; exception when insufficient_privilege then null; end;
       begin perform svc.svc_pocket_list(a); v := v || rl || '叫得到list '; exception when insufficient_privilege then null; end;
       begin perform svc.svc_pocket_rows(a, p, 1); v := v || rl || '叫得到rows '; exception when insufficient_privilege then null; end;
-      begin perform svc.svc_pocket_create(a, '假', 1, '甲'); v := v || rl || '叫得到create '; exception when insufficient_privilege then null; end;
+      begin perform svc.svc_pocket_create(a, gen_random_uuid(), '假', 1, '甲'); v := v || rl || '叫得到create '; exception when insufficient_privilege then null; end;
       begin perform svc.svc_pocket_edit(a, p, '假', 1); v := v || rl || '叫得到edit '; exception when insufficient_privilege then null; end;
       begin perform svc.svc_pocket_delete(a, p); v := v || rl || '叫得到delete '; exception when insufficient_privilege then null; end;
       begin perform svc.svc_pocket_invite_new(a, p); v := v || rl || '叫得到invite_new '; exception when insufficient_privilege then null; end;
@@ -447,25 +447,34 @@ begin
     fails := array_append(fails, ('PK13:' || sqlerrm));
   end;
 
-  -- PK14. 名字、额度不合格一律 check_violation、什么都没建；Pocket 名字可以有 @；一个人最多 20 个，第 21 个回 null
+  -- PK14. 名字、额度不合格一律 check_violation、什么都没建；Pocket 名字可以有 @；一个人最多 20 个，第 21 个回 null；
+  --       建过的编号再送一次（满了也一样）→ 回同一个、照这次的内容改、没有多一个、朋友的名字没被动到；别人的编号 → 建不了、别人的没被动到
   total := total + 1;
   begin
     v := '';
-    begin perform svc.svc_pocket_create(c, '', 100, '丙'); v := v || '空名字没挡 '; exception when check_violation then null; end;
-    begin perform svc.svc_pocket_create(c, ' 前面空格', 100, '丙'); v := v || '前面空格没挡 '; exception when check_violation then null; end;
-    begin perform svc.svc_pocket_create(c, repeat('长', 21), 100, '丙'); v := v || '21字没挡 '; exception when check_violation then null; end;
-    begin perform svc.svc_pocket_create(c, '换' || chr(10) || '行', 100, '丙'); v := v || '换行没挡 '; exception when check_violation then null; end;
-    begin perform svc.svc_pocket_create(c, '好名字', 0, '丙'); v := v || '额度0没挡 '; exception when check_violation then null; end;
-    begin perform svc.svc_pocket_create(c, '好名字', 10000000000, '丙'); v := v || '额度太大没挡 '; exception when check_violation then null; end;
-    begin perform svc.svc_pocket_create(c, '好名字', 100, '甲@乙'); v := v || '自己名字像邮箱没挡 '; exception when check_violation then null; end;
-    begin perform svc.svc_pocket_create(c, '好名字', 100, repeat('长', 13)); v := v || '自己名字13字没挡 '; exception when check_violation then null; end;
+    begin perform svc.svc_pocket_create(c, gen_random_uuid(), '', 100, '丙'); v := v || '空名字没挡 '; exception when check_violation then null; end;
+    begin perform svc.svc_pocket_create(c, gen_random_uuid(), ' 前面空格', 100, '丙'); v := v || '前面空格没挡 '; exception when check_violation then null; end;
+    begin perform svc.svc_pocket_create(c, gen_random_uuid(), repeat('长', 21), 100, '丙'); v := v || '21字没挡 '; exception when check_violation then null; end;
+    begin perform svc.svc_pocket_create(c, gen_random_uuid(), '换' || chr(10) || '行', 100, '丙'); v := v || '换行没挡 '; exception when check_violation then null; end;
+    begin perform svc.svc_pocket_create(c, gen_random_uuid(), '好名字', 0, '丙'); v := v || '额度0没挡 '; exception when check_violation then null; end;
+    begin perform svc.svc_pocket_create(c, gen_random_uuid(), '好名字', 10000000000, '丙'); v := v || '额度太大没挡 '; exception when check_violation then null; end;
+    begin perform svc.svc_pocket_create(c, gen_random_uuid(), '好名字', 100, '甲@乙'); v := v || '自己名字像邮箱没挡 '; exception when check_violation then null; end;
+    begin perform svc.svc_pocket_create(c, gen_random_uuid(), '好名字', 100, repeat('长', 13)); v := v || '自己名字13字没挡 '; exception when check_violation then null; end;
     select count(*) into n from private.pockets k where k.owner = c;
     if n <> 0 then v := v || format('还是建了 %s 个 ', n); end if;
-    if svc.svc_pocket_create(c, '甲@乙', 9999999999, repeat('长', 12)) is null then v := v || '合格的建不了 '; end if;
+    x1 := gen_random_uuid();
+    if svc.svc_pocket_create(c, x1, '甲@乙', 9999999999, repeat('长', 12)) is distinct from x1 then v := v || '合格的建不了 '; end if;
     for i in 2..20 loop
-      if svc.svc_pocket_create(c, repeat('长', 20), 1, '丙') is null then v := v || '第' || i || '个建不了 '; end if;
+      if svc.svc_pocket_create(c, gen_random_uuid(), repeat('长', 20), 1, '丙') is null then v := v || '第' || i || '个建不了 '; end if;
     end loop;
-    if svc.svc_pocket_create(c, '第21个', 1, '丙') is not null then v := v || '第21个没挡 '; end if;
+    if svc.svc_pocket_create(c, gen_random_uuid(), '第21个', 1, '丙') is not null then v := v || '第21个没挡 '; end if;
+    if svc.svc_pocket_join(ms[8], svc.svc_pocket_invite_new(c, x1)->>'code', '友')->>'r' is distinct from 'ok' then v := v || '朋友加不进 '; end if;
+    if svc.svc_pocket_create(c, x1, '改过的', 300, '新丙') is distinct from x1 then v := v || '重按没回同一个 '; end if;
+    begin perform svc.svc_pocket_create(b, x1, '抢', 1, '乙'); v := v || '别人的编号也收 '; exception when unique_violation then null; end;
+    select count(*) into n from private.pockets k where k.owner = c;
+    select count(*) into n2 from private.pockets k where k.id = x1 and k.owner = c and k.name = '改过的' and k.limit_minor = 300;
+    select count(*) into n3 from private.pocket_members m where m.pocket_id = x1 and m.name = '新丙';
+    if n <> 20 or n2 <> 1 or n3 <> 1 then v := v || format('重按之后（共 %s 个、照这次的改 %s 个、名字 %s 个） ', n, n2, n3); end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PK14 建立:' || v)); end if;
   exception when others then fails := array_append(fails, ('PK14:' || sqlerrm));
   end;
@@ -489,7 +498,7 @@ begin
   exception when others then fails := array_append(fails, ('PK15:' || sqlerrm));
   end;
 
-  -- PK16. 删：丁删 q → 成员名单没了、朋友自己的账还在、清单没有它；
+  -- PK16. 删：丁删 q → 成员名单没了、朋友自己的账还在、清单没有它；账还挂着的旧编号不能拿来再建（不然朋友加入时旧账会跟着露出来）；
   --       乙（退出过、有冻结的账）删号 → 他的冻结和名字都没了、p 还在；
   --       甲（建的人）删号 → p 对大家都没了、丙自己的账还在
   total := total + 1;
@@ -501,6 +510,8 @@ begin
     select count(*) into n from private.pocket_members m where m.pocket_id = q;
     select count(*) into n2 from public.transactions t where t.user_id = ms[1] and t.id = tm1 and t.amount_minor = 321 and not t.deleted;
     if n <> 0 or n2 <> 1 or svc.svc_pocket_list(ms[1]) is distinct from '[]'::jsonb then v := v || format('删Pocket后（成员剩 %s、朋友的账 %s 笔） ', n, n2); end if;
+
+    begin perform svc.svc_pocket_create(e, q, '再用', 1, '戊'); v := v || '用过的编号还能建 '; exception when raise_exception then null; end;
 
     if not svc.svc_pocket_leave(b, p) then v := v || '乙退不出 '; end if;
     select count(*) into n from private.pocket_frozen f where f.pocket_id = p;

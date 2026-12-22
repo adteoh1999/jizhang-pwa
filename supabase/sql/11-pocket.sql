@@ -22,10 +22,10 @@ alter table public.transactions add column if not exists pocket_id uuid;
 create index if not exists transactions_pocket_idx on public.transactions (pocket_id, user_id) where pocket_id is not null;
 
 -- ---------- 2. 私有表 ----------
--- Pocket。owner＝建的人，他删账号整个 Pocket 就跟着删（用户 12-22 定）。next_no：下一个新成员的编号，永远不重用。
+-- Pocket。id 由 App 带来（见 svc_pocket_create）。owner＝建的人，他删账号整个 Pocket 就跟着删（用户 12-22 定）。next_no：下一个新成员的编号，永远不重用。
 -- 邀请码同时只有一个有效：换新的＝盖掉，作废＝清空。
 create table if not exists private.pockets (
-  id             uuid        primary key default gen_random_uuid(),
+  id             uuid        primary key,
   owner          uuid        not null references auth.users (id) on delete cascade,
   name           text        not null check (name = btrim(name) and char_length(name) between 1 and 20 and name !~ '[[:cntrl:]]'),
   limit_minor    bigint      not null check (limit_minor between 1 and 9999999999),
@@ -179,17 +179,24 @@ begin
 end;
 $$;
 
--- 建一个：回新的 id；这个人已经建了 20 个 → null
-create or replace function svc.svc_pocket_create(p_user uuid, p_name text, p_limit bigint, p_me text) returns uuid
+-- 建一个 → 回 p_id。编号由 App 带来：没收到回应再按一次，带的是同一个编号 → 照这次的内容改，不会多一个（已经 20 个也一样）。
+-- 这个人已经建了 20 个 → null。编号是别人的 → 撞主键丢错；删掉了但还有账挂着的 → 也丢错：
+-- 不然退出的人能拿旧编号再建一个，原本那些人一加入，旧账就露给新的人看。
+-- 知道的限制：只看建的那一刻（之后才从没同步的手机传上来的旧账挡不到）；两次内容不同、第 1 次晚到的话会盖掉第 2 次，建的人再改就好。
+create or replace function svc.svc_pocket_create(p_user uuid, p_id uuid, p_name text, p_limit bigint, p_me text) returns uuid
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
-declare
-  v_id uuid;
 begin
   perform pg_advisory_xact_lock(hashtext('pocket:' || p_user::text));
+  update private.pockets k set name = p_name, limit_minor = p_limit where k.id = p_id and k.owner = p_user;
+  if found then
+    update private.pocket_members m set name = p_me where m.pocket_id = p_id and m.user_id = p_user;
+    return p_id;
+  end if;
   if (select count(*) from private.pockets k where k.owner = p_user) >= 20 then return null; end if;
-  insert into private.pockets (owner, name, limit_minor) values (p_user, p_name, p_limit) returning id into v_id;
-  insert into private.pocket_members (pocket_id, user_id, no, slot, name) values (v_id, p_user, 1, 0, p_me);
-  return v_id;
+  if exists (select 1 from public.transactions t where t.pocket_id = p_id) then raise exception '编号用过了'; end if;
+  insert into private.pockets (id, owner, name, limit_minor) values (p_id, p_user, p_name, p_limit);
+  insert into private.pocket_members (pocket_id, user_id, no, slot, name) values (p_id, p_user, 1, 0, p_me);
+  return p_id;
 end;
 $$;
 
@@ -334,7 +341,7 @@ revoke all on function private.pocket_json(uuid, uuid) from public, anon, authen
 revoke all on function private.pocket_out(uuid, uuid) from public, anon, authenticated;
 revoke all on function svc.svc_pocket_list(uuid) from public, anon, authenticated;
 revoke all on function svc.svc_pocket_rows(uuid, uuid, int) from public, anon, authenticated;
-revoke all on function svc.svc_pocket_create(uuid, text, bigint, text) from public, anon, authenticated;
+revoke all on function svc.svc_pocket_create(uuid, uuid, text, bigint, text) from public, anon, authenticated;
 revoke all on function svc.svc_pocket_edit(uuid, uuid, text, bigint) from public, anon, authenticated;
 revoke all on function svc.svc_pocket_delete(uuid, uuid) from public, anon, authenticated;
 revoke all on function svc.svc_pocket_invite_new(uuid, uuid) from public, anon, authenticated;
@@ -345,7 +352,7 @@ revoke all on function svc.svc_pocket_remove(uuid, uuid, int) from public, anon,
 revoke all on function svc.svc_pocket_rename_me(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function svc.svc_pocket_list(uuid) to service_role;
 grant execute on function svc.svc_pocket_rows(uuid, uuid, int) to service_role;
-grant execute on function svc.svc_pocket_create(uuid, text, bigint, text) to service_role;
+grant execute on function svc.svc_pocket_create(uuid, uuid, text, bigint, text) to service_role;
 grant execute on function svc.svc_pocket_edit(uuid, uuid, text, bigint) to service_role;
 grant execute on function svc.svc_pocket_delete(uuid, uuid) to service_role;
 grant execute on function svc.svc_pocket_invite_new(uuid, uuid) to service_role;

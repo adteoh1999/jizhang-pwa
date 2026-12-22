@@ -43,7 +43,7 @@ const has = (body, needles, label) => { for (const n of needles) assert.ok(body.
 const NAME_OK = (max) => `name = btrim(name) and char_length(name) between 1 and ${max} and name !~ '[[:cntrl:]]'`;
 const TABLES = {
   'private.pockets': squash(`create table if not exists private.pockets (
-    id uuid primary key default gen_random_uuid(),
+    id uuid primary key,
     owner uuid not null references auth.users (id) on delete cascade,
     name text not null check (${NAME_OK(20)}),
     limit_minor bigint not null check (limit_minor between 1 and 9999999999),
@@ -101,7 +101,7 @@ const INNER = {
 const SVC = {
   list: ['svc.svc_pocket_list(p_user uuid) returns jsonb', 'svc.svc_pocket_list(uuid)', 'sql', true],
   rows: ['svc.svc_pocket_rows(p_user uuid, p_pocket uuid, p_n int) returns jsonb', 'svc.svc_pocket_rows(uuid, uuid, int)', 'plpgsql', true],
-  create: ['svc.svc_pocket_create(p_user uuid, p_name text, p_limit bigint, p_me text) returns uuid', 'svc.svc_pocket_create(uuid, text, bigint, text)', 'plpgsql', false],
+  create: ['svc.svc_pocket_create(p_user uuid, p_id uuid, p_name text, p_limit bigint, p_me text) returns uuid', 'svc.svc_pocket_create(uuid, uuid, text, bigint, text)', 'plpgsql', false],
   edit: ['svc.svc_pocket_edit(p_user uuid, p_pocket uuid, p_name text, p_limit bigint) returns boolean', 'svc.svc_pocket_edit(uuid, uuid, text, bigint)', 'plpgsql', false],
   del: ['svc.svc_pocket_delete(p_user uuid, p_pocket uuid) returns boolean', 'svc.svc_pocket_delete(uuid, uuid)', 'plpgsql', false],
   inviteNew: ['svc.svc_pocket_invite_new(p_user uuid, p_pocket uuid) returns jsonb', 'svc.svc_pocket_invite_new(uuid, uuid)', 'plpgsql', false],
@@ -197,7 +197,7 @@ test('pocket_shown：Apple Pay 的备注只留店名（卡名、地点在这里�
   ], 'pocket_shown');
   // 备注只有这一条路出去：整份 SQL 直接读 t.note 只在这里
   assert.equal(count(s11(), 't.note'), 2);
-  assert.equal(count(s11(), 'public.transactions t'), 1, '读账目表只有这一处');
+  assert.equal(count(s11(), 'public.transactions t'), 2, '读账目表只有这一处＋create 查编号用过没有（只问有没有，不回内容）');
   assert.equal(count(s11(), 'public.categories c'), 1);
 });
 
@@ -275,17 +275,19 @@ test('只有建的人能改、删、邀请、作废、移出：条件都写在 S
     return found; end;`));
   assert.ok(fn('inviteNew').body.includes(`${LOCK_OWNER} return null; end if;`));
   assert.ok(fn('remove').body.includes(`${LOCK_OWNER} return false; end if;`));
-  assert.equal(count(s11(), 'k.owner = p_user'), 8, '5 个动作＋pocket_json 两处＋create 数已经建了几个');
+  assert.equal(count(s11(), 'k.owner = p_user'), 9, '5 个动作＋pocket_json 两处＋create 两处（是不是我自己的编号、已经建了几个）');
 });
 
-test('create：自己的锁 → 已经建了 20 个回 null → 建 Pocket ＋ 自己是 1 号、颜色 0', () => {
+test('create：自己的锁 → 这个编号我建过就照这次的改 → 已经建了 20 个回 null → 用过的编号不收 → 建 Pocket ＋ 自己是 1 号、颜色 0', () => {
   const { body } = fn('create');
   inOrder(body, [
     "perform pg_advisory_xact_lock(hashtext('pocket:' || p_user::text));",
+    'update private.pockets k set name = p_name, limit_minor = p_limit where k.id = p_id and k.owner = p_user;',
+    'if found then update private.pocket_members m set name = p_me where m.pocket_id = p_id and m.user_id = p_user; return p_id; end if;',
     'if (select count(*) from private.pockets k where k.owner = p_user) >= 20 then return null; end if;',
-    'insert into private.pockets (owner, name, limit_minor) values (p_user, p_name, p_limit) returning id into v_id;',
-    'insert into private.pocket_members (pocket_id, user_id, no, slot, name) values (v_id, p_user, 1, 0, p_me);',
-    'return v_id;',
+    "if exists (select 1 from public.transactions t where t.pocket_id = p_id) then raise exception '编号用过了'; end if;",
+    'insert into private.pockets (id, owner, name, limit_minor) values (p_id, p_user, p_name, p_limit);',
+    'insert into private.pocket_members (pocket_id, user_id, no, slot, name) values (p_id, p_user, 1, 0, p_me); return p_id; end;',
   ]);
 });
 
@@ -398,7 +400,7 @@ test('verify：PK0–PK16 依序、各有自己的 exception；when others 只�
   assert.equal(count(s, 'when others then null'), 0);
   const names = [...s.matchAll(/\bexception when (\w+)/g)].map((m) => m[1]);
   assert.equal(names.filter((n) => n === 'others').length, KEYS.length);
-  assert.deepEqual([...new Set(names)].sort(), ['check_violation', 'insufficient_privilege', 'others', 'raise_exception']);
+  assert.deepEqual([...new Set(names)].sort(), ['check_violation', 'insufficient_privilege', 'others', 'raise_exception', 'unique_violation']);
   // 每个「pass + 1」都有对应的「记失败」，不会默默少算
   assert.equal(count(s, 'pass := pass + 1;'), KEYS.length);
 });
@@ -445,5 +447,6 @@ test('verify：最要紧的几条真的有查（名称＋数字）', () => {
   const [, own] = item('PK12').match(/n2 <> (\d+)/) ?? [];
   assert.equal(sv().slice(0, sv().indexOf("('PK12:'")).match(/\(b, tb\d, '/g).length, Number(own), 'PK12 乙自己的笔数');
   has(item('PK13'), ['on conflict (user_id, id) do update set'], 'PK13');
-  has(item('PK16'), ['delete from auth.users where id = b;', 'delete from auth.users where id = a;'], 'PK16');
+  has(item('PK14'), ["svc.svc_pocket_join(ms[8], svc.svc_pocket_invite_new(c, x1)->>'code', '友')", "svc.svc_pocket_create(c, x1, '改过的', 300, '新丙') is distinct from x1", "svc.svc_pocket_create(b, x1, '抢', 1, '乙')", 'if n <> 20 or n2 <> 1 or n3 <> 1 then'], 'PK14 同一个编号重按');
+  has(item('PK16'), ['delete from auth.users where id = b;', 'delete from auth.users where id = a;', "svc.svc_pocket_create(e, q, '再用', 1, '戊')"], 'PK16');
 });
