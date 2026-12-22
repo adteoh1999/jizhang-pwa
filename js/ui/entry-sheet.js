@@ -64,10 +64,11 @@ function hiddenNow(amountsHidden) {
 }
 
 /**
- * openEntrySheet(store, { transaction?, onAddCategory?, prefill?, id?, saveTx?, onSaved?, onClosed?, amountsHidden? }) → { close }
+ * openEntrySheet(store, { transaction?, onAddCategory?, date?, prefill?, id?, saveTx?, onSaved?, onClosed?, amountsHidden? }) → { close }
  * onAddCategory({ kind, select, refocus })：有给才显示「＋ 新增」。kind 是目前的类型；
  * select(category) 由呼叫者在新增分类成功后呼叫 → 切到该分类的类型并选中它（网格由 store.subscribe 重画）；
  * refocus() 把焦点放回目前的「＋ 新增」格（网格重画后原本的按钮已不在 DOM 时用）。
+ * date：新增时的日期初始值（首页正在看的那天，用户 2026-12-22；没给或 null＝今天；有 prefill 用 prefill 的）。
  * 第 4 件「我还了」（设计 §6.3）用的选项，只对新增有效（编辑既有记录不管 prefill、id）：
  * prefill { kind, categoryId, date, note }：初始值（金额空；isDirty 跟它比）。id：新增那笔的 id（预设新的 uuid）。
  * saveTx(input)：取代 store.saveTransaction（回 Promise）；丢 name 是 'SaveAborted' 的错 → 面板直接关、不弹窗。
@@ -77,7 +78,7 @@ function hiddenNow(amountsHidden) {
  * 一定要传函数（不能直接传 true／false）：传 null 或不是函数的值，读的时候会丢错 → 当藏着，并记一条错误。
  */
 export function openEntrySheet(store, {
-  transaction, onAddCategory, prefill, id: newId, saveTx, onSaved, onClosed, amountsHidden = NOT_HIDDEN,
+  transaction, onAddCategory, date, prefill, id: newId, saveTx, onSaved, onClosed, amountsHidden = NOT_HIDDEN,
 } = {}) {
   const tx = transaction || null;
   const id = tx ? tx.id : (newId || uuid()); // 打开时就决定 id：连点储存只会覆盖同一笔
@@ -88,7 +89,7 @@ export function openEntrySheet(store, {
     kind: tx ? tx.kind : (pre ? pre.kind : 'expense'),
     amountText: tx ? minorToDecimalString(tx.amount_minor) : '',
     categoryId: tx ? tx.category_id : (pre ? pre.categoryId : (store.categories('expense')[0] || {}).id || null),
-    date: tx ? tx.occurred_on : (pre ? pre.date : todayLocal()),
+    date: tx ? tx.occurred_on : (pre ? pre.date : date || todayLocal()),
     note: tx ? tx.note : (pre ? pre.note : ''),
   };
   // byKind：每个类型各自记住选中的分类，切换类型再切回来时还原（不悄悄换掉使用者没碰过的分类）

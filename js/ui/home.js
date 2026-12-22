@@ -496,7 +496,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
 
   const addBtn = h('button', {
     type: 'button', class: 'home-add pressable',
-    on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory }); haptic('light'); } }, // 同步呼叫；震动放在打开之后（Telegram）
+    on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory, date: entryDate() }); haptic('light'); } }, // 同步呼叫；震动放在打开之后（Telegram）
   }, icon('plus', 20), '记一笔');
 
   const countEl = h('span', { class: 'home-drawer-count' });
@@ -541,6 +541,12 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     monthSlide.slide();
   }
 
+  // 「记一笔」的日期＝正在看的那天（整个月没账是 null → 今天）。App 一直开着过了午夜、还没重画过：先核对日期，不然会记成昨天
+  function entryDate() {
+    if (todayLocal() !== today) requestRender('wake');
+    viewMonth.resolve(store.transactions());
+    return viewMonth.getDay();
+  }
   // 换日子（点那排、日历里选）：那排马上换；goMonth(0)＝月份不动，其他跟换月份一样（关滑开的列、列表淡出再错开进场）。
   // 选了别的月份的日子：setDay 会通知统计页，卡片跟着列表一起换
   function pickDay(day) {

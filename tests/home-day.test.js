@@ -63,3 +63,9 @@ test('那排日子：插在标题跟列表中间；每次画列表时更新（�
   inOrder(slice('function render(', 'function setOffset('), 'const all = updateCard(reason);', 'paintDays(all);', 'if (monthTx.length === 0) {');
   assert.doesNotMatch(slice('function updateCard(', 'function paintCard('), /paintDays/, '卡片先画时那排不动，跟列表一起换');
 });
+
+test('记一笔的日期＝正在看的那天：按下时先核对日期（开着过了午夜、还没重画过，要用今天），照旧同步打开（iPhone 才弹键盘）', () => {
+  inOrder(slice('function entryDate() {', '\n  }'),
+    "if (todayLocal() !== today) requestRender('wake');", 'viewMonth.resolve(store.transactions());', 'return viewMonth.getDay();');
+  assert.match(js, /on: \{ click: \(\) => \{ closeOpenRow\(\); openEntrySheet\(store, \{ onAddCategory, date: entryDate\(\) \}\); haptic\('light'\); \} \}/);
+});

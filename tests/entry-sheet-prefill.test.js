@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openEntrySheet } from '../js/ui/entry-sheet.js';
+import { todayLocal } from '../js/dates.js';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 import { depth, popLayer } from '../js/ui/nav.js';
@@ -356,6 +357,15 @@ test('prefill：新增时当初始值——支出、分类、日期、备注照 
     assert.equal(note().value, 'Maybank 还款');
     assert.equal(panel.querySelectorAll('.entry-delete').length, 0);
   });
+});
+
+test('date：新增时的日期初始值（首页正在看的那天，用户 2026-12-22）；没给、null（整个月没账）→ 今天；prefill、编辑既有记录照旧用自己的日期', async (t) => {
+  const TODAY = todayLocal();
+  for (const [opts, want] of [[{ date: '2026-12-08' }, '2026-12-08'], [{}, TODAY], [{ date: null }, TODAY], [{ date: '2026-12-08', prefill: PREFILL }, PREFILL.date]]) {
+    await withEntry(t, () => opts, async ({ date }) => { assert.equal(date().value, want, JSON.stringify(opts)); });
+  }
+  const tx = { id: U(7), kind: 'expense', amount_minor: 1200, category_id: 'food', note: '', occurred_on: '2026-12-03' };
+  await withEntry(t, () => ({ transaction: tx, date: '2026-12-08' }), async ({ date }) => { assert.equal(date().value, '2026-12-03'); });
 });
 
 test('prefill 的分类已删除：照样选中它（同旧面板「目前选中的分类」的显示），不悄悄换掉', async (t) => {
