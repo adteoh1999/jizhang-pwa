@@ -399,7 +399,8 @@ begin
     update public.transactions t set amount_minor = 1, updated_at = now() where t.user_id = a and t.id = ta1;
     get diagnostics n3 = row_count;
     perform set_config('role', 'postgres', true);
-    if n <> 0 or n2 <> 3 or n3 <> 0 then v := v || format('乙查账目表：别人的 %s 笔、自己的 %s 笔、改到甲的 %s 笔 ', n, n2, n3); end if;
+    -- 乙自己 5 笔：tb1–tb5（PK3 标成删除的两笔也在表里）
+    if n <> 0 or n2 <> 5 or n3 <> 0 then v := v || format('乙查账目表：别人的 %s 笔、自己的 %s 笔、改到甲的 %s 笔 ', n, n2, n3); end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PK12 权限:' || v)); end if;
   exception when others then
     perform set_config('role', 'postgres', true);

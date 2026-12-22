@@ -77,7 +77,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     if (token.op === 'unpay') return t.deleted ? markRestored(t, at) : null; // 「改回还没还」删掉的 → 复活
     if (b === null || b.deleted) return t.deleted ? null : markDeleted(t, at); // 「我还了」之前没有这笔 → 标删除
     return buildTransaction({ // 之前有内容（别台记过、被这次覆盖）→ 写回原内容
-      kind: b.kind, amountMinor: b.amount_minor, categoryId: b.category_id, occurredOn: b.occurred_on, note: b.note, pocketId: b.pocket_id,
+      kind: b.kind, amountMinor: b.amount_minor, categoryId: b.category_id, occurredOn: b.occurred_on, note: b.note, pocketId: b.pocket_id ?? null,
     }, t, { now: at, uuid });
   }
 

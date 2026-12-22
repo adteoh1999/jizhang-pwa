@@ -254,7 +254,7 @@ test('markUploaded：传成功 → 「还没传」的记号拿掉、Pocket 留�
   await store.saveTransaction({ ...lunch, id: U(903), pocketId: null });
   const sent = await store.pendingRows('transactions');
   await store.saveTransaction({ ...lunch, id: U(903), amountMinor: 999 });
-  await store.markUploaded('transactions', sent, sent, { owner: ME });
+  await store.markUploaded('transactions', sent, sent.filter((r) => r.id !== b.id), { owner: ME }); // b 不在回传里＝服务器的比较新、被略过
   const a = await row(U(901));
   assert.ok(!has(a, 'pocket_id') && !has(a, 'pocket_set') && a.dirty === 0);
   const bNow = await row(b.id);
@@ -296,6 +296,24 @@ test('「我还了」和它的撤销：那笔账已经在 Pocket → 记完、�
     assert.equal(back.note, '假店甲');
     assert.equal(back.pocket_id, P1, kind);
   }
+});
+
+test('「我还了」的撤销：原本不在 Pocket 的账，记完才放进去的 → 撤销后一起拿出来（写回原本的样子）', async () => {
+  const { store, row } = await device();
+  const card = await store.saveCard({
+    kind: 'bank', type: 'credit', name: '假卡甲', dueKind: 'monthly', dueDay: 28, amountMinor: null, recordExpense: true, categoryId: 'bills', note: '',
+  });
+  const pay = { period: '2026-12', tx: { amountMinor: 5000, categoryId: 'bills', note: '假还款' } };
+  const { tx } = await store.payCard(card.id, pay);
+  await store.unpayCard(card.id);
+  await store.saveTransaction({ ...lunch, id: tx.id });
+  const again = await store.payCard(card.id, pay);
+  await store.saveTransaction({ ...lunch, id: tx.id, pocketId: P1 });
+  await store.revertCardChange(again.token);
+  const back = await row(tx.id);
+  assert.equal(back.note, '假店甲');
+  assert.ok(!has(back, 'pocket_id'));
+  assert.equal(back.pocket_set, 1, '可能已经传上去了，要再传一次「拿出来」');
 });
 
 // ---------- 整轮同步 ----------
@@ -407,7 +425,8 @@ test('完整对账发现服务器少了一笔 → 重传时 Pocket 一起传', a
   assert.equal(server.data.transactions.get(tx.id).pocket_id, P1);
   assert.equal(server.data.transactions.get(plain.id).pocket_id, null);
   assert.deepEqual(server.txPosts().slice(before).map((p) => p.url), [TX_URL, TX_URL_POCKET], '没放进 Pocket 的那笔照旧传');
-  assert.equal((await d.row(tx.id)).pocket_id, P1);
+  const r = await d.row(tx.id);
+  assert.deepEqual([r.pocket_id, has(r, 'pocket_set'), d.store.syncCounts().pending], [P1, false, 0]);
 });
 
 test('完整对账：旧版拉过的账补上这一栏；都一样的时候一笔都不写', async () => {
@@ -471,6 +490,29 @@ test('动过 Pocket 的那批有坏资料 → 逐笔重传时每一笔也带 poc
   assert.deepEqual(server.txPosts().map((p) => [p.rows.length, p.url]), [[2, TX_URL_POCKET], [1, TX_URL_POCKET], [1, TX_URL_POCKET]]);
   assert.equal(server.data.transactions.get(good.id).pocket_id, P1);
   assert.deepEqual(d.store.syncErrorRows().txs.map((t) => t.id), [bad.id]);
+  badId = ''; // 服务器修好了、App 换新版 → 重试时照样带 Pocket
+  await d.store.clearSyncErrors({ owner: ME });
+  assert.equal(await d.sync.syncNow(), 'ok');
+  assert.equal(server.txPosts().pop().url, TX_URL_POCKET);
+  assert.equal(server.data.transactions.get(bad.id).pocket_id, P1);
+});
+
+test('换 Pocket 的那笔，服务器上已经有更新的 → 上传被略过，本机跟回服务器的，不留「还没传」的记号', async () => {
+  const server = fakeServer();
+  const a = await device(server);
+  const b = await device(server, { seed: 100 });
+  const tx = await a.store.saveTransaction({ ...lunch, pocketId: P1 });
+  await a.sync.syncNow();
+  await b.sync.syncNow();
+  a.later(60_000);
+  await a.store.saveTransaction({ ...lunch, id: tx.id, amountMinor: 888 });
+  await a.sync.syncNow();
+  await b.store.saveTransaction({ ...lunch, id: tx.id, pocketId: P2 });
+  assert.equal(await b.sync.syncNow(), 'ok');
+  assert.equal(server.txPosts().pop().url, TX_URL_POCKET);
+  const r = await b.row(tx.id);
+  assert.deepEqual([r.amount_minor, r.pocket_id, has(r, 'pocket_set'), r.dirty], [888, P1, false, 0]);
+  assert.equal(server.data.transactions.get(tx.id).pocket_id, P1);
 });
 
 test('动过 Pocket 的那批：401 换新 token 后重送还是带 pocket_id；传到一半换了账号 → 马上停、不下载', async () => {

@@ -436,6 +436,9 @@ test('verify：最要紧的几条真的有查（名称＋数字）', () => {
   has(item('PK6'), ["if strpos(j::text, '假卡') > 0 or strpos(j::text, '假城市') > 0 then v := v || '冻结的漏出卡名或地点 '; end if;"], 'PK6');
   has(item('PK7'), ["strpos(j::text, a::text)", "strpos(j::text, b::text)", "strpos(j::text, 'test.invalid')", 'svc.svc_pocket_list(a)::text'], 'PK7');
   has(item('PK8'), ["svc.svc_pocket_rename_me(b, p, '乙')"], 'PK8');
+  // PK12 用乙的身份数账目表（标成删除的也算）：预期的数字要等于前面真的放了几笔
+  const [, own] = item('PK12').match(/n2 <> (\d+)/) ?? [];
+  assert.equal(sv().slice(0, sv().indexOf("('PK12:'")).match(/\(b, tb\d, '/g).length, Number(own), 'PK12 乙自己的笔数');
   has(item('PK13'), ['on conflict (user_id, id) do update set'], 'PK13');
   has(item('PK16'), ['delete from auth.users where id = b;', 'delete from auth.users where id = a;'], 'PK16');
 });
