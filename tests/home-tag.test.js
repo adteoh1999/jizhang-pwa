@@ -48,6 +48,11 @@ test('rowTitle：有「自动」标签、分类是内建那两个 → 缩短；�
   for (const via of ['tng', 'applepay']) {
     assert.equal(home.rowTitle({ via, source: 'bot' }, 'TNG 自动'), 'TNG');
     assert.equal(home.rowTitle({ via, source: 'bot' }, 'Apple Pay 自动'), 'Apple Pay');
+    // fillRow 用 name.slice(title.length) 补给读屏：缩短的标题一定要是全名的开头，不然会念出切错的字
+    for (const name of ['TNG 自动', 'Apple Pay 自动']) {
+      const title = home.rowTitle({ via, source: 'bot' }, name);
+      assert.equal(title + name.slice(title.length), name, name);
+    }
     for (const name of ['餐饮', '未分类', '自动洗车', 'TNG 自动 2', 'TNG自动', 'constructor', '__proto__', '']) {
       assert.equal(home.rowTitle({ via, source: 'bot' }, name), name, name);
     }
