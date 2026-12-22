@@ -15,6 +15,7 @@ import { todayMY, cardState, prevPeriod, firstPeriod, PERIOD_MONTH, PERIOD_YEAR 
 // 3e 加关键词（本地 id＝keyword）；第 4 件加卡片（不是资料库的表：存在 meta 的 card:<id>，commit 负责转换）
 const TABLES = ['transactions', 'categories', 'category_keywords', 'cards'];
 const CARD_PREFIX = 'card:';
+const NO_POCKETS = Object.freeze({ list: [], rows: {} });
 const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k); // 不用 Object.hasOwn：旧 WebView 没有
 // 设备设定（不属于任何账号）：清空本机账本时保留
 export const INSTALL_HINT_KEY = 'installHintDismissed';
@@ -43,6 +44,9 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
   const kws = new Map(); // 关键词（含已删除），key＝id＝keyword
   const cardMap = new Map(); // 卡片（含已删除）；快取的列不带 ledgerId
   let staleCardKeys = []; // 旧卡片键：载入时 ledgerId 对不上的 card:*，下一次核对账本的写入一起删（审核 S1）
+  // Pocket 从服务器拿来的清单和别人的账：只放这里（存在 meta 的 pocketCache，值带账本代号），绝不进 txs——
+  // 首页、统计、CSV、同步才碰不到别人的账
+  let pocketCache = NO_POCKETS;
   const listeners = new Set();
   const localListeners = new Set(); // 只有用户的写入才通知（同步用来排程上传）
   const ledgerListeners = new Set(); // 账本被别的分页换掉（换账号清除）时通知画面
@@ -137,6 +141,10 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     staleCardKeys = stale;
   }
 
+  function loadPockets(v) {
+    pocketCache = v && v.ledgerId === ledgerId ? { list: v.list, rows: v.rows } : NO_POCKETS;
+  }
+
   // 卡片不是资料库的表（本机资料库不升版本）：changes.cards → meta 的 card:<id>（值多带 ledgerId）、
   // remove.cards → removeMeta、clear 里的 'cards' → clearMetaPrefix ['card:']。db 永远看不到 cards 键。
   // withStale（这次写入核对账本）→ 旧卡片键一起 removeMeta；同一次写入又写了同一个键的不删。
@@ -189,6 +197,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     }
     // 写入成功：旧卡片键已经一起删了（或全部卡片都清掉了）→ 清单清空；失败就留到下一次
     if (withStale || (changes.clear || []).includes('cards')) staleCardKeys = [];
+    if (changes.clear) pocketCache = NO_POCKETS; // 换账号、登出清空：通知画面之前就要空
     for (const s of changes.clear || []) mapOf(s).clear();
     const rm = changes.remove || {};
     for (const t of TABLES) {
@@ -206,13 +215,14 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         // 卡片（listMeta）与 ledgerId（getMeta）是两次独立的读取，不在同一个 transaction（审核 M-7）：中间别的分页换了账号
         // → 读到的卡全对不上 ledgerId、全进旧卡片键清单；下一次核对账本的写入删掉它们并把 cursor:cards 设成 null，
         // 卡片完整重拉补回（游标自愈）
-        const [t, c, k, cd, lid] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.listMeta(CARD_PREFIX), db.getMeta('ledgerId')]);
+        const [t, c, k, cd, lid, pk] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.listMeta(CARD_PREFIX), db.getMeta('ledgerId'), db.getMeta('pocketCache')]);
         txs.clear(); cats.clear(); kws.clear();
         ledgerId = lid ?? null;
         for (const r of t) txs.set(r.id, r);
         for (const r of c) cats.set(r.id, r);
         for (const r of k) kws.set(r.id, r);
         loadCards(cd);
+        loadPockets(pk);
         if (cats.size === 0) await commit({ categories: defaultCategories() });
       });
     },
@@ -224,13 +234,14 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     reloadFromDb() {
       return enqueue(async () => {
         // 同 init：卡片与 ledgerId 是两次独立读取；中间别的分页换账号 → 读到的卡全进旧卡片键清单，靠游标自愈补回
-        const [t, c, k, cd, lid] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.listMeta(CARD_PREFIX), db.getMeta('ledgerId')]);
+        const [t, c, k, cd, lid, pk] = await Promise.all([db.getAll('transactions'), db.getAll('categories'), db.getAll('category_keywords'), db.listMeta(CARD_PREFIX), db.getMeta('ledgerId'), db.getMeta('pocketCache')]);
         if ((lid ?? null) !== ledgerId) { ledgerChanged(); return 'ledger-changed'; }
         txs.clear(); cats.clear(); kws.clear();
         for (const r of t) txs.set(r.id, r);
         for (const r of c) cats.set(r.id, r);
         for (const r of k) kws.set(r.id, r);
         loadCards(cd);
+        loadPockets(pk);
         notify();
         return 'ok';
       });
@@ -477,6 +488,36 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       });
     },
 
+    // ---------- Pocket：从服务器拿来的清单和别人的账（形状见 supabase/sql/11-pocket.sql） ----------
+    pockets() { return pocketCache.list.map(copy); },
+    pocketById(id) {
+      const p = pocketCache.list.find((x) => x.id === id);
+      return p && copy(p);
+    },
+    /** 别人的账：{ at（拿到的时间，毫秒）, rows, more }；还没拿过 → null。 */
+    pocketRows(id) { return hasOwn(pocketCache.rows, id) ? copy(pocketCache.rows[id]) : null; },
+    /**
+     * 存服务器回的东西。list：整份清单；rows：{ [id]: { pocket, rows, more } }，里面的 pocket 顺便盖掉清单里那一个。
+     * 清单里没有的 Pocket（被删、被移出、自己退出）明细一起丢掉，晚到的回应也带不回来。
+     * owner 不符（换了账号）→ 回 null、什么都不写。清单的 id 或名字变了才通知画面（免得首页、统计白重画）。
+     */
+    savePockets({ list, rows = {} }, { owner } = {}) {
+      return enqueue(async () => {
+        if (owner === undefined || !(await ownerOk(owner))) return null;
+        const next = { list: (list || pocketCache.list).map((p) => (hasOwn(rows, p.id) ? rows[p.id].pocket : p)), rows: {} };
+        for (const { id } of next.list) {
+          if (hasOwn(rows, id)) next.rows[id] = { at: now().getTime(), rows: rows[id].rows, more: rows[id].more };
+          else if (hasOwn(pocketCache.rows, id)) next.rows[id] = pocketCache.rows[id];
+        }
+        const names = ({ list: l }) => JSON.stringify(l.map((p) => [p.id, p.name]));
+        const changed = names(next) !== names(pocketCache);
+        if ((await ownerCommit(owner, { meta: { pocketCache: { ...next, ledgerId } } }, { silent: true })) === null) return null;
+        pocketCache = next;
+        if (changed) notify();
+        return true;
+      });
+    },
+
     /**
      * 同步游标（读 cursor:<table>，没有回 null）。卡片的游标绑账本（设计 §6.1）：值里的 ledgerId
      * 不是目前账本（含没有这个键）→ null，从头完整拉取（防退回旧版换账号后，接着上一个账号的游标拉）。
@@ -716,6 +757,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
             'cursor:categories': null,
             'cursor:category_keywords': null,
             'cursor:cards': null,
+            pocketCache: null,
             fullSyncAt: null,
             syncPromptDismissed: null,
           },

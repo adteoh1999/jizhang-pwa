@@ -8,6 +8,8 @@ const ASSETS = [
   './manifest.webmanifest',
   './css/app.css',
   './js/admin-api.js',
+  './js/pocket.js',
+  './js/pocket-api.js',
   './js/owner-check.js',
   './js/invite-format.js',
   './js/ui/invites-page.js',

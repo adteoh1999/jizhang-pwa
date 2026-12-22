@@ -20,7 +20,7 @@ const DELETE_TIMEOUT_MS = 20_000;
 
 // 回 {status, body, timeout}；网络错或超时 status 0，自己的计时器到期才是 timeout（2f-2 审核 3：
 // 超时时服务器可能已经做完，和断网要分开）。超时用 AbortController（iOS 15 没有 AbortSignal.timeout）
-async function post(fetchFn, name, accessToken, payload, timeoutMs) {
+export async function post(fetchFn, name, accessToken, payload, timeoutMs) {
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
