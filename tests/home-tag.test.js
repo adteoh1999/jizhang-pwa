@@ -142,31 +142,36 @@ test('样式：标签字最小 11px（HIG 下限）、最大 13px，不挡点按
   assert.doesNotMatch(b, /animation|transition/);
 });
 
-// 列的内距跟着字级缩（10rem/17、12rem/17），标签往外凸的量也要跟着收，不然小字级时左上角会被卡片圆角切掉（审核 I-1，真浏览器量到 14、15px 被切）。
-// 用 CSS 里的数值算：标签左上角那段圆弧离卡片圆角的圆心最远多少，不能超过卡片圆角
-test('样式：字级 14–53px，标签左上角都在卡片圆角里面，不会被切掉', () => {
-  const px = (decl, fs) => {   // 只认这里用到的写法：-8px、max(-8px, 8px - 1rem)
-    let m = decl.match(/^(-?\d+)px$/);
-    if (m) return Number(m[1]);
-    m = decl.match(/^max\((-?\d+)px, (\d+)px - 1rem\)$/);
-    assert.ok(m, `没见过的写法 ${decl}`);
-    return Math.max(Number(m[1]), Number(m[2]) - fs);
+// 标签的位置（用户 2026-12-22：「Touch」要完整看得到，也不要贴到卡片边，所有图标一样）。用 CSS 里的数值算，字级 14–53px 都算一次：
+// ① 标签下缘连 2px 外圈只能压到图标上缘 8px 以内：TNG 图标（icons/tng-ewallet.jpg，120px）的「Touch」从 8.3px 开始
+// ② 离卡片上缘、左缘、圆角都要留空
+test('样式：字级 14–53px，标签不盖到「Touch」，也不贴到卡片边', () => {
+  const tag = rule('.home-row-tag'); const mark = rule('.home-row-mark'); const row = rule('.home-row-content');
+  const get = (body, k) => (body.match(new RegExp(`\\n\\s*${k}:\\s*([^;]+);`)) || [])[1];
+  // 算 CSS 长度：只认 px、rem、加减、除以数字、max、clamp
+  const len = (v, fs) => {
+    assert.match(v, /^[\d.a-z(),+\-*/ ]+$/, v);
+    const js = v.replace(/([\d.]+)rem/g, (_, n) => String(n * fs)).replace(/([\d.]+)px/g, '$1').replace(/calc/g, '').replace(/clamp\(([^,]+),([^,]+),([^)]+)\)/g, 'Math.min(Math.max($1,$2),$3)').replace(/(?<!Math\.)max/g, 'Math.max');
+    return Function(`return (${js});`)();
   };
-  const tag = rule('.home-row-tag');
-  const [, top] = tag.match(/\n\s*top:\s*([^;]+);/) || [];
-  const [, left] = tag.match(/\n\s*left:\s*([^;]+);/) || [];
-  assert.ok(top && left, '找不到 top、left');
+  assert.equal(get(tag, 'top'), undefined, '只写 bottom：字放大时往上长，不往下盖');
+  const into = 40 - len(get(tag, 'bottom'), 17);          // 标签压进图标多少（图标 40×40，跟字级无关）
+  assert.match(tag, /box-shadow: 0 0 0 2px var\(--drawer\)/);
+  assert.ok(into + 2 <= 8, `标签连外圈压进图标 ${into + 2}px，会盖到「Touch」`);
   assert.match(rule('.home-row'), /border-radius:\s*20px;/);
-  const row = rule('.home-row-content');
   assert.match(row, /padding: calc\(10rem \/ 17\) calc\(16rem \/ 17\) calc\(10rem \/ 17\) calc\(12rem \/ 17\);/);
+  const [, mt] = mark.match(/\n?\s*margin:\s*(max\([^;]+\)) 0;/) || [];
+  assert.ok(mt, '图标上下留的空要写成 margin: max(…) 0');
   for (let fs = 14; fs <= 53; fs += 1) {
-    const x = (fs * 12) / 17 + px(left, fs);
-    const y = (fs * 10) / 17 + px(top, fs);   // 最挤的情况：没有备注、金额换到第二行，图标离卡片上缘只剩内距（平常的列图标上下置中，只会更低）
-    const r = (Math.min(13, Math.max(11, (fs * 11) / 17)) + 5) / 2;                 // 标签是胶囊：圆角＝高的一半
+    const h = len(get(tag, 'height'), fs), r = h / 2;     // 标签是胶囊：圆角＝高的一半
+    const x = (fs * 12) / 17 + len(get(tag, 'left'), fs);
+    const y = (fs * 10) / 17 + len(mt, fs) + into - h;    // 最挤的情况：没有备注、金额换到第二行，图标离卡片上缘只剩内距＋这层留的空
     const far = Math.hypot(Math.max(0, 20 - x - r), Math.max(0, 20 - y - r)) + r;
-    assert.ok(x >= 0 && y >= 0 && far <= 20, `字级 ${fs}：离卡片左 ${x.toFixed(2)} 上 ${y.toFixed(2)}，最远 ${far.toFixed(2)}`);
+    assert.ok(h >= Math.min(13, Math.max(11, (fs * 11) / 17)) + 3 - 1e-9, `字级 ${fs}：标签高 ${h}`);
+    assert.ok(x >= 7 && y >= 2.7 && far <= 19, `字级 ${fs}：离卡片左 ${x.toFixed(2)} 上 ${y.toFixed(2)}，离圆角 ${(20 - far).toFixed(2)}`);
   }
-  assert.deepEqual([px(top, 17), px(left, 17)], [-8, -6], '平常字级照用户挑的样子');
+  // 平常字级（17px）、没换行的列：图标＋上下留的空还在最小列高 66 里，列高不变
+  assert.ok(40 + 2 * len(mt, 17) + 20 <= 66);
 });
 
 test('样式：自动＝浅青、AI＝柠檬，浅深色同一组；字压在上面对比 ≥ 4.5', () => {
