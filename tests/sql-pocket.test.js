@@ -188,10 +188,10 @@ test('pocket_shown：现任成员自己账本里、放进这个 Pocket、是支�
   ], 'pocket_shown');
 });
 
-test('pocket_shown：Apple Pay 的备注只留第一个「 · 」前面（卡名、地点在这里就拿掉）；标签只有 tng／applepay／bot；删掉的分类不给图标', () => {
+test('pocket_shown：Apple Pay 的备注只留店名（卡名、地点在这里就拿掉）；标签只有 tng／applepay／bot；删掉的分类不给图标', () => {
   const { body } = fn('shown');
   has(body, [
-    "case when t.via = 'applepay' then split_part(t.note, ' · ', 1) else t.note end",
+    "case when t.via = 'applepay' or c.name = 'Apple Pay 自动' then rtrim(regexp_replace(t.note, ' · .*$|[,，].*$', '')) else t.note end",
     "case when t.via in ('tng', 'applepay') then t.via when t.source = 'bot' then 'bot' end",
     'c.name, case when not c.deleted then c.icon end',
   ], 'pocket_shown');
@@ -199,6 +199,24 @@ test('pocket_shown：Apple Pay 的备注只留第一个「 · 」前面（卡名
   assert.equal(count(s11(), 't.note'), 2);
   assert.equal(count(s11(), 'public.transactions t'), 1, '读账目表只有这一处');
   assert.equal(count(s11(), 'public.categories c'), 1);
+});
+
+test('Apple Pay 的备注怎么切：第一个「 · 」或逗号（全形也算）开始全部拿掉——新旧两种写法、认不出州名的地点都不会漏', () => {
+  const re = stripChecked('supabase/sql/11-pocket.sql').match(/rtrim\(regexp_replace\(t\.note, '([^']+)', ''\)\)/);
+  assert.ok(re, '找不到切备注那一句');
+  const cut = (note) => note.replace(new RegExp(re[1], 's'), '').replace(/ +$/, '');   // Postgres 的「.」也吃换行，所以加 s
+  for (const [note, shown] of [
+    ['假店名 · 假卡 1234 · 假城市', '假店名'],
+    ['假店名, 假城市 · 假卡 1234', '假店名'],          // 地点没拆出来的（旧账、英文地名）
+    ['FAKE SHOP, FAKE TOWN', 'FAKE SHOP'],
+    ['假店名，假城市', '假店名'],
+    ['假店名 , 假城市', '假店名'],
+    ['假店名 · 假卡\n假城市', '假店名'],
+    ['假店名', '假店名'],
+    ['7-FAKE·SHOP', '7-FAKE·SHOP'],                    // 前后没有空格的点是店名的一部分
+    ['', ''],
+  ]) assert.equal(cut(note), shown, note);
+  assert.ok(read('supabase/functions/auto-notify/index.ts').includes("const AN_AP_CAT_NAME = 'Apple Pay 自动';"), 'SQL 里写死的分类名要跟自动记账用的一样');
 });
 
 test('pocket_json：每个人带编号、颜色编号、名字、是不是我、是不是建的人、退出了没、花了多少（我自己的是 null）；邀请码只给建的人、没过期才给', () => {
@@ -411,7 +429,11 @@ test('verify：每个 svc 函数都真的叫过；一般登录与未登录两种
 
 test('verify：最要紧的几条真的有查（名称＋数字）', () => {
   has(item('PK1'), ["strpos(j::text, a::text)", "strpos(j::text, 'test.invalid')", "strpos(j::text, 'category_id')"], 'PK1');
-  has(item('PK3'), ["'假店名 · 假卡 1234 · 假城市'", "strpos(j::text, '假卡')", "strpos(j::text, '假城市')", "strpos(j2::text, '假卡')"], 'PK3');
+  has(item('PK3'), ["'假店名, 假城市 · 假卡 1234'", "'假店二 · 假卡 5678 · 假城市'", "'打字记的 · 假卡 9012'", "strpos(j::text, '假卡')", "strpos(j::text, '假城市')", "strpos(j2::text, '假卡')", "strpos(j2::text, '假城市')",
+    "j3->>'note' is distinct from '打字记的'", "j3->>'note' is distinct from '假店二'"], 'PK3');
+  has(item('PK6'), ["if strpos(j::text, '假卡') > 0 or strpos(j::text, '假城市') > 0 then v := v || '冻结的漏出卡名或地点 '; end if;"], 'PK6');
+  has(item('PK7'), ["strpos(j::text, a::text)", "strpos(j::text, b::text)", "strpos(j::text, 'test.invalid')", 'svc.svc_pocket_list(a)::text'], 'PK7');
+  has(item('PK8'), ["svc.svc_pocket_rename_me(b, p, '乙')"], 'PK8');
   has(item('PK13'), ['on conflict (user_id, id) do update set'], 'PK13');
   has(item('PK16'), ['delete from auth.users where id = b;', 'delete from auth.users where id = a;'], 'PK16');
 });

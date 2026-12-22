@@ -88,15 +88,17 @@ revoke all on private.pocket_tries   from public, anon, authenticated;
 -- ---------- 3. 内部函数 ----------
 
 -- 一个 Pocket 里全部看得到的账（现任成员的＋退出的人冻结的）。合计、明细、冻结都从这里来，要拿掉的东西也只在这里拿掉：
---   Apple Pay 自动记的备注是「店名 · 卡名 · 地点」→ 只留店名（没有店名时整句本来就是空的）；
+--   Apple Pay 自动记的备注是「店名 · 卡名 · 地点」→ 只留店名（没有店名时整句本来就是空的）。
+--     地点只有认得出的（中文州名）才拆到后面，旧账和认不出的是「店名, 地点 · 卡名」→ 逗号后面也拿掉，宁可店名少几个字；
+--     没有 via 但在「Apple Pay 自动」这个分类的也照切（CSV 导入的、触发器没补到 via 的）；
 --   分类只给名字和图标，不给 id；删掉的分类不给图标（App 画灰色，跟首页一样）。
 -- 一定要是现任成员的账：外人把自己的账乱填 pocket_id 不会算进来。收入、删掉的不算。
--- 已知：没有 via 的 Apple Pay 旧账（从 CSV 导入到新账号的）认不出来，备注整句给。
+-- 已知：没有 via、又改到别的分类的 Apple Pay 旧账（从 CSV 导入到新账号的）认不出来，备注整句给；店名和地点中间没有逗号的也分不开。
 create or replace function private.pocket_shown(p_pocket uuid)
 returns table (user_id uuid, tx_id uuid, amount_minor bigint, note text, occurred_on date, created_at timestamptz, cat_name text, cat_icon text, mark text)
 language sql stable security definer set search_path = '' as $$
   select t.user_id, t.id, t.amount_minor,
-         case when t.via = 'applepay' then split_part(t.note, ' · ', 1) else t.note end,
+         case when t.via = 'applepay' or c.name = 'Apple Pay 自动' then rtrim(regexp_replace(t.note, ' · .*$|[,，].*$', '')) else t.note end,
          t.occurred_on, t.created_at,
          c.name, case when not c.deleted then c.icon end,
          case when t.via in ('tng', 'applepay') then t.via when t.source = 'bot' then 'bot' end

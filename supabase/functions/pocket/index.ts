@@ -7,7 +7,7 @@
 //   join   { code, me }        → 200 { id }／400 { code: 'bad' }／409 { code: 'full' }／409 { code: 'already', id }／429 { code: 'limited' }
 // 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；动作或参数不对 → 400（一个服务器都不叫）；
 //   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；没有这个 Pocket、不是成员、不是建的人 → 404 { code: 'gone' }（不分是哪一种）；
-//   资料库失败或回的样子不对 → 503。
+//   资料库失败或回的样子不对 → 503；服务器少了设定 → 500。
 // 谁能看、谁能改都写在 SQL 里（11-pocket.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
 // 日志只记「哪个动作＋rpc 固定文字」，绝不记名字、金额、备注、邀请码、id、邮箱、token。
 import { json, secretKey, rpc, corsHeaders } from '../_shared/http.ts';
@@ -157,7 +157,7 @@ export async function pkHandle(req: Request, deps: PkDeps): Promise<Response> {
   if (user.kind !== 'email') return reply(403, { error: '没有权限' });
 
   try {
-    const out = action.back(await rpc(deps.fetch, base, key, action.rpc, { p_user: user.id, ...args }, PK_RPC_MS, { emptyOk: false }));
+    const out = action.back(await rpc(deps.fetch, base, key, action.rpc, { ...args, p_user: user.id }, PK_RPC_MS, { emptyOk: false }));
     if (!out) throw new Error(`rpc ${action.rpc} 失败：回传格式不对`);
     return reply(out[0], out[1]);
   } catch (e) {

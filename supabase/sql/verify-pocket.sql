@@ -70,6 +70,7 @@ begin
   insert into public.categories (user_id, id, kind, name, icon, sort, updated_at, deleted)
   values (a, 'food', 'expense', '餐饮', 'food', 0, t0, false),
          (a, 'old', 'expense', '旧分类', 'gift', 1, t0, true),
+         (a, 'ap', 'expense', 'Apple Pay 自动', 'shopping', 2, t0, false),
          (b, 'food', 'expense', '餐饮', 'food', 0, t0, false);
 
   -- PK0. 结构与权限
@@ -176,14 +177,14 @@ begin
   exception when others then fails := array_append(fails, ('PK2:' || sqlerrm));
   end;
 
-  -- PK3. Apple Pay 的卡名、地点朋友收不到；TNG 的备注整句给；标签；删掉的分类没有图标、没有的分类是 null
+  -- PK3. Apple Pay 的卡名、地点朋友收不到（地点在逗号后面的、没有 via 但在「Apple Pay 自动」分类的也一样）；TNG 的备注整句给；标签；删掉的分类没有图标、没有的分类是 null
   total := total + 1;
   begin
     v := '';
     insert into public.transactions (user_id, id, kind, amount_minor, category_id, occurred_on, note, created_at, updated_at, source, via, pocket_id)
-    values (a, ta2, 'expense', 100, 'old', '2026-12-19', '假店名 · 假卡 1234 · 假城市', t0, t0, 'bot', 'applepay', p),
+    values (a, ta2, 'expense', 100, 'old', '2026-12-19', '假店名, 假城市 · 假卡 1234', t0, t0, 'bot', 'applepay', p),
            (a, ta3, 'expense', 200, 'none', '2026-12-20', '假商店 · 二楼', t0 + interval '1 minute', t0, 'bot', 'tng', p),
-           (a, ta4, 'expense', 300, 'food', '2026-12-18', '打字记的', t0, t0, 'bot', null, p),
+           (a, ta4, 'expense', 300, 'ap', '2026-12-18', '打字记的 · 假卡 9012', t0, t0, 'bot', null, p),
            (b, tb2, 'expense', 400, 'food', '2026-12-19', '假店二 · 假卡 5678 · 假城市', t0, t0, 'bot', 'applepay', p);
     j := svc.svc_pocket_rows(b, p, 30);
     j2 := svc.svc_pocket_rows(a, p, 30);
@@ -200,7 +201,9 @@ begin
       v := v || 'TNG那笔=' || coalesce(j3::text, 'null') || ' ';
     end if;
     select r.x into j3 from jsonb_array_elements(j->'rows') r(x) where r.x->>'id' = ta4::text;
-    if j3->>'mark' is distinct from 'bot' then v := v || 'bot那笔=' || coalesce(j3::text, 'null') || ' '; end if;
+    if j3->>'mark' is distinct from 'bot' or j3->>'note' is distinct from '打字记的' then v := v || 'bot那笔=' || coalesce(j3::text, 'null') || ' '; end if;
+    select r.x into j3 from jsonb_array_elements(j2->'rows') r(x) where r.x->>'id' = tb2::text;
+    if j3->>'note' is distinct from '假店二' then v := v || '乙的ApplePay那笔=' || coalesce(j3::text, 'null') || ' '; end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PK3 备注与标签:' || v)); end if;
   exception when others then fails := array_append(fails, ('PK3:' || sqlerrm));
   end;
@@ -249,6 +252,7 @@ begin
        or jsonb_array_length(j->'rows') is distinct from 2 or j #>> '{rows,0,amount_minor}' is distinct from '5000' then
       v := v || '甲看到的变了=' || coalesce(j::text, 'null') || ' ';
     end if;
+    if strpos(j::text, '假卡') > 0 or strpos(j::text, '假城市') > 0 then v := v || '冻结的漏出卡名或地点 '; end if;
     if svc.svc_pocket_list(b) is distinct from '[]'::jsonb or svc.svc_pocket_rows(b, p, 30) is not null then v := v || '退出的人还看得到 '; end if;
     if svc.svc_pocket_leave(b, p) then v := v || '退了两次 '; end if;
     select count(*), count(*) filter (where strpos(f.note, '假卡') > 0 or strpos(f.note, '假城市') > 0) into n, n2 from private.pocket_frozen f where f.pocket_id = p;
@@ -257,7 +261,7 @@ begin
   exception when others then fails := array_append(fails, ('PK6:' || sqlerrm));
   end;
 
-  -- PK7. 乙用同一个码再加入（换了名字）→ 还是 2 号、冻结的清掉、照他现在的账算一次：99999＋400＋7777＝108176，3 笔
+  -- PK7. 乙用同一个码再加入（换了名字）→ 还是 2 号、冻结的清掉、照他现在的账算一次：99999＋400＋7777＝108176，3 笔；明细和清单都没有 user id
   total := total + 1;
   begin
     j2 := svc.svc_pocket_join(b, cd, '乙乙');
@@ -265,7 +269,9 @@ begin
     select count(*) into n from private.pocket_frozen f where f.pocket_id = p;
     if j2->>'r' = 'ok' and j #>> '{pocket,members,1,no}' = '2' and j #>> '{pocket,members,1,name}' = '乙乙' and j #>> '{pocket,members,1,left}' = 'false'
        and j #>> '{pocket,members,1,spent}' = '108176' and jsonb_array_length(j->'rows') = 3
-       and jsonb_array_length(j #> '{pocket,members}') = 2 and n = 0 then pass := pass + 1;
+       and jsonb_array_length(j #> '{pocket,members}') = 2 and n = 0
+       and strpos(j::text, a::text) = 0 and strpos(j::text, b::text) = 0 and strpos(j::text, 'test.invalid') = 0
+       and strpos(svc.svc_pocket_list(a)::text, a::text) = 0 and strpos(svc.svc_pocket_list(a)::text, b::text) = 0 then pass := pass + 1;
     else fails := array_append(fails, format('PK7 重新加入不对（%s，冻结剩 %s 笔）', coalesce(j::text, 'null'), n)); end if;
   exception when others then fails := array_append(fails, ('PK7:' || sqlerrm));
   end;
@@ -282,7 +288,7 @@ begin
        or j #> '{pocket,invite}' is distinct from 'null'::jsonb then
       v := v || '移出后不对=' || coalesce(j::text, 'null') || ' ';
     end if;
-    if svc.svc_pocket_rows(b, p, 30) is not null then v := v || '被移出还看得到 '; end if;
+    if svc.svc_pocket_rows(b, p, 30) is not null or svc.svc_pocket_rename_me(b, p, '乙') then v := v || '被移出还看得到或改得动 '; end if;
     if svc.svc_pocket_join(b, cd, '乙')->>'r' is distinct from 'bad' then v := v || '旧码还能用 '; end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PK8 移出:' || v)); end if;
   exception when others then fails := array_append(fails, ('PK8:' || sqlerrm));
