@@ -1,6 +1,7 @@
 // 纪录模型：默认分类、纪录建构、验证
 import { MAX_MINOR } from './money.js';
 import { isValidDateString } from './dates.js';
+import { isLowerUuid } from './timefmt.js';
 
 export const DEFAULT_EPOCH = '1970-01-01T00:00:00.000Z';
 export const NOTE_MAX = 500;
@@ -67,6 +68,14 @@ export function buildTransaction(input, existing, { now, uuid }) {
   if (existing && typeof existing.via === 'string') rec.via = existing.via;
   // source（小轮 B2）：同上，本机只会有 'bot'
   if (existing && existing.source === 'bot') rec.source = 'bot';
+  // pocket_id（Pocket）：「有这个键」＝上传时要带这一栏，null＝拿出来（传成功后 store 会拿掉键）。input 给了 pocketId 就用，
+  // 没给就照抄旧的；收入不能放进 Pocket
+  const had = !!existing && existing.pocket_id !== undefined;
+  const given = input.pocketId !== undefined;
+  if (given && input.pocketId !== null && !isLowerUuid(input.pocketId)) throw new ValidationError('pocket');
+  const pocket = given ? input.pocketId : had ? existing.pocket_id : undefined;
+  if (rec.kind === 'income') { if (had) rec.pocket_id = null; }
+  else if (pocket !== undefined) rec.pocket_id = pocket;
   return rec;
 }
 

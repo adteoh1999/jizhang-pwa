@@ -6,7 +6,7 @@ import {
 } from './model.js';
 import { compareTx } from './stats.js';
 import { toCSV, parseCSV, planImport } from './csv.js';
-import { normalizeTs, isUuid } from './timefmt.js';
+import { normalizeTs, isUuid, isLowerUuid } from './timefmt.js';
 import { shouldTakeRemote } from './merge.js';
 import { UPLOAD_COLUMNS } from './rest.js';
 import { buildCard, paymentTxId, ruleOf, sameRule } from './cards.js';
@@ -73,7 +73,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     if (token.op === 'unpay') return t.deleted ? markRestored(t, at) : null; // 「改回还没还」删掉的 → 复活
     if (b === null || b.deleted) return t.deleted ? null : markDeleted(t, at); // 「我还了」之前没有这笔 → 标删除
     return buildTransaction({ // 之前有内容（别台记过、被这次覆盖）→ 写回原内容
-      kind: b.kind, amountMinor: b.amount_minor, categoryId: b.category_id, occurredOn: b.occurred_on, note: b.note,
+      kind: b.kind, amountMinor: b.amount_minor, categoryId: b.category_id, occurredOn: b.occurred_on, note: b.note, pocketId: b.pocket_id,
     }, t, { now: at, uuid });
   }
 
@@ -589,6 +589,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           const local = map.get(s.id);
           if (!local || local.updated_at !== s.updated_at) continue;
           const rec = { ...withoutSyncError(local), dirty: 0 };
+          if (rec.pocket_id === null) delete rec.pocket_id; // 「拿出来」传到了：键不用留（没有键＝不在 Pocket）
           let changed = local.dirty !== 0 || !!local.sync_error;
           const r = back.get(s.id);
           if (r) {
@@ -630,8 +631,9 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
 
     /**
      * 套用拉回来的列（2e-2）。在队列里对「当下」的快取逐列判断 shouldTakeRemote；
-     * 采用的列只留上传栏位（账目另带合格的 via、source）、时间正规化、dirty 0（不带 sync_error）。meta（游标）同一次写入。
-     * 整列不采用但账目的 via 或 source 跟本机不同 → 只补这两栏，也算进回传笔数（sync.js 靠它通知画面）。
+     * 采用的列只留上传栏位（账目另带合格的 via、source、pocket_id）、时间正规化、dirty 0（不带 sync_error）。meta（游标）同一次写入。
+     * 整列不采用但账目的 via、source 或 pocket_id 跟本机不同 → 只补这几栏，也算进回传笔数（sync.js 靠它通知画面）。
+     * pocket_id 是 App 会改的栏：本机待上传时以本机为准、不补。
      * owner：写入前核对 owner_user_id 还是它，不是 → 回 null、什么都不写（别的分页换了账号）。
      * 回采用笔数；有采用且不 silent 才通知画面。时间看不懂的列跳过。
      */
@@ -652,12 +654,18 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           const local = map.get(rec.id);
           const via = table === 'transactions' ? normVia(r.via) : null;
           const source = table === 'transactions' ? normSource(r.source) : null;
+          const pocket = table === 'transactions' && isLowerUuid(r.pocket_id) ? r.pocket_id : null;
           if (!shouldTakeRemote(local, r)) {
             // 整列不采用（时间相同；或本机待上传、远端较旧），但 via 或 source 跟本机不同 → 只补这两栏，
             // dirty、updated_at、sync_error 与其他栏位都不动。旧版 App 先拉过、或本机编辑后时间相同的列，
             // 这两栏才不会永久丢失（下一次下载／完整对账自己修好）。两边一样（都没有也算）→ 不写，免得每次回退都重写整本。
-            if (local && table === 'transactions' && ((local.via ?? null) !== via || (local.source ?? null) !== source)) {
-              out.push(withMarks(local, via, source));
+            if (local && table === 'transactions') {
+              const samePocket = local.dirty === 1 || (local.pocket_id ?? null) === pocket; // 待上传＝以本机为准
+              if ((local.via ?? null) !== via || (local.source ?? null) !== source || !samePocket) {
+                const row = withMarks(local, via, source);
+                if (!samePocket) { if (pocket === null) delete row.pocket_id; else row.pocket_id = pocket; }
+                out.push(row);
+              }
             }
             continue;
           }
@@ -665,6 +673,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           rec.dirty = 0;
           if (via !== null) rec.via = via;
           if (source !== null) rec.source = source;
+          if (pocket !== null) rec.pocket_id = pocket;
           out.push(rec);
         }
         if (skipped) console.warn(`[store] 拉回 ${table} 有 ${skipped} 笔时间看不懂，跳过`);

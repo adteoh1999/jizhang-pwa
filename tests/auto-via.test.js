@@ -38,10 +38,10 @@ function recorder(body = []) {
 }
 
 // ---------- 栏位：上传不含 via、下载含 via ----------
-test('栏位：上传栏位没有 via；下载栏位＝上传栏位，只有 transactions 多 via、source', () => {
+test('栏位：上传栏位没有 via；下载栏位＝上传栏位，只有 transactions 多 via、source、pocket_id', () => {
   assert.ok(!UPLOAD_COLUMNS.transactions.includes('via'));
   for (const t of Object.keys(UPLOAD_COLUMNS)) assert.ok(!UPLOAD_COLUMNS[t].includes('via'), t);
-  assert.deepEqual([...PULL_COLUMNS.transactions], [...UPLOAD_COLUMNS.transactions, 'via', 'source']);
+  assert.deepEqual([...PULL_COLUMNS.transactions], [...UPLOAD_COLUMNS.transactions, 'via', 'source', 'pocket_id']);
   assert.deepEqual([...PULL_COLUMNS.categories], [...UPLOAD_COLUMNS.categories]);
   assert.deepEqual([...PULL_COLUMNS.category_keywords], [...UPLOAD_COLUMNS.category_keywords]);
   assert.deepEqual(Object.keys(PULL_COLUMNS).sort(), Object.keys(UPLOAD_COLUMNS).sort());
@@ -55,7 +55,7 @@ test('selectPage：账目的 select= 含 via；分类、关键词不含', async 
   await selectPage(f, 'category_keywords', {}, 'tok');
   const sel = f.calls.map((c) => new URL(c.url).searchParams.get('select').split(','));
   assert.ok(sel[0].includes('via'), sel[0].join(','));
-  assert.deepEqual(sel[0], [...UPLOAD_COLUMNS.transactions, 'via', 'source', 'server_updated_at']);
+  assert.deepEqual(sel[0], [...UPLOAD_COLUMNS.transactions, 'via', 'source', 'pocket_id', 'server_updated_at']);
   assert.ok(!sel[1].includes('via'));
   assert.ok(!sel[2].includes('via'));
 });

@@ -13,9 +13,11 @@ export const UPLOAD_COLUMNS = Object.freeze({
 // 下载栏位（auto）：transactions 多拿 via（服务器标的「怎么记的」，'tng'＝TNG 通知自动记；服务器说了算，
 // 只下载、绝不上传——上面的 UPLOAD_COLUMNS 不能加）；其他表＝上传栏位。
 // source（小轮 B2）：服务器的「谁记的」（manual／bot／import，01-tables.sql 本来就有），同样只下载、绝不上传。
-// 部署顺序（只有 via 要，source 本来就有、不用跑 SQL）：一定先在服务器跑 SQL 加 via 栏，再上线这版 App；顺序反了 select=via 会 4xx，App 整个下载失败（这里不做后备）。
+// pocket_id（Pocket）：App 会改这一栏，但不放进固定的上传栏位——本机列有这个键的才用 upsertRows 的 pocket 选项另外传，
+// 不然没有键的列会把服务器的值洗成 null。
+// 部署顺序（via、pocket_id；source 本来就有、不用跑 SQL）：一定先在服务器跑 SQL 加这一栏，再上线这版 App；顺序反了 select= 会 4xx，App 整个下载失败（这里不做后备）。
 export const PULL_COLUMNS = Object.freeze({
-  transactions: Object.freeze([...UPLOAD_COLUMNS.transactions, 'via', 'source']),
+  transactions: Object.freeze([...UPLOAD_COLUMNS.transactions, 'via', 'source', 'pocket_id']),
   categories: UPLOAD_COLUMNS.categories,
   category_keywords: UPLOAD_COLUMNS.category_keywords,
   cards: UPLOAD_COLUMNS.cards,
@@ -38,9 +40,10 @@ const pick = (row, cols) => Object.fromEntries(cols.map((c) => [c, row[c]]));
 /**
  * upsert（服务器端 trigger 决定最后修改者胜；较旧的会被略过、不在回传里）。
  * 回 {status, rows, errorCode}：rows 只有 id、updated_at（成功才有）；status 0 = 网络错或超时。
+ * pocket：账目多传 pocket_id 这一栏（只给本机列有这个键的那一批用）。
  */
-export async function upsertRows(fetchFn, table, rows, accessToken, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  const cols = UPLOAD_COLUMNS[table];
+export async function upsertRows(fetchFn, table, rows, accessToken, { timeoutMs = DEFAULT_TIMEOUT_MS, pocket = false } = {}) {
+  const cols = pocket && table === 'transactions' ? [...UPLOAD_COLUMNS.transactions, 'pocket_id'] : UPLOAD_COLUMNS[table];
   if (!cols) throw new Error(`未知的表：${table}`);
   const url = `${SUPABASE_URL}/rest/v1/${table}?on_conflict=user_id,${keyOf(table)}&columns=${cols.join(',')}&select=${idSelect(table)},updated_at`;
   const ctrl = new AbortController();

@@ -30,3 +30,7 @@ export function normalizeTs(s) {
 export function isUuid(s) {
   return typeof s === 'string' && UUID_RE.test(s);
 }
+/** 小写的 uuid（服务器的 uuid 栏一律回小写）。 */
+export function isLowerUuid(s) {
+  return isUuid(s) && s === s.toLowerCase();
+}
