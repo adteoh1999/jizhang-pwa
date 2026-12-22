@@ -133,6 +133,7 @@
   --sheet-material: rgba(250, 251, 245, 0.94);
   --sheet-cancel-bg: #FAFBF5;   /* 底部选单「取消」钮：实色米白（照 cfull） */
   --dim: rgba(28, 30, 18, 0.26);
+  --sky-dim-1: #BABCAF; --sky-dim-2: #919386;   /* --sky-top 盖上一层、两层 --dim（状态栏用，见 .top-strip）；改 --sky-top 或 --dim 要一起重算 */
   --seg-track: rgba(40, 40, 40, 0.07);   /* 分段控件轨道、日期灰胶囊、步进器按钮 */
   --grabber: rgba(40, 40, 40, 0.22);
   /* 外观页小手机缩图的外缘（第 6 件 Task 3，照 docs/nav-theme/tools/mock.css .mk-mini）：浅色墨色淡框、深色米白淡框 */
@@ -186,7 +187,7 @@
     --press-bg: #23241F; --separator: rgba(241, 243, 230, 0.12);
     --bar-material: rgba(18, 19, 16, 0.94);
     --alert-material: rgba(38, 39, 34, 0.94); --sheet-material: rgba(38, 39, 34, 0.94);
-    --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5);
+    --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5); --sky-dim-1: #090A08; --sky-dim-2: #050504;
     --seg-track: rgba(241, 243, 230, 0.08);
     --grabber: rgba(241, 243, 230, 0.25);
     --thumb-edge: rgba(241, 243, 230, 0.22);
@@ -230,7 +231,7 @@
   --press-bg: #23241F; --separator: rgba(241, 243, 230, 0.12);
   --bar-material: rgba(18, 19, 16, 0.94);
   --alert-material: rgba(38, 39, 34, 0.94); --sheet-material: rgba(38, 39, 34, 0.94);
-  --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5);
+  --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5); --sky-dim-1: #090A08; --sky-dim-2: #050504;
   --seg-track: rgba(241, 243, 230, 0.08);
   --grabber: rgba(241, 243, 230, 0.25);
   --thumb-edge: rgba(241, 243, 230, 0.22);
@@ -904,6 +905,35 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   font-size: 14px;
   color: var(--card-ink-2);   /* 深浅三块同值 rgba(40, 40, 40, 0.72) */
 }
+/* ---------- 11c. 主屏幕 App 最上面那条（index.html，#app 后面） ----------
+   iOS 26 起，系统会在主屏幕网页 App 的最上面盖一层糊，标题和按钮的上半截都糊掉（用户 2026-12-22 真机）。最上面正中往下 4px 找得到一条
+   固定、宽 ≥ 90%、高过 10px、有底色的元素时，系统改用那个底色填满状态栏、不盖糊（https://github.com/rexdotsh/ios-pwa-top-blur ）。
+   background-clip: text＝只宣告颜色、不画出来：标题离上缘 14、卡包圆钮离上缘 9，真的画一条 12px 的会切到。
+   系统读的是长条的颜色，不是画面：面板打开、画面变暗时，要自己换成变暗后的颜色，不然状态栏会亮一条。 */
+.top-strip {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  z-index: 350;   /* 高过所有画面（阻挡画面 300），低过开场（400）：开场时状态栏看开场自己的底色 */
+  pointer-events: none;
+  background-color: var(--sky-top);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+@media (display-mode: standalone) { .top-strip { display: block; } }
+/* 照 body 里先后叠的顺序，写在后面的赢（:where 让每条同分）：开一层变暗一次、两层两次（现在最多叠两层）；
+   又盖上一整页的（子页面、阻挡画面）就回到页面的颜色。
+   以后要是叠到三层，或「面板 → 整页 → 面板 → 整页」，这里要再加 */
+:where(body:has(> .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
+:where(body:has(> .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-2); }
+:where(body:has(> .overlay.is-visible ~ .nav-page.is-visible)) .top-strip { background-color: var(--sky-top); }
+:where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
+:where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-2); }
+:where(body:has(> .overlay-blocking)) .top-strip { background-color: var(--sky-top); }
+
 /* ---------- 12. Reduce Motion：取消缩放 / 位移，只留淡入淡出 ---------- */
 @media (prefers-reduced-motion: reduce) {
   .pressable:active { transform: none; }

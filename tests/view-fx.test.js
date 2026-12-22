@@ -481,6 +481,70 @@ test('switchAppearance：播到一半再按 → 上一个 skipTransition、最�
   });
 });
 
+// 状态栏（css .top-strip，用户 2026-12-22：切换时最上面要马上跟着变）。动画盖着整个画面时 iOS 量不到长条，要等播完（系统 WebKit 量到 0.67 秒）
+// 才换颜色；所以按下就先写新外观的颜色（长条不画出来，看不到），播完拿掉、回到 css 的 token。
+function strip(doc) {
+  const el = doc.createElement('div');
+  el.className = 'top-strip';
+  doc.body.append(el);
+  return el;
+}
+test('switchAppearance：状态栏那条按下就换成新外观的颜色（浏览器还没拍旧画面），播完拿掉', async (t) => {
+  for (const [opts, pref, want] of [
+    [{}, 'dark', '#121310'], [{ dark: true }, 'light', '#F1F3E6'],
+    [{ dark: true, storage: { jz_appearance: 'light' } }, 'system', '#121310'], [{ reduced: true }, 'dark', '#121310'],
+  ]) {
+    await withEnv(t, opts, async ({ doc, html }) => {
+      if (opts.storage) html.dataset.theme = 'light';
+      const el = strip(doc);
+      const p = fx.switchAppearance('pwa', pref);
+      const v = doc.vts[0];
+      assert.equal(v.ran, false, '还没开始换画面');
+      assert.equal(el.style.backgroundColor, want, `${JSON.stringify(opts)} ${pref}`);
+      v.run(); v.becomeReady();
+      await tick();
+      assert.equal(el.style.backgroundColor, want, '播的时候留着');
+      v.finish();
+      await p;
+      assert.equal(el.style.backgroundColor, '', '播完回到 css 的颜色');
+    });
+  }
+});
+
+test('switchAppearance：状态栏那条照最后按的——播到一半再按，上一个收尾不拿掉第二个的；马上选回原来的、开不了动画，当下就拿掉', async (t) => {
+  await withEnv(t, {}, async ({ doc }) => {
+    const el = strip(doc);
+    const p1 = fx.switchAppearance('pwa', 'dark');
+    doc.vts[0].run();
+    await tick();
+    const p2 = fx.switchAppearance('pwa', 'light');
+    await tick(); // 上一个收尾完了
+    assert.equal(el.style.backgroundColor, '#F1F3E6');
+    doc.vts[1].run(); doc.vts[1].finish();
+    await Promise.all([p1, p2]);
+    assert.equal(el.style.backgroundColor, '');
+  });
+  await withEnv(t, { skipSettles: false }, async ({ doc }) => {
+    const el = strip(doc);
+    fx.switchAppearance('pwa', 'dark');
+    fx.switchAppearance('pwa', 'light'); // 画面还是浅色：不播，但上一个还没收尾
+    assert.equal(el.style.backgroundColor, '');
+  });
+  for (const opts of [{ startThrows: true }, { vt: false }]) {
+    await withEnv(t, opts, async ({ doc }) => {
+      const el = strip(doc);
+      await fx.switchAppearance('pwa', 'dark');
+      assert.equal(el.style.backgroundColor ?? '', '', JSON.stringify(opts));
+    });
+  }
+  // 开播前别的步骤出错（走最外层的后备）：颜色照样换得到，长条不留着自己的颜色（留着的话，之后开面板、手机换深浅，状态栏都不跟）
+  await withEnv(t, {}, async ({ doc, html }) => {
+    const el = strip(doc);
+    await fx.switchAppearance('pwa', 'dark', { win: Object.create(globalThis.window, { innerWidth: { get() { throw new Error('假的'); } } }) });
+    assert.deepEqual([doc.vts.length, html.dataset.theme, el.style.backgroundColor ?? ''], [0, 'dark', '']);
+  });
+});
+
 // 整条分支最后审核 I-2b：「最后按的赢」。现在浅色：按「深色」（回呼要下一帧才跑）→ 同一帧内又选回「浅色」或「跟随手机」
 // （画面还是浅，走「颜色一样」那条、马上存）→ 第一次的回呼这时才跑。每个 apply（同步那条、回呼里、收尾保险）都要套
 // 最后一次要求的值，不是自己闭包里的；不然设定和画面会变成深色（最后按的明明是浅）。

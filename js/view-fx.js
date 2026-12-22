@@ -8,7 +8,7 @@
 // switchAppearance 绝不丢错、绝不 reject（外观页的 onPick 没接 promise）；每条路都刚好呼叫一次 setAppearance（它会发
 // jizhang:theme-changed，外观页、设置页靠它重画）。
 import { setAppearance, effectiveTheme, followDark, shownTheme } from './appearance.js';
-import { haptic } from './tg-chrome.js';
+import { haptic, TG_SKY_TOP } from './tg-chrome.js';
 import { reducedMotion } from './ui/motion.js';
 
 export const THEME_FX = Object.freeze({ coverMs: 380, blurMs: 620, blurPx: 12, fadeMs: 200 });
@@ -55,9 +55,18 @@ function swallow(p) {
 }
 
 // 结束：还是自己才清「正在跑」；新的 transition 已经开始，就不拿掉它要用的 class
-function settle(vt, root) {
+function settle(vt, doc) {
   if (running === vt) running = null;
-  if (!running) root.classList.remove(VT_CLASS);
+  if (running) return;
+  doc.documentElement.classList.remove(VT_CLASS);
+  tintStrip(doc, null);
+}
+
+// 状态栏那条（css .top-strip）：动画盖着整个画面时 iOS 量不到它，状态栏要等播完（约 0.67 秒）才变。
+// 所以开播前先写新外观的颜色（它不画出来，看不到）；null＝拿掉，回到 css 的 token。
+// 写着的时候会盖过 css「面板开着要变暗」那几条：只有外观页会叫，那时上面没有面板
+function tintStrip(doc, theme) {
+  for (const el of doc.querySelectorAll('.top-strip')) el.style.backgroundColor = theme ? TG_SKY_TOP[theme] : '';
 }
 
 // 收尾时取消这次自己建的动画（裁定 9-4）：fill 'forwards' 的动画结束后还一直生效，下一次转场新建同名伪元素时又套上去
@@ -107,11 +116,13 @@ export function switchAppearance(platform, pref, deps = {}) {
   try {
     if (platform === 'telegram') haptic('selection');
     const root = doc.documentElement;
-    const same = valid && shownTheme(root, win) === effectiveTheme(pref, followDark(platform));
+    const next = effectiveTheme(pref, followDark(platform));
+    const same = valid && shownTheme(root, win) === next;
     if (!valid || same || !vtSupported(doc)) {
       apply();
       // 颜色一样、但前一次按的深浅色切换还没结束：结束它，不让它播一个颜色没变的空动效（I-2b，主控裁定）
       if (same && running) {
+        tintStrip(doc, null);
         try { running.skipTransition(); } catch { /* 已经结束：忽略 */ }
       }
       return Promise.resolve();
@@ -125,6 +136,7 @@ export function switchAppearance(platform, pref, deps = {}) {
     const r = revealRadius(x, y, win.innerWidth, win.innerHeight);
     let glow = null;
     root.classList.add(VT_CLASS);
+    tintStrip(doc, next); // 紧贴着开播：中间出错的话没人拿掉它
     let vt;
     try {
       // 光晕在回呼里才建：旧快照里才没有它
@@ -136,6 +148,7 @@ export function switchAppearance(platform, pref, deps = {}) {
       });
     } catch {
       root.classList.remove(VT_CLASS);
+      tintStrip(doc, null);
       apply();
       return Promise.resolve();
     }
@@ -166,7 +179,7 @@ export function switchAppearance(platform, pref, deps = {}) {
       const end = () => {
         try {
           cancelAll(anims);
-          settle(vt, root);
+          settle(vt, doc);
           if (glow) glow.remove();
           apply(); // 保险：回呼一定会跑（规格），这里只是确保设定一定套上
         } catch { /* 收尾出错：忽略 */ }
