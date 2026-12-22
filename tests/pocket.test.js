@@ -171,8 +171,14 @@ test('store.savePockets：存一个的明细 → 顺便盖掉清单里那一个�
   await store.savePockets({ rows: { [P1]: { ...got(P1, { limit_minor: 5 }), more: true } } }, { owner: A });
   assert.deepEqual(store.pockets().map((p) => [p.name, p.limit_minor]), [['假旅行', 5], ['假家用', 100000]]);
   const r = store.pocketRows(P1);
-  assert.deepEqual([r.rows, r.more, typeof r.at], [[theirs(9)], true, 'number']);
+  assert.deepEqual([r.rows, r.more, typeof r.at], [[theirs(9, { created_at: '2026-12-20T02:00:00.123Z' })], true, 'number']);
   assert.equal(store.pocketRows(P2).more, false);
+});
+
+test('store.savePockets：别人的账的时间先整理成标准写法（iOS Safari 看不懂微秒，排序会乱）；看不懂的留原样', async () => {
+  const { store } = await setup();
+  await store.savePockets({ list: [pocket(P1)], rows: { [P1]: { ...got(P1), rows: [theirs(9), theirs(8, { created_at: '看不懂' })] } } }, { owner: A });
+  assert.deepEqual(store.pocketRows(P1).rows.map((r) => r.created_at), ['2026-12-20T02:00:00.123Z', '看不懂']);
 });
 
 test('store.savePockets：连着叫两次（没等前一个写完）→ 后面那个接着前面的结果', async () => {

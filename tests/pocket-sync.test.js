@@ -1,5 +1,6 @@
 // Pocket 第 3 段：账目多一栏 pocket_id 的同步。
-// 规则：本机列「有 pocket_id 这个键」才上传这一栏（值可以是 null＝拿出来）；没有键就跟以前一模一样，服务器原来的值不会被洗掉。
+// 规则：这次真的动过 Pocket 的列（本机多一个 pocket_set: 1）才上传这一栏；没动过就跟以前一模一样，服务器的值不会被洗掉、
+// 也不会被旧手机的旧值盖回去（审核 I-2）。pocket_id 这个键只在「现在在某个 Pocket」时才有。
 // 测试资料一律假店名、假 uuid。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -116,7 +117,7 @@ test('upsertRows：没开 pocket → 网址和内容跟 v4.7 逐字一样（列�
   };
   await upsertRows(f, 'transactions', [row], 'tok');
   await upsertRows(f, 'transactions', [{ ...row, pocket_id: P1 }], 'tok');
-  await upsertRows(f, 'transactions', [{ ...row, pocket_id: P1 }, { ...row, pocket_id: null }], 'tok', { pocket: true });
+  await upsertRows(f, 'transactions', [{ ...row, pocket_id: P1 }, row], 'tok', { pocket: true });
   await upsertRows(f, 'categories', [], 'tok', { pocket: true });
   const plain = '{"id":"00000000-0000-4000-8000-000000000001","kind":"expense","amount_minor":1,"category_id":"food","occurred_on":"2026-12-20","note":"","created_at":"2026-12-20T00:00:00.000Z","updated_at":"2026-12-20T00:00:00.000Z","deleted":false}';
   assert.deepEqual(calls[0], { url: TX_URL, body: `[${plain}]` });
@@ -135,31 +136,49 @@ test('selectPage：账目的 select= 有 pocket_id', async () => {
 // ---------- model.js ----------
 const ctx = { now: new Date('2026-12-22T09:00:00.000Z'), uuid: () => U(1) };
 
-test('buildTransaction：给了 pocketId 就用；没给就照抄旧的（null 也照抄、没有键就不放键）', () => {
+test('buildTransaction：给了 pocketId 就用；没给就照抄旧的；真的变了才标 pocket_set（传成功之前一直留着）', () => {
   const a = buildTransaction({ ...lunch, pocketId: P1 }, null, ctx);
-  assert.equal(a.pocket_id, P1);
-  assert.equal(buildTransaction(lunch, a, ctx).pocket_id, P1);
-  assert.equal(buildTransaction({ ...lunch, pocketId: P2 }, a, ctx).pocket_id, P2);
-  const out = buildTransaction({ ...lunch, pocketId: null }, a, ctx);
-  assert.ok(has(out, 'pocket_id'));
-  assert.equal(out.pocket_id, null);
-  const again = buildTransaction(lunch, out, ctx);
-  assert.ok(has(again, 'pocket_id'), '还没传上去的「拿出来」不能被第二次修改弄丢');
-  assert.equal(again.pocket_id, null);
-  assert.ok(!has(buildTransaction(lunch, null, ctx), 'pocket_id'));
-  assert.ok(!has(buildTransaction({ ...lunch, pocketId: undefined }, null, ctx), 'pocket_id'));
-  assert.ok(!has(buildTransaction(lunch, buildTransaction(lunch, null, ctx), ctx), 'pocket_id'));
+  assert.deepEqual([a.pocket_id, a.pocket_set], [P1, 1]);
+  const again = buildTransaction(lunch, a, ctx);
+  assert.deepEqual([again.pocket_id, again.pocket_set], [P1, 1], '还没传上去，第二次修改不能弄丢');
+  const synced = { ...a };
+  delete synced.pocket_set;
+  for (const input of [lunch, { ...lunch, pocketId: P1 }]) {
+    const b = buildTransaction(input, synced, ctx);
+    assert.equal(b.pocket_id, P1);
+    assert.ok(!has(b, 'pocket_set'), '没换 Pocket 就不标');
+  }
+  const moved = buildTransaction({ ...lunch, pocketId: P2 }, synced, ctx);
+  assert.deepEqual([moved.pocket_id, moved.pocket_set], [P2, 1]);
+  const out = buildTransaction({ ...lunch, pocketId: null }, synced, ctx);
+  assert.ok(!has(out, 'pocket_id'));
+  assert.equal(out.pocket_set, 1);
+  const outAgain = buildTransaction(lunch, out, ctx);
+  assert.ok(!has(outAgain, 'pocket_id'));
+  assert.equal(outAgain.pocket_set, 1, '还没传上去的「拿出来」不能被第二次修改弄丢');
 });
 
-test('buildTransaction：收入不能在 Pocket——改成收入 → null；新增的收入带了 → 丢掉', () => {
+test('buildTransaction：没放进 Pocket 的账，给 null、不给都跟以前一模一样（没用 Pocket 的人不会多传东西）', () => {
+  const plain = buildTransaction(lunch, null, ctx);
+  for (const existing of [null, plain]) for (const pocketId of [undefined, null]) {
+    const r = buildTransaction({ ...lunch, pocketId }, existing, ctx);
+    assert.ok(!has(r, 'pocket_id') && !has(r, 'pocket_set'));
+  }
+});
+
+test('buildTransaction：收入不能在 Pocket——改成收入 → 拿出来；新增的收入带了 → 丢掉', () => {
   const pay = { ...lunch, kind: 'income', categoryId: 'salary' };
-  const a = buildTransaction({ ...lunch, pocketId: P1 }, null, ctx);
-  const b = buildTransaction(pay, a, ctx);
-  assert.ok(has(b, 'pocket_id'));
-  assert.equal(b.pocket_id, null);
-  assert.equal(buildTransaction({ ...pay, pocketId: P2 }, a, ctx).pocket_id, null);
-  assert.ok(!has(buildTransaction({ ...pay, pocketId: P1 }, null, ctx), 'pocket_id'));
-  assert.ok(!has(buildTransaction(pay, buildTransaction(lunch, null, ctx), ctx), 'pocket_id'));
+  const a = { ...buildTransaction({ ...lunch, pocketId: P1 }, null, ctx) };
+  delete a.pocket_set;
+  for (const input of [pay, { ...pay, pocketId: P2 }]) {
+    const b = buildTransaction(input, a, ctx);
+    assert.ok(!has(b, 'pocket_id'));
+    assert.equal(b.pocket_set, 1);
+  }
+  for (const [input, existing] of [[{ ...pay, pocketId: P1 }, null], [pay, buildTransaction(lunch, null, ctx)]]) {
+    const b = buildTransaction(input, existing, ctx);
+    assert.ok(!has(b, 'pocket_id') && !has(b, 'pocket_set'));
+  }
 });
 
 test('buildTransaction：pocketId 不是 null 也不是小写 uuid → ValidationError（不然上传会一直被拒）', () => {
@@ -169,11 +188,12 @@ test('buildTransaction：pocketId 不是 null 也不是小写 uuid → Validatio
   }
 });
 
-test('删除、撤销删除：键和值都还在', () => {
+test('删除、撤销删除：Pocket 和「还没传」的记号都还在', () => {
   const a = buildTransaction({ ...lunch, pocketId: P1 }, null, ctx);
   const del = markDeleted(a, ctx.now);
-  assert.equal(del.pocket_id, P1);
-  assert.equal(markRestored(del, ctx.now).pocket_id, P1);
+  assert.deepEqual([del.pocket_id, del.pocket_set], [P1, 1]);
+  const back = markRestored(del, ctx.now);
+  assert.deepEqual([back.pocket_id, back.pocket_set], [P1, 1]);
 });
 
 // ---------- store.js：下载 ----------
@@ -210,37 +230,37 @@ test('applyRemote：时间相同、不是待上传、两边不同 → 只补这�
   assert.deepEqual(await row(U(901)), before);
 });
 
-test('applyRemote：本机待上传 → 以本机为准（补 via 时也不动 pocket_id）；没有键的也不补', async () => {
+test('applyRemote：本机待上传 → 以本机为准（补 via 时也不动 Pocket）', async () => {
   const { store, row } = await device();
-  await apply(store, [remote(U(901), { pocket_id: P1 }), remote(U(902))]);
+  await apply(store, [remote(U(901), { pocket_id: P1 }), remote(U(902)), remote(U(903), { pocket_id: P1 })]);
   await store.saveTransaction({ ...lunch, id: U(901), pocketId: null });
   await store.saveTransaction({ ...lunch, id: U(902) });
-  assert.equal(await apply(store, [remote(U(901), { pocket_id: P1, via: 'tng' }), remote(U(902), { pocket_id: P2, via: 'tng' })]), 2);
-  const a = await row(U(901));
-  assert.equal(a.via, 'tng');
-  assert.ok(has(a, 'pocket_id'));
-  assert.equal(a.pocket_id, null);
-  const b = await row(U(902));
-  assert.equal(b.via, 'tng');
-  assert.ok(!has(b, 'pocket_id'), '没有键的照第一批上传，传完拉回来再补');
+  await store.saveTransaction({ ...lunch, id: U(903) });
+  assert.equal(await apply(store, [901, 902, 903].map((n) => remote(U(n), { pocket_id: P2, via: 'tng' }))), 3);
+  const [a, b, c] = [await row(U(901)), await row(U(902)), await row(U(903))];
+  assert.deepEqual([a.via, b.via, c.via], ['tng', 'tng', 'tng']);
+  assert.ok(!has(a, 'pocket_id') && a.pocket_set === 1);
+  assert.ok(!has(b, 'pocket_id') && !has(b, 'pocket_set'));
+  assert.ok(c.pocket_id === P1 && !has(c, 'pocket_set'), '没动过 Pocket 的，等传完拉回来再改');
   assert.equal(await apply(store, [remote(U(901), { pocket_id: P2, via: 'tng' })]), 0);
 });
 
 // ---------- store.js：上传写回 ----------
-test('markUploaded：传成功的「拿出来」拿掉键；放在 Pocket 的留着；上传途中又改过的不动', async () => {
+test('markUploaded：传成功 → 「还没传」的记号拿掉、Pocket 留着；上传途中又改过的不动', async () => {
   const { store, row } = await device();
-  const a = await store.saveTransaction({ ...lunch, pocketId: null });
+  await apply(store, [remote(U(901), { pocket_id: P1 }), remote(U(903), { pocket_id: P1 })]);
+  await store.saveTransaction({ ...lunch, id: U(901), pocketId: null });
   const b = await store.saveTransaction({ ...lunch, pocketId: P1 });
-  const c = await store.saveTransaction({ ...lunch, pocketId: null });
+  await store.saveTransaction({ ...lunch, id: U(903), pocketId: null });
   const sent = await store.pendingRows('transactions');
-  await store.saveTransaction({ ...lunch, id: c.id, amountMinor: 999 });
+  await store.saveTransaction({ ...lunch, id: U(903), amountMinor: 999 });
   await store.markUploaded('transactions', sent, sent, { owner: ME });
-  assert.ok(!has(await row(a.id), 'pocket_id'));
-  assert.equal((await row(a.id)).dirty, 0);
-  assert.equal((await row(b.id)).pocket_id, P1);
-  const cNow = await row(c.id);
-  assert.equal(cNow.dirty, 1);
-  assert.ok(has(cNow, 'pocket_id') && cNow.pocket_id === null, '还没传成功，键要留着');
+  const a = await row(U(901));
+  assert.ok(!has(a, 'pocket_id') && !has(a, 'pocket_set') && a.dirty === 0);
+  const bNow = await row(b.id);
+  assert.ok(bNow.pocket_id === P1 && !has(bNow, 'pocket_set') && bNow.dirty === 0);
+  const c = await row(U(903));
+  assert.ok(c.dirty === 1 && c.pocket_set === 1 && !has(c, 'pocket_id'), '还没传成功，记号要留着');
 });
 
 test('CSV：导出没有这一栏；同 id 重新导入，键还在', async () => {
@@ -270,7 +290,7 @@ test('「我还了」和它的撤销：那笔账已经在 Pocket → 记完、�
     await store.unpayCard(card.id);
     await store.saveTransaction({ ...lunch, id: first.tx.id });
     const again = await store.payCard(card.id, { period, tx: { ...tx, kind, categoryId: kind === 'income' ? 'other_income' : 'bills' } });
-    assert.equal((await row(first.tx.id)).pocket_id, kind === 'income' ? null : P1, kind);
+    assert.equal((await row(first.tx.id)).pocket_id, kind === 'income' ? undefined : P1, kind);
     await store.revertCardChange(again.token);
     const back = await row(first.tx.id);
     assert.equal(back.note, '假店甲');
@@ -279,7 +299,7 @@ test('「我还了」和它的撤销：那笔账已经在 Pocket → 记完、�
 });
 
 // ---------- 整轮同步 ----------
-test('没有键的账：只有一个上传请求，网址跟以前逐字一样', async () => {
+test('没放进 Pocket 的账：只有一个上传请求，网址跟以前逐字一样', async () => {
   const server = fakeServer();
   const { store, sync } = await device(server);
   await store.saveTransaction(lunch);
@@ -288,7 +308,7 @@ test('没有键的账：只有一个上传请求，网址跟以前逐字一样',
   assert.ok(!server.txPosts()[0].body.includes('pocket'));
 });
 
-test('混了两种：没有键的先传、有键的后传，只有第二个请求带 pocket_id', async () => {
+test('混了两种：没动 Pocket 的先传、动过的后传，只有第二个请求带 pocket_id', async () => {
   const server = fakeServer();
   const { store, sync, row } = await device(server);
   const b = await store.saveTransaction({ ...lunch, pocketId: P1 });
@@ -310,7 +330,7 @@ test(`两堆各自照 ${BATCH_SIZE} 笔切`, async () => {
   assert.deepEqual(server.txPosts().map((p) => [p.rows.length, p.columns.includes('pocket_id')]), [[3, false], [BATCH_SIZE, true], [1, true]]);
 });
 
-test('旧版拉过、没有键的账改金额 → 上传不带 pocket_id、服务器的不会被洗掉、拉回来补上', async () => {
+test('旧版拉过、本机不知道在哪个 Pocket 的账改金额 → 上传不带 pocket_id、服务器的不会被洗掉、拉回来补上', async () => {
   const server = fakeServer();
   const { store, sync, row } = await device(server);
   const old = remote(U(901));
@@ -329,7 +349,7 @@ test('旧版拉过、没有键的账改金额 → 上传不带 pocket_id、服�
   assert.equal(r.dirty, 0);
 });
 
-test('拿出来 → 上传带 null；另一台拉到后没有这个键；之后再改一次，回到第一批', async () => {
+test('拿出来 → 上传带 null；另一台拉到后也拿掉；之后再改一次，跟以前一样传', async () => {
   const server = fakeServer();
   const a = await device(server);
   const b = await device(server, { seed: 100 });
@@ -350,6 +370,46 @@ test('拿出来 → 上传带 null；另一台拉到后没有这个键；之后�
   assert.equal(server.txPosts().pop().url, TX_URL);
 });
 
+test('另一台还没拉到最新就改同一笔的金额 → 不会把「拿出来」「换 Pocket」盖回去（审核 I-2）', async () => {
+  for (const next of [null, P2]) {
+    const server = fakeServer();
+    const a = await device(server);
+    const b = await device(server, { seed: 100, at: '2026-12-22T09:30:00.000Z' });
+    const tx = await a.store.saveTransaction({ ...lunch, pocketId: P1 });
+    await a.sync.syncNow();
+    await b.sync.syncNow();
+    assert.equal((await b.row(tx.id)).pocket_id, P1);
+    await a.store.saveTransaction({ ...lunch, id: tx.id, pocketId: next });
+    assert.equal(await a.sync.syncNow(), 'ok');
+    await b.store.saveTransaction({ ...lunch, id: tx.id, amountMinor: 888 }); // 这时乙手机上还写着 P1
+    assert.equal(await b.sync.syncNow(), 'ok');
+    const s = server.data.transactions.get(tx.id);
+    assert.deepEqual([s.amount_minor, s.pocket_id], [888, next]);
+    assert.equal(await a.sync.syncNow(), 'ok');
+    for (const d of [a, b]) {
+      const r = await d.row(tx.id);
+      assert.deepEqual([r.amount_minor, r.pocket_id ?? null, r.dirty], [888, next, 0]);
+    }
+  }
+});
+
+test('完整对账发现服务器少了一笔 → 重传时 Pocket 一起传', async () => {
+  const server = fakeServer();
+  const d = await device(server);
+  const tx = await d.store.saveTransaction({ ...lunch, pocketId: P1 });
+  const plain = await d.store.saveTransaction(lunch);
+  assert.equal(await d.sync.syncNow(), 'ok');
+  server.data.transactions.clear();
+  const before = server.txPosts().length;
+  d.later(FULL_SYNC_EVERY_MS + 1000);
+  await d.warnless(() => d.sync.syncNow());
+  await d.warnless(() => d.sync.syncNow());
+  assert.equal(server.data.transactions.get(tx.id).pocket_id, P1);
+  assert.equal(server.data.transactions.get(plain.id).pocket_id, null);
+  assert.deepEqual(server.txPosts().slice(before).map((p) => p.url), [TX_URL, TX_URL_POCKET], '没放进 Pocket 的那笔照旧传');
+  assert.equal((await d.row(tx.id)).pocket_id, P1);
+});
+
 test('完整对账：旧版拉过的账补上这一栏；都一样的时候一笔都不写', async () => {
   const server = fakeServer();
   const { store, sync, row, writes, later } = await device(server);
@@ -367,7 +427,7 @@ test('完整对账：旧版拉过的账补上这一栏；都一样的时候一�
   assert.deepEqual(writes.slice(n).filter((w) => w.transactions), []);
 });
 
-test('有键的那批连不上 → 照样下载（bot 记的账收得到），这轮回 fail；好了以后自己补传', async () => {
+test('动过 Pocket 的那批连不上 → 照样下载（bot 记的账收得到），这轮回 fail；好了以后自己补传', async () => {
   let down = true;
   const server = fakeServer({ onPost: (p) => (down && p.columns.includes('pocket_id') ? jsonRes(500, { code: 'XX000' }) : null) });
   const d = await device(server);
@@ -390,7 +450,7 @@ test('有键的那批连不上 → 照样下载（bot 记的账收得到），�
   assert.equal(d.store.syncCounts().pending, 0);
 });
 
-test('没有键的那批连不上 → 跟以前一样马上停（有键的不传、也不下载）', async () => {
+test('第一批连不上 → 跟以前一样马上停（动过 Pocket 的不传、也不下载）', async () => {
   const server = fakeServer({ onPost: (p) => (p.table === 'transactions' ? jsonRes(500, { code: 'XX000' }) : null) });
   const d = await device(server);
   await d.store.saveTransaction(lunch);
@@ -400,7 +460,7 @@ test('没有键的那批连不上 → 跟以前一样马上停（有键的不传
   assert.deepEqual(server.gets, []);
 });
 
-test('有键的那批有坏资料 → 逐笔重传时每一笔也带 pocket_id，只标坏的那笔', async () => {
+test('动过 Pocket 的那批有坏资料 → 逐笔重传时每一笔也带 pocket_id，只标坏的那笔', async () => {
   let badId = '';
   const server = fakeServer({ onPost: (p) => (p.rows.some((r) => r.id === badId) ? jsonRes(400, { code: '23514' }) : null) });
   const d = await device(server);
@@ -411,4 +471,22 @@ test('有键的那批有坏资料 → 逐笔重传时每一笔也带 pocket_id�
   assert.deepEqual(server.txPosts().map((p) => [p.rows.length, p.url]), [[2, TX_URL_POCKET], [1, TX_URL_POCKET], [1, TX_URL_POCKET]]);
   assert.equal(server.data.transactions.get(good.id).pocket_id, P1);
   assert.deepEqual(d.store.syncErrorRows().txs.map((t) => t.id), [bad.id]);
+});
+
+test('动过 Pocket 的那批：401 换新 token 后重送还是带 pocket_id；传到一半换了账号 → 马上停、不下载', async () => {
+  let first = true;
+  const s1 = fakeServer({ onPost: (p) => { if (p.table !== 'transactions' || !first) return null; first = false; return jsonRes(401, {}); } });
+  const a = await device(s1);
+  const tx = await a.store.saveTransaction({ ...lunch, pocketId: P1 });
+  assert.equal(await a.sync.syncNow(), 'ok');
+  assert.deepEqual(s1.txPosts().map((p) => p.url), [TX_URL_POCKET, TX_URL_POCKET]);
+  assert.equal(s1.data.transactions.get(tx.id).pocket_id, P1);
+
+  let b = null;
+  const s2 = fakeServer({ onPost: (p) => { if (p.table === 'transactions') b.db.write({ meta: { owner_user_id: 'u-2' } }); return null; } });
+  b = await device(s2);
+  await b.store.saveTransaction({ ...lunch, pocketId: P1 });
+  await b.warnless(() => b.sync.syncNow());
+  assert.equal(b.sync.status().state, 'other-owner');
+  assert.deepEqual(s2.gets, []);
 });

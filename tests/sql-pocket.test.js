@@ -191,7 +191,7 @@ test('pocket_shown：现任成员自己账本里、放进这个 Pocket、是支�
 test('pocket_shown：Apple Pay 的备注只留店名（卡名、地点在这里就拿掉）；标签只有 tng／applepay／bot；删掉的分类不给图标', () => {
   const { body } = fn('shown');
   has(body, [
-    "case when t.via = 'applepay' or c.name = 'Apple Pay 自动' then rtrim(regexp_replace(t.note, ' · .*$|[,，].*$', '')) else t.note end",
+    "case when t.via = 'applepay' or c.name = 'Apple Pay 自动' or t.category_id = 'auto_applepay' then rtrim(regexp_replace(t.note, ' · .*$|[,，].*$', '')) else t.note end",
     "case when t.via in ('tng', 'applepay') then t.via when t.source = 'bot' then 'bot' end",
     'c.name, case when not c.deleted then c.icon end',
   ], 'pocket_shown');
@@ -217,6 +217,7 @@ test('Apple Pay 的备注怎么切：第一个「 · 」或逗号（全形也算
     ['', ''],
   ]) assert.equal(cut(note), shown, note);
   assert.ok(read('supabase/functions/auto-notify/index.ts').includes("const AN_AP_CAT_NAME = 'Apple Pay 自动';"), 'SQL 里写死的分类名要跟自动记账用的一样');
+  assert.ok(read('supabase/functions/auto-notify/index.ts').includes("const AN_AP_CAT_ID = 'auto_applepay';"), 'SQL 里写死的分类 id 也要一样（用户改了分类名还认得）');
 });
 
 test('pocket_json：每个人带编号、颜色编号、名字、是不是我、是不是建的人、退出了没、花了多少（我自己的是 null）；邀请码只给建的人、没过期才给', () => {
@@ -430,7 +431,8 @@ test('verify：每个 svc 函数都真的叫过；一般登录与未登录两种
 test('verify：最要紧的几条真的有查（名称＋数字）', () => {
   has(item('PK1'), ["strpos(j::text, a::text)", "strpos(j::text, 'test.invalid')", "strpos(j::text, 'category_id')"], 'PK1');
   has(item('PK3'), ["'假店名, 假城市 · 假卡 1234'", "'假店二 · 假卡 5678 · 假城市'", "'打字记的 · 假卡 9012'", "strpos(j::text, '假卡')", "strpos(j::text, '假城市')", "strpos(j2::text, '假卡')", "strpos(j2::text, '假城市')",
-    "j3->>'note' is distinct from '打字记的'", "j3->>'note' is distinct from '假店二'"], 'PK3');
+    "j3->>'note' is distinct from '打字记的'", "j3->>'note' is distinct from '假店二'",
+    "'假店三，假城市' || chr(10) || '假卡 1111'", "'auto_applepay', '2026-12-19', '假店四 · 假卡 2222'", "in ('假店三', '假店四')"], 'PK3');
   has(item('PK6'), ["if strpos(j::text, '假卡') > 0 or strpos(j::text, '假城市') > 0 then v := v || '冻结的漏出卡名或地点 '; end if;"], 'PK6');
   has(item('PK7'), ["strpos(j::text, a::text)", "strpos(j::text, b::text)", "strpos(j::text, 'test.invalid')", 'svc.svc_pocket_list(a)::text'], 'PK7');
   has(item('PK8'), ["svc.svc_pocket_rename_me(b, p, '乙')"], 'PK8');

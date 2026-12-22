@@ -170,8 +170,10 @@ test('样式：字级 14–53px，标签不盖到「Touch」，也不贴到卡�
     assert.ok(h >= Math.min(13, Math.max(11, (fs * 11) / 17)) + 3 - 1e-9, `字级 ${fs}：标签高 ${h}`);
     assert.ok(x >= 7 && y >= 2.7 && far <= 19, `字级 ${fs}：离卡片左 ${x.toFixed(2)} 上 ${y.toFixed(2)}，离圆角 ${(20 - far).toFixed(2)}`);
   }
-  // 平常字级（17px）、没换行的列：图标＋上下留的空还在最小列高 66 里，列高不变
-  assert.ok(40 + 2 * len(mt, 17) + 20 <= 66);
+  // 平常字级（17px）、没换行的列：图标＋上下留的空还在最小列高里，列高不变
+  const minH = len(get(row, 'min-height'), 17);
+  assert.equal(minH, 66);
+  assert.ok(40 + 2 * len(mt, 17) + 20 <= minH);
 });
 
 test('样式：自动＝浅青、AI＝柠檬，浅深色同一组；字压在上面对比 ≥ 4.5', () => {

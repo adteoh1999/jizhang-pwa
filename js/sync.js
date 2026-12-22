@@ -254,11 +254,11 @@ export function createSync({
     };
     // 关键词或卡片上传失败（'fail'）不能挡住拉取（审核 I-1）：照样拉分类、账目（bot 记的账才收得到），这轮最后仍回 fail、保留退避
     let sideUploadFailed = false;
-    // 账目分两堆：没有 pocket_id 键的先传（请求跟以前一模一样），有键的后传、多带这一栏；有键的那堆失败也不挡拉取
+    // 账目分两堆：没换过 Pocket 的先传（请求跟以前一模一样），换过的（pocket_set）后传、多带 pocket_id；后面这堆失败也不挡拉取
     for (const table of TABLES) {
       const rows = await store.pendingRows(table);
       const piles = table === 'transactions'
-        ? [rows.filter((r) => r.pocket_id === undefined), rows.filter((r) => r.pocket_id !== undefined)] : [rows];
+        ? [rows.filter((r) => !r.pocket_set), rows.filter((r) => r.pocket_set)] : [rows];
       for (let i = 0; i < piles.length; i++) {
         const u = await uploadRows(table, piles[i], i === 1);
         if (u === null) continue;

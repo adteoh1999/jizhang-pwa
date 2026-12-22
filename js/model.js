@@ -68,14 +68,13 @@ export function buildTransaction(input, existing, { now, uuid }) {
   if (existing && typeof existing.via === 'string') rec.via = existing.via;
   // source（小轮 B2）：同上，本机只会有 'bot'
   if (existing && existing.source === 'bot') rec.source = 'bot';
-  // pocket_id（Pocket）：「有这个键」＝上传时要带这一栏，null＝拿出来（传成功后 store 会拿掉键）。input 给了 pocketId 就用，
-  // 没给就照抄旧的；收入不能放进 Pocket
-  const had = !!existing && existing.pocket_id !== undefined;
-  const given = input.pocketId !== undefined;
-  if (given && input.pocketId !== null && !isLowerUuid(input.pocketId)) throw new ValidationError('pocket');
-  const pocket = given ? input.pocketId : had ? existing.pocket_id : undefined;
-  if (rec.kind === 'income') { if (had) rec.pocket_id = null; }
-  else if (pocket !== undefined) rec.pocket_id = pocket;
+  // pocket_id（Pocket）：在某个 Pocket 才有这个键。input.pocketId：没给＝照旧、null＝拿出来；收入不能放进 Pocket。
+  // pocket_set＝「真的换过、还没传成功」（只在本机）：有它才上传 pocket_id，没更新到的手机才不会用旧值盖掉别台刚改的
+  if (input.pocketId !== undefined && input.pocketId !== null && !isLowerUuid(input.pocketId)) throw new ValidationError('pocket');
+  const old = (existing && existing.pocket_id) || null;
+  const want = rec.kind === 'income' ? null : input.pocketId === undefined ? old : input.pocketId;
+  if (want) rec.pocket_id = want;
+  if (want !== old || (existing && existing.pocket_set)) rec.pocket_set = 1;
   return rec;
 }
 

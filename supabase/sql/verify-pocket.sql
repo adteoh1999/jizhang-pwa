@@ -36,6 +36,8 @@ declare
   tb1 uuid := '00000000-0000-4000-8000-000000000b31';
   tb2 uuid := '00000000-0000-4000-8000-000000000b32';
   tb3 uuid := '00000000-0000-4000-8000-000000000b33';
+  tb4 uuid := '00000000-0000-4000-8000-000000000b34';
+  tb5 uuid := '00000000-0000-4000-8000-000000000b35';
   tc1 uuid := '00000000-0000-4000-8000-000000000b41';
   tm1 uuid := '00000000-0000-4000-8000-000000000b51';
   t0  timestamptz := now() - interval '1 hour';
@@ -71,7 +73,8 @@ begin
   values (a, 'food', 'expense', '餐饮', 'food', 0, t0, false),
          (a, 'old', 'expense', '旧分类', 'gift', 1, t0, true),
          (a, 'ap', 'expense', 'Apple Pay 自动', 'shopping', 2, t0, false),
-         (b, 'food', 'expense', '餐饮', 'food', 0, t0, false);
+         (b, 'food', 'expense', '餐饮', 'food', 0, t0, false),
+         (b, 'auto_applepay', 'expense', '改过的名字', 'shopping', 1, t0, false);
 
   -- PK0. 结构与权限
   total := total + 1;
@@ -177,7 +180,7 @@ begin
   exception when others then fails := array_append(fails, ('PK2:' || sqlerrm));
   end;
 
-  -- PK3. Apple Pay 的卡名、地点朋友收不到（地点在逗号后面的、没有 via 但在「Apple Pay 自动」分类的也一样）；TNG 的备注整句给；标签；删掉的分类没有图标、没有的分类是 null
+  -- PK3. Apple Pay 的卡名、地点朋友收不到（地点在逗号后面的、没有 via 但在「Apple Pay 自动」分类的也一样，改过分类名、备注有换行的也一样）；TNG 的备注整句给；标签；删掉的分类没有图标、没有的分类是 null
   total := total + 1;
   begin
     v := '';
@@ -204,6 +207,16 @@ begin
     if j3->>'mark' is distinct from 'bot' or j3->>'note' is distinct from '打字记的' then v := v || 'bot那笔=' || coalesce(j3::text, 'null') || ' '; end if;
     select r.x into j3 from jsonb_array_elements(j2->'rows') r(x) where r.x->>'id' = tb2::text;
     if j3->>'note' is distinct from '假店二' then v := v || '乙的ApplePay那笔=' || coalesce(j3::text, 'null') || ' '; end if;
+    -- 多放两笔再看一次，看完标成删除（后面的合计不算它们）
+    insert into public.transactions (user_id, id, kind, amount_minor, category_id, occurred_on, note, created_at, updated_at, source, via, pocket_id)
+    values (b, tb4, 'expense', 1, 'none', '2026-12-19', '假店三，假城市' || chr(10) || '假卡 1111', t0, t0, 'bot', 'applepay', p),
+           (b, tb5, 'expense', 1, 'auto_applepay', '2026-12-19', '假店四 · 假卡 2222', t0, t0, 'import', null, p);
+    j2 := svc.svc_pocket_rows(a, p, 30);
+    select count(*) into n from jsonb_array_elements(j2->'rows') r(x) where r.x->>'note' in ('假店三', '假店四');
+    if n <> 2 or strpos(j2::text, '假卡') > 0 or strpos(j2::text, '假城市') > 0 then v := v || '换行或改过分类名的=' || coalesce(j2::text, 'null') || ' '; end if;
+    update public.transactions t set deleted = true, updated_at = t0 + interval '1 minute' where t.user_id = b and t.id in (tb4, tb5);
+    get diagnostics n = row_count;
+    if n <> 2 then v := v || '测试自己没收掉那两笔 '; end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PK3 备注与标签:' || v)); end if;
   exception when others then fails := array_append(fails, ('PK3:' || sqlerrm));
   end;

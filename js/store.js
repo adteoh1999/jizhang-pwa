@@ -506,8 +506,10 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         if (owner === undefined || !(await ownerOk(owner))) return null;
         const next = { list: (list || pocketCache.list).map((p) => (hasOwn(rows, p.id) ? rows[p.id].pocket : p)), rows: {} };
         for (const { id } of next.list) {
-          if (hasOwn(rows, id)) next.rows[id] = { at: now().getTime(), rows: rows[id].rows, more: rows[id].more };
-          else if (hasOwn(pocketCache.rows, id)) next.rows[id] = pocketCache.rows[id];
+          if (hasOwn(rows, id)) { // 时间先整理成标准写法：服务器给微秒，iOS Safari 的 Date.parse 看不懂
+            const tidy = rows[id].rows.map((r) => ({ ...r, created_at: normalizeTs(r.created_at) ?? r.created_at }));
+            next.rows[id] = { at: now().getTime(), rows: tidy, more: rows[id].more };
+          } else if (hasOwn(pocketCache.rows, id)) next.rows[id] = pocketCache.rows[id];
         }
         const names = ({ list: l }) => JSON.stringify(l.map((p) => [p.id, p.name]));
         const changed = names(next) !== names(pocketCache);
@@ -630,7 +632,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           const local = map.get(s.id);
           if (!local || local.updated_at !== s.updated_at) continue;
           const rec = { ...withoutSyncError(local), dirty: 0 };
-          if (rec.pocket_id === null) delete rec.pocket_id; // 「拿出来」传到了：键不用留（没有键＝不在 Pocket）
+          delete rec.pocket_set; // 换 Pocket 传到了
           let changed = local.dirty !== 0 || !!local.sync_error;
           const r = back.get(s.id);
           if (r) {
@@ -697,9 +699,9 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           const source = table === 'transactions' ? normSource(r.source) : null;
           const pocket = table === 'transactions' && isLowerUuid(r.pocket_id) ? r.pocket_id : null;
           if (!shouldTakeRemote(local, r)) {
-            // 整列不采用（时间相同；或本机待上传、远端较旧），但 via 或 source 跟本机不同 → 只补这两栏，
+            // 整列不采用（时间相同；或本机待上传、远端较旧），但 via、source 或 pocket_id 跟本机不同 → 只补这几栏，
             // dirty、updated_at、sync_error 与其他栏位都不动。旧版 App 先拉过、或本机编辑后时间相同的列，
-            // 这两栏才不会永久丢失（下一次下载／完整对账自己修好）。两边一样（都没有也算）→ 不写，免得每次回退都重写整本。
+            // 这几栏才不会永久丢失（下一次下载／完整对账自己修好）。两边一样（都没有也算）→ 不写，免得每次回退都重写整本。
             if (local && table === 'transactions') {
               const samePocket = local.dirty === 1 || (local.pocket_id ?? null) === pocket; // 待上传＝以本机为准
               if ((local.via ?? null) !== via || (local.source ?? null) !== source || !samePocket) {
@@ -727,11 +729,12 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       });
     },
 
-    /** 完整对账后（审核 S9）：dirty 0 却不在服务器上的列重新标待上传。owner 不符回 null。回笔数。 */
+    /** 完整对账后（审核 S9）：dirty 0 却不在服务器上的列重新标待上传（在 Pocket 的连 Pocket 一起传）。owner 不符回 null。回笔数。 */
     markMissingForUpload(table, serverIds, { owner } = {}) {
       return enqueue(async () => {
         if (owner === undefined || !(await ownerOk(owner))) return null;
-        const out = [...mapOf(table).values()].filter((r) => r.dirty !== 1 && !serverIds.has(r.id)).map((r) => ({ ...r, dirty: 1 }));
+        const out = [...mapOf(table).values()].filter((r) => r.dirty !== 1 && !serverIds.has(r.id))
+          .map((r) => ({ ...r, dirty: 1, ...(r.pocket_id ? { pocket_set: 1 } : {}) }));
         if (out.length && (await ownerCommit(owner, { [table]: out }, { silent: true })) === null) return null;
         return out.length;
       });
