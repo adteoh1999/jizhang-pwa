@@ -237,3 +237,12 @@ test('分类格（样品 .e-grid／.e-cat）：每列 4 格 minmax(0, 1fr)、间
   assert.match(on, /color:\s*var\(--ink\)/);
   assert.match(on, /font-weight:\s*600/);
 });
+
+// ---------- 记在别的日子那一条（用户 2026-12-22：面板上要一眼看得出是哪天） ----------
+test('「记在 …」：跟首页选中的那格同一对颜色、字对比够；圆角＝一行高的一半，大字折成几行时还是圆角方块、不会变成椭圆', () => {
+  const b = blockAfter(css, '\n.entry-day {');
+  assert.match(b, /background:\s*var\(--sel-bg\);\s*color:\s*var\(--sel-ink\);/);
+  for (const t of ['light', 'dark']) assert.ok(contrast(color(t, '--sel-ink'), stackBg(t, ['--sel-bg'])) >= 7);
+  assert.match(b, /padding:\s*calc\(5rem \/ 17\) calc\(14rem \/ 17\);\s*border-radius:\s*calc\(16rem \/ 17\);/);
+  assert.match(b, /font:\s*var\(--font-headline\);/, '一行 22＋上下各 5＝32');
+});

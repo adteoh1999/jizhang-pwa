@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openEntrySheet } from '../js/ui/entry-sheet.js';
-import { todayLocal } from '../js/dates.js';
+import { formatDay, shiftDay, todayLocal } from '../js/dates.js';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 import { depth, popLayer } from '../js/ui/nav.js';
@@ -366,6 +366,33 @@ test('date：新增时的日期初始值（首页正在看的那天，用户 202
   }
   const tx = { id: U(7), kind: 'expense', amount_minor: 1200, category_id: 'food', note: '', occurred_on: '2026-12-03' };
   await withEntry(t, () => ({ transaction: tx, date: '2026-12-08' }), async ({ date }) => { assert.equal(date().value, '2026-12-03'); });
+});
+
+test('记在别的日子：面板最上面写「记在 12 月 8 日 周二」（键盘盖住下面的日期栏也看得到），读屏跟着标题一起念；在面板里改日期就跟着换，清空时不动', async (t) => {
+  const day = shiftDay(todayLocal(), -10);
+  await withEntry(t, () => ({ date: day }), async ({ panel, one, date, dom }) => {
+    const line = one('.entry-day');
+    assert.equal(dom.textOf(line), `记在 ${formatDay(day, todayLocal())}`);
+    assert.equal(one('.entry').children[0], line, '在最上面');
+    assert.equal(panel.getAttribute('aria-describedby'), line.getAttribute('id'));
+    const next = shiftDay(day, 1);
+    date().value = next;
+    fire(date(), 'change');
+    assert.equal(dom.textOf(line), `记在 ${formatDay(next, todayLocal())}`);
+    date().value = '';
+    fire(date(), 'change');
+    assert.equal(dom.textOf(line), `记在 ${formatDay(next, todayLocal())}`);
+  });
+});
+
+test('记在今天、我还了（prefill）、编辑既有记录：没有那一条，面板跟以前一样', async (t) => {
+  const tx = { id: U(7), kind: 'expense', amount_minor: 1200, category_id: 'food', note: '', occurred_on: '2026-12-03' };
+  for (const opts of [{}, { date: null }, { date: todayLocal() }, { prefill: PREFILL, date: '2026-12-08' }, { transaction: tx, date: '2026-12-08' }]) {
+    await withEntry(t, () => opts, async ({ panel }) => {
+      assert.equal(panel.querySelectorAll('.entry-day').length, 0, JSON.stringify(opts));
+      assert.equal(panel.getAttribute('aria-describedby'), null);
+    });
+  }
 });
 
 test('prefill 的分类已删除：照样选中它（同旧面板「目前选中的分类」的显示），不悄悄换掉', async (t) => {

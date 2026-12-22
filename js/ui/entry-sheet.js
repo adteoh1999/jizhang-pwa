@@ -11,7 +11,7 @@ import { announce } from './announce.js';
 import { whenIdle } from './nav.js';
 import { haptic } from '../tg-chrome.js';
 import { parseAmount, minorToDecimalString } from '../money.js';
-import { todayLocal, isValidDateString } from '../dates.js';
+import { todayLocal, isValidDateString, formatDay } from '../dates.js';
 import { ValidationError, NOTE_MAX } from '../model.js';
 import { uuid } from '../uuid.js';
 import {
@@ -68,7 +68,8 @@ function hiddenNow(amountsHidden) {
  * onAddCategory({ kind, select, refocus })：有给才显示「＋ 新增」。kind 是目前的类型；
  * select(category) 由呼叫者在新增分类成功后呼叫 → 切到该分类的类型并选中它（网格由 store.subscribe 重画）；
  * refocus() 把焦点放回目前的「＋ 新增」格（网格重画后原本的按钮已不在 DOM 时用）。
- * date：新增时的日期初始值（首页正在看的那天，用户 2026-12-22；没给或 null＝今天；有 prefill 用 prefill 的）。
+ * date：新增时的日期初始值（首页自己点过的那天，用户 2026-12-22；没给或 null＝今天；有 prefill 用 prefill 的）。
+ *   不是今天就在面板最上面写「记在 12 月 8 日 周二」：键盘会盖住下面的日期栏。
  * 第 4 件「我还了」（设计 §6.3）用的选项，只对新增有效（编辑既有记录不管 prefill、id）：
  * prefill { kind, categoryId, date, note }：初始值（金额空；isDirty 跟它比）。id：新增那笔的 id（预设新的 uuid）。
  * saveTx(input)：取代 store.saveTransaction（回 Promise）；丢 name 是 'SaveAborted' 的错 → 面板直接关、不弹窗。
@@ -242,13 +243,20 @@ export function openEntrySheet(store, {
     h('div', { class: 'entry-card entry-list' }, dateRow, noteRow),
     dateError, noteError);
 
+  // ---------- 记在别的日子：最上面写清楚是哪一天 ----------
+  const dayLine = !tx && !pre && initial.date !== todayLocal() ? h('p', { class: 'entry-day', id: `${uid}-day` }) : null;
+  function paintDay() {
+    if (dayLine && isValidDateString(dateInput.value)) dayLine.textContent = `记在 ${formatDay(dateInput.value, todayLocal())}`;
+  }
+  paintDay();
+
   // ---------- 删除（编辑模式） ----------
   const deleteButton = tx
     ? h('button', { type: 'button', class: 'entry-delete', on: { click: () => confirmDelete() } }, '删除这笔')
     : null;
 
   const content = h('div', { class: 'entry' },
-    seg.element, amountField, catField, detailField,
+    dayLine, seg.element, amountField, catField, detailField,
     deleteButton ? h('div', { class: 'entry-section' }, deleteButton) : null);
 
   // ---------- 错误显示 ----------
@@ -293,7 +301,7 @@ export function openEntrySheet(store, {
 
   amountInput.addEventListener('input', () => clearError(amountField, amountError));
   dateInput.addEventListener('input', () => clearError(detailField, dateError));
-  dateInput.addEventListener('change', () => clearError(detailField, dateError));
+  dateInput.addEventListener('change', () => { clearError(detailField, dateError); paintDay(); });
   noteInput.addEventListener('input', () => clearError(detailField, noteError));
   amountInput.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
@@ -420,6 +428,7 @@ export function openEntrySheet(store, {
     onDismissRequest,
     onClosed: () => { unsubscribe(); if (onClosed) onClosed(); },
   });
+  if (dayLine) sheet.panel.setAttribute('aria-describedby', dayLine.id);
   // 必须同步（不能在 await 之后），iOS 才会弹出键盘
   amountInput.focus({ preventScroll: true });
   if (tx) amountInput.select();

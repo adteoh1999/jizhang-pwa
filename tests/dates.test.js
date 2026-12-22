@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toLocalDateString, todayLocal, monthOf, shiftMonth, shiftDay, formatMonthTitle, formatDayHeader, isValidDateString } from '../js/dates.js';
+import { toLocalDateString, todayLocal, monthOf, shiftMonth, shiftDay, formatMonthTitle, formatDay, formatDayHeader, isValidDateString } from '../js/dates.js';
 
 test('晚上 11 点记账仍是当地当天', () => {
   const d = new Date(2026, 10, 20, 23, 30);
@@ -35,6 +35,12 @@ test('formatDayHeader', () => {
   assert.equal(formatDayHeader('2025-12-31', '2026-11-20'), '2025 年 12 月 31 日 周三');
   assert.equal(formatMonthTitle('2026-11'), '2026 年 11 月');
 });
+test('formatDay：一律写日期，今天、昨天也一样（首页列表、记一笔面板；用户 2026-12-22）；不同年才写年份', () => {
+  assert.equal(formatDay('2026-12-18', '2026-12-18'), '12 月 18 日 周五');
+  assert.equal(formatDay('2026-12-17', '2026-12-18'), '12 月 17 日 周四');
+  assert.equal(formatDay('2025-12-31', '2026-01-01'), '2025 年 12 月 31 日 周三');
+});
+
 test('formatDayHeader 昨天跨月/跨年', () => {
   assert.equal(formatDayHeader('2026-02-28', '2026-03-01'), '昨天');
   assert.equal(formatDayHeader('2025-12-31', '2026-01-01'), '昨天');

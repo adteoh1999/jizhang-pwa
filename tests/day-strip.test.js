@@ -1,4 +1,4 @@
-// 首页账单上面那排日子＋日历钮（用户 2026-12-22 选样子 2：有小点＝那天有记账；滑到两边被切一半的字要淡出）
+// 首页账单上面那排日子＋日历钮（用户 2026-12-22 选样子 2：有小点＝那天有记账；只淡真的被切掉的那格）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,7 +31,7 @@ test('stripDays：未来的月份只到最晚一笔那天；正在看的那天�
   assert.deepEqual(ends({ month: '2026-12', today: '2026-12-22', day: '2026-12-28', last: '2026-12-22' }), ['2026-12-01', '2026-12-28', 28]);
 });
 
-// ---------- 画出来（极简假 DOM；版面数字：一格 50、那排看得到 300） ----------
+// ---------- 画出来（极简假 DOM；版面数字：一格 50、里面的字 24、那排看得到 300） ----------
 class FakeNode {}
 const TILE = 50;
 const VIEW = 300;
@@ -42,7 +42,7 @@ function withStrip(fn, { width = VIEW, reduced = false } = {}) {
     const el = new FakeNode();
     const cls = new Set();
     Object.assign(el, {
-      tag, attrs: {}, children: [], parent: null, on: {}, clientWidth: 0, offsetWidth: TILE, scrollLeft: 0, scrolls: [], value: '',
+      tag, attrs: {}, children: [], parent: null, on: {}, clientWidth: 0, offsetWidth: tag === 'span' ? 24 : TILE, scrollLeft: 0, style: { setProperty(k, v) { el.style[k] = v; } }, scrolls: [], value: '',
       setAttribute(k, v) { el.attrs[k] = String(v); if (k === 'value') el.value = String(v); },
       getAttribute: (k) => el.attrs[k] ?? null,
       append(...cs) { for (const c of cs) { if (c instanceof FakeNode) c.parent = el; el.children.push(c); } },
@@ -90,8 +90,8 @@ test('每一格：上面写今天／昨天／周几、下面几号；读屏念�
   assert.deepEqual([22, 21, 20, 8].map((n) => tile(n).children[0].textContent), ['今天', '昨天', '周日', '周二']);
   assert.equal(tile(8).getAttribute('aria-label'), '12 月 8 日 周二，有记账');
   assert.equal(tile(9).getAttribute('aria-label'), '12 月 9 日 周三');
-  assert.equal(tile(22).getAttribute('aria-label'), '今天，12 月 22 日，有记账', '画面上看得到几号，读屏也要听得到');
-  assert.equal(tile(21).getAttribute('aria-label'), '昨天，12 月 21 日');
+  assert.equal(tile(22).getAttribute('aria-label'), '今天，12 月 22 日 周二，有记账', '画面上看得到几号，读屏也要听得到');
+  assert.equal(tile(21).getAttribute('aria-label'), '昨天，12 月 21 日 周一');
   assert.deepEqual(strip.children.filter((t) => t.classList.contains('has-tx')).map((t) => t.children[1].textContent), ['8', '22']);
   for (const t of strip.children) { assert.equal(t.tag, 'button'); assert.equal(t.getAttribute('type'), 'button'); }
 }));
@@ -162,19 +162,27 @@ test('首页藏着时（宽 0）先不捲；切回首页宽度有了 → 自己�
   assert.equal(strip.scrollLeft, 22 * TILE - VIEW);
 }, { width: 0 }));
 
-test('两边淡出：那一边还有日子才淡；到头那边不淡；全部放得下就都不淡', () => withStrip(({ set, strip }) => {
-  const cut = () => ['is-cut-l', 'is-cut-r'].map((c) => strip.classList.contains(c));
+test('两边淡出：完整看得到的日子不淡；只淡字被切到的那一格，不碰旁边的；只切到空白不算（用户 2026-12-22：「1」比「3」浅，像脏了）', () => withStrip(({ set, strip }) => {
+  const cut = () => ['--cut-l', '--cut-r'].map((k) => strip.style[k]);
+  const slide = (x) => { strip.scrollLeft = x; strip.fire('scroll'); return cut(); };
   set({});
-  assert.deepEqual(cut(), [true, false], '停在今天（最右边）');
+  assert.deepEqual(cut(), ['0px', '0px'], '停在今天：左边还有日子，但最左那格是完整的');
   set({ day: '2026-12-10' });
-  assert.deepEqual(cut(), [true, true]);
-  set({ day: '2026-12-01' });
-  assert.deepEqual(cut(), [false, true]);
-  strip.scrollLeft = 100; strip.fire('scroll');
-  assert.deepEqual(cut(), [true, true], '手指滑动时也跟着换');
+  assert.deepEqual(cut(), ['25px', '25px'], '两边都切在格子中间：各淡看得到的那一半');
+  set({ day: '2026-12-02' });
+  assert.deepEqual(slide(0), ['0px', '0px'], '到头');
+  assert.deepEqual(slide(110), ['0px', '10px'], '左边只切到空白（字还完整）；右边只露出 10');
+  assert.deepEqual(slide(115), ['8px', '15px'], '字刚切到一点：从边上淡一点点，慢慢变多');
+  assert.deepEqual(slide(55), ['16px', '5px'], '选中的那格有底色，切到底色就算');
+  assert.deepEqual(slide(51), ['0px', '1px'], '差 1px 是位置四舍五入的误差（Safari），不算切到');
+  strip.clientWidth = 320;
+  set({ month: '2027-01', day: '2027-01-02', last: '2027-01-06' });
+  assert.deepEqual(cut(), ['0px', '0px'], '6 格 300，放得下');
+  set({ month: '2027-01', day: '2027-01-02', last: '2027-01-09' });
+  assert.deepEqual(cut(), ['0px', '20px'], '尾巴多了几天、那排没有捲：也要重算');
   strip.clientWidth = 400; // 7 格 350，放得下
   set({ month: '2027-01', today: '2027-01-01', day: '2027-01-01', last: '2027-01-01' });
-  assert.deepEqual(cut(), [false, false]);
+  assert.deepEqual(cut(), ['0px', '0px']);
 }));
 
 test('日历钮：手机自己的日历（date input，读屏「选别的日期」）；值跟着正在看的那天、最晚能选的那天当上限', () => withStrip(({ set, input }) => {
@@ -226,8 +234,6 @@ test('CSS：那排自己左右滑、不撑宽页面；两边淡出；一格、�
   assert.match(s, /position:\s*relative/, '格子的 offsetLeft 从这排算起');
   for (const p of ['-webkit-mask-image', 'mask-image']) assert.match(s, new RegExp(`\\n\\s*${p}: linear-gradient\\(to right, transparent, #000 var\\(--cut-l\\), #000 calc\\(100% - var\\(--cut-r\\)\\), transparent\\);`));
   assert.match(s, /--cut-l:\s*0px;\s*--cut-r:\s*0px;/);
-  assert.match(rule('.day-strip.is-cut-l'), /--cut-l:\s*28px/);
-  assert.match(rule('.day-strip.is-cut-r'), /--cut-r:\s*28px/);
   const min = (sel, p) => { const m = new RegExp(`${p}:\\s*max\\(var\\(--hit\\),`).exec(rule(sel)); assert.ok(m, `${sel} ${p} 要有 44 的底`); };
   min('.day-tile', 'min-width');
   min('.day-tile', 'min-height');

@@ -48,7 +48,7 @@ test('欢迎页左上角小标志＝新图标那张图（离线清单里有）�
   assert.match(login, /h\('div', \{ class: 'wl-brand' \}, h\('img', \{ class: 'wl-badge', src: '\.\/icons\/icon-180\.png', alt: '', width: 34, height: 34 \}\), h\('span', \{ class: 'wl-name' \}, T\.brandName\)\)/);
   assert.ok(!login.includes("'账'"));
   assert.ok(readFileSync(new URL('../sw.js', import.meta.url), 'utf8').includes("'./icons/icon-180.png'"));
-  assert.deepEqual(decls(base('.wl-badge')), { width: '34px', height: '34px', 'border-radius': '10px', 'box-shadow': 'var(--sel-shadow)' });
+  assert.deepEqual(decls(base('.wl-badge')), { width: '34px', height: '34px', 'border-radius': '10px', 'box-shadow': 'var(--sel-shadow)', 'pointer-events': 'none' }, '长按不会跳出图片选单');
   // 深浅只走 token：没有别的规则（深色 @media 等）改它，旧的小点也拿掉
   assert.deepEqual(allRules().filter((r) => /\.wl-badge\b/.test(r.sel)).map((r) => r.sel.replace(/^[\s\S]*\*\/\s*/, '')), ['.wl-badge']);
 });

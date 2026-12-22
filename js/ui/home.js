@@ -21,7 +21,7 @@ import {
 } from './motion.js';
 import { summarizeMonth, groupByDate } from '../stats.js';
 import { formatRM } from '../money.js';
-import { todayLocal, monthOf, shiftMonth, formatDayHeader } from '../dates.js';
+import { todayLocal, monthOf, shiftMonth, formatDay } from '../dates.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 import { mountDayStrip } from './day-strip.js';
 import { ringView, mountRing, ringAnimMode } from './ring.js';
@@ -30,6 +30,7 @@ import { attachSpotlight } from './spotlight.js';
 import { onHiddenChange, setHiddenAll } from './hidden-sync.js';
 
 const PAGE = 200;            // 一次显示的笔数
+const AWAY_MS = 10 * 60 * 1000;   // 离开 App 超过这么久，回来就回今天
 const ACTION_W = 80;         // 「删除」按钮宽度
 const OPEN_MIN = 40;         // 放开时滑超过这个距离 → 停在打开
 const FULL_RATIO = 0.6;      // 滑过列宽 60% → 直接删除
@@ -360,17 +361,17 @@ function cardWordOf(month, cur) {
   return month === cur ? '本月' : `${monthNum(month)} 月`;
 }
 
-/** 空月份提示：本月叫人开始记；以前的月份教怎么补记；未来的月份只说没有记录。 */
+const BACKFILL = '要补记的话，先点上面的日子，再点「记一笔」';
+
+/** 整个月没账（别的月份；这个月一律看今天，用 emptyDayText）：以前的月份教怎么补记；未来的月份只说没有记账。 */
 export function emptyText(month, cur) {
-  const m = monthNum(month);
-  if (month === cur) return { title: `${m} 月还没有记账`, sub: '点上面的「记一笔」开始记账' };
-  return { title: `${m} 月没有记账`, sub: month < cur ? `要补记的话，记一笔时把日期选到 ${m} 月` : '' };
+  return { title: `${monthNum(month)} 月没有记账`, sub: month < cur ? BACKFILL : '' };
 }
 
-/** 那一天没有账（那个月有别的账，或选了整个月没账的月份里的某一天）。 */
-export function emptyDayText(day, today) {
-  if (day === today) return { title: '今天还没记账', sub: '点上面的「记一笔」开始记账' };
-  return { title: '这天还没记账', sub: '点上面的「记一笔」，就记在这天' };
+/** 那一天没有账。picked：是不是用户自己点的那天——不是的话「记一笔」会用今天，不能说「就记在这天」。 */
+export function emptyDayText(day, today, picked) {
+  if (day === today) return { title: '今天还没记账', sub: '点上面的「记一笔」就好' };
+  return { title: '这天还没记账', sub: picked ? '点上面的「记一笔」，就记在这天' : BACKFILL };
 }
 
 /** ids 从最后一个往前找第一个在 txs 里的，回它的日子；都找不到 → null。 */
@@ -496,7 +497,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
 
   const addBtn = h('button', {
     type: 'button', class: 'home-add pressable',
-    on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory, date: entryDate() }); haptic('light'); } }, // 同步呼叫；震动放在打开之后（Telegram）
+    on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory, date: viewMonth.getPicked() }); haptic('light'); } }, // 同步呼叫；震动放在打开之后（Telegram）
   }, icon('plus', 20), '记一笔');
 
   const countEl = h('span', { class: 'home-drawer-count' });
@@ -541,19 +542,15 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     monthSlide.slide();
   }
 
-  // 「记一笔」的日期＝正在看的那天（整个月没账是 null → 今天）。App 一直开着过了午夜、还没重画过：先核对日期，不然会记成昨天
-  function entryDate() {
-    if (todayLocal() !== today) requestRender('wake');
-    viewMonth.resolve(store.transactions());
-    return viewMonth.getDay();
-  }
   // 换日子（点那排、日历里选）：那排马上换；goMonth(0)＝月份不动，其他跟换月份一样（关滑开的列、列表淡出再错开进场）。
   // 选了别的月份的日子：setDay 会通知统计页，卡片跟着列表一起换
-  function pickDay(day) {
-    // 开着过了午夜、还没重画过：选中的那格其实已经是昨天，点它要换
-    if (day === viewMonth.getDay() && todayLocal() === today) return;
+  function pickDay(picked) {
+    // 开着过了午夜、还没重画过：写着「今天」的那格其实已经是昨天，点它是要看今天
+    const day = picked === today ? todayLocal() : picked;
+    const was = [viewMonth.getDay(), viewMonth.getPicked()].join();
+    viewMonth.setDay(day, 'home', true);   // 已经在看的那天也算：翻到 11 月停在 28 日，点 28 日就是要记那天
+    if ([viewMonth.getDay(), viewMonth.getPicked()].join() === was) return;
     haptic('selection');
-    viewMonth.setDay(day, 'home');
     const all = store.transactions();
     view = viewMonth.resolve(all);
     paintDays(all);
@@ -567,8 +564,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
 
   function emptyState() {
     const day = viewMonth.getDay();
-    const monthEmpty = !store.transactions().some((t) => monthOf(t.occurred_on) === view.month);
-    const t = monthEmpty && (day === null || day === today) ? emptyText(view.month, view.cur) : emptyDayText(day, today);
+    const t = day === null ? emptyText(view.month, view.cur) : emptyDayText(day, today, viewMonth.getPicked() !== null);
     return h('div', { class: 'home-empty-state' },
       h('span', { class: 'home-empty-icon', 'aria-hidden': 'true' }, icon('calendar', 26)),
       h('p', { class: 'home-empty-title' }, t.title),
@@ -910,8 +906,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
         const key = `d${g.date}`;
         let d = dayRecs.get(key);
         if (!d) { d = buildDay(g.date); dayRecs.set(key, d); }
-        // 区块重用：标题（今天 / 昨天…）与净额变了才改字；区块内的列只搬需要搬的
-        const label = formatDayHeader(g.date, today);
+        // 区块重用：标题与净额变了才改字；区块内的列只搬需要搬的
+        const label = formatDay(g.date, today);
         if (d.label !== label) { d.label = label; d.labelEl.textContent = label; d.el.setAttribute('aria-label', label); }
         // 小计：原值另记在 d.netMinor（眼睛切换时照它重画），d.net 快取存画出来的字（第一批 Task 6e）
         d.netMinor = g.net;
@@ -1275,6 +1271,18 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   onHiddenChange((next) => setHidden(next));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && todayLocal() !== today) requestRender('wake');
+  });
+
+  // 离开 App 超过 10 分钟再回来 → 回今天（用户 2026-12-22：不能记错天）。「记一笔」、编辑面板开着就不动。
+  // 统计页跟首页看同一个月，会一起回这个月
+  let leftAt = Infinity;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') { leftAt = Date.now(); return; }
+    const long = Date.now() - leftAt > AWAY_MS;
+    leftAt = Infinity;
+    if (!long || document.querySelector('.modal-sheet .entry')) return;
+    viewMonth.setDay(todayLocal(), 'home');
+    requestRender('wake');
   });
 
   render();

@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { emptyDayText, jumpDay } from '../js/ui/home.js';
 import { stripComments } from './helpers/strip-comments.js';
 
-const js = stripComments(readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8'));
+const srcOf = (name) => stripComments(readFileSync(new URL(`../js/ui/${name}`, import.meta.url), 'utf8'));
+const js = srcOf('home.js');
 const slice = (from, to) => {
   const a = js.indexOf(from);
   assert.ok(a >= 0, `找不到 ${from}`);
@@ -23,15 +24,15 @@ const inOrder = (s, ...parts) => {
   }
 };
 
-test('emptyDayText：今天／别的日子没记账各一句', () => {
-  assert.deepEqual(emptyDayText('2026-12-22', '2026-12-22'), { title: '今天还没记账', sub: '点上面的「记一笔」开始记账' });
-  assert.deepEqual(emptyDayText('2026-12-08', '2026-12-22'), { title: '这天还没记账', sub: '点上面的「记一笔」，就记在这天' });
+test('emptyDayText：今天／自己点的日子没记账各一句；不是自己点的（翻月份、刚删光）→ 记一笔会用今天，所以教人先点日子', () => {
+  assert.deepEqual(emptyDayText('2026-12-22', '2026-12-22', false), { title: '今天还没记账', sub: '点上面的「记一笔」就好' });
+  assert.deepEqual(emptyDayText('2026-12-08', '2026-12-22', true), { title: '这天还没记账', sub: '点上面的「记一笔」，就记在这天' });
+  assert.deepEqual(emptyDayText('2026-12-08', '2026-12-22', false), { title: '这天还没记账', sub: '要补记的话，先点上面的日子，再点「记一笔」' });
 });
 
-test('空白提示：整个月没账（正在看今天、或没有那一天）写月份那句，其他写那一天那句', () => {
+test('空白提示：没有「那一天」（别的月份整个没账）写月份那句，其他写那一天那句——今天还没记账一律写今天那句', () => {
   const e = slice('function emptyState() {', '\n  }');
-  assert.match(e, /const monthEmpty = !store\.transactions\(\)\.some\(\(t\) => monthOf\(t\.occurred_on\) === view\.month\);/);
-  assert.match(e, /const t = monthEmpty && \(day === null \|\| day === today\) \? emptyText\(view\.month, view\.cur\) : emptyDayText\(day, today\);/);
+  assert.match(e, /const t = day === null \? emptyText\(view\.month, view\.cur\) : emptyDayText\(day, today, viewMonth\.getPicked\(\) !== null\);/);
 });
 
 test('jumpDay：最后一个找得到的那笔是哪一天；都找不到 → null', () => {
@@ -48,9 +49,10 @@ test('存好一笔、撤销删除 → 列表跳到那一天：先换月份（set
     "if (plan.target) viewMonth.set(plan.target, 'home');", "if (day) viewMonth.setDay(day, 'home');", 'return plan.undoHit;');
 });
 
-test('点一天：同一天不做事（开着过了午夜、还没重画过：看起来是今天的那格其实是昨天，要换）；换日子 → 那排马上换 → 走 goMonth(0)（关滑开的列、淡出、错开进场都照旧）', () => {
-  inOrder(slice('function pickDay(day) {', '\n  }'),
-    'if (day === viewMonth.getDay() && todayLocal() === today) return;', "viewMonth.setDay(day, 'home');", 'view = viewMonth.resolve(all);', 'paintDays(all);', 'goMonth(0);');
+test('点一天：开着过了午夜、那格还写着「今天」→ 当成今天；算自己点的；已经点过、还在看的那天不重画（翻月份停在的那天，第一次点要有反应：「记一笔」和空白提示都换成那天）；换日子 → 那排马上换 → 走 goMonth(0)（关滑开的列、淡出、错开进场都照旧）', () => {
+  inOrder(slice('function pickDay(picked) {', '\n  }'),
+    'const day = picked === today ? todayLocal() : picked;', 'const was = [viewMonth.getDay(), viewMonth.getPicked()].join();', "viewMonth.setDay(day, 'home', true);", 'if ([viewMonth.getDay(), viewMonth.getPicked()].join() === was) return;', "haptic('selection');",
+    'view = viewMonth.resolve(all);', 'paintDays(all);', 'goMonth(0);');
   assert.match(js, /const dayStrip = mountDayStrip\(\{ onPick: pickDay \}\);/);
 });
 
@@ -64,8 +66,23 @@ test('那排日子：插在标题跟列表中间；每次画列表时更新（�
   assert.doesNotMatch(slice('function updateCard(', 'function paintCard('), /paintDays/, '卡片先画时那排不动，跟列表一起换');
 });
 
-test('记一笔的日期＝正在看的那天：按下时先核对日期（开着过了午夜、还没重画过，要用今天），照旧同步打开（iPhone 才弹键盘）', () => {
-  inOrder(slice('function entryDate() {', '\n  }'),
-    "if (todayLocal() !== today) requestRender('wake');", 'viewMonth.resolve(store.transactions());', 'return viewMonth.getDay();');
-  assert.match(js, /on: \{ click: \(\) => \{ closeOpenRow\(\); openEntrySheet\(store, \{ onAddCategory, date: entryDate\(\) \}\); haptic\('light'\); \} \}/);
+test('记一笔的日期：自己点过的那天；没有另外点 → 不给，面板用按下那一刻的今天（用户 2026-12-22：不能记错天）；照旧同步打开（iPhone 才弹键盘）', () => {
+  assert.match(js, /on: \{ click: \(\) => \{ closeOpenRow\(\); openEntrySheet\(store, \{ onAddCategory, date: viewMonth\.getPicked\(\) \}\); haptic\('light'\); \} \}/);
+});
+
+test('离开超过 10 分钟再回来 → 回今天；记一笔面板开着就不动；没离开过、没超过也不动', () => {
+  assert.match(js, /const AWAY_MS = 10 \* 60 \* 1000;/);
+  assert.match(js, /let leftAt = Infinity;/);
+  inOrder(js.slice(js.indexOf('let leftAt = Infinity;')),
+    "document.addEventListener('visibilitychange', () => {", "if (document.visibilityState !== 'visible') { leftAt = Date.now(); return; }",
+    'const long = Date.now() - leftAt > AWAY_MS;', 'leftAt = Infinity;', "if (!long || document.querySelector('.modal-sheet .entry')) return;",
+    "viewMonth.setDay(todayLocal(), 'home');", "requestRender('wake');", '});');
+  // 上面那个选择器真的对得到「记一笔」面板（改了 class 名，守门会悄悄失效）
+  assert.match(srcOf('sheet.js'), /class: 'modal-sheet[ ']/);
+  assert.match(srcOf('entry-sheet.js'), /h\('div', \{ class: 'entry' \},/);
+});
+
+test('列表上面那行一律写日期（上面那排已经写了今天、昨天）', () => {
+  assert.match(js, /const label = formatDay\(g\.date, today\);/);
+  assert.doesNotMatch(js, /formatDayHeader/);
 });

@@ -27,13 +27,17 @@ function lastDayIn(txs, month) {
  *   会改内部状态，不通知（两页各自 render 都会 resolve）。
  * getDay()：首页列表正在看的那一天（先 resolve 才准）；null＝那个月整个没账。那天的账删光也不动。
  * set(month, source)：改月份并通知所有订阅者 fn(month, source)；同一个月份不做事。各页忽略自己发出的通知。
- * setDay(day, source)：改那一天；换到别的月份才通知（同一个月也通知的话，app.js 会清掉统计页的捲动位置）。
+ * setDay(day, source, byUser)：改那一天；换到别的月份才通知（同一个月也通知的话，app.js 会清掉统计页的捲动位置）。
+ *   byUser＝用户自己点的；跳去刚存的那天、回今天都不是。
+ * getPicked()：用户自己点过、而且还在看的那天（今天不算）；没有 → null。「记一笔」的日期用它（用户 2026-12-22：
+ *   没有另外选日子就用按下那一刻的今天）。不先核对日期：开着过了午夜、画面还停在 8 日，记的就是 8 日。
  */
 export function createViewMonth({ today = todayLocal } = {}) {
   let now = today();
   let cur = monthOf(now);
   let month = cur;
   let day = now;
+  let picked = false;
   const subs = new Set();
   // 日期变了 → 回今天、这个月。改月份、改日子之前也要先做：不然 App 开着过午夜后第一次按的，会被下一次 resolve 盖掉
   function rollover() {
@@ -41,6 +45,7 @@ export function createViewMonth({ today = todayLocal } = {}) {
     if (t === now) return;
     now = day = t;
     month = cur = monthOf(t);
+    picked = false;
   }
   function change(nextMonth, nextDay, source) {
     month = nextMonth;
@@ -52,17 +57,22 @@ export function createViewMonth({ today = todayLocal } = {}) {
       rollover();
       const max = latestMonth(txs, cur);
       if (month > max) month = max;
-      if (day === null || monthOf(day) !== month) day = month === cur ? now : lastDayIn(txs, month);
+      if (day === null || monthOf(day) !== month) {
+        day = month === cur ? now : lastDayIn(txs, month);
+        picked = false;
+      }
       return { month, cur, max };
     },
     get: () => month,
     getDay: () => day,
+    getPicked: () => (picked ? day : null),
     set(next, source) {
       rollover();
       if (next !== month) change(next, null, source);
     },
-    setDay(next, source) {
+    setDay(next, source, byUser = false) {
       rollover();
+      picked = next !== now && (byUser || (picked && next === day));
       if (monthOf(next) === month) day = next;
       else change(monthOf(next), next, source);
     },

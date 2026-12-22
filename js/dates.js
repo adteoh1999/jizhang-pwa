@@ -47,12 +47,16 @@ export function shiftDay(dateStr, delta) {
   return `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
-export function formatDayHeader(dateStr, today) {
-  const diff = dayNumber(today) - dayNumber(dateStr);
-  if (diff === 0) return '今天';
-  if (diff === 1) return '昨天';
+/** 'YYYY-MM-DD' → 「12 月 18 日 周五」；跟今天不同年才写年份。 */
+export function formatDay(dateStr, today) {
   const [y, m, d] = dateStr.split('-').map(Number);
   const wd = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   const sameYear = y === Number(today.slice(0, 4));
   return `${sameYear ? '' : `${y} 年 `}${m} 月 ${d} 日 ${wd}`;   // 改版 C：加空格，同「2026 年 12 月」（用户 2026-12-02）
+}
+
+/** 同 formatDay，但今天、昨天写「今天」「昨天」。 */
+export function formatDayHeader(dateStr, today) {
+  const diff = dayNumber(today) - dayNumber(dateStr);
+  return diff === 0 ? '今天' : diff === 1 ? '昨天' : formatDay(dateStr, today);
 }

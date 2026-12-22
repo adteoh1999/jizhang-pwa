@@ -28,7 +28,7 @@ export function spotStep(state, ev) {
     return { phase: 'pending', x0: ev.x, y0: ev.y, t0: ev.t, x: ev.x, y: ev.y, reduced: !!ev.reduced };
   }
   if (ev.type === 'tick') {
-    return state.phase === 'pending' && !state.reduced && ev.t - state.t0 >= HOLD ? { ...state, phase: 'follow' } : state;
+    return state.phase === 'pending' && !state.reduced && ev.t >= state.t0 + HOLD ? { ...state, phase: 'follow' } : state;
   }
   if (ev.type === 'move') {
     if (state.phase === 'pending') return Math.hypot(ev.x - state.x0, ev.y - state.y0) > SLOP ? { ...state, phase: 'scroll' } : state;

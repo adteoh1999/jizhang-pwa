@@ -2,7 +2,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { reducedMotion } from './motion.js';
-import { formatDayHeader, isValidDateString, monthOf, shiftDay, shiftMonth } from '../dates.js';
+import { formatDay, formatDayHeader, isValidDateString, monthOf, shiftDay, shiftMonth } from '../dates.js';
 
 const MIN_DATE = '2000-01-01';   // 桌面用键盘打年份时，打到一半的「0202 年」不算
 
@@ -40,10 +40,23 @@ export function mountDayStrip({ onPick }) {
     else if (!v) input.value = shown ?? '';   // 日历里按了清除：写回正在看的那天（太早的不写回：键盘打年份会被打断）
   });
 
-  // 还有日子在外面的那一边才淡出
+  // 只淡真的被切掉的那一格（用户 2026-12-22）：字切掉越多淡得越宽，最多淡到那一格的边，不碰旁边完整的。
+  // 只切到格子的空白不算；选中的那格有底色，切到底色就算
   function edges() {
-    strip.classList.toggle('is-cut-l', strip.scrollLeft > 1);
-    strip.classList.toggle('is-cut-r', strip.scrollLeft < strip.scrollWidth - strip.clientWidth - 1);
+    const from = strip.scrollLeft;
+    const to = from + strip.clientWidth;
+    let l = 0;
+    let r = 0;
+    for (const { date, el, top } of tiles) {
+      const a = el.offsetLeft;
+      const b = a + el.offsetWidth;
+      const pad = date === shown ? 1 : (el.offsetWidth - top.offsetWidth) / 2;   // 1：位置四舍五入的误差（Safari）
+      const fade = (seen, gone) => Math.round(Math.max(0, Math.min(seen, (gone - pad) * 4)));
+      if (a < from && b > from) l = fade(b - from, from - a);
+      if (a < to && b > to) r = fade(to - a, b - to);
+    }
+    strip.style.setProperty('--cut-l', `${l}px`);
+    strip.style.setProperty('--cut-r', `${r}px`);
   }
   strip.addEventListener('scroll', edges, { passive: true });
 
@@ -77,8 +90,7 @@ export function mountDayStrip({ onPick }) {
       const top = name.split(' ').at(-1);   // 「今天」「昨天」，其他是最后的「周二」
       const has = s.have.has(t.date);
       if (t.top.textContent !== top) t.top.textContent = top;
-      const [, m, d] = t.date.split('-').map(Number);
-      const full = name === top ? `${name}，${m} 月 ${d} 日` : name;   // 今天、昨天也念几号
+      const full = name === top ? `${name}，${formatDay(t.date, s.today)}` : name;   // 今天、昨天也念几号
       t.el.setAttribute('aria-label', has ? `${full}，有记账` : full);
       t.el.setAttribute('aria-pressed', t.date === s.day ? 'true' : 'false');
       t.el.classList.toggle('has-tx', has);

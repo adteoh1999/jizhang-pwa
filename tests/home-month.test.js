@@ -26,9 +26,8 @@ test('cardLabelText：本月「本月结余」，其他月「N 月结余」（�
   assert.equal(cardLabelText('2027-01', '2026-12'), '1 月结余');
 });
 
-test('emptyText：本月／以前的月份／未来的月份', () => {
-  assert.deepEqual(emptyText('2026-12', '2026-12'), { title: '12 月还没有记账', sub: '点上面的「记一笔」开始记账' });
-  assert.deepEqual(emptyText('2026-10', '2026-12'), { title: '10 月没有记账', sub: '要补记的话，记一笔时把日期选到 10 月' });
+test('emptyText：以前的月份／未来的月份（这个月一律看今天，写今天那句）', () => {
+  assert.deepEqual(emptyText('2026-10', '2026-12'), { title: '10 月没有记账', sub: '要补记的话，先点上面的日子，再点「记一笔」' });
   assert.deepEqual(emptyText('2027-02', '2026-12'), { title: '2 月没有记账', sub: '' }, '未来的空月份不说「补记」');
 });
 

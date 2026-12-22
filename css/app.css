@@ -1048,6 +1048,19 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 .modal-sheet-body .segmented { margin: 0; }   /* 面板里（样品 .sheet-body .seg）：不另加上下距，间距由 .entry 的 gap 决定 */
 
+/* 记在别的日子：面板最上面写「记在 12 月 8 日 周二」，跟首页选中的那格同色（用户 2026-12-22：要一眼看得出是哪天） */
+.entry-day {
+  align-self: center;
+  margin: 0;
+  padding: calc(5rem / 17) calc(14rem / 17);
+  border-radius: calc(16rem / 17);   /* 一行高的一半：大字折成几行也不会变椭圆 */
+  background: var(--sel-bg);
+  color: var(--sel-ink);
+  font: var(--font-headline);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 /* 金额卡（改版 C 设计 §5.8，样品 v3 .e-amt）：米白浮起卡、大字、前面固定 RM（600 20/25 次要色） */
 .entry-amount-row {
   display: flex;
@@ -1582,7 +1595,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 }
 
 /* 选哪一天（js/ui/day-strip.js，用户 2026-12-22 样子 2）：一排日子自己左右滑，右边日历钮。
-   --cut-l／--cut-r：那一边还有日子在外面时淡出 28px，被切一半的字才不会像切坏（JS 照捲动位置加 class）；
+   --cut-l／--cut-r：那一边的日子真的被切到时才淡，宽度由 JS 照切掉多少写（完整看得到的不淡，用户 2026-12-22）；
    一格的宽度：一次看得到 6 格，大字级跟着放大。选中同 .cat-tile（--sel-bg 底、--sel-ink 字） */
 .day-bar { display: flex; align-items: stretch; gap: 8px; margin-top: calc(10rem / 17); }
 .day-strip {
@@ -1600,8 +1613,6 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   mask-image: linear-gradient(to right, transparent, #000 var(--cut-l), #000 calc(100% - var(--cut-r)), transparent);
 }
 .day-strip::-webkit-scrollbar { display: none; }
-.day-strip.is-cut-l { --cut-l: 28px; }
-.day-strip.is-cut-r { --cut-r: 28px; }
 .day-tile {
   flex: 0 0 calc((100% - 20px) / 6);
   min-width: max(var(--hit), calc(44rem / 17));
@@ -2929,7 +2940,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
    只有 .wl-hero 本身不能建层叠上下文（否则光球会困在里面、整层画到标题上面）；.wl-stage 可以（很矮屏会 scale），光球不在它里面。
    倾斜写在内层（.wl-card / .wl-tx），进场动画（js）只动外层 .wl-layer，两者不抢 transform。 */
 .wl-brand { display: flex; align-items: center; gap: 10px; min-height: var(--hit); margin-top: 10px; }
-.wl-badge { width: 34px; height: 34px; border-radius: 10px; box-shadow: var(--sel-shadow); }
+.wl-badge { width: 34px; height: 34px; border-radius: 10px; box-shadow: var(--sel-shadow); pointer-events: none; }   /* 长按不跳图片选单 */
 .wl-name { font: 700 0.9412rem/1.2 var(--font-family); letter-spacing: 0.08em; }
 .wl-hero {
   flex: 1 1 auto;

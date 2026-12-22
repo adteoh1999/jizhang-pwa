@@ -51,6 +51,13 @@ test('spotStep：pending 满 200ms（tick）才进 follow，199ms 还在 pending
   assert.equal(tick(r, 9000).phase, 'pending');
 });
 
+test('spotStep：计时器在「按下＋200」那一刻叫，减回去有小数误差（1000.1 → 199.999…）也要进 follow', () => {
+  const t0 = 1000.1;
+  assert.ok(t0 + 200 - t0 < 200, '这个数字真的有误差');
+  assert.equal(tick(start({ t: t0 }), t0 + 200).phase, 'follow');
+  assert.equal(tick(start({ t: t0 }), t0 + 199).phase, 'pending');
+});
+
 test('spotStep：follow 中移动更新位置；离开卡片（outside）→ swallow；swallow 收到移动、tick 都不变，只等放开／取消', () => {
   const f = following();
   const m = move(f, 30, -20);

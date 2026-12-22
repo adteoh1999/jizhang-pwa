@@ -24,7 +24,7 @@ test('app.js：SDK 一载完（detectTelegram 回来）就装 tg-chrome，不等
   const s = code('js/app.js');
   assert.match(s, /import \{ installTgChrome, setPageBack \} from '\.\/tg-chrome\.js';/);
   // 3e 审核 M-2：开库外面包 whenSlow（超过 1 秒显示「正在读取…」），仍与 detectTelegram 并行
-  assert.match(s, /Promise\.all\(\[whenSlow\(openDatabase\(\), 1000, \(\) => renderLoading\(root, '正在读取…'\)\), detectTelegram\(\)\.then\(\(t\) => \{[^}]*t\.mode === 'telegram'[^}]*installTgChrome\(t\.webApp, \{ nav: \{ depth, canPop, popLayer, onDepthChange \} \}\)/);
+  assert.match(s, /Promise\.all\(\[whenSlow\(openDatabase\(\), 1000, \(\) => renderLoading\(root, SPLASH_WAIT_TEXT\)\), detectTelegram\(\)\.then\(\(t\) => \{[^}]*t\.mode === 'telegram'[^}]*installTgChrome\(t\.webApp, \{ nav: \{ depth, canPop, popLayer, onDepthChange \} \}\)/);
   assert.match(s, /import \{ onDepthChange, depth, canPop, popLayer \} from '\.\/ui\/nav\.js';/);
 });
 
@@ -82,7 +82,7 @@ test('分段控件：使用者改变值（change）才震 selection；set() 不�
 
 test('首页「记一笔」：先同步打开面板、之后才震 light（iOS 才弹键盘）', () => {
   const s = code('js/ui/home.js');
-  assert.match(s, /openEntrySheet\(store, \{ onAddCategory, date: entryDate\(\) \}\); haptic\('light'\);/);
+  assert.match(s, /openEntrySheet\(store, \{ onAddCategory, date: viewMonth\.getPicked\(\) \}\); haptic\('light'\);/);
 });
 
 test('记一笔面板：储存成功震 success；栏位检查不过、储存失败、删除失败震 error', () => {
