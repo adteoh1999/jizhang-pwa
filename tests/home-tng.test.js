@@ -1,6 +1,6 @@
 // Task 9：账单列表里 TNG 自动记的账（tx.via === 'tng'）不显示分类图示，改显示真实的 TNG eWallet App 图标。
 // 用户 2026-12-02 定案：圆角跟分类方块一样（沿用 .home-row-icon 的 12px，不另外设）、没有底色／阴影框／滤镜、浅深色一样；
-// 列标题照旧是分类名，读屏在名称前多念「TNG 自动记账，」；其他 via 值（例如以后的 applepay）照分类图示。
+// 列标题看 rowTitle（tests/home-tag.test.js），读屏在名称前多念「TNG 自动记账，」（rowTagView 给）；其他 via 值（例如以后的 applepay）照分类图示。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -80,8 +80,8 @@ test('fillRow：非 tng 照旧画分类图示（muted 才加 is-muted、data-ico
   assert.match(src, /h\('span', \{ class: `home-row-icon\$\{kind === 'muted' \? ' is-muted' : ''\}`, 'data-icon': rowIconAttr\(cat\) \}, icon\(cat \? cat\.icon : 'other', 22\)\)/);
 });
 
-test('fillRow：名称前的读屏字「TNG 自动记账，」只在 tng 而且分类名不含「TNG」时加（分类「TNG 自动」不念两次），列标题照旧是分类名', () => {
-  assert.match(fillRowSrc(), /h\('span', \{ class: 'home-row-name' \}, kind === 'tng' && !name\.includes\('TNG'\) \? h\('span', \{ class: 'sr-only' \}, 'TNG 自动记账，'\) : null, name\)/);
+test('fillRow：「TNG 自动记账，」由 rowTagView 给，这里不再自己加一句（不念两次）', () => {
+  assert.doesNotMatch(fillRowSrc().replace(/\/\/.*$/gm, ''), /自动记账/);
 });
 
 // ---------- CSS ----------

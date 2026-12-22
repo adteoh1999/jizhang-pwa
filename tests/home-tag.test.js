@@ -1,6 +1,6 @@
 // 小轮 B3：账单列图标左上角的小标签（用户 12-21 选「样子 2」：自动＝浅青、AI＝柠檬）。
 // 标签看「这笔是怎么记进来的」（via、source），不看分类；用户自己在 App 记的不标，分不出来的也不标。
-// 标题已经有「自动」→ 平常不标，免得重复字；标题放不下被「…」截掉时才补上（用户 12-21）。
+// 用户 12-22 改：自动记的一律标「自动」，不看标题；分类是内建那两个自动分类时标题缩短成「TNG」「Apple Pay」，不写两次「自动」。只改列上看到的字。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -29,16 +29,34 @@ test('rowTagView：改了分类、金额，标签还在（只看 via、source）
   const a = home.rowTagView({ via: 'tng', source: 'bot', category_id: 'food', amount_minor: 1 }, '餐饮');
   const b = home.rowTagView({ via: 'tng', source: 'bot', category_id: 'shopping', amount_minor: 999 }, '购物');
   assert.deepEqual(a, b);
-  assert.deepEqual([a.kind, a.text, a.whenCut], ['auto', '自动', false]);
+  assert.deepEqual([a.kind, a.text], ['auto', '自动']);
 });
 
-test('rowTagView：标题已经有「自动」→ 只有被截掉时才标（whenCut）；AI 的不受影响', () => {
-  assert.equal(home.rowTagView({ via: 'tng' }, 'TNG 自动').whenCut, true);
-  assert.equal(home.rowTagView({ via: 'applepay' }, 'Apple Pay 自动').whenCut, true);
-  assert.equal(home.rowTagView({ via: 'applepay' }, '购物').whenCut, false);
-  assert.equal(home.rowTagView({ via: 'applepay' }, '未分类').whenCut, false);
+test('rowTagView：自动记的一律标「自动」，不管标题有没有「自动」；AI 的照旧', () => {
+  for (const name of ['TNG 自动', 'Apple Pay 自动', '自动洗车', '购物', '未分类']) {
+    for (const via of ['tng', 'applepay']) {
+      const v = home.rowTagView({ via, source: 'bot' }, name);
+      assert.deepEqual([v.kind, v.text], ['auto', '自动'], `${via} ${name}`);
+      assert.equal('whenCut' in v, false, '不再有「平常藏着」这回事');
+    }
+  }
   const ai = home.rowTagView({ source: 'bot' }, 'TNG 自动');
-  assert.deepEqual([ai.kind, ai.text, ai.whenCut], ['ai', 'AI', false]);
+  assert.deepEqual([ai.kind, ai.text], ['ai', 'AI']);
+});
+
+test('rowTitle：有「自动」标签、分类是内建那两个 → 缩短；其他一律写全名', () => {
+  for (const via of ['tng', 'applepay']) {
+    assert.equal(home.rowTitle({ via, source: 'bot' }, 'TNG 自动'), 'TNG');
+    assert.equal(home.rowTitle({ via, source: 'bot' }, 'Apple Pay 自动'), 'Apple Pay');
+    for (const name of ['餐饮', '未分类', '自动洗车', 'TNG 自动 2', 'TNG自动', 'constructor', '__proto__', '']) {
+      assert.equal(home.rowTitle({ via, source: 'bot' }, name), name, name);
+    }
+  }
+  // 没有「自动」标签的：自己记的、bot 打字记的、不认得的，选了那个分类也照旧写全名
+  for (const tx of [{}, { source: 'manual' }, { source: 'bot' }, { via: 'grab', source: 'bot' }]) {
+    assert.equal(home.rowTitle(tx, 'TNG 自动'), 'TNG 自动', JSON.stringify(tx));
+    assert.equal(home.rowTitle(tx, 'Apple Pay 自动'), 'Apple Pay 自动', JSON.stringify(tx));
+  }
 });
 
 test('rowTagView：不标的回 null', () => {
@@ -46,111 +64,19 @@ test('rowTagView：不标的回 null', () => {
   assert.equal(home.rowTagView({ via: 'grab', source: 'bot' }, '餐饮'), null);
 });
 
-test('读屏：Apple Pay 念「Apple Pay 自动记账，」、AI 念「AI 记账，」；标题已有「自动」不再念；TNG 用原本那句，这里不给（不念两次）', () => {
+// 名称前面念的那句（sr）＋名称自己：合起来「自动」最多一次，而且自动记的一定听得到一次
+test('读屏：自动记的念「TNG／Apple Pay 自动记账，」；分类名已经有「自动」就不再念；AI 念「AI 记账，」', () => {
+  assert.equal(home.rowTagView({ via: 'tng' }, '餐饮').sr, 'TNG 自动记账，');
   assert.equal(home.rowTagView({ via: 'applepay' }, '购物').sr, 'Apple Pay 自动记账，');
-  assert.equal(home.rowTagView({ via: 'applepay' }, 'Apple Pay 自动').sr, null);
+  assert.equal(home.rowTagView({ via: 'tng' }, 'TNG 加值').sr, 'TNG 自动记账，');
   assert.equal(home.rowTagView({ source: 'bot' }, '咖啡').sr, 'AI 记账，');
-  assert.equal(home.rowTagView({ via: 'tng' }, '餐饮').sr, null);
-  assert.equal(home.rowTagView({ via: 'tng' }, 'TNG 自动').sr, null);
-});
-
-// ---------- 标题被截掉才补 ----------
-// 假的 ResizeObserver：记下 observe／unobserve，fire() 模拟浏览器排好版之后的通知
-function fakeRO() {
-  const made = [];
-  class RO {
-    constructor(cb) { this.cb = cb; this.on = new Set(); made.push(this); }
-    observe(el) { this.on.add(el); }
-    unobserve(el) { this.on.delete(el); }
-    fire(...els) { this.cb(els.map((target) => ({ target }))); }
+  for (const via of ['tng', 'applepay']) for (const name of ['TNG 自动', 'Apple Pay 自动', '自动洗车', '餐饮']) {
+    const heard = `${home.rowTagView({ via }, name).sr ?? ''}${name}`;
+    assert.equal(heard.split('自动').length - 1, 1, `${via}：${heard}`);
   }
-  return { RO, made };
-}
-const nameEl = (clientWidth, scrollWidth, isConnected = true) => ({ clientWidth, scrollWidth, isConnected });
-// 标签：记下 hidden 被写了几次（没变就不该写，免得白白让浏览器重算）
-function tagEl() {
-  let v = true;
-  const t = { writes: 0 };
-  Object.defineProperty(t, 'hidden', { get: () => v, set: (x) => { v = x; t.writes += 1; } });
-  return t;
-}
-
-test('createCutWatch：标题放不下 → 标签出来；又放得下 → 收回去', () => {
-  const { RO, made } = fakeRO();
-  const w = home.createCutWatch(RO);
-  const name = nameEl(80, 130);
-  const tag = tagEl();
-  w.watch(name, tag);
-  assert.equal(tag.hidden, true, '还没量之前先藏着');
-  made[0].fire(name);
-  assert.equal(tag.hidden, false);
-  name.clientWidth = 200; name.scrollWidth = 200;
-  made[0].fire(name);
-  assert.equal(tag.hidden, true);
-});
-
-test('createCutWatch：没变就不写（列表捲动、重画时不多做事）', () => {
-  const { RO, made } = fakeRO();
-  const w = home.createCutWatch(RO);
-  const fits = nameEl(200, 200); const fitsTag = tagEl();
-  const cut = nameEl(80, 130); const cutTag = tagEl();
-  w.watch(fits, fitsTag); w.watch(cut, cutTag);
-  for (let i = 0; i < 3; i++) made[0].fire(fits, cut);
-  assert.equal(fitsTag.writes, 0);
-  assert.equal(cutTag.writes, 1);
-});
-
-test('createCutWatch：首页藏起来（宽 0）时不动，切回来才不会闪', () => {
-  const { RO, made } = fakeRO();
-  const w = home.createCutWatch(RO);
-  const name = nameEl(80, 130);
-  const tag = tagEl();
-  w.watch(name, tag);
-  made[0].fire(name);
-  name.clientWidth = 0; name.scrollWidth = 0;
-  made[0].fire(name);
-  assert.equal(tag.hidden, false);
-});
-
-test('createCutWatch：先全部量完才开始写（一边量一边写会逼浏览器重排很多次）', () => {
-  const { RO, made } = fakeRO();
-  const w = home.createCutWatch(RO);
-  const log = [];
-  const pairs = [1, 2, 3].map((i) => {
-    const name = { isConnected: true, clientWidth: 80, get scrollWidth() { log.push(`量${i}`); return 130; } };
-    const tag = { _h: true, get hidden() { return this._h; }, set hidden(x) { this._h = x; log.push(`写${i}`); } };
-    w.watch(name, tag);
-    return name;
-  });
-  made[0].fire(...pairs);
-  assert.deepEqual(log, ['量1', '量2', '量3', '写1', '写2', '写3']);
-});
-
-test('createCutWatch：列被拿掉（已经不在画面里）→ 不再看它、不写标签', () => {
-  const { RO, made } = fakeRO();
-  const w = home.createCutWatch(RO);
-  const name = nameEl(80, 130);
-  const tag = tagEl();
-  w.watch(name, tag);
-  name.isConnected = false;
-  made[0].fire(name);
-  assert.equal(made[0].on.has(name), false);
-  assert.equal(tag.writes, 0);
-});
-
-test('createCutWatch：整个列表只用一个 ResizeObserver；很旧的浏览器没有这个功能 → 不出错、照旧不标', () => {
-  const { RO, made } = fakeRO();
-  const w = home.createCutWatch(RO);
-  for (let i = 0; i < 5; i++) w.watch(nameEl(1, 1), tagEl());
-  assert.equal(made.length, 1);
-  assert.equal(made[0].on.size, 5);
-  const tag = tagEl();
-  assert.doesNotThrow(() => home.createCutWatch(null).watch(nameEl(80, 130), tag));
-  assert.equal(tag.hidden, true);
 });
 
 // ---------- home.js 原始码形状（fillRow 在 mountHome 闭包里，Node 没有 DOM，只能读原始码；画面另外用真浏览器看过） ----------
-// 两个前提在别的档：h() 遇到 hidden: false 不放属性（js/ui/dom.js）；全局 [hidden] { display: none !important } 压得过标签的 display（css/app.css）
 const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
 function slice(src, a, b) {
   const s = src.indexOf(a);
@@ -168,24 +94,22 @@ test('rowSig 含 tx.source（同步补上「谁记的」时，那一列马上重
 test('fillRow：标签跟图标包在同一层（.home-row-mark）、读屏不念标签；没有标签就不多包一层', () => {
   const src = fillRowSrc();
   assert.match(src, /const tag = rowTagView\(tx, name\);/);
-  assert.match(src, /tag \? h\('span', \{ class: `home-row-tag is-\$\{tag\.kind\}`, 'aria-hidden': 'true', hidden: tag\.whenCut \}, tag\.text\) : null/);
+  assert.match(src, /tag \? h\('span', \{ class: `home-row-tag is-\$\{tag\.kind\}`, 'aria-hidden': 'true' \}, tag\.text\) : null/);
   assert.match(src, /tagEl \? h\('span', \{ class: 'home-row-mark' \}, iconEl, tagEl\) : iconEl/);
 });
 
-test('fillRow：读屏那句放在名称前面；只有 whenCut 的列才交给 cutWatch 看宽度', () => {
+test('fillRow：标题用 rowTitle；缩短了就补一段读屏字，读屏听到的跟分类名一样', () => {
   const src = fillRowSrc();
   const sr = src.indexOf("tag && tag.sr ? h('span', { class: 'sr-only' }, tag.sr) : null");
   assert.ok(sr >= 0, '找不到读屏那句');
   assert.ok(sr < src.indexOf("h('span', { class: 'home-row-name' }"), '要在名称前面');
-  assert.match(src, /if \(tag && tag\.whenCut\) cutWatch\.watch\(/);
-  assert.equal(src.split('cutWatch.').length - 1, 1);
+  assert.match(src, /const title = rowTitle\(tx, name\);/);
+  assert.match(src, /h\('span', \{ class: 'home-row-name' \}, title, title !== name \? h\('span', \{ class: 'sr-only' \}, name\.slice\(title\.length\)\) : null\)/);
+  assert.match(src, /rec\.name = name;/, '删除钮的读屏名字照旧用全名');
 });
 
-test('画列的时候不量宽度（会逼浏览器多排一次版）：标题的 scrollWidth 只在 createCutWatch 里读', () => {
-  const all = strip(homeSrc);
-  const watch = strip(slice(homeSrc, 'export function createCutWatch(', '\n}\n'));
-  assert.ok(watch.includes('scrollWidth'));
-  assert.equal(all.split('scrollWidth').length, watch.split('scrollWidth').length);
+test('home.js 不量标题宽度（会逼浏览器多排一次版）', () => {
+  assert.doesNotMatch(strip(homeSrc), /scrollWidth|ResizeObserver/);
   assert.doesNotMatch(fillRowSrc(), /(?:client|offset|scroll)(?:Width|Height)|getBoundingClientRect|getComputedStyle/);
 });
 

@@ -73,41 +73,21 @@ export function rowTag(tx) {
 }
 
 /**
- * 标签要画的内容（纯函数）；null → 不标。
- * whenCut：标题（分类名）已经有「自动」→ 平常藏着，标题放不下被「…」截掉时才出来（createCutWatch）。
- * sr：读屏在名称前面念的那句（标签自己 aria-hidden）；TNG 用 fillRow 原本那句「TNG 自动记账，」、分类名已经有「自动」的不再念 → null。
+ * 标签要画的内容（纯函数）；null → 不标。自动记的一律标「自动」，不看标题（用户 2026-12-22）。
+ * sr：读屏在名称前面念的那句（标签自己 aria-hidden）；分类名已经有「自动」的不再念 → null。
  */
 export function rowTagView(tx, name) {
   const kind = rowTag(tx);
   if (!kind) return null;
-  if (kind === 'ai') return { kind, text: 'AI', whenCut: false, sr: 'AI 记账，' };
-  const whenCut = name.includes('自动');
-  return { kind, text: '自动', whenCut, sr: tx.via === 'applepay' && !whenCut ? 'Apple Pay 自动记账，' : null };
+  if (kind === 'ai') return { kind, text: 'AI', sr: 'AI 记账，' };
+  return { kind, text: '自动', sr: name.includes('自动') ? null : `${tx.via === 'tng' ? 'TNG' : 'Apple Pay'} 自动记账，` };
 }
 
-/**
- * 看着几个标题有没有被「…」截掉：截掉 → 显示它的标签，放得下 → 藏起来。
- * 用 ResizeObserver：浏览器排好版、画出来之前才通知，这时读宽度不会多排一次版，标签也不会闪一下才出来
- * （只有标签真的要出来／收回去的那一次，浏览器会再算一次）；
- * 标题的宽高没变（捲动、改别的列）就不会通知。整个列表共用一个，只看 whenCut 的那几列。
- * 标签是绝对定位，显示、藏起来都不影响标题的宽度，不会来回跳。
- * 宽 0＝首页藏起来了，不动；标题已经不在画面里（列重画、删掉）→ 不再看它
- * （首页藏着时被拿掉的不会再通知，留给浏览器自己回收）。
- * 很旧的浏览器没有 ResizeObserver → 照旧不标。
- */
-export function createCutWatch(RO = globalThis.ResizeObserver) {
-  if (!RO) return { watch() {} };
-  const tags = new WeakMap();   // 标题 → 标签
-  const ro = new RO((entries) => {
-    const todo = [];
-    for (const { target } of entries) {   // 先全部量完
-      if (!target.isConnected) { ro.unobserve(target); tags.delete(target); continue; }
-      const width = target.clientWidth;
-      if (width) todo.push([tags.get(target), target.scrollWidth <= width]);
-    }
-    for (const [tag, fits] of todo) if (tag && tag.hidden !== fits) tag.hidden = fits;   // 再写；没变不写
-  });
-  return { watch(nameEl, tagEl) { tags.set(nameEl, tagEl); ro.observe(nameEl); } };
+// 内建的两个自动分类（supabase/functions/auto-notify 的 AN_CAT_NAME、AN_AP_CAT_NAME）→ 列上的短标题
+const AUTO_TITLES = new Map([['TNG 自动', 'TNG'], ['Apple Pay 自动', 'Apple Pay']]);
+/** 列上看到的标题：旁边已经标「自动」的，内建分类名不再写一次「自动」；其他照旧全名。只改列上的字，分类名、资料都不动。 */
+export function rowTitle(tx, name) {
+  return (rowTag(tx) === 'auto' && AUTO_TITLES.get(name)) || name;
 }
 
 /** 卡片里收入 / 支出金额：字串 ≥13 字元（RM 999,999.99 起）缩一级字。 */
@@ -573,7 +553,6 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   }
 
   // ---------- 列 ----------
-  const cutWatch = createCutWatch();   // 标题已经有「自动」的列：标题被截掉时才补小标签
   function rowSig(tx, cat) {
     return [tx.kind, tx.amount_minor, tx.note, tx.category_id, tx.via, tx.source,
       cat ? `${cat.name}|${cat.icon}|${cat.deleted}` : '-'].join('\u0001');
@@ -617,22 +596,22 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const amtSr = h('span', { class: 'sr-only' }, a.sr);
     rec.amt = { el: h('span', { class: a.cls }, amtVis, amtSr), vis: amtVis, sr: amtSr };
     rec.name = name;
-    // TNG 图标纯装饰（alt 空、格子 aria-hidden），读屏靠名称前的 sr-only「TNG 自动记账，」（分类名本身含「TNG」就不加，免得念两次）；列标题照旧是分类名
+    // TNG 图标纯装饰（alt 空、格子 aria-hidden），读屏靠名称前面 rowTagView 给的那句
     const iconEl = kind === 'tng'
       ? h('span', { class: 'home-row-icon is-tng', 'aria-hidden': 'true' },
         h('img', { src: './icons/tng-ewallet.jpg', alt: '', width: 40, height: 40, decoding: 'async' }))
       : h('span', { class: `home-row-icon${kind === 'muted' ? ' is-muted' : ''}`, 'data-icon': rowIconAttr(cat) }, icon(cat ? cat.icon : 'other', 22));
     // 小标签：跟图标包在同一层、浮在左上角（TNG 图标那格会裁圆角，不能放里面）；只是给眼睛看的，读屏念名称前面那句
     const tag = rowTagView(tx, name);
-    const tagEl = tag ? h('span', { class: `home-row-tag is-${tag.kind}`, 'aria-hidden': 'true', hidden: tag.whenCut }, tag.text) : null;
+    const title = rowTitle(tx, name);   // 缩短了的，后面补一段读屏字：听到的还是整个分类名
+    const tagEl = tag ? h('span', { class: `home-row-tag is-${tag.kind}`, 'aria-hidden': 'true' }, tag.text) : null;
     rec.content.replaceChildren(
       tagEl ? h('span', { class: 'home-row-mark' }, iconEl, tagEl) : iconEl,
       h('span', { class: 'home-row-text' },
         tag && tag.sr ? h('span', { class: 'sr-only' }, tag.sr) : null,
-        h('span', { class: 'home-row-name' }, kind === 'tng' && !name.includes('TNG') ? h('span', { class: 'sr-only' }, 'TNG 自动记账，') : null, name),
+        h('span', { class: 'home-row-name' }, title, title !== name ? h('span', { class: 'sr-only' }, name.slice(title.length)) : null),
         tx.note ? h('span', { class: 'home-row-note' }, tx.note) : null),
       rec.amt.el);
-    if (tag && tag.whenCut) cutWatch.watch(rec.content.querySelector('.home-row-name'), tagEl);
     rec.del.setAttribute('aria-label', rowDeleteLabel(name, rowAmountView(tx, false).text, hidden));
   }
 
