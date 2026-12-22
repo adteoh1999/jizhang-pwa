@@ -361,17 +361,15 @@ function cardWordOf(month, cur) {
   return month === cur ? '本月' : `${monthNum(month)} 月`;
 }
 
-const BACKFILL = '要补记的话，先点上面的日子，再点「记一笔」';
-
 /** 整个月没账（别的月份；这个月一律看今天，用 emptyDayText）：以前的月份教怎么补记；未来的月份只说没有记账。 */
 export function emptyText(month, cur) {
-  return { title: `${monthNum(month)} 月没有记账`, sub: month < cur ? BACKFILL : '' };
+  return { title: `${monthNum(month)} 月没有记账`, sub: month < cur ? '要补记的话，先点上面的日子，再点「记一笔」' : '' };
 }
 
-/** 那一天没有账。picked：是不是用户自己点的那天——不是的话「记一笔」会用今天，不能说「就记在这天」。 */
-export function emptyDayText(day, today, picked) {
+/** 那一天没有账（「记一笔」就记在那排亮着的那天）。 */
+export function emptyDayText(day, today) {
   if (day === today) return { title: '今天还没记账', sub: '点上面的「记一笔」就好' };
-  return { title: '这天还没记账', sub: picked ? '点上面的「记一笔」，就记在这天' : BACKFILL };
+  return { title: '这天还没记账', sub: '点上面的「记一笔」，就记在这天' };
 }
 
 /** ids 从最后一个往前找第一个在 txs 里的，回它的日子；都找不到 → null。 */
@@ -495,9 +493,11 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
         overNote),
       ring.el));
 
+  // 「记一笔」的日期＝那排亮着的那天（用户 2026-12-22），paintDays 画那排时一起记下。亮着今天、没有哪天亮着 → null：面板用按下那一刻的今天
+  let entryDate = null;
   const addBtn = h('button', {
     type: 'button', class: 'home-add pressable',
-    on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory, date: viewMonth.getPicked() }); haptic('light'); } }, // 同步呼叫；震动放在打开之后（Telegram）
+    on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory, date: entryDate }); haptic('light'); } }, // 同步呼叫；震动放在打开之后（Telegram）
   }, icon('plus', 20), '记一笔');
 
   const countEl = h('span', { class: 'home-drawer-count' });
@@ -547,10 +547,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   function pickDay(picked) {
     // 开着过了午夜、还没重画过：写着「今天」的那格其实已经是昨天，点它是要看今天
     const day = picked === today ? todayLocal() : picked;
-    const was = [viewMonth.getDay(), viewMonth.getPicked()].join();
-    viewMonth.setDay(day, 'home', true);   // 已经在看的那天也算：翻到 11 月停在 28 日，点 28 日就是要记那天
-    if ([viewMonth.getDay(), viewMonth.getPicked()].join() === was) return;
+    if (day === viewMonth.getDay()) return;
     haptic('selection');
+    viewMonth.setDay(day, 'home');
     const all = store.transactions();
     view = viewMonth.resolve(all);
     paintDays(all);
@@ -559,12 +558,14 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   function paintDays(all) {
     const have = new Set(all.map((t) => t.occurred_on));
     const last = [...have].reduce((a, b) => (b > a ? b : a), today);
-    dayStrip.set({ month: view.month, today, day: viewMonth.getDay(), last, have });
+    const day = viewMonth.getDay();
+    entryDate = day === today ? null : day;
+    dayStrip.set({ month: view.month, today, day, last, have });
   }
 
   function emptyState() {
     const day = viewMonth.getDay();
-    const t = day === null ? emptyText(view.month, view.cur) : emptyDayText(day, today, viewMonth.getPicked() !== null);
+    const t = day === null ? emptyText(view.month, view.cur) : emptyDayText(day, today);
     return h('div', { class: 'home-empty-state' },
       h('span', { class: 'home-empty-icon', 'aria-hidden': 'true' }, icon('calendar', 26)),
       h('p', { class: 'home-empty-title' }, t.title),

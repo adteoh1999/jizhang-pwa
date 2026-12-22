@@ -82,7 +82,7 @@ test('分段控件：使用者改变值（change）才震 selection；set() 不�
 
 test('首页「记一笔」：先同步打开面板、之后才震 light（iOS 才弹键盘）', () => {
   const s = code('js/ui/home.js');
-  assert.match(s, /openEntrySheet\(store, \{ onAddCategory, date: viewMonth\.getPicked\(\) \}\); haptic\('light'\);/);
+  assert.match(s, /openEntrySheet\(store, \{ onAddCategory, date: entryDate \}\); haptic\('light'\);/);
 });
 
 test('记一笔面板：储存成功震 success；栏位检查不过、储存失败、删除失败震 error', () => {

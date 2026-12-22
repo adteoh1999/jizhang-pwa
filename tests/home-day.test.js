@@ -24,15 +24,14 @@ const inOrder = (s, ...parts) => {
   }
 };
 
-test('emptyDayText：今天／自己点的日子没记账各一句；不是自己点的（翻月份、刚删光）→ 记一笔会用今天，所以教人先点日子', () => {
-  assert.deepEqual(emptyDayText('2026-12-22', '2026-12-22', false), { title: '今天还没记账', sub: '点上面的「记一笔」就好' });
-  assert.deepEqual(emptyDayText('2026-12-08', '2026-12-22', true), { title: '这天还没记账', sub: '点上面的「记一笔」，就记在这天' });
-  assert.deepEqual(emptyDayText('2026-12-08', '2026-12-22', false), { title: '这天还没记账', sub: '要补记的话，先点上面的日子，再点「记一笔」' });
+test('emptyDayText：今天一句，别的日子一律「就记在这天」（用户 2026-12-22：那排亮着哪天就记哪天）', () => {
+  assert.deepEqual(emptyDayText('2026-12-22', '2026-12-22'), { title: '今天还没记账', sub: '点上面的「记一笔」就好' });
+  assert.deepEqual(emptyDayText('2026-12-08', '2026-12-22'), { title: '这天还没记账', sub: '点上面的「记一笔」，就记在这天' });
 });
 
 test('空白提示：没有「那一天」（别的月份整个没账）写月份那句，其他写那一天那句——今天还没记账一律写今天那句', () => {
   const e = slice('function emptyState() {', '\n  }');
-  assert.match(e, /const t = day === null \? emptyText\(view\.month, view\.cur\) : emptyDayText\(day, today, viewMonth\.getPicked\(\) !== null\);/);
+  assert.match(e, /const t = day === null \? emptyText\(view\.month, view\.cur\) : emptyDayText\(day, today\);/);
 });
 
 test('jumpDay：最后一个找得到的那笔是哪一天；都找不到 → null', () => {
@@ -49,9 +48,9 @@ test('存好一笔、撤销删除 → 列表跳到那一天：先换月份（set
     "if (plan.target) viewMonth.set(plan.target, 'home');", "if (day) viewMonth.setDay(day, 'home');", 'return plan.undoHit;');
 });
 
-test('点一天：开着过了午夜、那格还写着「今天」→ 当成今天；算自己点的；已经点过、还在看的那天不重画（翻月份停在的那天，第一次点要有反应：「记一笔」和空白提示都换成那天）；换日子 → 那排马上换 → 走 goMonth(0)（关滑开的列、淡出、错开进场都照旧）', () => {
+test('点一天：开着过了午夜、那格还写着「今天」→ 当成今天；已经在看的那天不做事；换日子 → 那排马上换 → 走 goMonth(0)（关滑开的列、淡出、错开进场都照旧）', () => {
   inOrder(slice('function pickDay(picked) {', '\n  }'),
-    'const day = picked === today ? todayLocal() : picked;', 'const was = [viewMonth.getDay(), viewMonth.getPicked()].join();', "viewMonth.setDay(day, 'home', true);", 'if ([viewMonth.getDay(), viewMonth.getPicked()].join() === was) return;', "haptic('selection');",
+    'const day = picked === today ? todayLocal() : picked;', 'if (day === viewMonth.getDay()) return;', "haptic('selection');", "viewMonth.setDay(day, 'home');",
     'view = viewMonth.resolve(all);', 'paintDays(all);', 'goMonth(0);');
   assert.match(js, /const dayStrip = mountDayStrip\(\{ onPick: pickDay \}\);/);
 });
@@ -61,13 +60,16 @@ test('那排日子：插在标题跟列表中间；每次画列表时更新（�
   const p = slice('function paintDays(all) {', '\n  }');
   assert.match(p, /const have = new Set\(all\.map\(\(t\) => t\.occurred_on\)\);/);
   assert.match(p, /const last = \[\.\.\.have\]\.reduce\(\(a, b\) => \(b > a \? b : a\), today\);/);
-  assert.match(p, /dayStrip\.set\(\{ month: view\.month, today, day: viewMonth\.getDay\(\), last, have \}\);/);
+  inOrder(p, 'const day = viewMonth.getDay();', 'entryDate = day === today ? null : day;', 'dayStrip.set({ month: view.month, today, day, last, have });');
   inOrder(slice('function render(', 'function setOffset('), 'const all = updateCard(reason);', 'paintDays(all);', 'if (monthTx.length === 0) {');
   assert.doesNotMatch(slice('function updateCard(', 'function paintCard('), /paintDays/, '卡片先画时那排不动，跟列表一起换');
 });
 
-test('记一笔的日期：自己点过的那天；没有另外点 → 不给，面板用按下那一刻的今天（用户 2026-12-22：不能记错天）；照旧同步打开（iPhone 才弹键盘）', () => {
-  assert.match(js, /on: \{ click: \(\) => \{ closeOpenRow\(\); openEntrySheet\(store, \{ onAddCategory, date: viewMonth\.getPicked\(\) \}\); haptic\('light'\); \} \}/);
+test('记一笔的日期＝那排亮着的那天，不管是自己点的还是跳过去的（用户 2026-12-22）：跟那排同一次画好时记下；亮着今天、没有亮着 → null，面板用按下那一刻的今天；照旧同步打开（iPhone 才弹键盘）', () => {
+  assert.match(js, /let entryDate = null;/);
+  assert.equal(js.split(/\bentryDate = /).length - 1, 2, '只有一开始和 paintDays 会写它');
+  assert.match(js, /on: \{ click: \(\) => \{ closeOpenRow\(\); openEntrySheet\(store, \{ onAddCategory, date: entryDate \}\); haptic\('light'\); \} \}/);
+  assert.doesNotMatch(js, /getPicked/);
 });
 
 test('离开超过 10 分钟再回来 → 回今天；记一笔面板开着就不动；没离开过、没超过也不动', () => {

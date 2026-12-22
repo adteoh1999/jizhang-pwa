@@ -160,44 +160,13 @@ test('App 一直开着过了午夜，还没重画就按 ‹ 或点一天 → 照
   }
 });
 
-// ---------- 自己点过的那天（「记一笔」的日期用它；没有就用按下那一刻的今天。用户 2026-12-22：不能记错天） ----------
-test('getPicked：打开、翻月份、跳去刚存的那天都不算自己点的 → null；点了别的日子才是那天；点回今天 → null', () => {
+test('在看 8 日再翻月份、翻回来 → 今天', () => {
   const txs = [tx('2026-11-28'), tx('2026-12-08')];
   const { vm } = vmAt('2026-12-22', txs);
-  assert.equal(vm.getPicked(), null);
-  vm.set('2026-11', 'home');
-  vm.resolve(txs);
-  assert.deepEqual([vm.getDay(), vm.getPicked()], ['2026-11-28', null], '翻到 11 月：在看 28 日，但不是自己点的');
-  vm.setDay('2026-11-28', 'home', true);
-  assert.equal(vm.getPicked(), '2026-11-28', '再点一下那格就算');
-  vm.setDay('2026-12-08', 'home', true);
-  vm.resolve(txs);
-  assert.equal(vm.getPicked(), '2026-12-08', '点别的月份的日子');
   vm.setDay('2026-12-08', 'home');
-  assert.equal(vm.getPicked(), '2026-12-08', '存在同一天：接着补记还是这天');
-  vm.setDay('2026-12-13', 'home');
-  assert.equal(vm.getPicked(), null, '跳去刚存的那天');
-  vm.setDay('2026-12-08', 'home', true);
-  vm.setDay('2026-12-22', 'home', true);
-  assert.equal(vm.getPicked(), null, '点回今天');
-});
-
-test('点了 8 日再翻月份、翻回来 → 今天，也不再算点过', () => {
-  const txs = [tx('2026-11-28'), tx('2026-12-08')];
-  const { vm } = vmAt('2026-12-22', txs);
-  vm.setDay('2026-12-08', 'home', true);
   vm.set('2026-11', 'home');
   vm.resolve(txs);
   vm.set('2026-12', 'home');
   vm.resolve(txs);
-  assert.deepEqual([vm.getDay(), vm.getPicked()], ['2026-12-22', null]);
-});
-
-test('点了 8 日，App 开着过了午夜：还没重画就按「记一笔」→ 还是 8 日（画面上看到的就是它）；重画之后回今天、不再算点过', () => {
-  const { vm, now } = vmAt('2026-12-22');
-  vm.setDay('2026-12-08', 'home', true);
-  now.day = '2026-12-23';
-  assert.equal(vm.getPicked(), '2026-12-08');
-  vm.resolve([]);
-  assert.deepEqual([vm.getDay(), vm.getPicked()], ['2026-12-23', null]);
+  assert.equal(vm.getDay(), '2026-12-22');
 });

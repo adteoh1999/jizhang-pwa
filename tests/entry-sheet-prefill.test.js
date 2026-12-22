@@ -368,7 +368,7 @@ test('date：新增时的日期初始值（首页正在看的那天，用户 202
   await withEntry(t, () => ({ transaction: tx, date: '2026-12-08' }), async ({ date }) => { assert.equal(date().value, '2026-12-03'); });
 });
 
-test('记在别的日子：面板最上面写「记在 12 月 8 日 周二」（键盘盖住下面的日期栏也看得到），读屏跟着标题一起念；在面板里改日期就跟着换，清空时不动', async (t) => {
+test('记在别的日子：面板最上面写「记在 12 月 8 日 周二」（键盘盖住下面的日期栏也看得到），读屏跟着标题一起念；在面板里改日期就跟着换；日期清空时那条也不见（不留旧的日子），再选又出来', async (t) => {
   const day = shiftDay(todayLocal(), -10);
   await withEntry(t, () => ({ date: day }), async ({ panel, one, date, dom }) => {
     const line = one('.entry-day');
@@ -381,7 +381,10 @@ test('记在别的日子：面板最上面写「记在 12 月 8 日 周二」（
     assert.equal(dom.textOf(line), `记在 ${formatDay(next, todayLocal())}`);
     date().value = '';
     fire(date(), 'change');
-    assert.equal(dom.textOf(line), `记在 ${formatDay(next, todayLocal())}`);
+    assert.deepEqual([line.hidden, dom.textOf(line)], [true, '']);
+    date().value = day;
+    fire(date(), 'change');
+    assert.deepEqual([line.hidden, dom.textOf(line)], [false, `记在 ${formatDay(day, todayLocal())}`]);
   });
 });
 
