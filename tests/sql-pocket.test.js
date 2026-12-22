@@ -436,6 +436,11 @@ test('verify：最要紧的几条真的有查（名称＋数字）', () => {
   has(item('PK6'), ["if strpos(j::text, '假卡') > 0 or strpos(j::text, '假城市') > 0 then v := v || '冻结的漏出卡名或地点 '; end if;"], 'PK6');
   has(item('PK7'), ["strpos(j::text, a::text)", "strpos(j::text, b::text)", "strpos(j::text, 'test.invalid')", 'svc.svc_pocket_list(a)::text'], 'PK7');
   has(item('PK8'), ["svc.svc_pocket_rename_me(b, p, '乙')"], 'PK8');
+  has(item('PK5'), ["array[ta3::text, ta1::text, ta2::text, ta4::text]"], 'PK5');
+  has(sv(), ["(a, ta4, 'expense', 300, 'ap', '2026-12-18', '打字记的 · 假卡 9012', t0 + interval '2 minutes',"], 'PK5 日期最早的那笔要最晚记，才分得出是照日期排');
+  has(item('PK9'), ["(svc.svc_pocket_rows(a, p, 1) #>> '{pocket,invite,expires_at}')::timestamptz is distinct from now() + interval '7 days'"], 'PK9 存进去的也是 7 天');
+  has(item('PK10'), ["svc.svc_pocket_join(ms[3], cd, '回来')->>'r' is distinct from 'ok'", 'm.user_id = ms[3] and m.slot = 2 and m.no = 4 and m.left_at is null'], 'PK10 回来的人拿空出来的颜色');
+  has(item('PK11'), ["set at = now() - interval '59 minutes' where r.user_id = e;", "'59分钟就放行 '"], 'PK11 真的是一小时');
   // PK12 用乙的身份数账目表（标成删除的也算）：预期的数字要等于前面真的放了几笔
   const [, own] = item('PK12').match(/n2 <> (\d+)/) ?? [];
   assert.equal(sv().slice(0, sv().indexOf("('PK12:'")).match(/\(b, tb\d, '/g).length, Number(own), 'PK12 乙自己的笔数');

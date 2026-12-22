@@ -187,7 +187,7 @@ begin
     insert into public.transactions (user_id, id, kind, amount_minor, category_id, occurred_on, note, created_at, updated_at, source, via, pocket_id)
     values (a, ta2, 'expense', 100, 'old', '2026-12-19', '假店名, 假城市 · 假卡 1234', t0, t0, 'bot', 'applepay', p),
            (a, ta3, 'expense', 200, 'none', '2026-12-20', '假商店 · 二楼', t0 + interval '1 minute', t0, 'bot', 'tng', p),
-           (a, ta4, 'expense', 300, 'ap', '2026-12-18', '打字记的 · 假卡 9012', t0, t0, 'bot', null, p),
+           (a, ta4, 'expense', 300, 'ap', '2026-12-18', '打字记的 · 假卡 9012', t0 + interval '2 minutes', t0, 'bot', null, p),
            (b, tb2, 'expense', 400, 'food', '2026-12-19', '假店二 · 假卡 5678 · 假城市', t0, t0, 'bot', 'applepay', p);
     j := svc.svc_pocket_rows(b, p, 30);
     j2 := svc.svc_pocket_rows(a, p, 30);
@@ -237,7 +237,7 @@ begin
   exception when others then fails := array_append(fails, ('PK4:' || sqlerrm));
   end;
 
-  -- PK5. 新到旧（日期、再看记的时间）：甲的 4 笔是 ta3、ta1、ta2、ta4。拿 2 笔 → 前两笔、还有更早的、合计还是全部；拿 3 笔还有；拿 4 笔没有了
+  -- PK5. 新到旧（日期、再看记的时间）：甲的 4 笔是 ta3、ta1、ta2、ta4（ta4 最晚记，但日期最早，所以排最后）。拿 2 笔 → 前两笔、还有更早的、合计还是全部；拿 3 笔还有；拿 4 笔没有了
   total := total + 1;
   begin
     j := svc.svc_pocket_rows(b, p, 2);
@@ -320,7 +320,10 @@ begin
     if not svc.svc_pocket_invite_revoke(a, p) or svc.svc_pocket_join(c, cd3, '丙')->>'r' is distinct from 'bad' then v := v || '作废后还能用 '; end if;
     j := svc.svc_pocket_invite_new(a, p);
     cd4 := j->>'code';
-    if (j->>'expires_at')::timestamptz is distinct from now() + interval '7 days' then v := v || '不是7天 '; end if;
+    if (j->>'expires_at')::timestamptz is distinct from now() + interval '7 days'
+       or (svc.svc_pocket_rows(a, p, 1) #>> '{pocket,invite,expires_at}')::timestamptz is distinct from now() + interval '7 days' then
+      v := v || '不是7天 ';
+    end if;
     update private.pockets k set invite_expires = now() - interval '1 second' where k.id = p;
     if svc.svc_pocket_join(c, cd4, '丙')->>'r' is distinct from 'bad' then v := v || '过期还能用 '; end if;
     if svc.svc_pocket_rows(a, p, 1) #> '{pocket,invite}' is distinct from 'null'::jsonb then v := v || '过期的码还给甲看 '; end if;
@@ -330,7 +333,7 @@ begin
   end;
 
   -- PK10. 丁建 q，7 个人加入（连丁 8 个，颜色编号 0–7 都不同）→ 第 9 个人 full；第 3 个人退出 → 他进得来、拿到空出来的颜色、编号是新的 9；
-  --       退出的那个再回来 → full
+  --       退出的那个再回来 → full；又有人退出 → 他回得来，编号还是原本的 4，颜色是刚空出来的 2
   total := total + 1;
   begin
     v := '';
@@ -345,11 +348,16 @@ begin
     if not svc.svc_pocket_leave(ms[3], q) or svc.svc_pocket_join(ms[8], cd, '朋友')->>'r' is distinct from 'ok' then v := v || '空出来还进不去 '; end if;
     if not exists (select 1 from private.pocket_members m where m.pocket_id = q and m.user_id = ms[8] and m.slot = 3 and m.no = 9) then v := v || '颜色或编号不对 '; end if;
     if svc.svc_pocket_join(ms[3], cd, '朋友')->>'r' is distinct from 'full' then v := v || '满了还回得来 '; end if;
+    if not svc.svc_pocket_leave(ms[2], q) or svc.svc_pocket_join(ms[3], cd, '回来')->>'r' is distinct from 'ok' then v := v || '回不来 '; end if;
+    -- 要另起一句：同一句里前面刚写的，后面的查询看不到
+    if not exists (select 1 from private.pocket_members m where m.pocket_id = q and m.user_id = ms[3] and m.slot = 2 and m.no = 4 and m.left_at is null) then
+      v := v || '回来的颜色或编号不对 ';
+    end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PK10 满8个:' || v)); end if;
   exception when others then fails := array_append(fails, ('PK10:' || sqlerrm));
   end;
 
-  -- PK11. 戊试 10 次错的 → 都是 bad；第 11 次就算码是对的也是 limited；把时间推到 61 分钟前 → 又可以试，旧的那 10 列清掉
+  -- PK11. 戊试 10 次错的 → 都是 bad；第 11 次就算码是对的也是 limited；过了 59 分钟还是不行；61 分钟 → 又可以试，旧的那 10 列清掉
   total := total + 1;
   begin
     v := '';
@@ -357,6 +365,8 @@ begin
       if svc.svc_pocket_join(e, 'ABCDEFGHJK', '戊')->>'r' is distinct from 'bad' then v := v || '第' || i || '次不是bad '; end if;
     end loop;
     if svc.svc_pocket_join(e, cd, '戊')->>'r' is distinct from 'limited' then v := v || '第11次没挡 '; end if;
+    update private.pocket_tries r set at = now() - interval '59 minutes' where r.user_id = e;
+    if svc.svc_pocket_join(e, cd, '戊')->>'r' is distinct from 'limited' then v := v || '59分钟就放行 '; end if;
     update private.pocket_tries r set at = now() - interval '61 minutes' where r.user_id = e;
     if svc.svc_pocket_join(e, 'ABCDEFGHJK', '戊')->>'r' is distinct from 'bad' then v := v || '一小时后还挡 '; end if;
     select count(*) into n from private.pocket_tries r where r.user_id = e;
