@@ -87,7 +87,7 @@ export function mountDayStrip({ onPick }) {
     while (tiles.length < days.length) tiles.push(tile(days[tiles.length]));
     for (const t of tiles) {
       const name = formatDayHeader(t.date, s.today);
-      const top = name.split(' ').at(-1);   // 「今天」「昨天」，其他是最后的「周二」
+      const top = name.split(' ').pop();   // 「今天」「昨天」，其他是最后的「周二」
       const has = s.have.has(t.date);
       if (t.top.textContent !== top) t.top.textContent = top;
       const full = name === top ? `${name}，${formatDay(t.date, s.today)}` : name;   // 今天、昨天也念几号
@@ -101,7 +101,7 @@ export function mountDayStrip({ onPick }) {
     // 真的变了才写：重写会打断还在打的数字，开着的日历也不该被动到
     if (input.getAttribute('max') !== last) input.setAttribute('max', last);
     if (input.value !== (shown ?? '')) input.value = shown ?? '';
-    if (rebuilt && hadFocus) (tiles.find((t) => t.date === shown) ?? tiles.at(-1)).el.focus({ preventScroll: true });
+    if (rebuilt && hadFocus) (tiles.find((t) => t.date === shown) ?? tiles[tiles.length - 1]).el.focus({ preventScroll: true });
     if (rebuilt || moved) center(rebuilt ? 'auto' : 'smooth');
     else edges();
   }

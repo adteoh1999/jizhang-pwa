@@ -1,4 +1,4 @@
-// 首页：月份切换「‹ 2026 年 12 月 ›」、该月结余卡（眼睛隐藏金额 + 右下圆环）、「记一笔」、该月账单抽屉（按日期分组，左滑删除 + 撤销）。
+// 首页：月份切换「‹ 2026 年 12 月 ›」、该月结余卡（眼睛隐藏金额 + 右下圆环）、「记一笔」、那天的账单（左滑删除 + 撤销）。
 // v3.8（用户 2026-12-01）：只显示「正在看的月份」，月份与统计页共用（viewMonth）；打开 App 默认本月。
 // 用户 2026-12-22：账单列表只显示「正在看的那天」（也在 viewMonth），上面一排日子可以换；结余卡、圆环照旧算整个月。
 // 注意：entry-sheet.js 必须静态导入，openEntrySheet 必须在点击事件里同步呼叫（不能先 await），
@@ -843,7 +843,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const all = updateCard(reason);
     // 本机刚存的 id：一律在这里取走（含空列表提前 return 的情况），有就走「不补位、只让新的一笔进场」
     const local = takeSavedForList();
-    // 错开进场的旗标：每次画都取走（含空月份提前 return；首页藏着、补位或本机刚存进场时取走但不播）
+    // 错开进场的旗标：每次画都取走（含那天没账提前 return；首页藏着、补位或本机刚存进场时取走但不播）
     const stagger = takeStagger(staggerNext, reason); staggerNext = false;
     paintDays(all);
     // 正在看的那天的账（名字还叫 monthTx：好几条旧测试拿它当锚点）
@@ -866,7 +866,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       lastDays = new Set();
       dayRecs.clear();
       list.replaceChildren(emptyState());
-      if (hadFocus) addBtn.focus({ preventScroll: true });   // 删掉这个月最后一笔：焦点不掉到 body（审核 Minor 7）
+      if (hadFocus) addBtn.focus({ preventScroll: true });   // 删掉那天最后一笔：焦点不掉到 body（审核 Minor 7）
       moreBtn.hidden = true;
       if (monthChanged && !list.closest('[hidden]')) markScroll(0);   // 自己捲回顶端：不算「刚捲动过」（C5）
       if (monthChanged && !list.closest('[hidden]')) window.scrollTo(0, 0);

@@ -185,6 +185,18 @@ test('两边淡出：完整看得到的日子不淡；只淡字被切到的那�
   assert.deepEqual(cut(), ['0px', '0px']);
 }));
 
+test('旧手机没有 Array.prototype.at 也画得出来（不然整个首页的账单都画不出来）', () => withStrip(({ set, strip }) => {
+  const at = Object.getOwnPropertyDescriptor(Array.prototype, 'at');
+  delete Array.prototype.at;
+  try {
+    set({});
+    strip.children[2].focus();
+    set({ month: '2026-10', day: null }); // 整排重建，焦点本来在里面、又没有选中的那天 → 放到最后一格
+  } finally { Object.defineProperty(Array.prototype, 'at', at); }
+  assert.equal(strip.children.length, 31);
+  assert.equal(document.activeElement, strip.children[30]);
+}));
+
 test('日历钮：手机自己的日历（date input，读屏「选别的日期」）；值跟着正在看的那天、最晚能选的那天当上限', () => withStrip(({ set, input }) => {
   set({ last: '2026-12-25' });
   assert.equal(input.getAttribute('type'), 'date');
