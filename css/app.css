@@ -866,6 +866,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 .splash {
   position: fixed;
   inset: 0;
+  /* 左右各多 80px（透明边框抵回来，里面的位置不变）：iOS 26 起，跟画面一样大的固定层只取第一次的底色，状态栏会一直是黑的；宽过 1.05 倍才会跟着换 */
+  margin: 0 -80px;
+  border: solid transparent;
+  border-width: 0 80px;
   z-index: 400;   /* 比其他所有浮层（阻挡画面 300）都高 */
   background-color: #1C1C1B;   /* 第一格的黑；iOS 26 状态栏看这个底色（＝js/appearance.js SPLASH_BAR），画面转亮时 js/splash-c.js 换成黄绿 */
   touch-action: manipulation;  /* 点一下跳过：不等双击放大 */

@@ -73,7 +73,7 @@ export function appearanceLabel(pref, platform) {
 }
 
 // 开场期间的状态栏颜色（开场不分深浅）：先是 C 款第一格的黑，画面转亮后（<html> 有 splash-lit）换黄绿，跟着动画走（用户 2026-12-21 定）。
-// index.html 内嵌 script、css .splash 的 background-color 抄了黑的；js/splash-c.js 抄了亮的（tests/splash-markup 对照）。
+// index.html 内嵌 script、css .splash 的 background-color 抄了黑的；js/splash-c.js 抄了亮的（tests/splash-markup 对照），它的 tint 另有第一格、定稿最上面一排的数字。
 export const SPLASH_BAR = '#1C1C1B';
 export const SPLASH_BAR_LIT = '#F2FC85';
 
@@ -107,7 +107,7 @@ export function syncThemeColor(pref, {
 
 /**
  * 开场开始退的那一刻（Task 11 呼叫）：拿掉 <html> 的 splash-bar、splash-lit，两个 theme-color 照 <html> 现在的 data-theme
- * （'light'／'dark'；没有或怪值就当 'system'）写回去。不丢错。
+ * （'light'／'dark'；没有或怪值就当 'system'）写回去；#splash 的底色换成首页最上面的颜色（画布盖着看不到，iOS 26 起状态栏看它）。不丢错。
  */
 export function endSplashBar({
   root = globalThis.document?.documentElement, doc = globalThis.document, win = globalThis.window,
@@ -116,6 +116,13 @@ export function endSplashBar({
   let pref = 'system';
   attempt(() => { pref = forcedOf(root.dataset.theme) ?? 'system'; });
   attempt(() => syncThemeColor(pref, { root, doc, win }));
+  attempt(() => {
+    const css = doc.getElementById('splash').style;
+    const home = () => { css.backgroundColor = 'var(--sky-top)'; };
+    // 还是 SPLASH_BAR_LIT＝刚换成黄绿、还没画出来（多半是点了跳过；照常播的话早换成差 1 的颜色）：隔两格再换，不然系统从黑直接淡过去、中间一条灰的
+    if (css.backgroundColor === 'rgb(242, 252, 133)') win.requestAnimationFrame(() => win.requestAnimationFrame(home));
+    else home();
+  });
 }
 
 /**

@@ -399,6 +399,45 @@ test('内嵌 script：开场那段（var nav 到载 Telegram SDK 之前，去注
   }
 });
 
+const SPLASH_LIT_RGB = 'rgb(242, 252, 133)'; // 浏览器读回来的 SPLASH_BAR_LIT
+// iOS 26 起，状态栏那条由系统照「贴着最上面的固定层」的底色填；刚好跟画面一样大的（宽、高都不到 1.05 倍）只取第一次的颜色，之后都不换
+// （WebKit LocalFrameView::fixedContainerEdges 的 preferExistingColor；用户 12-22 真机：画面转黄绿了，状态栏还是黑的）
+test('CSS：.splash 比画面宽（最宽的 iPad 1376 也超过 1.05 倍），多出来的刚好是透明边框 → 画布、状态字的位置不变', () => {
+  const sp = topDecls('.splash');
+  const m = /^0 -(\d+)px$/.exec(sp.margin ?? '');
+  assert.ok(m, `margin 要是「0 -Npx」：${sp.margin}`);
+  const n = Number(m[1]);
+  assert.ok((1376 + 2 * n) / 1376 > 1.05, `左右各多 ${n}px 不够宽`);
+  assert.equal(sp.border, 'solid transparent');
+  assert.equal(sp['border-width'], `0 ${n}px`, '边框要跟多出来的一样宽');
+});
+
+test('endSplashBar：#splash 的底色换成首页最上面的颜色（iOS 26 状态栏跟着开场一起淡回去）', () => {
+  for (const cls of [['splash-bar', 'splash-lit'], ['splash-bar']]) {
+    const d = fakeDom({ cls });
+    const el = { style: { backgroundColor: 'rgb(242, 253, 134)' } };
+    d.deps.doc.getElementById = (id) => (id === 'splash' ? el : null);
+    A.endSplashBar(d.deps);
+    assert.equal(el.style.backgroundColor, 'var(--sky-top)');
+  }
+});
+
+test('endSplashBar：刚点了跳过（底色才换成黄绿、还没画出来）→ 隔两格才换成首页的颜色，系统才不会从黑直接淡过去、中间一条灰的', () => {
+  assert.equal(SPLASH_LIT_RGB, `rgb(${[1, 3, 5].map((i) => parseInt(A.SPLASH_BAR_LIT.slice(i, i + 2), 16)).join(', ')})`);
+  const d = fakeDom({ cls: ['splash-bar', 'splash-lit'] });
+  const el = { style: { backgroundColor: SPLASH_LIT_RGB } };
+  const q = [];
+  d.deps.doc.getElementById = () => el;
+  d.deps.win = { ...d.deps.win, requestAnimationFrame: (fn) => q.push(fn) };
+  A.endSplashBar(d.deps);
+  assert.equal(el.style.backgroundColor, SPLASH_LIT_RGB, '当下不换');
+  q.shift()();
+  assert.equal(el.style.backgroundColor, SPLASH_LIT_RGB, '第一格跟点的那一下是同一次画出来的');
+  q.shift()();
+  assert.equal(el.style.backgroundColor, 'var(--sky-top)');
+  assert.equal(q.length, 0);
+});
+
 test("SPLASH_BAR＝'#1C1C1B'＝内嵌 script 里那个字串＝.splash 的 background-color；SPLASH_BAR_LIT＝'#F2FC85'＝js/splash-c.js 抄的那份", () => {
   assert.equal(A.SPLASH_BAR, BAR);
   const s = stripComments(inlineScript());

@@ -133,6 +133,12 @@ function light() {
   el.style.backgroundColor = BAR_LIT;
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', BAR_LIT);
 }
+const isLit = () => document.documentElement.classList.contains('splash-lit');
+// .splash 的底色＝画面最上面一排在 f（0 第一格的黑 → 1 定稿）的颜色；iOS 26 起，系统照它填状态栏那条
+function tint(f) {
+  if (!document.documentElement.classList.contains('splash-bar')) return;
+  el.style.backgroundColor = `rgb(${[28, 28, 27].map((c, i) => Math.round(mix(c, [242, 253, 134][i], f))).join(', ')})`;
+}
 function finish() {
   if (ended) return;
   ended = true;
@@ -142,13 +148,23 @@ function finish() {
 }
 // 画不出来也不能卡住 App：记一行、当成播完
 const safely = (fn) => { try { fn(); } catch (e) { finish(); console.warn('开场画不出来', e); } };
-const jump = () => safely(() => { if (!ended) { draw(END); light(); finish(); } });
+const jump = () => safely(() => {
+  if (ended) return;
+  const lit = isLit();
+  draw(END);
+  light();
+  if (lit) tint(1);   // 减少动态、已经转亮但还淡到一半
+  finish();
+});
 function tick(now) {
   if (ended) return;
   safely(() => {
     const t = Math.max(0, (now - api.at) / 1000);
+    const lit = isLit();
     draw(t);
     if (t >= LIT_AT) light();
+    if (still) tint(lin(t, 0, FADE));
+    else if (lit) tint(1);   // 系统换色会自己淡 0.1 秒、比画面慢；下一格再换一点点，它就直接到位
     if (t < END) raf = requestAnimationFrame(tick);
     else finish();
   });

@@ -150,6 +150,50 @@ test('状态栏：开场已经开始退（<html> 没有 splash-bar，例如 0.3 
   assert.equal(s.cls.has('splash-lit'), false);
 });
 
+const RGB_TOP = 'rgb(242, 253, 134)'; // 定稿最上面一排的平均颜色（无头浏览器量到）
+
+test('iOS 26 状态栏：转亮的下一格，.splash 底色再换成差 1 的颜色（系统换色会自己淡 0.1 秒，再换一次就直接到位）；theme-color 不动；开场已经在退就不碰', async () => {
+  const s = load();
+  await s.to(620);
+  assert.equal(s.el.style.backgroundColor, SPLASH_BAR_LIT);
+  await s.to(637);
+  assert.equal(s.el.style.backgroundColor, RGB_TOP);
+  assert.deepEqual(s.metas.map((m) => m.c), [SPLASH_BAR_LIT, SPLASH_BAR_LIT]);
+  const q = load();
+  await q.to(620);
+  q.cls.delete('splash-bar'); // endSplashBar：两个记号一起拿掉、底色换成首页的
+  q.cls.delete('splash-lit');
+  q.el.style.backgroundColor = 'home';
+  await q.to(700);
+  assert.equal(q.el.style.backgroundColor, 'home');
+});
+
+test('iOS 26 状态栏、减少动态效果：.splash 底色跟着画面一格一格淡（黑 → 定稿），不是中途整条换', async () => {
+  const s = load({ reduced: true });
+  const seen = [];
+  for (const ms of [0, 75, 150, 300, 600]) { await s.to(ms); seen.push(s.el.style.backgroundColor); }
+  assert.deepEqual(seen, ['rgb(28, 28, 27)', 'rgb(82, 84, 54)', 'rgb(135, 141, 81)', RGB_TOP, RGB_TOP]);
+  const q = load({ reduced: true });
+  await q.to(75);
+  q.cls.delete('splash-bar');
+  q.el.style.backgroundColor = 'home';
+  await q.to(150);
+  assert.equal(q.el.style.backgroundColor, 'home', '开场已经在退：不碰');
+});
+
+test('iOS 26 状态栏、点一下跳过：还没转亮 → 底色刚好停在 SPLASH_BAR_LIT（js/appearance.js endSplashBar 靠它知道刚跳过）；减少动态已经转亮、还淡到一半 → 直接到定稿的颜色', async () => {
+  const s = load();
+  await s.to(300);
+  s.click();
+  assert.equal(s.el.style.backgroundColor, SPLASH_BAR_LIT);
+  const q = load({ reduced: true });
+  await q.to(200);
+  assert.ok(q.cls.has('splash-lit'));
+  assert.notEqual(q.el.style.backgroundColor, RGB_TOP, '还在半路');
+  q.click();
+  assert.equal(q.el.style.backgroundColor, RGB_TOP);
+});
+
 test('点一下＝跳过：马上画定稿、换好状态栏、done 好了、停掉动画；记下最后一次点的时间（跳过之后再点也更新）', async () => {
   const s = load();
   await s.to(300);
