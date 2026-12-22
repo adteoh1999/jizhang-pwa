@@ -13,6 +13,8 @@ import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
 import { mountCards, initialTab } from './ui/cards-page.js';
+import { mountPocketPage } from './ui/pocket-page.js';
+import { createPockets } from './pocket-api.js';
 import { openCardSheet } from './ui/card-sheet.js';
 import { payFlow, unpayFlow } from './ui/card-pay.js';
 import { openCategoriesPage } from './ui/categories-page.js';
@@ -237,6 +239,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
       }
       if (id === 'home') homeView.enter();
       if (id === 'stats') stats.enter();
+      if (id === 'cards') pocketPage.enter(); // 回到「卡片」，再让卡片重画
       if (id === 'cards') cards.enter();
       if (id === 'settings') settings.enter(); // 站主判断（最多一天问一次服务器，S16）
       if (id === 'me') settings.enter();
@@ -265,6 +268,10 @@ function mountShell(root, store, session, { telegram = null } = {}) {
     }),
   });
   if (active === 'cards') cards.enter(); // 深链：一开始就在卡包
+  // 卡包页里的「Pocket」分段（第三批）：眼睛的状态问卡片那边，所以挂在它后面
+  const pocketPage = mountPocketPage(screens.get('cards'), store, {
+    api: createPockets({ store, fetchFn, userId: session.user_id }), sync, cards, onStartSync: () => runClaim(true),
+  });
 
   // 有浮层时，底下的画面不可操作（VoiceOver 也不会读到）
   const syncLayer = (d) => {

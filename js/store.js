@@ -15,7 +15,7 @@ import { todayMY, cardState, prevPeriod, firstPeriod, PERIOD_MONTH, PERIOD_YEAR 
 // 3e 加关键词（本地 id＝keyword）；第 4 件加卡片（不是资料库的表：存在 meta 的 card:<id>，commit 负责转换）
 const TABLES = ['transactions', 'categories', 'category_keywords', 'cards'];
 const CARD_PREFIX = 'card:';
-const NO_POCKETS = Object.freeze({ list: [], rows: {} });
+const NO_POCKETS = Object.freeze({ list: [], rows: {}, at: null });
 const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k); // 不用 Object.hasOwn：旧 WebView 没有
 // 设备设定（不属于任何账号）：清空本机账本时保留
 export const INSTALL_HINT_KEY = 'installHintDismissed';
@@ -142,7 +142,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
   }
 
   function loadPockets(v) {
-    pocketCache = v && v.ledgerId === ledgerId ? { list: v.list, rows: v.rows } : NO_POCKETS;
+    pocketCache = v && v.ledgerId === ledgerId ? { list: v.list, rows: v.rows, at: v.at ?? null } : NO_POCKETS;
   }
 
   // 卡片不是资料库的表（本机资料库不升版本）：changes.cards → meta 的 card:<id>（值多带 ledgerId）、
@@ -490,6 +490,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
 
     // ---------- Pocket：从服务器拿来的清单和别人的账（形状见 supabase/sql/11-pocket.sql） ----------
     pockets() { return pocketCache.list.map(copy); },
+    /** 上次拿到整份清单的时间（毫秒）；还没拿过 → null。 */
+    pocketsAt() { return pocketCache.at; },
     pocketById(id) {
       const p = pocketCache.list.find((x) => x.id === id);
       return p && copy(p);
@@ -504,7 +506,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     savePockets({ list, rows = {} }, { owner } = {}) {
       return enqueue(async () => {
         if (owner === undefined || !(await ownerOk(owner))) return null;
-        const next = { list: (list || pocketCache.list).map((p) => (hasOwn(rows, p.id) ? rows[p.id].pocket : p)), rows: {} };
+        const next = { list: (list || pocketCache.list).map((p) => (hasOwn(rows, p.id) ? rows[p.id].pocket : p)), rows: {}, at: list ? now().getTime() : pocketCache.at };
         for (const { id } of next.list) {
           if (hasOwn(rows, id)) { // 时间先整理成标准写法：服务器给微秒，iOS Safari 的 Date.parse 看不懂
             const tidy = rows[id].rows.map((r) => ({ ...r, created_at: normalizeTs(r.created_at) ?? r.created_at }));

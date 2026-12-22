@@ -1,0 +1,391 @@
+// 建一个 Pocket、用邀请码加入（第 4a 段）：两个面板。假 DOM＋真的 store＋假的 api。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openPocketCreate, openPocketJoin } from '../js/ui/pocket-sheets.js';
+import { popLayer, depth } from '../js/ui/nav.js';
+import { MAX_MINOR } from '../js/money.js';
+import { isLowerUuid } from '../js/timefmt.js';
+import { css, blockAfter } from './helpers/css-tokens.js';
+import { A, P1, P2, P3, member, pocket, flush, makeStore, withDom } from './helpers/pocket-ui.js';
+
+/** acts、lists：依序的答案（函数就叫它）。lists 的一个＝阵列（拿到这份清单）或字串（失败的 reason）。 */
+async function sheet(t, open, { acts = [], lists = [], ...seed }, fn) {
+  const clock = { t: Date.parse('2026-12-22T09:00:00.000Z') };
+  const { store } = await makeStore({ clock, ...seed });
+  const extra = []; // 多送的：在假 api 里丢错会被面板接住，所以记下来、最后才断言
+  await withDom(t, async (ui) => {
+    const sent = [];
+    const next = async (from, what) => { if (!from.length) extra.push(what); const a = from.shift(); return typeof a === 'function' ? a() : a; };
+    const refresh = async () => {
+      sent.push('list');
+      const a = await next(lists, 'list');
+      if (typeof a === 'string') return { ok: false, reason: a };
+      await store.savePockets({ list: a }, { owner: A });
+      return { ok: true };
+    };
+    const api = { act: async (action, args) => { sent.push([action, args]); const a = await next(acts, action); return typeof a === 'string' ? { ok: false, reason: a } : a; } };
+    open({ store, api, refresh });
+    const inputs = () => ui.dom.doc.querySelectorAll('.modal-sheet input');
+    const p = {
+      ...ui, store, sent, acts, lists, inputs,
+      fill: (...vals) => vals.forEach((v, i) => ui.type(inputs()[i], v)),
+      send: async () => { ui.click('.modal-sheet-right'); await flush(); },
+      errors: () => ui.live('.field-error').map((e) => ui.dom.textOf(e)),
+      dialog: () => ui.live('.alert').map((e) => ui.dom.textOf(e)),
+      isOpen: () => ui.live('.modal-sheet').length === 1,
+      closed: () => ui.dom.doc.querySelectorAll('.modal-sheet').every((e) => !ui.dom.reachable(e)) && depth() === 0,
+    };
+    await fn(p);
+  });
+  assert.deepEqual(extra, []);
+}
+const create = (t, seed, fn) => sheet(t, openPocketCreate, { list: [], ...seed }, fn);
+const join = (t, seed, fn) => sheet(t, openPocketJoin, { list: [], ...seed }, fn);
+const OK = { ok: true, data: { id: P1 } };
+const mine = (o = {}) => pocket(P1, { name: '出去玩', limit_minor: 100000, ...o });
+
+// ---------- 建 ----------
+test('建：三格、每格的名字和说明都接得上；名字那格先有光标', async (t) => {
+  await create(t, {}, async (p) => {
+    assert.deepEqual(p.live('.modal-sheet-bar button, .modal-sheet-title').map((e) => p.dom.textOf(e)), ['取消', '建一个 Pocket', '建立']);
+    assert.equal(p.dom.doc.activeElement, p.inputs()[0]);
+    const by = (e, k) => (e.getAttribute(k) ?? '').split(' ').filter(Boolean).map((id) => { const x = p.dom.doc.querySelector(`#${id}`); assert.ok(x, `${k} 指到不存在的 ${id}`); return p.dom.textOf(x); }).join('');
+    assert.deepEqual(p.inputs().map((e) => [by(e, 'aria-labelledby'), e.getAttribute('placeholder'), by(e, 'aria-describedby'), e.getAttribute('inputmode')]), [
+      ['名字', '例如 出去玩、家用', '', null],
+      ['额度RM', '例如 1000', '大家加起来最多花多少', 'decimal'],
+      ['你在这里叫什么', '例如 小明', '一起记的人看得到这个名字，和你放进这个 Pocket 的账', null],
+    ]);
+  });
+});
+
+test('建：额度那格前面有「RM」，跟「记一笔」的金额一样；点它，光标到额度那格；别格没有', async (t) => {
+  await create(t, {}, async (p) => {
+    const rm = p.one('.modal-sheet .entry-amount-prefix');
+    const input = p.inputs()[1];
+    assert.equal(p.dom.textOf(rm), 'RM');
+    assert.deepEqual(rm.parent.children, [rm, input], '就在额度那格前面');
+    assert.deepEqual([rm.tagName.toLowerCase(), rm.getAttribute('for')], ['label', input.id]);
+  });
+  await join(t, {}, async (p) => { assert.equal(p.has('.modal-sheet .entry-amount-prefix'), false); });
+  assert.match(blockAfter(css, '\n.pk-form .entry-amount-prefix {'), /font: var\(--font-body\);\s*font-weight: 600;/, '跟旁边输入的字一样大，不然大小、高低对不齐');
+});
+
+test('标题列：标题左右不留空——320 宽、字最大（25px）时「建一个 Pocket」要靠这 8px 才放得下，不然「取消」「建立」会变两行', () => {
+  assert.match(blockAfter(css, '\n.modal-sheet-title {'), /padding: 0;/);
+});
+
+test('建：送出整理过的名字、额度（仙）、我的名字；建好就关，清单跟着更新', async (t) => {
+  await create(t, { acts: [OK], lists: [[mine()]] }, async (p) => {
+    p.fill('  出去玩 ', '1,000', ' 甲 ');
+    await p.send();
+    const { id, ...rest } = p.sent[0][1];
+    assert.ok(isLowerUuid(id), '编号由 App 带，服务器只收小写');
+    assert.deepEqual([p.sent[0][0], rest, p.sent[1], p.sent.length], ['create', { name: '出去玩', limit: 100000, me: '甲' }, 'list', 2]);
+    assert.ok(p.closed());
+    assert.equal(p.store.pockets().length, 1);
+    p.tick(1000);
+    await flush();
+    assert.equal(p.has('.toast'), false, '看得到新的那一列，就不用再说一次');
+  });
+});
+
+test('建：我的名字先填上一个 Pocket 用的；没动过直接关，改过才问要不要放弃', async (t) => {
+  const list = [pocket(P1), pocket(P2, { members: [member(1), member(2, { me: true, name: '阿甲' })] })];
+  await create(t, { list }, async (p) => {
+    assert.equal(p.inputs()[2].value, '阿甲');
+    p.click('.modal-sheet-left');
+    assert.ok(p.closed());
+  });
+  await create(t, { list }, async (p) => {
+    p.type(p.inputs()[2], '新名字');
+    p.click('.modal-sheet-left');
+    await flush();
+    assert.ok(p.has('.action-sheet .sheet-title', '放弃这次修改？'));
+    p.click('.sheet-cancel');
+    await flush();
+    assert.ok(p.isOpen());
+  });
+});
+
+test('清单里找不到我自己：名字那格空着，面板照样开得出来', async (t) => {
+  for (const members of [[member(1)], null]) {
+    await create(t, { list: [pocket(P1, { members })] }, async (p) => {
+      assert.equal(p.inputs()[2].value, '');
+    });
+  }
+});
+
+test('建：没填好就不送，字写在那一格下面、光标移过去；一打字错误就收掉', async (t) => {
+  const cases = [
+    [['', '1000', '甲'], 0, '名字还没填'], [['   ', '1000', '甲'], 0, '名字还没填'], [['x'.repeat(21), '1000', '甲'], 0, '名字最多 20 个字'],
+    [['玩', '', '甲'], 1, '额度还没填'], [['玩', '0', '甲'], 1, '额度格式不对'], [['玩', '12.345', '甲'], 1, '额度格式不对'], [['玩', '100000000', '甲'], 1, '额度格式不对'],
+    [['玩', '1000', ''], 2, '名字还没填'], [['玩', '1000', 'x'.repeat(13)], 2, '名字最多 12 个字'], [['玩', '1000', 'a@b'], 2, '名字不能有 @'],
+  ];
+  await create(t, {}, async (p) => {
+    for (const [vals, i, say] of cases) {
+      p.fill(...vals);
+      await p.send();
+      const at = p.inputs()[i];
+      assert.deepEqual(p.errors(), [say], JSON.stringify(vals));
+      assert.equal(p.dom.doc.activeElement, at);
+      assert.equal(at.getAttribute('aria-invalid'), 'true');
+      const err = p.one('.field-error');
+      assert.ok(at.getAttribute('aria-describedby').split(' ').includes(err.id), '读屏听得到错在哪');
+      p.type(at, '1');
+      assert.deepEqual(p.errors(), []);
+      assert.equal(at.getAttribute('aria-invalid'), null);
+    }
+    assert.deepEqual(p.sent, []);
+  });
+});
+
+test('建：最大的额度收得下', async (t) => {
+  await create(t, { acts: [OK], lists: [[]] }, async (p) => {
+    p.fill('玩', '99,999,999.99', '甲');
+    await p.send();
+    assert.equal(p.sent[0][1].limit, MAX_MINOR);
+  });
+});
+
+test('建：连按两下只送一次；等的时候关不掉', async (t) => {
+  let open;
+  const wait = new Promise((r) => { open = r; });
+  await create(t, { acts: [() => wait], lists: [[mine()]] }, async (p) => {
+    p.fill('出去玩', '1000', '甲');
+    const btn = p.one('.modal-sheet-right');
+    const quit = p.one('.modal-sheet-left');
+    btn.listeners[0].fn({ target: btn });
+    btn.listeners[0].fn({ target: btn });
+    await flush();
+    assert.equal(p.sent.length, 1);
+    assert.ok(p.has('.alert-busy', '正在建立…'));
+    popLayer();
+    quit.listeners[0].fn({ target: quit });
+    await flush();
+    assert.equal(p.dom.doc.querySelectorAll('.modal-sheet').length, 1);
+    assert.equal(p.dom.doc.querySelectorAll('.action-sheet').length, 0, '也不问要不要放弃');
+    open(OK);
+    await flush();
+    assert.ok(p.closed());
+  });
+});
+
+/** 服务器照第 n 次送的内容建好的那个（编号是 App 带的）。 */
+const built = (sent, o = {}) => { const [, x] = sent.filter((c) => c[0] === 'create').at(-1); return pocket(x.id, { name: x.name, limit_minor: x.limit, members: [member(1, { me: true, name: x.me })], ...o }); };
+const names = (sent) => sent.map((x) => (x === 'list' ? x : x[0]));
+
+test('建：没收到回应 → 看一次清单；这个编号在里面、内容也对，就当建好', async (t) => {
+  let q;
+  await create(t, { acts: ['net'], lists: [() => [pocket(P2, { name: '出去玩' }), built(q.sent)]] }, async (p) => {
+    q = p;
+    p.fill('出去玩', '1000', '甲');
+    await p.send();
+    assert.deepEqual(names(p.sent), ['create', 'list']);
+    assert.ok(p.closed());
+  });
+});
+
+test('建：没收到回应、清单里没有这个编号（同名的不算）→ 说一声、填好的还在；再按带的是同一个编号', async (t) => {
+  const same = pocket(P2, { name: '出去玩', members: [member(1, { me: true, name: '甲' })] });
+  await create(t, { acts: ['net', OK], lists: [[same], [same, mine()]] }, async (p) => {
+    p.fill('出去玩', '1000', '甲');
+    await p.send();
+    assert.deepEqual(p.dialog(), ['没建成连不上，等一下再试好']);
+    p.click('.alert-button');
+    assert.equal(p.inputs()[0].value, '出去玩');
+    await p.send();
+    assert.deepEqual(names(p.sent), ['create', 'list', 'create', 'list']);
+    assert.deepEqual(p.sent[2], p.sent[0], '同一个编号，服务器才不会多建一个');
+    assert.ok(p.closed());
+  });
+});
+
+test('建：其实建好了但清单也拿不到，改了一格再按、又没收到回应 → 清单里还是旧的就不算好；再按送新的内容、同一个编号', async (t) => {
+  for (const [i, text, key, value] of [[0, '出去吃', 'name', '出去吃'], [1, '2000', 'limit', 200000], [2, '阿甲', 'me', '阿甲']]) {
+    let q; let first;
+    await create(t, { acts: ['net', 'net', OK], lists: ['net', () => [first], () => [built(q.sent)]] }, async (p) => {
+      q = p;
+      p.fill('出去玩', '1000', '甲');
+      await p.send();
+      first = built(p.sent);
+      p.click('.alert-button');
+      p.type(p.inputs()[i], text);
+      await p.send();
+      assert.deepEqual(p.dialog(), ['没建成连不上，等一下再试好'], key);
+      p.click('.alert-button');
+      await p.send();
+      assert.deepEqual(p.sent.filter((x) => x !== 'list').map(([, x]) => [x.id === first.id, x[key]]), [[true, p.sent[0][1][key]], [true, value], [true, value]]);
+      assert.ok(p.closed());
+    });
+  }
+});
+
+test('建：没收到回应、这次清单也没拿到 → 本机存着的可能是旧的，不拿来当建好', async (t) => {
+  await create(t, { acts: ['net', 'net'], lists: ['net', 'net'] }, async (p) => {
+    p.fill('出去玩', '1000', '甲');
+    await p.send();
+    p.click('.alert-button');
+    await p.store.savePockets({ list: [built(p.sent)] }, { owner: A }); // 面板后面的清单页自己拿到过一次
+    await p.send();
+    assert.deepEqual(p.dialog(), ['没建成连不上，等一下再试好']);
+  });
+});
+
+test('建：清单里我的那个少了成员名单（坏资料）→ 不会当掉，说一声就好', async (t) => {
+  let q;
+  await create(t, { acts: ['net'], lists: [() => [built(q.sent, { members: null })]] }, async (p) => {
+    q = p;
+    p.fill('出去玩', '1000', '甲');
+    await p.send();
+    assert.deepEqual(p.dialog(), ['没建成连不上，等一下再试好']);
+  });
+});
+
+test('建：这台还没拿过清单也直接建；重开面板是新的编号', async (t) => {
+  const ids = [];
+  for (let i = 0; i < 2; i += 1) {
+    await create(t, { list: null, acts: [OK], lists: [[mine()]] }, async (p) => {
+      p.fill('出去玩', '1000', '甲');
+      await p.send();
+      assert.deepEqual(names(p.sent), ['create', 'list']);
+      ids.push(p.sent[0][1].id);
+    });
+  }
+  assert.notEqual(ids[0], ids[1]);
+});
+
+test('建：建好了但清单拿不到 → 关掉，另外说一声建好了', async (t) => {
+  await create(t, { acts: [OK], lists: ['net'] }, async (p) => {
+    p.fill('出去玩', '1000', '甲');
+    await p.send();
+    assert.ok(p.closed());
+    p.tick(1000);
+    await flush();
+    assert.equal(p.dom.textOf(p.one('.toast')), '建好了，连上网络就看得到');
+  });
+});
+
+test('建、加入：每一种不成功各有一句话，填好的都还在', async (t) => {
+  const says = {
+    offline: '要连上网络才行', many: '最多建 20 个 Pocket，先删掉不用的', error: '没成功，等一下再试', gone: '没成功，等一下再试',
+    unclaimed: '先开始同步，才能跟别人一起记', relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。', switched: '账号已更换，请重新整理。',
+  };
+  for (const [reason, say] of Object.entries(says)) {
+    await create(t, { acts: [reason] }, async (p) => {
+      p.fill('出去玩', '1000', '甲');
+      await p.send();
+      assert.deepEqual(p.dialog(), [`没建成${say}好`]);
+      p.click('.alert-button');
+      assert.deepEqual(p.inputs().map((e) => e.value), ['出去玩', '1000', '甲']);
+    });
+  }
+  for (const [reason, say] of [['offline', says.offline], ['net', '连不上，等一下再试'], ['error', says.error]]) {
+    await join(t, { acts: [reason], lists: [[]] }, async (p) => {
+      p.fill('ABCDEFGHJK', '甲');
+      await p.send();
+      assert.deepEqual(p.dialog(), [`没加入${say}好`]);
+      assert.equal(p.inputs()[0].value, 'ABCDEFGHJK');
+    });
+  }
+});
+
+// ---------- 加入 ----------
+test('加入：两格；邀请码自动大写、不自动更正；送出去的拿掉空格和横线；进去了就关', async (t) => {
+  await join(t, { list: [pocket(P2, { members: [member(1, { me: true, name: '阿甲' })] })], acts: [OK], lists: [[mine({ owner: false })]] }, async (p) => {
+    assert.deepEqual(p.live('.modal-sheet-bar button, .modal-sheet-title').map((e) => p.dom.textOf(e)), ['取消', '加入 Pocket', '加入']);
+    const [code, me] = p.inputs();
+    assert.equal(p.dom.doc.activeElement, code);
+    assert.deepEqual(['autocapitalize', 'autocorrect', 'spellcheck', 'placeholder'].map((k) => code.getAttribute(k)), ['characters', 'off', 'false', '10 个英文字母和数字']);
+    assert.equal(me.value, '阿甲');
+    p.type(code, ' abcde-fghjk ');
+    await p.send();
+    assert.deepEqual(p.sent, [['join', { code: 'ABCDEFGHJK', me: '阿甲' }], 'list']);
+    assert.ok(p.closed());
+  });
+});
+
+test('加入：邀请码没填、字数不对就不送（不浪费次数）', async (t) => {
+  await join(t, {}, async (p) => {
+    for (const [code, say] of [['', '邀请码还没填'], [' - ', '邀请码还没填'], ['ABCDE', '邀请码是 10 个字，再看一次'], ['ABCDEFGHJKM', '邀请码是 10 个字，再看一次']]) {
+      p.fill(code, '甲');
+      await p.send();
+      assert.deepEqual(p.errors(), [say]);
+    }
+    assert.deepEqual(p.sent, []);
+  });
+});
+
+test('加入：码不对、满了、试太多次 → 写在邀请码下面', async (t) => {
+  for (const [reason, say] of [['bad', '邀请码不对，或已经过期。跟朋友要一个新的'], ['full', '这个 Pocket 已经满 8 个人'], ['limited', '试太多次了，过 1 小时再试']]) {
+    await join(t, { acts: [reason] }, async (p) => {
+      p.fill('ABCDEFGHJK', '甲');
+      await p.send();
+      assert.deepEqual([p.errors(), p.dialog()], [[say], []]);
+      assert.equal(p.dom.doc.activeElement, p.inputs()[0]);
+    });
+  }
+});
+
+test('加入：码不对之后改别的再送：旧的错误先收掉', async (t) => {
+  await join(t, { acts: ['bad'] }, async (p) => {
+    p.fill('ABCDEFGHJK', '甲');
+    await p.send();
+    p.type(p.inputs()[1], '');
+    await p.send();
+    assert.deepEqual(p.errors(), ['名字还没填']);
+  });
+});
+
+test('中途出了意外：说一声、面板还能用；日志不记内容', async (t) => {
+  await join(t, { acts: [() => { throw new RangeError('假机密'); }, OK], lists: [[]] }, async (p) => {
+    p.fill('ABCDEFGHJK', '甲');
+    await p.send();
+    assert.deepEqual(p.dialog(), ['没加入没成功，等一下再试好']);
+    assert.deepEqual(p.logs, ['[pocket] 没做完：RangeError']);
+    p.click('.alert-button');
+    await p.send();
+    assert.ok(p.closed());
+  });
+});
+
+test('加入：本来就在里面 → 关掉、说一声、清单更新', async (t) => {
+  await join(t, { acts: ['already'], lists: [[mine({ owner: false })]] }, async (p) => {
+    p.fill('ABCDEFGHJK', '甲');
+    await p.send();
+    assert.ok(p.closed());
+    p.tick(1000);
+    await flush();
+    assert.equal(p.dom.textOf(p.one('.toast')), '你已经在这个 Pocket 里了');
+    assert.equal(p.store.pockets().length, 1);
+  });
+});
+
+test('加入：没收到回应 → 看一次清单（可能其实进去了），面板留着', async (t) => {
+  await join(t, { acts: ['net'], lists: [[mine({ owner: false })]] }, async (p) => {
+    p.fill('ABCDEFGHJK', '甲');
+    await p.send();
+    assert.deepEqual(p.sent.length, 2);
+    assert.equal(p.store.pockets().length, 1);
+    assert.deepEqual(p.dialog(), ['没加入连不上，等一下再试好']);
+  });
+});
+
+test('存好之后、按 Enter：Enter 只收键盘、不送出', async (t) => {
+  await create(t, {}, async (p) => {
+    p.fill('出去玩', '1000', '甲');
+    const i = p.inputs()[0];
+    i.focus();
+    const l = i.listeners.find((x) => x.type === 'keydown');
+    l.fn({ key: 'Enter', isComposing: true, preventDefault() {} });
+    assert.equal(p.dom.doc.activeElement, i, '选字的时候不管');
+    l.fn({ key: 'Enter', isComposing: false, keyCode: 13, preventDefault() {} });
+    assert.notEqual(p.dom.doc.activeElement, i);
+    assert.deepEqual(p.sent, []);
+  });
+});
+
+// ---------- 底部选单 ----------
+test('底部选单开着时导航淡掉：两块中间的缝才不会露出导航那颗的边；关上再淡回来', () => {
+  assert.match(blockAfter(css, '\nbody:has(> .overlay-sheet.is-visible) .tabbar {'), /^\s*opacity:\s*0;\s*$/);
+  assert.match(blockAfter(css, '\n.tabbar {'), /transition:\s*opacity 0\.2s ease;/);
+});

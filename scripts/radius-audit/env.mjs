@@ -88,6 +88,7 @@ export function backendMocks(state = { owner: true }) {
     // 第二批 Task 7：卡包到期提醒页开页时问 push-sub status（假资料：两个都要、有连 Telegram、这台已开、1 台）。
     // 选 device 'mine'：配 screens.mjs 的 REMIND_PUSH_STUB（假的本机订阅＋granted），「这台手机」画「通知已开」，是这页元件最多的状态
     { re: /^\/functions\/v1\/push-sub/, match: (body) => body && body.action === 'status', body: () => ({ channel: 'both', tg: true, device: 'mine', subs: 1 }) },
+    { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'list', body: () => ({ pockets: POCKETS }) },
     { re: /^\/auth\/v1\/otp/, body: {} },
   ];
 }
@@ -95,6 +96,12 @@ export function backendMocks(state = { owner: true }) {
 const INVITES = [
   { code: 'ABCD2345', status: 'active', used_count: 1, max_uses: 5, expires_at: '2026-12-25T00:00:00Z', active: true, note: '给朋友' },
   { code: 'WXYZ6789', status: 'disabled', used_count: 0, max_uses: 1, expires_at: null, active: false, note: '' },
+];
+// 假 Pocket：一个平常的、一个超出额度而且 8 个人的
+const person = (no, name, spent) => ({ no, slot: no - 1, name, me: no === 1, owner: no === 1, left: false, spent: no === 1 ? null : spent });
+const POCKETS = [
+  { id: 'aaaaaaaa-0000-4000-8000-000000000001', name: '示例旅行', limit_minor: 100000, owner: true, invite: null, members: [person(1, '甲'), person(2, '乙', 4500)] },
+  { id: 'aaaaaaaa-0000-4000-8000-000000000002', name: '示例聚餐', limit_minor: 10000, owner: true, invite: null, members: ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'].map((n, i) => person(i + 1, n, 2000)) },
 ];
 const USES = [
   { email: 'friend1@example.com', used_at: '2026-12-10T03:00:00Z', owner: false, deleted: false, pending: false },

@@ -50,6 +50,8 @@ export const NOT_SCREEN = {
   'js/ui/cards-page.js#openCardArgs': '纯函数（组参数），不是画面',
   'js/ui/cards-page.js#mountHero': '卡包大卡：在 cards 量',
   'js/ui/ring.js#mountRing': '圆环：在 home、stats 量',
+  'js/ui/pocket-sheets.js#openForm': '新增、加入共用的小表单：在 pocket-new 量',
+  'js/ui/pocket-sheets.js#openPocketJoin': '跟 pocket-new 同一个小表单，只是两格',
   'js/ui/month-switch.js#mountMonthSwitch': '月份切换：在 home、stats 量',
   'js/ui/day-strip.js#mountDayStrip': '选哪一天那排：在 home 量',
   'js/app.js#showLedgerChangedNotice': '跟 showDbClosedNotice 同一个阻挡画面（showBlockingNotice），只是字不同：在 blocking 量',
@@ -71,6 +73,7 @@ export const NOT_SCREEN = {
 // origin：data（有假资料）、empty（登录了、没资料）、login（没登录）。tg：在 Telegram 里。browserTab：iOS Safari 分页（不是主屏幕 App）。
 // open(S)：打开画面；states：另外要量的状态（选中、错误…）；press／focus：要不要量按住、焦点框（预设要）。
 const tab = (id) => async (S) => { await S.click(`#tab-${id}`); };
+const openPocketTab = async (S) => { await S.click('#tab-cards'); await S.click('.pk-seg .segment', 'Pocket', 1200); };
 const settingsRow = (label) => async (S) => { await S.click('#tab-settings'); await S.click('#screen-settings .inset-row', label, 900); };
 const meRow = (label) => async (S) => { await S.click('#tab-me'); await S.click('#screen-me .inset-row', label, 900); };
 const dlg = (expr) => async (S) => { await S.run(`(() => { ${expr}; return 1; })()`); await S.sleep(900); };
@@ -108,6 +111,15 @@ export const SCENARIOS = [
       { id: 'trend-pick', apply: async (S) => { await S.click('#screen-stats .trend-hit button'); } },
     ] },
   { id: 'cards', covers: ['js/ui/cards-page.js#mountCards', 'js/ui/cards-list.js#mountCardsList'], open: tab('cards') },
+  { id: 'pocket', covers: ['js/ui/pocket-page.js#mountPocketPage'], open: openPocketTab,
+    states: [
+      { id: 'empty', apply: async (S) => { await S.run("(async () => { const s = window.__store; await s.savePockets({ list: [] }, { owner: await s.getMeta('owner_user_id') }); return 1; })()"); await S.sleep(400); } },
+    ] },
+  { id: 'pocket-new', covers: ['js/ui/pocket-sheets.js#openPocketCreate'],
+    open: async (S) => { await openPocketTab(S); await S.click('.pk-add', undefined, 700); await S.click('.action-sheet .sheet-button', '建一个', 1000); },
+    states: [
+      { id: 'error', apply: async (S) => { await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
+    ] },
   { id: 'settings', covers: ['js/ui/settings.js#mountSettings'], open: tab('settings') },
   { id: 'me', covers: [], open: tab('me') },
   { id: 'entry-new', covers: ['js/ui/entry-sheet.js#openEntrySheet', 'js/ui/sheet.js#openSheet'], open: async (S) => { await S.click('.home-add', undefined, 1000); },

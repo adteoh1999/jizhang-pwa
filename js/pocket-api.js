@@ -1,5 +1,7 @@
 // 叫 Edge Function pocket。日志只记动作和状态码，绝不印 token、名字、邀请码或回应内容。
 import { post } from './admin-api.js';
+import { getValidSession } from './auth.js';
+import { claimState } from './sync.js';
 
 export const POCKET_TIMEOUT_MS = 15_000; // 服务器最坏约 7 秒（查身份 3＋资料库 4）
 
@@ -11,4 +13,73 @@ export async function callPocket(fetchFn, accessToken, action, args = {}) {
   const { status, body } = await post(fetchFn, 'pocket', accessToken, { ...args, action }, POCKET_TIMEOUT_MS);
   if (status < 200 || status >= 300) console.warn(`[pocket] ${action} 失败：HTTP ${status}`);
   return { status, body: body && typeof body === 'object' && !Array.isArray(body) ? body : null };
+}
+
+const CODES = ['many', 'bad', 'full', 'already', 'limited', 'gone']; // 服务器回的 code，画面各有一句话
+const no = (reason) => ({ ok: false, reason });
+
+/**
+ * 画面用的那一层：load() 拿清单存进本机；act(动作, 内容) 做一件事，回 ok 或 net 之后要再叫一次 load()。都不会 reject：
+ * { ok: true[, data] }，或 { ok: false, reason }。没送出：offline、unclaimed（还没开始同步）、switched（换了账号）、relogin；
+ * net＝不知道服务器做了没有（断线、逾时、5xx、看不懂的回应）；CODES；其他一律 error。
+ */
+export function createPockets({
+  store, fetchFn, userId,
+  isOnline = () => globalThis.navigator?.onLine !== false,
+  getSession = (failedToken) => getValidSession(store, fetchFn, { failedToken, waitMs: 3000 }),
+}) {
+  let gen = 0; // 做完一件事加 1：之前送出、之后才到的清单可能是旧的，不收
+  let loading = null; // { gen, p }
+
+  async function call(action, args) {
+    const claim = await claimState(store, { user_id: userId });
+    if (claim !== 'mine') return no(claim === 'unclaimed' ? 'unclaimed' : 'switched');
+    if (!isOnline()) return no('offline');
+    let token = null;
+    for (let i = 0; i < 2; i += 1) {
+      const got = await getSession(token);
+      if (got.invalid) return no('relogin');
+      if (!got.session) return no('net');
+      if (got.session.user_id !== userId) return no('switched');
+      token = got.session.access_token;
+      const { status, body } = await callPocket(fetchFn, token, action, args);
+      if (status >= 200 && status < 300) return body ? { ok: true, data: body } : no('net');
+      if (status === 0 || status >= 500) return no('net');
+      if (status !== 401) return no(CODES.includes(body?.code) ? body.code : 'error');
+    }
+    return no('relogin');
+  }
+
+  async function guarded(fn) {
+    try {
+      return await fn();
+    } catch (e) { // 本机资料库读不到、存不进：只记种类
+      console.warn(`[pocket] 本机出错：${e?.name || 'Error'}`);
+      return no('error');
+    }
+  }
+
+  async function fetchList() {
+    const mine = gen;
+    const r = await call('list');
+    if (mine !== gen) return load();
+    if (!r.ok) return r;
+    if (!Array.isArray(r.data.pockets)) return no('net');
+    return (await store.savePockets({ list: r.data.pockets }, { owner: userId })) === null ? no('switched') : { ok: true };
+  }
+
+  function load() {
+    if (loading?.gen === gen) return loading.p;
+    const p = guarded(fetchList).finally(() => { if (loading?.p === p) loading = null; });
+    loading = { gen, p };
+    return p;
+  }
+
+  async function act(action, args) {
+    const r = await guarded(() => call(action, args));
+    gen += 1;
+    return r;
+  }
+
+  return { load, act };
 }

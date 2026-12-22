@@ -63,7 +63,7 @@ export function segmentStep(index, key, n) {
 
 /**
  * 2–4 个选项的分段控件（邀请码有效期用；外观同 kindSegmented，CSS 用 --n / --i 算底块宽度与位置）。
- * optionSegmented({ options: [{id, label}], value, onChange, label }) → { element, value() }
+ * optionSegmented({ options: [{id, label}], value, onChange, label }) → { element, value(), set(id) }；set 只换显示，不叫 onChange
  */
 export function optionSegmented({ options, value, onChange, label }) {
   let current = options.findIndex((o) => o.id === value);
@@ -98,8 +98,12 @@ export function optionSegmented({ options, value, onChange, label }) {
     haptic('selection');
     onChange(options[i].id);
   }
+  function set(id) {
+    const i = options.findIndex((o) => o.id === id);
+    if (i >= 0) { current = i; sync(); }
+  }
   sync();
-  return { element, value: () => options[current].id };
+  return { element, value: () => options[current].id, set };
 }
 
 /** 「放弃这次修改？」action sheet；按「放弃修改」→ true，取消 / Esc / 点背景 → false。 */

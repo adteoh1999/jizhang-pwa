@@ -45,3 +45,15 @@ export function pocketRing(limit, spent, hidden) {
   if (v.mode === 'hidden') return v;
   return { ...v, label: v.mode === 'over' ? '支出已超过额度' : `已花掉额度的${v.big === '<1%' ? '不到 1%' : ` ${v.big}`}` };
 }
+
+const INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+const CONTROL = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
+/** 名字整理：跟服务器（functions/pocket 的 pkName）同一套，有比对测试。空的、太长、有换行 → null。 */
+export function cleanName(raw, max) {
+  const s = raw.replace(INVISIBLE, '').replace(/\p{Zs}+/gu, ' ').trim();
+  const len = [...s].length;
+  return len >= 1 && len <= max && !CONTROL.test(s) ? s : null;
+}
+
+/** 画面上列的人：我在最前面，其他照加入的先后；已经退出的不列。 */
+export const pocketMembers = (pocket) => pocket.members.filter((m) => !m.left).sort((a, b) => b.me - a.me || a.no - b.no);

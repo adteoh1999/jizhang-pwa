@@ -81,6 +81,7 @@
      深色两块改 --red（--over-text 压深色列底 --drawer 只有 2.25:1，不到非文字 3:1；--red 4.99）。
      大卡的小圆点、首页超支字照旧 --over-text（都压柠檬卡）。只写 token、不写色号；规则在卡包清单段 .card-row-status.is-over::before */
   --row-over-dot: var(--over-text);
+  --pk-over: var(--over-text);   /* Pocket 超出额度的字：压在列底上，深色两块用 --red-text */
   /* 增加对比度时圆环底圈加深到 .2（设计 §4.3；规则在档尾增加对比度区，Task 20-2）：首页圆环、欢迎页小圆环在柠檬卡上，三块同值；
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
@@ -165,6 +166,7 @@
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --row-over-dot: var(--red);
+    --pk-over: var(--red-text);
     --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
@@ -207,6 +209,7 @@
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --row-over-dot: var(--red);
+  --pk-over: var(--red-text);
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
@@ -436,7 +439,10 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   align-items: center;
   height: var(--tabbar-h);
   padding-left: 5px;      /* 胶囊左内距；圆钮靠 margin-left: auto 贴右边 */
+  transition: opacity 0.2s ease;   /* 跟选单的遮罩同一个速度 */
 }
+/* 底部选单开着时导航先淡掉：不然选单两块中间的缝会露出「卡包」那颗的边（用户 2026-12-22）。不认得 :has 的旧浏览器照旧露着，不影响使用 */
+body:has(> .overlay-sheet.is-visible) .tabbar { opacity: 0; }
 /* 胶囊底（aria-hidden 的 span）：按到格子之间的空隙也不会穿到底下的画面 */
 .tabbar-cap {
   position: absolute;
@@ -960,14 +966,14 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   padding: 0 6px;
 }
 /* 标题与「取消」「储存」的字放大到 25px 就不再放大（Task 17c-2 第 2 题，用户 2026-12-10 选 A；修正第 1 轮改成所有面板一起量）：
-   25px 是 320 宽所有用这个标题列的面板（记一笔、新增一张、编辑、新增／编辑分类、新增／编辑关键词、新增邀请码、邀请码已生成）
-   打开时的标题与按钮都还一行、互不叠到的最大整数 px（卡在「邀请码已生成」：26 时「完成」变两行），所有宽度同一个值；
+   25px 是 320 宽所有用这个标题列的面板（记一笔、新增一张、编辑、新增／编辑分类、新增／编辑关键词、新增邀请码、邀请码已生成、建一个／加入 Pocket）
+   打开时的标题与按钮都还一行、互不叠到的最大整数 px（卡在「建一个 Pocket」：标题左右不留空才放得下，剩 2px），所有宽度同一个值；
    预设字级 1rem＝17px 不受影响。例外（修正第 2 轮实量）：新增邀请码按「生成」后、等服务器回应那一小段，右钮暂时换成「正在生成…」，
    320 宽字级 17 起两行（列高照旧 50）、字级 28 起三行（列高 97），375 宽字级 28 起两行（列高 64.7），430 宽都一行；
    任何 ≥ 24 的封顶都救不了它，所以不为它调小。改任何面板标题、按钮文字（含打开后才换的字）都要重量（tests/sheet-bar-cap.test.js）。
    依据 HIG Typography「Prioritize important content when responding to text-size changes」：放大字是为了看清楚在意的内容，
    不一定每个字都跟着放大（例如分页标题不跟着放大）；面板里的内容照旧跟着字级放大 */
-.modal-sheet-title { font: var(--font-headline); font-size: min(1rem, 25px); text-align: center; padding: 0 4px; }
+.modal-sheet-title { font: var(--font-headline); font-size: min(1rem, 25px); text-align: center; padding: 0; }
 .modal-sheet-left { justify-self: start; }
 .modal-sheet-right { justify-self: end; }
 .modal-sheet-action {
@@ -2423,6 +2429,85 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
 /* 增加对比度：类型按钮一圈实线、错误红框整圈红，写在文件后面「R2 亮边拿掉」那块 @media（跟清单列 .card-row 放一起） */
 
 /* =====================================================================
+   15c. 卡包的「Pocket」分段（第三批第 4a 段）— js/ui/pocket-page.js、pocket-sheets.js
+   外观照样稿 v3（.superpowers/sdd/2026-12-22-pocket/sample/tp_pk3.css）。成员颜色＝用户 2026-12-22 挑的「甲」：
+   同一个人在浅色、深色都是同一个色码，所以写死、不进 token；编号是 js/pocket.js 的 memberColor。
+   ===================================================================== */
+.pk-seg { margin: 2px 0 14px; }
+.pk-seg .segment { font-size: min(0.8824rem, 42px); }   /* 320 宽、最大一档字：再大「Pocket」会凸出格子 */
+.pk-loading { padding: 44px 24px; text-align: center; font: var(--font-subhead); color: var(--secondary-label); }
+.pk-form .entry-amount-prefix { font: var(--font-body); font-weight: 600; }   /* 记一笔那个 20px 是配大金额的；这里跟旁边输入的字一样大，才对得齐 */
+.pk-note { margin: 0 4px 10px; font: var(--font-footnote); color: var(--secondary-label); }
+.pk-av {
+  --in: 0 0 0 0 transparent;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: var(--in), 0 0 0 2px var(--drawer);   /* 外圈同列底：叠在一起时分得开 */
+  font: 700 11.44px/1 var(--font-family);
+}
+.pk-av.is-0 { background: #2396A9; color: #141414; }
+.pk-av.is-1 { background: #E06600; color: #141414; }
+.pk-av.is-2 { background: #982DEC; color: #FFFFFF; }
+.pk-av.is-3 { background: #057558; color: #FFFFFF; }
+.pk-av.is-4 { background: #7A7AF5; color: #141414; }
+.pk-av.is-5 { background: #2B9F4A; color: #141414; }
+.pk-av.is-6 { background: #1A67C2; color: #FFFFFF; }
+.pk-av.is-left { background: #7F8175; color: #141414; }
+.pk-av.is-me { --in: inset 0 0 0 1.5px #E7FE54; background: #282828; color: #E7FE54; }   /* 柠檬细线：深色的列上才看得到边 */
+.pk-av.is-more { background: var(--icon-bg); color: var(--ink); font-size: 10.4px; }
+.pk-stack { flex: none; display: inline-flex; }
+.pk-stack .pk-av + .pk-av { margin-left: -2.6px; }
+
+.pk-glist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.pk-gcard { border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); }
+.pk-gmain {
+  display: flex;
+  flex-wrap: wrap;   /* 字很大时圆环自己一行 */
+  align-items: center;
+  gap: 8px 14px;
+  width: 100%;
+  min-height: 92px;
+  padding: 14px 16px 14px 14px;
+  border-radius: inherit;
+  color: var(--ink);
+  text-align: left;
+}
+.pk-gtext { flex: 1 1 min(10rem, 100%); min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pk-gtop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pk-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--font-headline); }
+.pk-gleft { font: 600 min(1.1765rem, 34px)/1.25 var(--font-family); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.pk-gleft.is-over { color: var(--pk-over); }
+.pk-gcard .nb { display: inline-block; white-space: nowrap; }
+/* 「·」放在每一段的前面；排到行首的那个落在左边被裁掉的地方，换行后行尾、行首都不会留一个「·」（用户 2026-12-22） */
+.pk-gmeta { overflow: hidden; font: 400 min(0.7647rem, 28px)/1.35 var(--font-family); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pk-gmeta-in { display: flex; flex-wrap: wrap; margin-left: -1em; }
+.pk-gmeta-in > .nb { position: relative; padding-left: 1em; }
+.pk-gmeta-in > .nb::before { content: "·"; position: absolute; left: 0; width: 1em; text-align: center; }
+.rg-pk { --ring-from: var(--ring-s-from); --ring-to: var(--ring-s-to); --ring-track: var(--ring-s-track); }
+.rg-pk .rg-mid b { font: 650 14px/1 var(--font-family); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.rg-pk .rg-mid small:empty { display: none; }
+.rg-pk.is-over .rg-mid b { color: var(--pk-over); }
+
+.pk-empty.cards-empty { padding-top: 44px; }
+.pk-empty .home-empty-icon { margin-bottom: 12px; }
+.pk-empty .pk-cta svg { color: var(--sel-ink); }
+.pk-empty .pk-cta { gap: 6px; margin-top: 20px; padding: 0 26px; }
+.pk-code {
+  min-height: var(--hit);
+  margin-top: 6px;
+  padding: 0 18px;
+  font: var(--font-body);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--ink-3);
+}
+
+/* =====================================================================
    16. Settings 设置页 — js/ui/settings.js
    - [hig-patterns / settings.md] App 内设定只放常用项目；分组 + 简短说明。
    - [hig-components-layout / lists-and-tables.md] inset grouped：组标题 footnote 次要色、
@@ -3173,6 +3258,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .tabbar-cap, .tabbar-side, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的每一列（Task 14）：跟账单卡一样，浮起阴影换成一圈实线 */
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
+  .pk-gcard { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */
   .card-row-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
   /* 卡号中间「****」（大卡、清单）：一般模式照样品变淡 .72（浅色清单约 3.2:1），增加对比度时不变淡（修正轮 2） */
@@ -3191,6 +3277,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
      超支那个写在红层 .rg-over 上（红色只能出现在红层，隐藏金额不露超支）；统计那条要排在 .rg 后面 */
   .rg, .wl-card::after { --ring-from: var(--ring-to); --ring-track: var(--ring-track-hc); }
   .rg-stats { --ring-track: var(--ring-s-track-hc); }
+  .rg-pk { --ring-track: var(--ring-s-track-hc); }
   .rg-over { --over-from: var(--over-to); }
   .trend-lg0 { stop-color: var(--trend-to); }
 }
