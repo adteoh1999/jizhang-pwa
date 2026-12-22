@@ -69,13 +69,17 @@ test('离线：只显示「需要网络」，没叫服务器、没停同步', as
   assert.deepEqual(log, [`message:${DELETE_TEXT.offlineTitle}`]);
 });
 
+test('第一步说清楚：你建的 Pocket 会对大家一起消失（用户 2026-12-22 定的字）', () => {
+  assert.equal(DELETE_TEXT.firstMessage, '删掉后，这台手机和服务器上的账、分类、关键词、设置都会没了，Telegram 也会断开，救不回来。你建的 Pocket 会对大家一起消失。');
+});
+
 test('第一步：标题、内文、三个按钮（先导出 CSV 不关窗／继续删除红字／取消有焦点）', async () => {
   const { dialogs, deps } = await setup({ choice: null });
   await runDeleteAccount(deps);
   const o = dialogs.lastChoice;
   assert.equal(o.title, '删除账号和全部数据？');
   // 3f（审核 M-3，用户 2026-11-28 定）：口语、提到 Telegram 会断开
-  assert.equal(o.message, '删掉后，这台手机和服务器上的账、分类、关键词、设置都会没了，Telegram 也会断开，救不回来。');
+  assert.equal(o.message, DELETE_TEXT.firstMessage);
   assert.deepEqual(o.buttons.map((b) => b.label), ['先导出 CSV', '继续删除', '取消']);
   assert.equal(o.buttons[0].keepOpen, true);
   assert.equal(o.buttons[1].destructive, true);

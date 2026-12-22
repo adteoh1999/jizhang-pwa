@@ -35,8 +35,9 @@ function flushIdle() {
   });
 }
 
-// 有浮层时 toast 被遮罩盖住，也不可操作
-onDepthChange((d) => { if (current) current.el.inert = d > 0; });
+// 有浮层时 toast 被遮罩盖住，也不可操作；放在整页里面的（host）跟着那一页走
+const covered = (t) => depth() > 0 && !t.host?.contains(t.el);
+onDepthChange(() => { if (current) current.el.inert = covered(current); });
 
 /** replaced=true：正被新 toast 取代，不通知等待者。 */
 function dismiss(t, replaced = false) {
@@ -54,9 +55,10 @@ function dismiss(t, replaced = false) {
   setTimeout(remove, 400); // 后备：reduced motion 或没有 transition
 }
 
-export function showToast(message, { actionLabel, onAction, duration = 4000 } = {}) {
+/** host（选填）：放进这个整页里（Pocket 明细），盖不住、按得到；没给＝直接放在 body。 */
+export function showToast(message, { actionLabel, onAction, duration = 4000, host = null } = {}) {
   dismiss(current, true);
-  const t = { gone: false, acted: false, timer: 0, el: null };
+  const t = { gone: false, acted: false, timer: 0, el: null, host };
   const action = actionLabel
     ? h('button', {
       type: 'button', class: 'toast-action pressable',
@@ -75,8 +77,8 @@ export function showToast(message, { actionLabel, onAction, duration = 4000 } = 
   // 没有按钮时加 is-text-only：右内距照左边（基础右内距 6 是留给按钮的；Task 20-4 ⑫）
   t.el = h('div', { class: action ? 'toast' : 'toast is-text-only', role: 'status', 'aria-live': 'polite' },
     h('span', { class: 'toast-message' }, message), action);
-  t.el.inert = depth() > 0;
-  document.body.append(t.el);
+  (host || document.body).append(t.el);
+  t.el.inert = covered(t);
   current = t;
   document.body.classList.add('has-toast');
   // 下一帧加 class 才有进场动画

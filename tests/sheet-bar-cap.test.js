@@ -56,10 +56,16 @@ test('CSS 注释写依据：.modal-sheet-title 前面那段注释引用 HIG Typo
   assert.match(note, new RegExp(`${CAP}px`), '注释写出封顶值');
 });
 
-// 读原始码取各面板的标题、按钮文字：只认三种写法——'字'、条件 ? '字' : '字'、T.键（同档 T 表里 `  键: '字',`）；
+// 读原始码取各面板的标题、按钮文字：只认四种写法——'字'、条件 ? '字' : '字'、T.键（同档 T 表里 `  键: '字',`）、表[变数]（同档那张表的每个字都量）；
 // 别的写法（变数、样板字串）直接红，不会悄悄漏掉
 function texts(src, expr, where) {
   if (/^'[^'\\]*'$/.test(expr) || /^\w+ \? '[^'\\]*' : '[^'\\]*'$/.test(expr)) return [...expr.matchAll(/'([^'\\]*)'/g)].map((m) => m[1]);
+  const table = /^([A-Z]+)\[\w+\]$/.exec(expr); // 整张表都量：const 名字 = { 键: '字', … };
+  if (table) {
+    const body = new RegExp(`\\nconst ${table[1]} = \\{([^{}]*)\\};\\n`).exec(src);
+    assert.ok(body, `${where}：同档找不到 ${table[1]}`);
+    return [...body[1].matchAll(/: '([^'\\]*)'/g)].map((m) => m[1]);
+  }
   const k = /^T\.(\w+)$/.exec(expr);
   assert.ok(k, `${where}：「${expr}」不是写死的字，没法自动核对 → 重量后再改这条测试`);
   const v = new RegExp(`\\n {2}${k[1]}: '([^'\\\\]*)',\\n`).exec(src);
@@ -67,7 +73,7 @@ function texts(src, expr, where) {
   return [v[1]];
 }
 
-test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openSheet 的面板只有量过的 7 处；标题最长 6.5 字（英文字母、空格算半个字）、打开时按钮最长 2 字（量 ${CAP}px 时的最长：「建一个 Pocket」，「取消」「储存」「生成」「完成」）`, () => {
+test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openSheet 的面板只有量过的 9 处；标题最长 6.5 字（英文字母、空格算半个字）、打开时按钮最长 2 字（量 ${CAP}px 时的最长：「建一个 Pocket」，「取消」「储存」「生成」「完成」）`, () => {
   const root = new URL('../js/', import.meta.url);
   const calls = [];
   for (const rel of readdirSync(root, { recursive: true }).filter((p) => p.endsWith('.js')).sort()) {
@@ -91,7 +97,7 @@ test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openS
     }
   }
   assert.deepEqual(calls.map((c) => c.where.replace(/:\d+$/, '')),
-    ['js/ui/card-sheet.js', 'js/ui/categories-page.js', 'js/ui/entry-sheet.js', 'js/ui/invites-page.js', 'js/ui/invites-page.js', 'js/ui/keywords-page.js', 'js/ui/pocket-sheets.js'],
+    ['js/ui/card-sheet.js', 'js/ui/categories-page.js', 'js/ui/entry-sheet.js', 'js/ui/invites-page.js', 'js/ui/invites-page.js', 'js/ui/keywords-page.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js'],
     '用 openSheet 的面板变了（新增或拿掉）→ 重量所有面板、改封顶值与这份清单');
   const len = (s) => [...s].reduce((n, c) => n + (/[ -~]/.test(c) ? 0.5 : 1), 0);
   for (const c of calls) {
@@ -99,7 +105,7 @@ test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openS
     for (const l of c.labels) assert.ok(len(l) <= 2, `${c.where}：按钮「${l}」${len(l)} 字，超过量测时最长的 2 字 → 重量`);
   }
   assert.equal(Math.max(...calls.flatMap((c) => c.titles.map(len))), 6.5, '最长标题是量测时的 6.5 字（读到的字跟量测对得上）');
-  assert.equal(calls.flatMap((c) => c.titles).length, 12, '12 种标题（新增、编辑各算一种）');
+  assert.equal(calls.flatMap((c) => c.titles).length, 16, '16 种标题（新增、编辑各算一种）');
 });
 
 // 修正第 2 轮（复审 Important、Minor）：面板打开之后才改标题列的字（例如邀请码按「生成」后右钮变「正在生成…」），上面那条读不到。

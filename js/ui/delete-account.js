@@ -18,7 +18,7 @@ export const DELETE_TEXT = Object.freeze({
   offlineTitle: '需要网络才能删除账号',
   offlineMessage: '请连上网络后再试。',
   firstTitle: '删除账号和全部数据？',
-  firstMessage: '删掉后，这台手机和服务器上的账、分类、关键词、设置都会没了，Telegram 也会断开，救不回来。', // 3f 用户定
+  firstMessage: '删掉后，这台手机和服务器上的账、分类、关键词、设置都会没了，Telegram 也会断开，救不回来。你建的 Pocket 会对大家一起消失。', // 3f、Pocket 用户定
   exportLabel: '先导出 CSV',
   continueLabel: '继续删除',
   cancelLabel: '取消',

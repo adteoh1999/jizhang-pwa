@@ -4,32 +4,21 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { optionSegmented } from './components.js';
 import { actionSheet } from './dialogs.js';
+import { announce } from './announce.js';
 import { onHiddenChange } from './hidden-sync.js';
 import { mountRing, ringAnimMode } from './ring.js';
 import { playStagger, measureVisible } from './stagger.js';
 import { HIDDEN_AMOUNT } from './toast.js';
-import { openPocketCreate, openPocketJoin, REASON } from './pocket-sheets.js';
-import { formatDay, toLocalDateString } from '../dates.js';
+import { openPocketDetail } from './pocket-detail.js';
+import { avatar, failText, openPocketCreate, openPocketJoin, REASON, staleLine } from './pocket-sheets.js';
 import { formatRM } from '../money.js';
-import { memberColor, myPocketTxs, pocketMembers, pocketRing, pocketTotals } from '../pocket.js';
+import { myPocketTxs, pocketMembers, pocketRing, pocketTotals } from '../pocket.js';
 
 const AGAIN_MS = 30_000; // 回到 App、换新手机自己去拿：两次至少隔这么久
 const CREATE = '建一个';
 const JOIN = '我有邀请码';
 
-/** 清单是几点拿的：今天只写几点；不是今天就写日期，昨天也写（用户 2026-12-22）。 */
-function asOf(at, now) {
-  const [day, today] = [at, now].map(toLocalDateString);
-  const hm = at.toTimeString().slice(0, 5);
-  return day === today ? hm : `${formatDay(day, today).replace(/ 周.$/, '')} ${hm}`;
-}
-
 const nb = (text) => h('span', { class: 'nb' }, text);
-
-/** 头像：第一个字＋颜色（is-me、is-0…is-6）。 */
-function avatar(m, me) {
-  return h('span', { class: `pk-av is-${memberColor(m, me)}` }, m.me ? '我' : [...m.name][0]);
-}
 
 /** 一列：节点只建一次，之后只换字（焦点、圆环的动画才接得上）。 */
 function makeRow(onOpen) {
@@ -71,11 +60,11 @@ function makeRow(onOpen) {
 }
 
 /**
- * 挂在卡包页里（mountCards 之后）。api＝createPockets 的 { load, act }；sync＝同步引擎（status、subscribe）；
- * cards＝mountCards 回的（问眼睛）；onStartSync()＝开始同步；onOpen(id)＝点其中一个（明细页，第 4b 段）。
+ * 挂在卡包页里（mountCards 之后）。api＝createPockets 的 { load, rows, act }；sync＝同步引擎（status、subscribe、syncNow）；
+ * cards＝mountCards 回的（问眼睛）；onStartSync()＝开始同步；onAddCategory＝记一笔里的「＋ 新增」；onOpen(id)＝点其中一个（预设开明细页）。
  * 回 { enter }：每次切进卡包叫一次，回到「卡片」（小红点说的是卡片）。
  */
-export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync, onOpen = () => {}, now = () => new Date() }) {
+export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync, onAddCategory, onOpen, now = () => new Date() }) {
   const content = screenEl.querySelector('.screen-content');
   const cardAdd = screenEl.querySelector('.cards-add');
   let hidden = cards.amountsHidden(); // 之后靠 onHiddenChange 的通知
@@ -91,10 +80,10 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
   });
   seg.element.classList.add('pk-seg');
   const add = h('button', { type: 'button', class: 'cards-ibtn cards-add pk-add pressable', 'aria-label': '建一个或加入 Pocket', hidden: true, on: { click: () => { pickAdd(); } } }, icon('plus', 20));
-  const note = h('p', { class: 'pk-note', role: 'status', hidden: true });
+  const stale = staleLine(() => { refresh(true); }, () => seg.element.querySelector('[aria-checked="true"]').focus({ preventScroll: true }));
   const box = h('div', { class: 'pk-box' });
   const list = h('ul', { class: 'pk-glist' });
-  const root = h('div', { class: 'pk-root', hidden: true }, note, box);
+  const root = h('div', { class: 'pk-root', hidden: true }, stale.el, box);
   screenEl.insertBefore(seg.element, content);
   screenEl.append(root);
   screenEl.querySelector('.cards-actions').append(add);
@@ -102,7 +91,9 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
   const watching = () => seg.value() === 'pocket' && !screenEl.hidden;
 
   // ---------- 拿清单 ----------
-  async function refresh() {
+  /** loud：自己按的，读屏说一声结果（第一次拿也说）。 */
+  async function refresh(loud = false) {
+    loud = loud || store.pocketsAt() === null;
     lastTry = now().getTime();
     if (store.pocketsAt() === null && fail !== 'unclaimed') fail = null; // 还没有东西可看：先写「正在读取…」；没开始同步的先不换，才不会每轮闪一下
     render('data');
@@ -110,6 +101,7 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
     fail = r.ok ? null : r.reason;
     if (r.ok) for (const id of missing()) asked.add(id);
     render('data');
+    if (loud && watching()) announce(r.ok ? (store.pockets().length ? `有 ${store.pockets().length} 个 Pocket` : '还没有 Pocket') : failText(fail));
     return r;
   }
   const rested = () => now().getTime() - lastTry >= AGAIN_MS;
@@ -124,26 +116,22 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
     h('span', { class: 'home-empty-icon', 'aria-hidden': 'true' }, icon('people', 28)),
     h('p', { class: 'cards-empty-title' }, title), sub && h('p', { class: 'cards-empty-sub' }, sub), buttons);
   const main = (label, onClick, ico) => h('button', { type: 'button', class: 'info-action pk-cta pressable', on: { click: onClick } }, ico, label);
-  const deps = { store, api, refresh };
+  const deps = { store, api, refresh, onCreated: (id) => open(id) };
   const VIEWS = {
     loading: () => h('p', { class: 'pk-loading' }, '正在读取…'),
     unclaimed: () => block(REASON.unclaimed, null, main('开始同步', () => onStartSync())),
     empty: () => block('还没有 Pocket', '跟朋友一起记，看得到还剩多少', main(CREATE, () => openPocketCreate(deps), icon('plus', 20)),
       h('button', { type: 'button', class: 'pk-code', on: { click: () => openPocketJoin(deps) } }, JOIN)),
-    fail: () => block(failText(), null, main('再试一次', () => { refresh(); })),
+    fail: () => block(failText(fail), null, main('再试一次', () => { refresh(true); })),
     list: () => list,
   };
-  const failText = () => (fail === 'relogin' || fail === 'switched' ? REASON[fail] : REASON.net);
 
   function paint(reason) {
     const at = store.pocketsAt();
     const pockets = store.pockets();
     const name = fail === 'unclaimed' ? fail : at === null ? (fail ? 'fail' : 'loading') : pockets.length ? 'list' : 'empty';
     if (name === 'list') paintList(pockets, reason);
-    const stale = fail !== null && at !== null;
-    note.hidden = !stale;
-    note.textContent = !stale ? '' : failText() === REASON.net
-      ? `连不上，上次更新 ${asOf(new Date(at), now())}` : failText();
+    stale.set(at === null ? null : fail, at, now());
     const fresh = name !== shownView;
     if (fresh) {
       refocus = refocus || box.contains(document.activeElement);
@@ -159,11 +147,16 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
 
   function paintList(pockets, reason) {
     const txs = store.transactions();
-    const els = pockets.map((p) => {
-      if (!rows.has(p.id)) rows.set(p.id, makeRow(onOpen));
-      rows.get(p.id).paint(p, txs, hidden, reason);
-      return rows.get(p.id).el;
-    });
+    const els = [];
+    for (const p of pockets) {
+      if (!rows.has(p.id)) rows.set(p.id, makeRow(open));
+      try {
+        rows.get(p.id).paint(p, txs, hidden, reason);
+        els.push(rows.get(p.id).el);
+      } catch (e) { // 一个的资料坏掉，其他照样看得到
+        console.error(`[pocket] 画不出一列：${e?.name || 'Error'}`);
+      }
+    }
     // 一样就不动：重放节点会丢焦点
     if (els.length !== list.children.length || els.some((el, i) => el !== list.children[i])) list.replaceChildren(...els);
   }
@@ -178,6 +171,11 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
   }
 
   // ---------- 操作 ----------
+  const open = onOpen || openDetail;
+  function openDetail(id) {
+    openPocketDetail(store, id, { api, refresh, sync, hidden, onAddCategory, onClosed: () => render('data'), now });
+  }
+
   function select(v) {
     const on = v === 'pocket';
     content.hidden = on;

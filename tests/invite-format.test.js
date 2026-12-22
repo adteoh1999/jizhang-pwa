@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  formatCode, spokenCode, statusLabel, usesLabel, dateLabelMY, expiryLabel, inviteMeta, shareText,
+  formatCode, spokenCode, statusLabel, usesLabel, dateLabelMY, expiryLabel, inviteMeta, shareText, pocketShareText, expiryTimeLabel,
   VALIDITY_OPTIONS, DEFAULT_DAYS, clampUses, USES_MIN, USES_MAX, NOTE_MAX,
 } from '../js/invite-format.js';
 
@@ -10,6 +10,13 @@ test('formatCode：8 码加中间的横线；不是 8 码原样回传', () => {
   assert.equal(formatCode('K7MPQ4XZ'), 'K7MP-Q4XZ');
   assert.equal(formatCode('ABC'), 'ABC');
   assert.equal(formatCode(null), '');
+});
+
+test('Pocket 的码 10 个字：中间加横线、读屏分两组念；分享的整段话写清楚怎么用、哪天到期、不能拿来注册', () => {
+  assert.equal(formatCode('ABCDEFGHJK'), 'ABCDE-FGHJK');
+  assert.equal(spokenCode('ABCDEFGHJK'), 'A B C D E，F G H J K');
+  assert.equal(pocketShareText('出去玩', 'ABCDEFGHJK', '2026-12-29T04:00:00+00:00'),
+    '一起记「出去玩」吧！\n1. 要先有记账 App 的账号（还没有的先跟我说）：https://jizhang.adteoh.com\n2. 登录后到「卡包 › Pocket › ＋ › 我有邀请码」填这个码：\nABCDE-FGHJK\n（12 月 29 日 12:00 到期；只能加入这个 Pocket，不能拿来注册账号）');
 });
 
 test('spokenCode：读屏逐字分开念，两组之间停顿', () => {
@@ -42,6 +49,8 @@ test('expiryLabel：null → 永不过期；有日期 → M月D日到期；看�
   assert.equal(expiryLabel(undefined), '永不过期');
   assert.equal(expiryLabel('2026-12-01T16:30:00+00:00'), '12 月 2 日到期');
   assert.equal(expiryLabel('bad'), '');
+  assert.equal(expiryTimeLabel('2026-12-01T16:30:59.123456+00:00'), '12 月 2 日 00:30 到期', 'Pocket 的码写到几点：最后一天过了那个时刻就不能用了');
+  assert.equal(expiryTimeLabel('bad'), '');
 });
 
 test('inviteMeta：列表第二行「状态 · 已用 x/y · 到期」，看不懂的段落略过', () => {

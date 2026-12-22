@@ -156,6 +156,12 @@ export function fakeDom() {
     });
     Object.defineProperty(el, 'textContent', { get: () => textOf(el), set: (v) => { el.replaceChildren(String(v)); } });
     Object.defineProperty(el, 'id', { get: () => el.getAttribute('id') ?? '', set: (v) => el.setAttribute('id', v) });
+    Object.defineProperty(el, 'dataset', {
+      get: () => {
+        const at = (k) => `data-${String(k).replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+        return new Proxy({}, { get: (_, k) => el.getAttribute(at(k)) ?? undefined, set: (_, k, v) => { el.setAttribute(at(k), v); return true; } });
+      },
+    });
     Object.defineProperty(el, 'isConnected', {
       get: () => { let n = el; while (n.parent) n = n.parent; return n === doc.body; },
     });
@@ -207,7 +213,7 @@ export function fakeDom() {
     querySelector: (s) => body.querySelector(s),
     querySelectorAll: (s) => body.querySelectorAll(s),
   });
-  return { doc, mk, visible, reachable, textOf };
+  return { doc, mk, visible, reachable, textOf, docListeners: (type) => docListeners.filter((l) => l.type === type).length };
 }
 
 // 事件从 target 冒泡到它「当下」的祖先

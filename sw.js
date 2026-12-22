@@ -54,6 +54,7 @@ const ASSETS = [
   './js/ui/cards-page.js',
   './js/ui/cards-list.js',
   './js/ui/card-sheet.js',
+  './js/ui/pocket-detail.js',
   './js/ui/pocket-page.js',
   './js/ui/pocket-sheets.js',
   './js/ui/card-pay.js',

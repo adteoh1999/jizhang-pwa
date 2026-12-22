@@ -90,7 +90,8 @@ function slice(src, a, b) {
   assert.ok(e > s, `${a} 之后找不到结尾`);
   return src.slice(s, e);
 }
-const fillRowSrc = () => strip(slice(homeSrc, '  function fillRow(rec, tx) {', '\n  }\n'));
+// 图标、标签、标题那几行 2026-12-22 搬成 rowParts（Pocket 明细也用），跟 fillRow 接起来看
+const fillRowSrc = () => strip(slice(homeSrc, 'export function rowParts(tx, cat) {', '\n}\n') + slice(homeSrc, '  function fillRow(rec, tx) {', '\n  }\n'));
 
 test('rowSig 含 tx.source（同步补上「谁记的」时，那一列马上重画，不用重开 App）', () => {
   assert.match(strip(slice(homeSrc, '  function rowSig(tx, cat) {', '\n  }\n')), /\btx\.source\b/);
@@ -107,10 +108,10 @@ test('fillRow：标题用 rowTitle；缩短了就补一段读屏字，读屏听�
   const src = fillRowSrc();
   const sr = src.indexOf("tag && tag.sr ? h('span', { class: 'sr-only' }, tag.sr) : null");
   assert.ok(sr >= 0, '找不到读屏那句');
-  assert.ok(sr < src.indexOf("h('span', { class: 'home-row-name' }"), '要在名称前面');
+  assert.match(src, /row\.sr,\s*h\('span', \{ class: 'home-row-name' \}, row\.title\)/, '要在名称前面');
   assert.match(src, /const title = rowTitle\(tx, name\);/);
-  assert.match(src, /h\('span', \{ class: 'home-row-name' \}, title, title !== name \? h\('span', \{ class: 'sr-only' \}, name\.slice\(title\.length\)\) : null\)/);
-  assert.match(src, /rec\.name = name;/, '删除钮的读屏名字照旧用全名');
+  assert.match(src, /title: \[title, title !== name \? h\('span', \{ class: 'sr-only' \}, name\.slice\(title\.length\)\) : null\]/);
+  assert.match(src, /rec\.name = row\.name;/, '删除钮的读屏名字照旧用全名');
 });
 
 test('home.js 不量标题宽度（会逼浏览器多排一次版）', () => {

@@ -19,7 +19,8 @@ const CODES = ['many', 'bad', 'full', 'already', 'limited', 'gone']; // 服务�
 const no = (reason) => ({ ok: false, reason });
 
 /**
- * 画面用的那一层：load() 拿清单存进本机；act(动作, 内容) 做一件事，回 ok 或 net 之后要再叫一次 load()。都不会 reject：
+ * 画面用的那一层：load() 拿清单存进本机；rows(id, n) 拿某个 Pocket 里别人的账（新到旧前 n 笔）存进本机；
+ * act(动作, 内容) 做一件事，回 ok 或 net 之后要再叫一次 load() 或 rows()。都不会 reject：
  * { ok: true[, data] }，或 { ok: false, reason }。没送出：offline、unclaimed（还没开始同步）、switched（换了账号）、relogin；
  * net＝不知道服务器做了没有（断线、逾时、5xx、看不懂的回应）；CODES；其他一律 error。
  */
@@ -75,11 +76,25 @@ export function createPockets({
     return p;
   }
 
+  async function fetchRows(id, n) {
+    for (;;) {
+      const mine = gen;
+      const r = await call('rows', { pocket: id, n });
+      if (mine !== gen) continue;
+      if (!r.ok) return r;
+      const { pocket, rows, more } = r.data;
+      if (!pocket || !Array.isArray(rows)) return no('net');
+      return (await store.savePockets({ rows: { [id]: { pocket, rows, more } } }, { owner: userId })) === null ? no('switched') : { ok: true };
+    }
+  }
+
   async function act(action, args) {
     const r = await guarded(() => call(action, args));
     gen += 1;
+    // 接下来的清单可能拿不到：先从本机拿掉，别人的账也一起
+    if (r.ok && (action === 'leave' || action === 'delete')) await guarded(() => store.savePockets({ drop: args.pocket }, { owner: userId }));
     return r;
   }
 
-  return { load, act };
+  return { load, rows: (id, n) => guarded(() => fetchRows(id, n)), act };
 }

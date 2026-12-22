@@ -144,16 +144,18 @@ export async function createInvite(deps, { maxUses, days, note }) {
   return typeof r.data.code === 'string' && CODE_RE.test(r.data.code) ? { ok: true, code: r.data.code } : fail('error', T.generic);
 }
 
-/** 复制带横线的码；成功 true（没有剪贴簿、被拒都是 false）。 */
-export async function copyInvite(code, clipboard = globalThis.navigator && globalThis.navigator.clipboard) {
+/** 复制一段字；成功 true（没有剪贴簿、被拒都是 false）。 */
+export async function copyText(text, clipboard = globalThis.navigator && globalThis.navigator.clipboard) {
   try {
     if (!clipboard || typeof clipboard.writeText !== 'function') return false;
-    await clipboard.writeText(formatCode(code));
+    await clipboard.writeText(text);
     return true;
   } catch {
     return false;
   }
 }
+/** 复制带横线的码。 */
+export const copyInvite = (code, clipboard) => copyText(formatCode(code), clipboard);
 
 export const canShare = (nav) => !!nav && typeof nav.share === 'function';
 
@@ -195,16 +197,17 @@ export function firstVisible(cands) {
 }
 
 /** iPhone 分享面板（必须在点击当下叫）：'done' | 'cancel'（使用者关掉，不算错）| 'fail'。 */
-export async function shareInvite(code, nav = globalThis.navigator) {
+export async function shareOut(text, nav = globalThis.navigator) {
   if (!canShare(nav)) return 'fail';
   try {
-    await nav.share({ text: shareText(code) });
+    await nav.share({ text });
     return 'done';
   } catch (e) {
     // AbortError：使用者关掉；InvalidStateError：上一个分享面板还开着（连按）。都不算错（2f-3 审核 8）
     return e && (e.name === 'AbortError' || e.name === 'InvalidStateError') ? 'cancel' : 'fail';
   }
 }
+export const shareInvite = (code, nav) => shareOut(shareText(code), nav);
 
 // ----------------------- 明细（Task 9） -----------------------
 
@@ -722,21 +725,26 @@ function openNewInviteSheet(deps, { onCreated, onDenied, afterExplain = () => {}
   minus.focus({ preventScroll: true });
 }
 
-/** 生成结果：大字码＋复制＋分享（有分享面板才显示）。关闭后列表重新载入。 */
-function openResultSheet(code, { onClosed }) {
-  // 长按只选得到看得见的码（读屏那段不可选取，审核 1）
+/** 大字的码（生成结果、Pocket 邀请共用）。bigText：长按只选得到看得见的码（读屏那段不可选取，审核 1）。 */
+export function bigCode(code) {
   const bigText = h('span', { class: 'invite-big-code-text', 'aria-hidden': 'true' }, formatCode(code));
-  const big = h('p', { class: 'invite-big-code' }, bigText, h('span', { class: 'sr-only' }, `邀请码 ${spokenCode(code)}`));
+  return { bigText, big: h('p', { class: 'invite-big-code' }, bigText, h('span', { class: 'sr-only' }, `邀请码 ${spokenCode(code)}`)) };
+}
+
+/**
+ * 「复制」「分享」两颗钮（同上共用）。copy() → true／false；send()：在点击当下叫分享面板，回 'done'｜'cancel'｜'fail'。
+ * 复制不了：选取 bigText 那段字、说明那一行 hint 换成 copyFail。回 { copyBtn, shareBtn（这台没有分享＝null）, stop（面板关掉时叫） }。
+ */
+export function sendButtons({ copy, send, bigText, hint, copyFail = T.copyFail }) {
   let sharing = false;
   let copyTimer = null;
   const copyBtn = h('button', { type: 'button', class: 'invite-action pressable', on: { click: () => onCopy() } }, T.copy);
   const shareBtn = canShare(globalThis.navigator)
     ? h('button', { type: 'button', class: 'invite-action is-secondary pressable', on: { click: () => onShare() } }, T.share)
     : null;
-  const hint = h('p', { class: 'invite-result-hint' }, T.resultHint);
 
   async function onCopy() {
-    const ok = await copyInvite(code);
+    const ok = await copy();
     clearTimeout(copyTimer);
     if (ok) {
       copyBtn.textContent = T.copied;
@@ -744,7 +752,7 @@ function openResultSheet(code, { onClosed }) {
       copyTimer = setTimeout(() => { copyBtn.textContent = T.copy; }, 2000);
       return;
     }
-    // 复制不了：选取画面上的码，让使用者长按复制
+    // 复制不了：选取画面上那段字，让使用者长按复制
     const sel = globalThis.getSelection && globalThis.getSelection();
     if (sel) {
       const range = document.createRange();
@@ -752,17 +760,24 @@ function openResultSheet(code, { onClosed }) {
       sel.removeAllRanges();
       sel.addRange(range);
     }
-    hint.textContent = T.copyFail;
-    announce(T.copyFail);
+    hint.textContent = copyFail;
+    announce(copyFail);
   }
   function onShare() {
     if (sharing) return; // 分享面板还开着（审核 8）
     sharing = true;
-    // shareInvite 会在这次点击里同步叫 navigator.share（iOS 要在手势当下）
-    shareInvite(code)
+    send()
       .then((r) => { if (r === 'fail') messageDialog({ title: T.share, message: T.shareFail }); })
       .finally(() => { sharing = false; });
   }
+  return { copyBtn, shareBtn, stop: () => clearTimeout(copyTimer) };
+}
+
+/** 生成结果：大字码＋复制＋分享（有分享面板才显示）。关闭后列表重新载入。 */
+function openResultSheet(code, { onClosed }) {
+  const { big, bigText } = bigCode(code);
+  const hint = h('p', { class: 'invite-result-hint' }, T.resultHint);
+  const { copyBtn, shareBtn, stop } = sendButtons({ copy: () => copyInvite(code), send: () => shareInvite(code), bigText, hint });
 
   const content = h('div', { class: 'entry invite-result' },
     big, hint, h('div', { class: 'invite-actions' }, copyBtn, shareBtn));
@@ -770,7 +785,7 @@ function openResultSheet(code, { onClosed }) {
     title: T.resultTitle,
     content,
     rightAction: { label: T.done, bold: true, onClick: () => sheet.close() },
-    onClosed: () => { clearTimeout(copyTimer); onClosed(); },
+    onClosed: () => { stop(); onClosed(); },
   });
   copyBtn.focus({ preventScroll: true });
 }

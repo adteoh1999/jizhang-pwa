@@ -7,12 +7,14 @@ import { mountPocketPage } from '../js/ui/pocket-page.js';
 import { writeHidden } from '../js/ui/home.js';
 import { popLayer } from '../js/ui/nav.js';
 import { fire } from './helpers/fake-dom.js';
-import { A, P1, P2, P3, member, pocket, own, flush, makeStore, withDom } from './helpers/pocket-ui.js';
+import { A, P1, P2, P3, member, pocket, own, flush, makeStore, said, withDom } from './helpers/pocket-ui.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 /** answers：每次 load 依序拿一个：阵列＝拿到这份清单；字串＝失败的 reason；函数＝自己决定。 */
-async function page(t, { answers = [], startState = 'idle', eyeOff = false, ...seed }, fn) {
+const shownText = (n) => (typeof n === 'string' ? n : n.hidden ? '' : n.children.map(shownText).join(''));
+
+async function page(t, { answers = [], acts = [], rowsOf, realOpen = false, startState = 'idle', eyeOff = false, ...seed }, fn) {
   const clock = { t: Date.parse('2026-12-22T09:00:00.000Z') };
   const { db, store } = await makeStore({ clock, ...seed });
   await withDom(t, async (ui) => {
@@ -40,7 +42,12 @@ async function page(t, { answers = [], startState = 'idle', eyeOff = false, ...s
         await store.savePockets({ list: a }, { owner: A });
         return { ok: true };
       },
-      act: async () => assert.fail('这里不该送动作'),
+      act: async (action, args) => (acts.length ? acts.shift()(args) : assert.fail('这里不该送动作')),
+      rows: async (id) => {
+        assert.ok(rowsOf, '这里不该拿账');
+        await store.savePockets({ rows: { [id]: rowsOf(id) } }, { owner: A });
+        return { ok: true };
+      },
     };
     const syncSubs = [];
     let state = startState;
@@ -48,12 +55,12 @@ async function page(t, { answers = [], startState = 'idle', eyeOff = false, ...s
     const started = [];
     const opened = [];
     const view = mountPocketPage(screen, store, {
-      api, sync, cards, onStartSync: () => started.push(1), onOpen: (id) => opened.push(id), now: () => new Date(clock.t),
+      api, sync, cards, onStartSync: () => started.push(1), ...(realOpen ? {} : { onOpen: (id) => opened.push(id) }), now: () => new Date(clock.t),
     });
     const root = dom.doc.querySelector('.pk-root');
     await fn({
       ...ui, db, store, clock, screen, content, cards, loads, view, started, opened, answers, root,
-      text: () => (root.hidden ? '' : dom.textOf(root)),
+      text: () => shownText(root),
       // 画面字＋读屏字
       everything: () => [root, ...root.querySelectorAll('*')].flatMap((e) => ['aria-label', 'title', 'alt'].map((k) => e.getAttribute(k) ?? '')).join('\n') + dom.textOf(root),
       go: async (label) => { ui.click('.pk-seg .segment', label); await flush(); },
@@ -405,7 +412,7 @@ test('有一个 Pocket 的资料坏了：不会整页当掉，日志只记错误
     await p.go('Pocket');
     await p.go('卡片');
     assert.equal(p.content.hidden, false);
-    assert.deepEqual([...new Set(p.logs)], ['[pocket] 画清单失败：TypeError']);
+    assert.deepEqual([...new Set(p.logs)], ['[pocket] 画不出一列：TypeError']);
   });
 });
 
@@ -418,7 +425,93 @@ test('app.js：Pocket 挂在卡包页之后；切进卡包先回到「卡片」�
   assert.match(app, /onStartSync: \(\) => runClaim\(true\)/);
   assert.ok(at("if (id === 'cards') pocketPage.enter();") < at("if (id === 'cards') cards.enter();"));
   const sw = read('../sw.js');
-  for (const f of ['pocket-page', 'pocket-sheets']) assert.ok(sw.includes(`./js/ui/${f}.js`), f);
+  assert.match(app, /onStartSync: \(\) => runClaim\(true\), onAddCategory/);
+  for (const f of ['pocket-page', 'pocket-sheets', 'pocket-detail']) assert.ok(sw.includes(`./js/ui/${f}.js`), f);
+});
+
+// ---------- 第 4b 段 ----------
+test('点一列：开那个 Pocket 的明细；关掉后清单照刚拿到的重画（别人花的变了）', async (t) => {
+  const p2 = (spent) => pocket(P1, { members: [member(1, { me: true, spent: null }), member(2, { spent })] });
+  await page(t, { answers: [[p2(2500)]], realOpen: true, rowsOf: () => ({ pocket: p2(9900), rows: [], more: false }) }, async (p) => {
+    await p.go('Pocket');
+    assert.match(p.text(), /还有 RM 975\.00/);
+    p.one('.pk-gmain').focus();
+    p.click('.pk-gmain');
+    await flush();
+    assert.equal(p.dom.textOf(p.one('.pk-page .nav-page-title')), '假旅行');
+    p.click('.pk-page .nav-back');
+    assert.match(p.text(), /还有 RM 901\.00/);
+    assert.equal(p.dom.doc.activeElement, p.one('.pk-gmain'));
+  });
+});
+
+test('建好：面板关完就直接进那个 Pocket，不用自己找', async (t) => {
+  let id = null;
+  await page(t, { answers: [[], () => [pocket(id, { name: '出去玩' })]], acts: [(args) => { id = args.id; return { ok: true, data: { id } }; }] }, async (p) => {
+    await p.go('Pocket');
+    p.click('.pk-cta', '建一个');
+    const inputs = p.dom.doc.querySelectorAll('.modal-sheet input');
+    ['出去玩', '1000', '甲'].forEach((v, i) => p.type(inputs[i], v));
+    p.click('.modal-sheet-right');
+    await flush();
+    assert.deepEqual(p.opened, [], '等面板收完才进去');
+    p.tick(1000);
+    await flush();
+    assert.deepEqual(p.opened, [id]);
+  });
+});
+
+test('建好了但清单拿不到：不硬开一个空的明细', async (t) => {
+  await page(t, { answers: [[], 'net'], acts: [() => ({ ok: true, data: {} })] }, async (p) => {
+    await p.go('Pocket');
+    p.click('.pk-cta', '建一个');
+    ['出去玩', '1000', '甲'].forEach((v, i) => p.type(p.dom.doc.querySelectorAll('.modal-sheet input')[i], v));
+    p.click('.modal-sheet-right');
+    await flush();
+    p.tick(1000);
+    await flush();
+    assert.deepEqual(p.opened, []);
+  });
+});
+
+test('读屏：第一次拿清单、按「再试」都说一声结果；自己在后面更新的不说', async (t) => {
+  said();
+  await page(t, { answers: ['net', [pocket(P1), pocket(P2)], [pocket(P1)]] }, async (p) => {
+    await p.go('Pocket');
+    assert.equal(said(), '连不上，等一下再试');
+    p.click('.pk-cta', '再试一次');
+    await flush();
+    assert.equal(said(), '有 2 个 Pocket');
+    p.clock.t += 60_000;
+    p.dom.doc.fire('visibilitychange');
+    await flush();
+    assert.equal(p.loads.length, 3);
+    assert.equal(said(), '');
+  });
+});
+
+test('连不上那一行旁边有「再试」：按了马上再拿', async (t) => {
+  await page(t, { list: [pocket(P1)], answers: ['net', 'net', [pocket(P1)]] }, async (p) => {
+    await p.go('Pocket');
+    p.click('.pk-retry', '再试');
+    await flush();
+    assert.equal(p.loads.length, 2);
+    assert.ok(p.has('.pk-note'));
+    p.one('.pk-retry').focus();
+    p.click('.pk-retry', '再试');
+    await flush();
+    assert.deepEqual([p.loads.length, p.has('.pk-note'), p.has('.pk-retry')], [3, false, false]);
+    assert.equal(p.dom.textOf(p.dom.doc.activeElement), 'Pocket', '按钮不见了，焦点放回分段');
+  });
+});
+
+test('有一个 Pocket 的资料坏掉：只跳过那一列，其他照样看得到', async (t) => {
+  await page(t, { answers: [[pocket(P1, { members: null }), pocket(P2, { name: '假家用' })]] }, async (p) => {
+    await p.go('Pocket');
+    assert.deepEqual(p.rows().map((li) => p.dom.textOf(li.querySelector('.pk-gname'))), ['假家用']);
+    assert.equal(p.logs.filter((x) => x.includes('画不出一列')).length > 0, true);
+    assert.ok(!p.logs.join('').includes('假旅行'), '日志不记名字');
+  });
 });
 
 // ---------- 样式 ----------
@@ -427,16 +520,18 @@ const ruleOf = (sel) => { const all = [...css.matchAll(/(?<=^|[{}])\s*([^{}@]+)\
 const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
+// 头像、明细的长条、图例圆点同一条规则（第 4b 段）
+const colorOf = (k) => ruleOf(`.pk-av.is-${k}, .pk-split .is-${k}, .pk-dot.is-${k}`);
 test('成员颜色：用户挑的甲，每个颜色上面的字都看得清（≥ 4.5）；0–6 跟 memberColor 回的一样多', () => {
   const want = { 0: '#2396A9', 1: '#E06600', 2: '#982DEC', 3: '#057558', 4: '#7A7AF5', 5: '#2B9F4A', 6: '#1A67C2', left: '#7F8175', me: '#282828' };
   for (const [k, bg] of Object.entries(want)) {
-    const r = ruleOf(`.pk-av.is-${k}`);
+    const r = colorOf(k);
     assert.ok(r.includes(`background: ${bg}`), `${k}：${r}`);
     const ink = / color: (#[0-9A-F]{6})/.exec(r)[1];
     assert.ok(contrast(bg, ink) >= 4.5, `${k}：${contrast(bg, ink)}`);
   }
-  assert.ok(/ color: #E7FE54/.test(ruleOf('.pk-av.is-me')));
-  assert.equal((css.match(/\.pk-av\.is-\d \{/g) || []).length, 7);
+  assert.ok(/ color: #E7FE54/.test(colorOf('me')));
+  assert.equal((css.match(/\.pk-av\.is-\d,/g) || []).length, 7);
 });
 
 test('样式：超出的字在浅色、两块深色都有颜色；一行放不下时「·」不会留在行尾；清单不会被长名字撑宽；增加对比度有线', () => {

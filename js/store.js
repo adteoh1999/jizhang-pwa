@@ -500,13 +500,13 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     pocketRows(id) { return hasOwn(pocketCache.rows, id) ? copy(pocketCache.rows[id]) : null; },
     /**
      * 存服务器回的东西。list：整份清单；rows：{ [id]: { pocket, rows, more } }，里面的 pocket 顺便盖掉清单里那一个。
-     * 清单里没有的 Pocket（被删、被移出、自己退出）明细一起丢掉，晚到的回应也带不回来。
+     * drop：从本机的清单拿掉这一个（编号）。清单里没有的 Pocket（被删、被移出、自己退出）明细一起丢掉，晚到的回应也带不回来。
      * owner 不符（换了账号）→ 回 null、什么都不写。清单的 id 或名字变了才通知画面（免得首页、统计白重画）。
      */
-    savePockets({ list, rows = {} }, { owner } = {}) {
+    savePockets({ list, rows = {}, drop }, { owner } = {}) {
       return enqueue(async () => {
         if (owner === undefined || !(await ownerOk(owner))) return null;
-        const next = { list: (list || pocketCache.list).map((p) => (hasOwn(rows, p.id) ? rows[p.id].pocket : p)), rows: {}, at: list ? now().getTime() : pocketCache.at };
+        const next = { list: (list || pocketCache.list).filter((p) => p.id !== drop).map((p) => (hasOwn(rows, p.id) ? rows[p.id].pocket : p)), rows: {}, at: list ? now().getTime() : pocketCache.at };
         for (const { id } of next.list) {
           if (hasOwn(rows, id)) { // 时间先整理成标准写法：服务器给微秒，iOS Safari 的 Date.parse 看不懂
             const tidy = rows[id].rows.map((r) => ({ ...r, created_at: normalizeTs(r.created_at) ?? r.created_at }));

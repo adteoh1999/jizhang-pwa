@@ -226,3 +226,69 @@ test('optionSegmented 的 set：只换显示，不呼叫 onChange；不认得的
     if (keep[1] === undefined) delete globalThis.Node;
   }
 });
+
+// ---------- 某个 Pocket 的账（第 4b 段） ----------
+const row = (n) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, no: 2, amount_minor: 100 * n, note: '假备注', occurred_on: '2026-12-20', created_at: '2026-12-20T01:00:00.000Z', cat_name: null, cat_icon: null, mark: null });
+
+test('rows：带编号和笔数去拿，存起来；清单里那一个也换成新的', async () => {
+  const { store, api, calls } = await setup([
+    res(200, { pockets: [pocket(P1)] }),
+    res(200, { pocket: pocket(P1, { limit_minor: 777 }), rows: [row(1)], more: true }),
+  ]);
+  await api.load();
+  assert.deepEqual(await api.rows(P1, 30), { ok: true });
+  assert.deepEqual(calls[1], { action: 'rows', pocket: P1, n: 30, auth: 'Bearer tok-1' });
+  const got = store.pocketRows(P1);
+  assert.deepEqual([got.rows.length, got.more, store.pocketById(P1).limit_minor], [1, true, 777]);
+});
+
+test('退出、删掉成功：接下来的清单拿不拿得到都好，本机先拿掉它和别人的账；其他动作、没成功的都不动', async () => {
+  for (const [action, answer, left] of [['leave', res(200, {}), [P2]], ['delete', res(200, {}), [P2]], ['revoke', res(200, {}), [P1, P2]], ['leave', res(500, {}), [P1, P2]]]) {
+    const { store, api } = await setup([res(200, { pockets: [pocket(P1), pocket(P2)] }), res(200, { pocket: pocket(P1), rows: [row(1)], more: false }), answer]);
+    await api.load();
+    await api.rows(P1, 30);
+    const at = store.pocketsAt();
+    let drawn = 0;
+    store.subscribe(() => { drawn += 1; });
+    await quiet(() => api.act(action, { pocket: P1 }));
+    assert.deepEqual(store.pockets().map((p) => p.id), left, action);
+    assert.deepEqual([store.pocketRows(P1) === null, drawn], left.length === 1 ? [true, 1] : [false, 0]);
+    assert.equal(store.pocketsAt(), at, '清单不是现在拿的，「上次更新」不能变');
+  }
+});
+
+test('rows：404 → gone，本机的不动；看不懂的回应 → net，也不存', async () => {
+  for (const [answer, reason] of [[res(404, { code: 'gone' }), 'gone'], [res(200, { pocket: pocket(P1) }), 'net'], [res(200, { rows: [], more: false }), 'net']]) {
+    const { store, api } = await setup([res(200, { pockets: [pocket(P1)] }), answer]);
+    await api.load();
+    assert.deepEqual((await quiet(() => api.rows(P1, 30))).r, { ok: false, reason });
+    assert.deepEqual([store.pocketRows(P1), store.pockets().length], [null, 1]);
+  }
+});
+
+test('rows：做了一件事之后，先前送出、晚到的不收，改拿一次新的', async () => {
+  const old = gate();
+  const { store, api, calls } = await setup([
+    res(200, { pockets: [pocket(P1)] }), () => old.wait(), res(200, {}), res(200, { pocket: pocket(P1, { name: '新名字' }), rows: [], more: false }),
+  ]);
+  await api.load();
+  const p = api.rows(P1, 30);
+  await flush();
+  await api.act('edit', { pocket: P1, name: '新名字', limit: 1 });
+  old.open(res(200, { pocket: pocket(P1, { name: '旧名字' }), rows: [], more: false }));
+  assert.deepEqual(await p, { ok: true });
+  assert.equal(store.pocketById(P1).name, '新名字');
+  assert.deepEqual(calls.map((c) => c.action), ['list', 'rows', 'edit', 'rows']);
+});
+
+test('rows：拿的时候换了账号 → 不存、回 switched', async () => {
+  const g = gate();
+  const { store, api } = await setup([res(200, { pockets: [pocket(P1)] }), () => g.wait()]);
+  await api.load();
+  const p = api.rows(P1, 30);
+  await flush();
+  await store.setMeta('owner_user_id', 'u-B');
+  g.open(res(200, { pocket: pocket(P1), rows: [row(1)], more: false }));
+  assert.deepEqual(await p, { ok: false, reason: 'switched' });
+  assert.equal(store.pocketRows(P1), null);
+});

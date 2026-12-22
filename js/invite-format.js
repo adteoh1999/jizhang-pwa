@@ -12,18 +12,17 @@ const APP_URL = 'https://jizhang.adteoh.com';
 const MY_OFFSET_MS = 8 * 60 * 60 * 1000;
 const STATUS = { active: '有效', disabled: '已停用', expired: '已过期', used_up: '已用完' };
 
-/** 'K7MPQ4XZ' → 'K7MP-Q4XZ'（不是 8 码原样）。 */
-export function formatCode(code) {
+/** 注册用的 8 码、Pocket 的 10 码从中间分两组；其他原样一组。 */
+function groups(code) {
   const s = typeof code === 'string' ? code : '';
-  return s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4)}` : s;
+  return [8, 10].includes(s.length) ? [s.slice(0, s.length / 2), s.slice(s.length / 2)] : [s];
 }
 
+/** 'K7MPQ4XZ' → 'K7MP-Q4XZ'。 */
+export const formatCode = (code) => groups(code).join('-');
+
 /** 读屏用：逐字分开、两组之间停顿（'K 7 M P，Q 4 X Z'）。 */
-export function spokenCode(code) {
-  const s = typeof code === 'string' ? code : '';
-  const spaced = (x) => [...x].join(' ');
-  return s.length === 8 ? `${spaced(s.slice(0, 4))}，${spaced(s.slice(4))}` : spaced(s);
-}
+export const spokenCode = (code) => groups(code).map((x) => [...x].join(' ')).join('，');
 
 export const statusLabel = (status) => STATUS[status] || '';
 export const usesLabel = (used, max) => `已用 ${used}/${max}`;
@@ -42,6 +41,12 @@ export function expiryLabel(expiresAt) {
   return d ? `${d}到期` : '';
 }
 
+/** Pocket 的码写到几点：「12 月 29 日 12:00 到期」，最后一天过了那个时刻就不能用了。 */
+export function expiryTimeLabel(ts) {
+  const iso = normalizeTs(ts);
+  return iso ? `${dateLabelMY(ts)} ${new Date(Date.parse(iso) + MY_OFFSET_MS).toISOString().slice(11, 16)} 到期` : '';
+}
+
 /** 列表第二行：「有效 · 已用 0/1 · 12 月 2 日到期」（看不懂的段落略过）。 */
 export function inviteMeta(inv) {
   return [statusLabel(inv.status), usesLabel(inv.used_count, inv.max_uses), expiryLabel(inv.expires_at)]
@@ -49,6 +54,13 @@ export function inviteMeta(inv) {
 }
 
 export const shareText = (code) => `用邀请码 ${formatCode(code)} 注册：${APP_URL}`;
+
+/** 传给朋友的整段话。App 注册也有「邀请码」，所以写清楚这个码在哪里填、不能拿来注册（用户 2026-12-22）。 */
+export const pocketShareText = (name, code, expiresAt) => `一起记「${name}」吧！
+1. 要先有记账 App 的账号（还没有的先跟我说）：${APP_URL}
+2. 登录后到「卡包 › Pocket › ＋ › 我有邀请码」填这个码：
+${formatCode(code)}
+（${expiryTimeLabel(expiresAt)}；只能加入这个 Pocket，不能拿来注册账号）`;
 
 /** 次数夹到 1–20 的整数（不是数字 → 1）。 */
 export function clampUses(n) {

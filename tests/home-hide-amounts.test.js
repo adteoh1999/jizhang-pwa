@@ -73,8 +73,8 @@ test('fillRow：金额那一格照当下的眼睛画（rowAmountView(tx, hidden)
   const fr = slice(js, '  function fillRow(rec, tx) {', '\n  }\n');
   has(fr, /rowAmountView\(tx, hidden\)/, 'fillRow 要用 rowAmountView(tx, hidden)');
   has(fr, /rec\.amt = \{/, '金额那一格记在 rec.amt（眼睛切换时只换它）');
-  has(fr, /rec\.del\.setAttribute\('aria-label', rowDeleteLabel\(name, rowAmountView\(tx, false\)\.text, hidden\)\);/,
-    '删除钮读屏名字用 rowDeleteLabel(name, 显示时的金额字, hidden)');
+  has(fr, /rec\.del\.setAttribute\('aria-label', rowDeleteLabel\(row\.name, rowAmountView\(tx, false\)\.text, hidden\)\);/,
+    '删除钮读屏名字用 rowDeleteLabel(row.name, 显示时的金额字, hidden)');
 });
 
 test('fillRow：金额格的读屏结构——看得到的字那格 aria-hidden、读屏字那格 .sr-only（同每天小计格、结余卡 flowValue）', () => {

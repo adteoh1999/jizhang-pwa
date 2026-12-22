@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { openPocketCreate, openPocketJoin } from '../js/ui/pocket-sheets.js';
 import { popLayer, depth } from '../js/ui/nav.js';
 import { MAX_MINOR } from '../js/money.js';
+import { pocketShareText } from '../js/invite-format.js';
 import { isLowerUuid } from '../js/timefmt.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
 import { A, P1, P2, P3, member, pocket, flush, makeStore, withDom } from './helpers/pocket-ui.js';
@@ -304,9 +305,22 @@ test('加入：两格；邀请码自动大写、不自动更正；送出去的�
   });
 });
 
+test('加入：把朋友传来的整段话贴上也行，自己找出那个码（格子会把换行拿掉）', async (t) => {
+  for (const name of ['出去玩', 'HELLO-WORLD']) {
+    const text = pocketShareText(name, 'ABCDEFGHJK', '2026-12-29T04:00:00+00:00');
+    for (const raw of [text, text.replace(/\n/g, ''), text.toLowerCase()]) {
+      await join(t, { acts: [OK], lists: [[mine()]] }, async (p) => {
+        p.fill(raw, '甲');
+        await p.send();
+        assert.equal(p.sent[0][1].code, 'ABCDEFGHJK', raw);
+      });
+    }
+  }
+});
+
 test('加入：邀请码没填、字数不对就不送（不浪费次数）', async (t) => {
   await join(t, {}, async (p) => {
-    for (const [code, say] of [['', '邀请码还没填'], [' - ', '邀请码还没填'], ['ABCDE', '邀请码是 10 个字，再看一次'], ['ABCDEFGHJKM', '邀请码是 10 个字，再看一次']]) {
+    for (const [code, say] of [['', '邀请码还没填'], [' - ', '邀请码还没填'], ['ABCDE', '邀请码是 10 个字，再看一次'], ['ABCDEFGHJKM', '邀请码是 10 个字，再看一次'], ['码 ABCDE-FGHJKM', '邀请码是 10 个字，再看一次']]) {
       p.fill(code, '甲');
       await p.send();
       assert.deepEqual(p.errors(), [say]);

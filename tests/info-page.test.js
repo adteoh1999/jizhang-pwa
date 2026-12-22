@@ -7,12 +7,13 @@ import { FOCUSABLE } from '../js/ui/dialogs.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
-test('隐私说明：标题与 5 段逐字', () => {
+test('隐私说明：标题与 6 段逐字（第 4 段 Pocket：用户 2026-12-22 定的字）', () => {
   assert.equal(INFO_PAGES.privacy.title, '隐私说明');
   assert.deepEqual([...INFO_PAGES.privacy.paras], [
     '账先存在手机里，登录后会同步，换手机或在 Telegram 打开都是同一本账。',
     '管理的人在后台看得到你的账和邮箱。',
     '用 bot 记账时，截图和文字会交给 AI 服务商认金额和分类，一般最多留 30 天，我们不存截图。App 里手动记的不会。',
+    '放进 Pocket 的账，一起记的人看得到金额、备注、日期、分类和你填的名字，其他账他们看不到。你退出之后，之前放进去的还会留在里面；删除账号的话会一起删掉。',
     '不想用了，在「个人」页最下面删账号，服务器上的账会全部删掉。删之前可以先导出 CSV。',
     '有问题直接问邀请你的人。',
   ]);

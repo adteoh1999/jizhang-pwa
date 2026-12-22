@@ -59,7 +59,8 @@ function slice(src, startMarker, endMarker) {
   return src.slice(s, e);
 }
 const rowSigSrc = () => slice(homeSrc, '  function rowSig(tx, cat) {', '\n  }\n');
-const fillRowSrc = () => slice(homeSrc, '  function fillRow(rec, tx) {', '\n  }\n');
+// 图标那几行 2026-12-22 搬成 rowParts（Pocket 明细也用），跟 fillRow 接起来看
+const fillRowSrc = () => slice(homeSrc, 'export function rowParts(tx, cat) {', '\n}\n') + slice(homeSrc, '  function fillRow(rec, tx) {', '\n  }\n');
 
 test('rowSig 含 tx.via（via 变了列会重画；sig 一样才跳过）', () => {
   assert.match(rowSigSrc(), /\btx\.via\b/);

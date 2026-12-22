@@ -119,8 +119,9 @@ test('接线：app 启动时建立朗读区，储存成功关面板后念「已�
   const entry = readFileSync(new URL('../js/ui/entry-sheet.js', import.meta.url), 'utf8');
   // 成功路径：关面板之后，等退场与首页重画完（whenIdle）才念；失败路径在这之前就 return 了
   const save = entry.slice(entry.indexOf('async function save()'), entry.indexOf('async function confirmDelete()'));
-  assert.match(save, /sheet\.close\(\);\s*(?:\/\/[^\n]*\n\s*)*whenIdle\(\(\) => announce\('已储存'\)\);/);
-  assert.equal(save.match(/announce\(/g).length, 1, '只在成功路径念一次');
+  // 底下是整页（Pocket 明细）：浮层不会全关，马上念；两条路只走一条
+  assert.match(save, /sheet\.close\(\);\s*(?:\/\/[^\n]*\n\s*)*if \(depth\(\)\) announce\('已储存'\);[^\n]*\n\s*else whenIdle\(\(\) => announce\('已储存'\)\);/);
+  assert.equal(save.match(/announce\(/g).length, 2, '只在成功路径念一次');
   const catchBlock = save.slice(save.indexOf('} catch (e) {'), save.indexOf('is-saving'));
   assert.ok(!catchBlock.includes('announce'), '储存失败不念');
 });

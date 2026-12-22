@@ -4,6 +4,22 @@ import { createStore } from '../../js/store.js';
 import { createMemoryDb } from './memory-db.js';
 import { FakeNode, fakeDom, fire } from './fake-dom.js';
 import { popLayer, depth } from '../../js/ui/nav.js';
+import { initAnnouncer } from '../../js/ui/announce.js';
+
+// 读屏朗读区是单例：先用假的建好，之后每条测试换假 DOM 都念到这里
+const spoken = [];
+const region = { textContent: '', isConnected: true, setAttribute() {} };
+{
+  const keep = [globalThis.setTimeout, globalThis.clearTimeout];
+  globalThis.document = { createElement: () => region, body: { append() {} } };
+  globalThis.setTimeout = (fn) => { spoken.push(fn); return 0; };
+  globalThis.clearTimeout = () => {};
+  initAnnouncer();
+  [globalThis.setTimeout, globalThis.clearTimeout] = keep;
+  delete globalThis.document;
+}
+/** 念过的字；念完清空。 */
+export const said = () => { const out = spoken.splice(0).map((fn) => { fn(); return region.textContent; }); spoken.length = 0; return out.join('|'); };
 
 export const A = 'u-A';
 export const P1 = 'aaaaaaaa-0000-4000-8000-000000000001';

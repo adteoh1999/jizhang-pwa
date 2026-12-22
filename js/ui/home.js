@@ -90,6 +90,41 @@ export function rowTitle(tx, name) {
   return (rowTag(tx) === 'auto' && AUTO_TITLES.get(name)) || name;
 }
 
+/** 一列的共用部分（首页、Pocket 明细）：name 全名；mark 图标＋小标签；sr 名称前面读屏念的那句（没有＝null）；title 名称那格的内容。 */
+export function rowParts(tx, cat) {
+  const name = cat ? cat.name : '未分类';
+  const kind = rowIconKind(tx, cat); // tng → TNG App 图标；muted → 灰色（已删除 / 未分类）
+  // TNG 图标纯装饰（alt 空、格子 aria-hidden），读屏靠名称前面 rowTagView 给的那句
+  const iconEl = kind === 'tng'
+    ? h('span', { class: 'home-row-icon is-tng', 'aria-hidden': 'true' },
+      h('img', { src: './icons/tng-ewallet.jpg', alt: '', width: 40, height: 40, decoding: 'async' }))
+    : h('span', { class: `home-row-icon${kind === 'muted' ? ' is-muted' : ''}`, 'data-icon': rowIconAttr(cat) }, icon(cat ? cat.icon : 'other', 22));
+  // 小标签：跟图标包在同一层、浮在左上角（TNG 图标那格会裁圆角，不能放里面）；只是给眼睛看的，读屏念名称前面那句
+  const tag = rowTagView(tx, name);
+  const title = rowTitle(tx, name);   // 缩短了的，后面补一段读屏字：听到的还是整个分类名
+  const tagEl = tag ? h('span', { class: `home-row-tag is-${tag.kind}`, 'aria-hidden': 'true' }, tag.text) : null;
+  return {
+    name,
+    mark: tagEl ? h('span', { class: 'home-row-mark' }, iconEl, tagEl) : iconEl,
+    sr: tag && tag.sr ? h('span', { class: 'sr-only' }, tag.sr) : null,
+    title: [title, title !== name ? h('span', { class: 'sr-only' }, name.slice(title.length)) : null],
+  };
+}
+
+/** 这笔支出放在哪个 Pocket（名字）；没放、收入、清单里没有的 → null。 */
+export function pocketNameOf(store, tx) {
+  const p = tx.kind === 'expense' && tx.pocket_id ? store.pocketById(tx.pocket_id) : null;
+  return p ? p.name : null;
+}
+
+/** 首页列的第二行：Pocket 名字＋备注；都没有 → null。 */
+export function rowNote(tx, pocket) {
+  if (!pocket) return tx.note ? h('span', { class: 'home-row-note' }, tx.note) : null;
+  return h('span', { class: 'pk-hn' },
+    h('span', { class: 'pk-hn-n' }, h('span', { class: 'sr-only' }, '在 Pocket '), pocket),
+    tx.note ? h('span', { class: 'pk-hn-t' }, tx.note) : null);
+}
+
 /** 卡片里收入 / 支出金额：字串 ≥13 字元（RM 999,999.99 起）缩一级字。 */
 export function flowSizeClass(minor) {
   return formatRM(minor, { sign: 'none' }).length >= 13 ? 'is-small' : '';
@@ -554,7 +589,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
 
   // ---------- 列 ----------
   function rowSig(tx, cat) {
-    return [tx.kind, tx.amount_minor, tx.note, tx.category_id, tx.via, tx.source,
+    return [tx.kind, tx.amount_minor, tx.note, tx.category_id, tx.via, tx.source, pocketNameOf(store, tx) ?? '',
       cat ? `${cat.name}|${cat.icon}|${cat.deleted}` : '-'].join('\u0001');
   }
 
@@ -587,32 +622,19 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     rec.tx = tx;
     if (sig === rec.sig) return;
     rec.sig = sig;
-    const name = cat ? cat.name : '未分类';
-    const kind = rowIconKind(tx, cat); // tng → TNG App 图标；muted → 灰色（已删除 / 未分类）
+    const row = rowParts(tx, cat);
     // 金额那一格照当下的眼睛画（第一批 Task 6e）：看得到的字 aria-hidden、读屏念旁边的 .sr-only。
     // 记在 rec.amt（rec.name 给删除钮的读屏名字）：眼睛切换时 paintAmounts 只换这一格的字、class、读屏字，不重建列
     const a = rowAmountView(tx, hidden);
     const amtVis = h('span', { 'aria-hidden': 'true' }, a.text);
     const amtSr = h('span', { class: 'sr-only' }, a.sr);
     rec.amt = { el: h('span', { class: a.cls }, amtVis, amtSr), vis: amtVis, sr: amtSr };
-    rec.name = name;
-    // TNG 图标纯装饰（alt 空、格子 aria-hidden），读屏靠名称前面 rowTagView 给的那句
-    const iconEl = kind === 'tng'
-      ? h('span', { class: 'home-row-icon is-tng', 'aria-hidden': 'true' },
-        h('img', { src: './icons/tng-ewallet.jpg', alt: '', width: 40, height: 40, decoding: 'async' }))
-      : h('span', { class: `home-row-icon${kind === 'muted' ? ' is-muted' : ''}`, 'data-icon': rowIconAttr(cat) }, icon(cat ? cat.icon : 'other', 22));
-    // 小标签：跟图标包在同一层、浮在左上角（TNG 图标那格会裁圆角，不能放里面）；只是给眼睛看的，读屏念名称前面那句
-    const tag = rowTagView(tx, name);
-    const title = rowTitle(tx, name);   // 缩短了的，后面补一段读屏字：听到的还是整个分类名
-    const tagEl = tag ? h('span', { class: `home-row-tag is-${tag.kind}`, 'aria-hidden': 'true' }, tag.text) : null;
+    rec.name = row.name;
     rec.content.replaceChildren(
-      tagEl ? h('span', { class: 'home-row-mark' }, iconEl, tagEl) : iconEl,
-      h('span', { class: 'home-row-text' },
-        tag && tag.sr ? h('span', { class: 'sr-only' }, tag.sr) : null,
-        h('span', { class: 'home-row-name' }, title, title !== name ? h('span', { class: 'sr-only' }, name.slice(title.length)) : null),
-        tx.note ? h('span', { class: 'home-row-note' }, tx.note) : null),
+      row.mark,
+      h('span', { class: 'home-row-text' }, row.sr, h('span', { class: 'home-row-name' }, row.title), rowNote(tx, pocketNameOf(store, tx))),
       rec.amt.el);
-    rec.del.setAttribute('aria-label', rowDeleteLabel(name, rowAmountView(tx, false).text, hidden));
+    rec.del.setAttribute('aria-label', rowDeleteLabel(row.name, rowAmountView(tx, false).text, hidden));
   }
 
   // ---------- 眼睛切换：账单列金额、每天小计（第一批 Task 6e） ----------

@@ -8,7 +8,7 @@ import { actionSheet, messageDialog } from './dialogs.js';
 import { kindSegmented, confirmDiscard } from './components.js';
 import { showToast, deletedToastText } from './toast.js';
 import { announce } from './announce.js';
-import { whenIdle } from './nav.js';
+import { depth, whenIdle } from './nav.js';
 import { haptic } from '../tg-chrome.js';
 import { parseAmount, minorToDecimalString } from '../money.js';
 import { todayLocal, isValidDateString, formatDay } from '../dates.js';
@@ -64,7 +64,7 @@ function hiddenNow(amountsHidden) {
 }
 
 /**
- * openEntrySheet(store, { transaction?, onAddCategory?, date?, prefill?, id?, saveTx?, onSaved?, onClosed?, amountsHidden? }) → { close }
+ * openEntrySheet(store, { transaction?, onAddCategory?, date?, prefill?, pocket?, id?, saveTx?, onSaved?, onClosed?, amountsHidden? }) → { close }
  * onAddCategory({ kind, select, refocus })：有给才显示「＋ 新增」。kind 是目前的类型；
  * select(category) 由呼叫者在新增分类成功后呼叫 → 切到该分类的类型并选中它（网格由 store.subscribe 重画）；
  * refocus() 把焦点放回目前的「＋ 新增」格（网格重画后原本的按钮已不在 DOM 时用）。
@@ -74,17 +74,20 @@ function hiddenNow(amountsHidden) {
  * prefill { kind, categoryId, date, note }：初始值（金额空；isDirty 跟它比）。id：新增那笔的 id（预设新的 uuid）。
  * saveTx(input)：取代 store.saveTransaction（回 Promise）；丢 name 是 'SaveAborted' 的错 → 面板直接关、不弹窗。
  * onSaved(input)：存好、面板关掉之后呼叫一次。onClosed()：面板任何途径关掉之后呼叫一次。
+ * pocket { id, name }：从那个 Pocket 里记一笔——最上面写「记到「出去玩」」、只能记支出、存的时候带它的编号。
  * amountsHidden()（第一批 Task 6f，只对编辑既有记录的「删除」有用）：删掉、面板关掉之后出提示条那一刻，眼睛有没有藏金额
  * （藏 →「删掉了 午餐 RM ••••」；没给＝不遮；读的时候丢错＝当藏着）。首页点列开编辑面板时传 () => hidden。
  * 一定要传函数（不能直接传 true／false）：传 null 或不是函数的值，读的时候会丢错 → 当藏着，并记一条错误。
+ * toastHost：从整页里打开时传那一页，删掉后的提示条放在它里面（不然会被盖住）。
  */
 export function openEntrySheet(store, {
-  transaction, onAddCategory, date, prefill, id: newId, saveTx, onSaved, onClosed, amountsHidden = NOT_HIDDEN,
+  transaction, onAddCategory, date, prefill, pocket, id: newId, saveTx, onSaved, onClosed, amountsHidden = NOT_HIDDEN, toastHost,
 } = {}) {
   const tx = transaction || null;
   const id = tx ? tx.id : (newId || uuid()); // 打开时就决定 id：连点储存只会覆盖同一笔
   const uid = `entry-${++seq}`;
   const pre = !tx && prefill ? prefill : null;
+  const pockets = tx ? store.pockets() : []; // 一个都没有 → 没有「Pocket」那一列
 
   const initial = {
     kind: tx ? tx.kind : (pre ? pre.kind : 'expense'),
@@ -92,6 +95,7 @@ export function openEntrySheet(store, {
     categoryId: tx ? tx.category_id : (pre ? pre.categoryId : (store.categories('expense')[0] || {}).id || null),
     date: tx ? tx.occurred_on : (pre ? pre.date : date || todayLocal()),
     note: tx ? tx.note : (pre ? pre.note : ''),
+    pocketId: tx && pockets.some((p) => p.id === tx.pocket_id) ? tx.pocket_id : '', // 删了、拿不到的也写「不放」
   };
   // byKind：每个类型各自记住选中的分类，切换类型再切回来时还原（不悄悄换掉使用者没碰过的分类）
   const state = {
@@ -203,6 +207,7 @@ export function openEntrySheet(store, {
       || (kind === initial.kind && remembered === initial.categoryId));
     state.categoryId = valid ? remembered : ((cats[0] || {}).id || null);
     state.byKind[kind] = state.categoryId;
+    paintPocket();
     seg.set(state.kind);
     clearError(catField, catError);
     renderGrid();
@@ -239,14 +244,23 @@ export function openEntrySheet(store, {
   const dateRow = h('label', { class: 'entry-row', for: `${uid}-date` },
     h('span', { class: 'entry-row-label' }, '日期'), dateInput);
   const noteRow = h('div', { class: 'entry-row' }, noteInput);
+  // 放在哪个 Pocket：系统自己的选单；收入不能放，藏起来
+  const pocketSel = pockets.length ? h('select', { class: 'entry-input pk-pick-sel', id: `${uid}-pocket` },
+    h('option', { value: '' }, '不放'), pockets.map((p) => h('option', { value: p.id }, p.name))) : null;
+  if (pocketSel) pocketSel.value = initial.pocketId;
+  const pocketRow = pocketSel && h('div', { class: 'entry-row pk-row' },
+    h('label', { class: 'entry-row-label', for: pocketSel.id }, 'Pocket'),
+    h('span', { class: 'pk-pick' }, pocketSel, icon('chevron-right', 16)));
+  function paintPocket() { if (pocketRow) pocketRow.hidden = state.kind === 'income'; }
+  paintPocket();
   const detailField = h('div', { class: 'entry-section' },
-    h('div', { class: 'entry-card entry-list' }, dateRow, noteRow),
+    h('div', { class: 'entry-card entry-list' }, dateRow, noteRow, pocketRow),
     dateError, noteError);
 
-  // ---------- 记在别的日子：最上面写清楚是哪一天 ----------
-  const dayLine = !tx && !pre && initial.date !== todayLocal() ? h('p', { class: 'entry-day', id: `${uid}-day` }) : null;
+  // ---------- 记在别的日子、记到 Pocket：最上面写清楚 ----------
+  const dayLine = !tx && !pre && (pocket || initial.date !== todayLocal()) ? h('p', { class: 'entry-day', id: `${uid}-day` }, pocket && `记到「${pocket.name}」`) : null;
   function paintDay() {
-    if (!dayLine) return;
+    if (!dayLine || pocket) return;
     dayLine.hidden = !isValidDateString(dateInput.value);   // 日期清空了：不留旧的日子
     dayLine.textContent = dayLine.hidden ? '' : `记在 ${formatDay(dateInput.value, todayLocal())}`;
   }
@@ -258,7 +272,7 @@ export function openEntrySheet(store, {
     : null;
 
   const content = h('div', { class: 'entry' },
-    dayLine, seg.element, amountField, catField, detailField,
+    dayLine, pocket ? null : seg.element, amountField, catField, detailField,
     deleteButton ? h('div', { class: 'entry-section' }, deleteButton) : null);
 
   // ---------- 错误显示 ----------
@@ -317,7 +331,7 @@ export function openEntrySheet(store, {
   // ---------- 状态 ----------
   const current = () => ({
     kind: state.kind, amountText: amountInput.value, categoryId: state.categoryId,
-    date: dateInput.value, note: noteInput.value,
+    date: dateInput.value, note: noteInput.value, pocketId: pocketSel ? pocketSel.value : '',
   });
   const isDirty = () => {
     const c = current();
@@ -351,6 +365,8 @@ export function openEntrySheet(store, {
     const input = {
       id, kind: c.kind, amountMinor: parseAmount(c.amountText), categoryId: c.categoryId, occurredOn: c.date, note: c.note,
     };
+    if (pocket) input.pocketId = pocket.id;
+    else if (c.pocketId !== initial.pocketId) input.pocketId = c.pocketId || null; // 没动过就不带：不认得的 Pocket 照旧留着
     try {
       markSaved(id, !tx); // 本机刚存（新增才飘字；新增与编辑都不补位）；储存前就标记，不依赖首页何时重画
       await (saveTx ? saveTx(input) : store.saveTransaction(input));
@@ -374,7 +390,8 @@ export function openEntrySheet(store, {
     sheet.panel.classList.add('is-saving');
     sheet.close();
     // 拿掉 ✓ 之后，读屏用户靠这句知道存好了。等面板退场完、首页重画完（焦点不再变动）才念，免得被焦点朗读盖掉
-    whenIdle(() => announce('已储存'));
+    if (depth()) announce('已储存'); // 底下是整页（Pocket 明细）：等不到浮层全关
+    else whenIdle(() => announce('已储存'));
     if (onSaved) onSaved(input); // 面板已经关了才通知（卡包「我还了」在这里出提示条：浮层下的提示条会被设为 inert）
   }
 
@@ -405,7 +422,7 @@ export function openEntrySheet(store, {
     // sheet 关闭后才显示（浮层下的 toast 会被设为 inert）；写出删了哪一笔（㉑）：打开面板时的那笔（没存的改动不算）。
     // 金额遮不遮看出提示条这一刻的眼睛（第一批 Task 6f；同首页左滑删除、卡包提示条的做法，不在打开面板时读）
     showToast(deletedToastText(tx, store.categoryById(tx.category_id), hiddenNow(amountsHidden)), {
-      actionLabel: '撤销',
+      actionLabel: '撤销', host: toastHost,
       onAction: () => {
         markUndo(id);   // 还原后若不在首页正在看的月份，首页会跳过去（v3.8）
         store.restoreTransaction(id).catch((e) => {
