@@ -52,6 +52,9 @@ export const NOT_SCREEN = {
   'js/ui/ring.js#mountRing': '圆环：在 home、stats 量',
   'js/ui/pocket-sheets.js#openForm': '新增、加入共用的小表单：在 pocket-new 量',
   'js/ui/pocket-sheets.js#openPocketJoin': '跟 pocket-new 同一个小表单，只是两格',
+  'js/ui/pocket-sheets.js#openPocketEdit': '改名字、额度：跟 pocket-new 同一个小表单，只是两格',
+  'js/ui/pocket-sheets.js#openPocketRename': '改我在这里的名字：跟 pocket-new 同一个小表单，只有一格',
+  'js/ui/pocket-page.js#openDetail': '只是转去 openPocketDetail：在 pocket-detail 量',
   'js/ui/month-switch.js#mountMonthSwitch': '月份切换：在 home、stats 量',
   'js/ui/day-strip.js#mountDayStrip': '选哪一天那排：在 home 量',
   'js/app.js#showLedgerChangedNotice': '跟 showDbClosedNotice 同一个阻挡画面（showBlockingNotice），只是字不同：在 blocking 量',
@@ -74,6 +77,8 @@ export const NOT_SCREEN = {
 // open(S)：打开画面；states：另外要量的状态（选中、错误…）；press／focus：要不要量按住、焦点框（预设要）。
 const tab = (id) => async (S) => { await S.click(`#tab-${id}`); };
 const openPocketTab = async (S) => { await S.click('#tab-cards'); await S.click('.pk-seg .segment', 'Pocket', 1200); };
+const openPocketDetail = async (S) => { await openPocketTab(S); await S.click('.pk-gmain', undefined, 1200); };
+const pocketMenu = (label) => async (S) => { await openPocketDetail(S); await S.click('.pk-more-btn', undefined, 900); await S.click('.action-sheet .sheet-button', label, 1200); };
 const settingsRow = (label) => async (S) => { await S.click('#tab-settings'); await S.click('#screen-settings .inset-row', label, 900); };
 const meRow = (label) => async (S) => { await S.click('#tab-me'); await S.click('#screen-me .inset-row', label, 900); };
 const dlg = (expr) => async (S) => { await S.run(`(() => { ${expr}; return 1; })()`); await S.sleep(900); };
@@ -120,6 +125,11 @@ export const SCENARIOS = [
     states: [
       { id: 'error', apply: async (S) => { await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
     ] },
+  // Pocket 里面、「···」选单里的邀请和成员（假后端 pocket 的 rows、invite 在 env.mjs）
+  { id: 'pocket-detail', covers: ['js/ui/pocket-detail.js#openPocketDetail', 'js/ui/pocket-detail.js#openPocketDetail（dialog）'], open: openPocketDetail, ready: '.pk-page .home-row',
+    states: [{ id: 'menu', apply: async (S) => { await S.click('.pk-more-btn', undefined, 900); } }] },
+  { id: 'pocket-invite', covers: ['js/ui/pocket-sheets.js#openPocketInvite'], open: pocketMenu('邀请朋友'), ready: '.pk-invite-sheet' },
+  { id: 'pocket-members', covers: ['js/ui/pocket-sheets.js#openPocketMembers'], open: pocketMenu('成员'), ready: '.pk-member' },
   { id: 'settings', covers: ['js/ui/settings.js#mountSettings'], open: tab('settings') },
   { id: 'me', covers: [], open: tab('me') },
   { id: 'entry-new', covers: ['js/ui/entry-sheet.js#openEntrySheet', 'js/ui/sheet.js#openSheet'], open: async (S) => { await S.click('.home-add', undefined, 1000); },
