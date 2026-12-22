@@ -444,8 +444,11 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   padding-left: 5px;      /* 胶囊左内距；圆钮靠 margin-left: auto 贴右边 */
   transition: opacity 0.2s ease;   /* 跟选单的遮罩同一个速度 */
 }
-/* 底部选单开着时导航先淡掉：不然选单两块中间的缝会露出「卡包」那颗的边（用户 2026-12-22）。不认得 :has 的旧浏览器照旧露着，不影响使用 */
-body:has(> .overlay-sheet.is-visible) .tabbar { opacity: 0; }
+/* 底部选单开着时，贴在底下的都先淡掉（导航、Pocket 明细的「记一笔」、提示条）：不然选单两块中间的缝会露出它们的边（用户 2026-12-22）。
+   新加贴底的东西也要放进来。不认得 :has 的旧浏览器照旧露着，不影响使用 */
+body:has(> .overlay-sheet.is-visible) .tabbar,
+body:has(> .overlay-sheet.is-visible) .pk-foot,
+body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 /* 胶囊底（aria-hidden 的 span）：按到格子之间的空隙也不会穿到底下的画面 */
 .tabbar-cap {
   position: absolute;
@@ -2564,7 +2567,7 @@ body:has(> .overlay-sheet.is-visible) .tabbar { opacity: 0; }
 .pk-by-c { flex: 0 9 auto; min-width: 1em; }
 .pk-by-dot { flex: none; white-space: pre; }
 .pk-none { padding: 32px 24px; text-align: center; font: var(--font-subhead); color: var(--secondary-label); }
-.pk-foot { flex: none; padding: 10px calc(var(--margin) + var(--safe-right)) calc(var(--safe-bottom) + 16px) calc(var(--margin) + var(--safe-left)); }
+.pk-foot { flex: none; padding: 10px calc(var(--margin) + var(--safe-right)) calc(var(--safe-bottom) + 16px) calc(var(--margin) + var(--safe-left)); transition: opacity 0.2s ease; }
 .pk-page .toast { bottom: calc(var(--safe-bottom) + 90px); }   /* 记一笔那颗钮的上面 */
 
 /* 邀请、成员面板 */

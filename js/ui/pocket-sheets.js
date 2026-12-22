@@ -30,6 +30,7 @@ export const REASON = Object.freeze({
   full: '这个 Pocket 已经满 8 个人',
   limited: '试太多次了，过 1 小时再试',
   unsent: '还有账没上传，连上网络再试',
+  stuck: '有账传不上去，再按一次「退出」会写清楚有几笔',
 });
 
 // 面板标题、右上角的字（tests/sheet-bar-cap.test.js 照着量宽度，改字要重量）
@@ -226,14 +227,14 @@ const meField = (pocket) => ({
   value: pocket?.members?.find((m) => m.me)?.name ?? '', check: checkName(12, true),
 });
 
-/** 建一个。refresh()＝重新拿清单、画面跟着变（清单页给的），回 { ok } 或 { ok: false, reason }；onCreated(id)：清单里有了、面板也收完才叫。 */
-export function openPocketCreate({ store, api, refresh, onCreated }) {
+/** 建一个。refresh()＝重新拿清单、画面跟着变（清单页给的），回 { ok } 或 { ok: false, reason }；onReady(id)：清单里有了、面板也收完才叫。 */
+export function openPocketCreate({ store, api, refresh, onReady }) {
   const id = uuid(); // 打开时就决定编号：没收到回应再按一次，服务器认得是同一个，不会多建
   async function send({ name, limit, me }) {
     const r = await api.act('create', { id, name, limit, me });
     if (!r.ok && r.reason !== 'net') return r;
     const seen = (await refresh()).ok;
-    const done = { ok: true, spoken: '建好了', after: () => onCreated(id) };
+    const done = { ok: true, spoken: '建好了', after: () => onReady(id) };
     if (r.ok) return seen ? done : { ok: true, say: '建好了，连上网络就看得到' };
     // 没收到回应：刚拿到的清单里已经是这次的内容，就是建好了
     const p = seen && store.pocketById(id);
@@ -253,14 +254,19 @@ function readCode(raw) {
   return found ? found[1] + found[2] : tidy;
 }
 
-/** 用邀请码加入。 */
-export function openPocketJoin({ store, api, refresh }) {
+/** 用邀请码加入。refresh、onReady 同上。 */
+export function openPocketJoin({ store, api, refresh, onReady }) {
   async function send({ code, me }) {
-    const r = await api.act('join', { code, me });
-    if (r.ok || r.reason === 'already' || r.reason === 'net') await refresh(); // 没收到回应也看一次：可能其实进去了
-    if (r.ok) return { ok: true, spoken: '加入了' };
-    if (r.reason === 'already') return { ok: true, say: '你已经在这个 Pocket 里了' };
-    return ['bad', 'full', 'limited'].includes(r.reason) ? { ...r, field: 'code' } : r;
+    let r = await api.act('join', { code, me });
+    // 没收到回应、清单却拿得到（网络是通的）：再问一次，进去了没有、是哪一个听服务器的（已经在里面会回 already）
+    if (r.reason === 'net' && (await refresh()).ok) r = await api.act('join', { code, me });
+    if (['bad', 'full', 'limited'].includes(r.reason)) return { ...r, field: 'code' };
+    if (!r.ok && r.reason !== 'already') return r;
+    await refresh();
+    const id = r.ok ? r.data.id : r.id;
+    const word = r.reason === 'already' ? '你已经在这个 Pocket 里了' : '加入了';
+    if (store.pocketById(id)) return { ok: true, spoken: word, after: () => onReady(id) };
+    return { ok: true, say: r.ok ? '加入了，连上网络就看得到' : word };
   }
 
   openForm({

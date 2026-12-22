@@ -7,7 +7,7 @@ import { MAX_MINOR } from '../js/money.js';
 import { pocketShareText } from '../js/invite-format.js';
 import { isLowerUuid } from '../js/timefmt.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
-import { A, P1, P2, P3, member, pocket, flush, makeStore, withDom } from './helpers/pocket-ui.js';
+import { A, P1, P2, P3, member, pocket, flush, makeStore, said, withDom } from './helpers/pocket-ui.js';
 
 /** acts、lists：依序的答案（函数就叫它）。lists 的一个＝阵列（拿到这份清单）或字串（失败的 reason）。 */
 async function sheet(t, open, { acts = [], lists = [], ...seed }, fn) {
@@ -25,10 +25,11 @@ async function sheet(t, open, { acts = [], lists = [], ...seed }, fn) {
       return { ok: true };
     };
     const api = { act: async (action, args) => { sent.push([action, args]); const a = await next(acts, action); return typeof a === 'string' ? { ok: false, reason: a } : a; } };
-    open({ store, api, refresh });
+    const entered = [];
+    open({ store, api, refresh, onReady: (id) => entered.push(id) });
     const inputs = () => ui.dom.doc.querySelectorAll('.modal-sheet input');
     const p = {
-      ...ui, store, sent, acts, lists, inputs,
+      ...ui, store, sent, acts, lists, inputs, entered,
       fill: (...vals) => vals.forEach((v, i) => ui.type(inputs()[i], v)),
       send: async () => { ui.click('.modal-sheet-right'); await flush(); },
       errors: () => ui.live('.field-error').map((e) => ui.dom.textOf(e)),
@@ -281,7 +282,7 @@ test('建、加入：每一种不成功各有一句话，填好的都还在', as
     });
   }
   for (const [reason, say] of [['offline', says.offline], ['net', '连不上，等一下再试'], ['error', says.error]]) {
-    await join(t, { acts: [reason], lists: [[]] }, async (p) => {
+    await join(t, { acts: [reason], lists: ['net'] }, async (p) => {
       p.fill('ABCDEFGHJK', '甲');
       await p.send();
       assert.deepEqual(p.dialog(), [`没加入${say}好`]);
@@ -351,7 +352,7 @@ test('加入：码不对之后改别的再送：旧的错误先收掉', async (t
 });
 
 test('中途出了意外：说一声、面板还能用；日志不记内容', async (t) => {
-  await join(t, { acts: [() => { throw new RangeError('假机密'); }, OK], lists: [[]] }, async (p) => {
+  await join(t, { acts: [() => { throw new RangeError('假机密'); }, OK], lists: [[mine({ owner: false })]] }, async (p) => {
     p.fill('ABCDEFGHJK', '甲');
     await p.send();
     assert.deepEqual(p.dialog(), ['没加入没成功，等一下再试好']);
@@ -362,26 +363,73 @@ test('中途出了意外：说一声、面板还能用；日志不记内容', as
   });
 });
 
-test('加入：本来就在里面 → 关掉、说一声、清单更新', async (t) => {
-  await join(t, { acts: ['already'], lists: [[mine({ owner: false })]] }, async (p) => {
-    p.fill('ABCDEFGHJK', '甲');
-    await p.send();
-    assert.ok(p.closed());
-    p.tick(1000);
-    await flush();
-    assert.equal(p.dom.textOf(p.one('.toast')), '你已经在这个 Pocket 里了');
-    assert.equal(p.store.pockets().length, 1);
-  });
+/** 加入的那个（我不是建的人，我在里面叫「甲」）；older＝本来就在的另一个，我也叫「甲」。 */
+const joined = (o = {}) => mine({ owner: false, members: [member(1, { name: '小明' }), member(2, { me: true, spent: null, name: '甲' })], ...o });
+const older = (o = {}) => joined({ id: P2, name: '家用', ...o });
+const toastOf = async (p) => { p.tick(1000); await flush(); return p.live('.toast').map((e) => p.dom.textOf(e)).join('|'); };
+
+test('加入：成功、本来就在里面 → 面板收完直接进那个 Pocket，不另外弹提示；读屏各说一声', async (t) => {
+  for (const [act, say] of [[OK, '加入了'], [{ ok: false, reason: 'already', id: P1 }, '你已经在这个 Pocket 里了']]) {
+    await join(t, { list: [older()], acts: [act], lists: [[older(), joined()]] }, async (p) => {
+      said();
+      p.fill('ABCDEFGHJK', '甲');
+      await p.send();
+      assert.ok(p.closed());
+      assert.deepEqual(p.entered, [], '等面板收完才进去');
+      assert.equal(await toastOf(p), '');
+      assert.deepEqual(p.entered, [P1]);
+      assert.equal(said(), say);
+    });
+  }
 });
 
-test('加入：没收到回应 → 看一次清单（可能其实进去了），面板留着', async (t) => {
-  await join(t, { acts: ['net'], lists: [[mine({ owner: false })]] }, async (p) => {
-    p.fill('ABCDEFGHJK', '甲');
-    await p.send();
-    assert.deepEqual(p.sent.length, 2);
-    assert.equal(p.store.pockets().length, 1);
-    assert.deepEqual(p.dialog(), ['没加入连不上，等一下再试好']);
-  });
+test('加入：进去了但清单没拿到（不知道长什么样）→ 回清单、说一声，不硬开一个空的', async (t) => {
+  for (const [act, say] of [[OK, '加入了，连上网络就看得到'], [{ ok: false, reason: 'already', id: P1 }, '你已经在这个 Pocket 里了']]) {
+    await join(t, { list: [older()], acts: [act], lists: ['net'] }, async (p) => {
+      p.fill('ABCDEFGHJK', '甲');
+      await p.send();
+      assert.ok(p.closed());
+      assert.equal(await toastOf(p), say);
+      assert.deepEqual(p.entered, []);
+    });
+  }
+});
+
+test('加入：没收到回应、网络其实是通的 → 自己再问一次，是哪一个听服务器的，直接进', async (t) => {
+  for (const [again, say] of [[{ ok: false, reason: 'already', id: P1 }, '你已经在这个 Pocket 里了'], [OK, '加入了']]) {
+    // 清单里还多了一个 P2（几天前在别台加入的，我也叫「甲」）：不能当成是它
+    await join(t, { list: [], acts: ['net', again], lists: [[older()], [older(), joined()]] }, async (p) => {
+      said();
+      p.fill('ABCDEFGHJK', '甲');
+      await p.send();
+      const ask = ['join', { code: 'ABCDEFGHJK', me: '甲' }];
+      assert.deepEqual(p.sent, [ask, 'list', ask, 'list']);
+      assert.ok(p.closed());
+      assert.equal(await toastOf(p), '');
+      assert.deepEqual(p.entered, [P1]);
+      assert.equal(said(), say);
+    });
+  }
+});
+
+test('加入：没收到回应，再问也问不到 → 说原因、面板和邀请码都留着，不会开错一个', async (t) => {
+  const NET = '没加入连不上，等一下再试好';
+  for (const [seed, sent, dialog, errors] of [
+    [{ acts: ['net'], lists: ['net'] }, 2, [NET], []], // 清单也拿不到＝真的没网络，不再问
+    [{ acts: ['net', 'net'], lists: [[older()]] }, 3, [NET], []], // 多出来的那个不是这次的
+    [{ acts: ['net', 'bad'], lists: [[]] }, 3, [], ['邀请码不对，或已经过期。跟朋友要一个新的']],
+  ]) {
+    await join(t, { list: [], ...seed }, async (p) => {
+      p.fill('ABCDEFGHJK', '甲');
+      await p.send();
+      assert.equal(p.sent.length, sent);
+      assert.deepEqual([p.dialog(), p.errors()], [dialog, errors]);
+      assert.deepEqual(p.entered, []);
+      if (dialog.length) p.click('.alert-button');
+      assert.ok(p.isOpen());
+      assert.equal(p.inputs()[0].value, 'ABCDEFGHJK');
+    });
+  }
 });
 
 test('存好之后、按 Enter：Enter 只收键盘、不送出', async (t) => {
@@ -399,7 +447,11 @@ test('存好之后、按 Enter：Enter 只收键盘、不送出', async (t) => {
 });
 
 // ---------- 底部选单 ----------
-test('底部选单开着时导航淡掉：两块中间的缝才不会露出导航那颗的边；关上再淡回来', () => {
-  assert.match(blockAfter(css, '\nbody:has(> .overlay-sheet.is-visible) .tabbar {'), /^\s*opacity:\s*0;\s*$/);
-  assert.match(blockAfter(css, '\n.tabbar {'), /transition:\s*opacity 0\.2s ease;/);
+test('底部选单开着时，贴在底下的三样（导航、明细页的「记一笔」、提示条）都淡掉：两块中间的缝才不会露出它们的边；关上再淡回来', () => {
+  const at = css.indexOf('\nbody:has(> .overlay-sheet.is-visible) ');
+  assert.ok(at > 0);
+  const rule = css.slice(at, css.indexOf('}', at));
+  assert.deepEqual([...rule.slice(0, rule.indexOf('{')).matchAll(/body:has\(> \.overlay-sheet\.is-visible\) (\.[\w-]+)/g)].map((m) => m[1]), ['.tabbar', '.pk-foot', '.toast']);
+  assert.match(rule.slice(rule.indexOf('{')), /^\{\s*opacity:\s*0;\s*$/);
+  for (const sel of ['.tabbar', '.pk-foot']) assert.match(blockAfter(css, `\n${sel} {`), /transition:\s*opacity 0\.2s ease;/, sel);
 });

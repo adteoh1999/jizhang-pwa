@@ -22,7 +22,7 @@ const no = (reason) => ({ ok: false, reason });
  * 画面用的那一层：load() 拿清单存进本机；rows(id, n) 拿某个 Pocket 里别人的账（新到旧前 n 笔）存进本机；
  * act(动作, 内容) 做一件事，回 ok 或 net 之后要再叫一次 load() 或 rows()。都不会 reject：
  * { ok: true[, data] }，或 { ok: false, reason }。没送出：offline、unclaimed（还没开始同步）、switched（换了账号）、relogin；
- * net＝不知道服务器做了没有（断线、逾时、5xx、看不懂的回应）；CODES；其他一律 error。
+ * net＝不知道服务器做了没有（断线、逾时、5xx、看不懂的回应）；CODES（already 多带 id＝是哪一个）；其他一律 error。
  */
 export function createPockets({
   store, fetchFn, userId,
@@ -46,7 +46,7 @@ export function createPockets({
       const { status, body } = await callPocket(fetchFn, token, action, args);
       if (status >= 200 && status < 300) return body ? { ok: true, data: body } : no('net');
       if (status === 0 || status >= 500) return no('net');
-      if (status !== 401) return no(CODES.includes(body?.code) ? body.code : 'error');
+      if (status !== 401) return { ...no(CODES.includes(body?.code) ? body.code : 'error'), ...(body?.code === 'already' && { id: body.id }) };
     }
     return no('relogin');
   }

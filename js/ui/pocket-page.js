@@ -116,7 +116,7 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
     h('span', { class: 'home-empty-icon', 'aria-hidden': 'true' }, icon('people', 28)),
     h('p', { class: 'cards-empty-title' }, title), sub && h('p', { class: 'cards-empty-sub' }, sub), buttons);
   const main = (label, onClick, ico) => h('button', { type: 'button', class: 'info-action pk-cta pressable', on: { click: onClick } }, ico, label);
-  const deps = { store, api, refresh, onCreated: (id) => open(id) };
+  const deps = { store, api, refresh, onReady: (id) => open(id) };
   const VIEWS = {
     loading: () => h('p', { class: 'pk-loading' }, '正在读取…'),
     unclaimed: () => block(REASON.unclaimed, null, main('开始同步', () => onStartSync())),

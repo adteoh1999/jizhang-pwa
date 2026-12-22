@@ -147,7 +147,7 @@ test('服务器的错误码照样交出去；断线、5xx、看不懂的 2xx →
     [res(409, { code: 'many' }), { ok: false, reason: 'many' }],
     [res(400, { code: 'bad' }), { ok: false, reason: 'bad' }],
     [res(409, { code: 'full' }), { ok: false, reason: 'full' }],
-    [res(409, { code: 'already', id: P1 }), { ok: false, reason: 'already' }],
+    [res(409, { code: 'already', id: P1 }), { ok: false, reason: 'already', id: P1 }],
     [res(429, { code: 'limited' }), { ok: false, reason: 'limited' }],
     [res(404, { code: 'gone' }), { ok: false, reason: 'gone' }],
     [res(404, { code: 'NOT_FOUND', message: 'x' }), { ok: false, reason: 'error' }],

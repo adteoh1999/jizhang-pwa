@@ -279,6 +279,17 @@ export function openPocketDetail(store, id, { api, refresh, sync, hidden, onAddC
     if (left()) await Promise.race([sync.syncNow(), new Promise((r) => { setTimeout(r, 25_000); })]); // 同登出：一轮最多 120 秒，不能挡那么久
     return left() ? 'unsent' : null;
   }
+  /** 退出。放进来却传不上去的（有错误记号）不挡，但要说有几笔不会在里面；早就在里面、后来改了才传不上去的不算（里面有改之前的）。 */
+  function leave(p) {
+    const stuck = () => myPocketTxs(store.transactions(), id).filter((t) => t.sync_error && t.pocket_set).length;
+    const n = stuck();
+    quit({
+      action: 'leave', title: `退出「${p.name}」？`, label: '退出',
+      message: `你放进来的账会留在里面，自己的账也都还在。${n ? `有 ${n} 笔还没传上去，退出后不会出现在这个 Pocket 里。` : ''}`,
+      busyText: '正在退出…', failTitle: '没退出', said: `退出了「${p.name}」`,
+      before: async () => await unsent() || (stuck() > n ? 'stuck' : null), // 刚刚那一下才传不上去的，还没跟他说过
+    });
+  }
 
   async function menu() {
     const p = store.pocketById(id);
@@ -293,10 +304,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, hidden, onAddC
           action: 'delete', title: `删掉「${p.name}」？`, message: '大家都会看不到它，不能复原。每个人自己记的账都还在。', label: '删掉',
           busyText: '正在删掉…', failTitle: '没删掉', said: `删掉了「${p.name}」`,
         }), 'destructive']
-        : ['退出这个 Pocket', () => quit({
-          action: 'leave', title: `退出「${p.name}」？`, message: '你放进来的账会留在里面，自己的账也都还在。', label: '退出',
-          busyText: '正在退出…', failTitle: '没退出', said: `退出了「${p.name}」`, before: unsent,
-        }), 'destructive'],
+        : ['退出这个 Pocket', () => leave(p), 'destructive'],
     ].filter(Boolean);
     const pick = await actionSheet({ actions: [...items.map(([label, , style]) => ({ label, style })), { label: '取消', style: 'cancel' }] });
     items.find(([label]) => label === pick)?.[1]();

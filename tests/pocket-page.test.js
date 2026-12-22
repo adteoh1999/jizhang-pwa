@@ -461,6 +461,20 @@ test('建好：面板关完就直接进那个 Pocket，不用自己找', async (
   });
 });
 
+test('用邀请码加入：面板关完就直接进那个 Pocket', async (t) => {
+  const theirs = pocket(P2, { owner: false, name: '家用' });
+  await page(t, { answers: [[], [theirs]], acts: [() => ({ ok: true, data: { id: P2 } })] }, async (p) => {
+    await p.go('Pocket');
+    p.click('.pk-code', '我有邀请码');
+    ['ABCDEFGHJK', '甲'].forEach((v, i) => p.type(p.dom.doc.querySelectorAll('.modal-sheet input')[i], v));
+    p.click('.modal-sheet-right');
+    await flush();
+    p.tick(1000);
+    await flush();
+    assert.deepEqual(p.opened, [P2]);
+  });
+});
+
 test('建好了但清单拿不到：不硬开一个空的明细', async (t) => {
   await page(t, { answers: [[], 'net'], acts: [() => ({ ok: true, data: {} })] }, async (p) => {
     await p.go('Pocket');

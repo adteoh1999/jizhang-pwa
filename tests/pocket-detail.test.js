@@ -753,6 +753,60 @@ test('退出前有账还没上传：先同步；同步完才退，没同步完�
   });
 });
 
+// 传不上去的（有错误记号）不挡退出；要让人知道那几笔不会在里面
+const stuck = (n, o = {}) => own(n, { dirty: 1, pocket_set: 1, sync_error: { code: '22000', at: '2026-12-22T08:00:00.000Z' }, ...o });
+const headOf = (p) => p.dom.textOf(p.one('.action-sheet .sheet-head'));
+const LEAVE = '退出「出去玩」？你放进来的账会留在里面，自己的账也都还在。';
+
+test('退出的确认：有几笔传不上去就写几笔，照样可以退出；没有就不写', async (t) => {
+  const others = [
+    own(3), // 传好的
+    stuck(4, { pocket_id: P2 }), stuck(5, { pocket_id: undefined }), stuck(6, { kind: 'income' }), stuck(7, { deleted: true }), // 不在这个 Pocket 的
+    stuck(8, { pocket_set: undefined }), // 早就在里面、后来改了才传不上去：里面还有改之前的，不能说「不会出现」
+  ];
+  for (const [txs, head] of [
+    [others, LEAVE],
+    [[stuck(1), ...others], `${LEAVE}有 1 笔还没传上去，退出后不会出现在这个 Pocket 里。`],
+    [[stuck(1), stuck(2), ...others], `${LEAVE}有 2 笔还没传上去，退出后不会出现在这个 Pocket 里。`],
+  ]) {
+    await page(t, { ...guestPage(), txs, acts: [OK], lists: [[]] }, async (p) => {
+      await flush();
+      await p.menu('退出这个 Pocket');
+      assert.equal(headOf(p), head);
+      await p.choose('退出');
+      assert.deepEqual([p.sent.slice(1).map((x) => x[0]), depth()], [['leave', 'list'], 0], '照样退得出去');
+    });
+  }
+});
+
+test('退出前同步那一下才变成传不上去：先不退、说一声；再按一次就写得出几笔', async (t) => {
+  const syncNow = (store) => store.markSyncError('transactions', own(1).id, '22000', own(1).updated_at, { owner: A });
+  await page(t, { ...guestPage(), txs: [own(1, { dirty: 1, pocket_set: 1 }), stuck(2)], syncNow, acts: [OK], lists: [[]] }, async (p) => {
+    await flush();
+    await p.menu('退出这个 Pocket');
+    assert.match(headOf(p), /有 1 笔还没传上去/);
+    await p.choose('退出');
+    assert.deepEqual(p.sent.slice(1), [['sync']], '还没退出');
+    assert.equal(p.alert(), '没退出有账传不上去，再按一次「退出」会写清楚有几笔好');
+    p.click('.alert-button');
+    await flush();
+    await p.menu('退出这个 Pocket');
+    assert.match(headOf(p), /有 2 笔还没传上去/);
+    await p.choose('退出');
+    assert.deepEqual(p.sent.slice(2).map((x) => x[0]), ['leave', 'list']);
+    assert.equal(depth(), 0);
+  });
+});
+
+test('删掉的确认不写「没传上去」：整个 Pocket 都没了', async (t) => {
+  await page(t, { txs: [stuck(1)] }, async (p) => {
+    await flush();
+    await p.menu('删掉这个 Pocket');
+    assert.doesNotMatch(headOf(p), /没传上去/);
+    await p.choose('取消');
+  });
+});
+
 test('退出成功、可是清单没拿到：本机已经先拿掉，照样关掉这一页、只说「退出了」，不会多说「已经不在了」', async (t) => {
   await page(t, { ...guestPage(), lists: ['net'] }, async (p) => {
     await flush();
