@@ -187,17 +187,31 @@ test('日历钮：手机自己的日历（date input，读屏「选别的日期�
   assert.equal(input.value, '');
 }));
 
-test('日历钮：选了就 onPick；比上限晚 → 当上限（有些手机不挡）；空的、怪的、太早的不理，马上写回正在看的那天', () => withStrip(({ set, input, picks }) => {
+test('日历钮：选了就 onPick；比上限晚 → 当上限（有些手机不挡）；按清除（空的）→ 马上写回正在看的那天；怪的、太早的不理，也不写回（电脑键盘打年份打到一半是 0202 年，写回就永远打不完）', () => withStrip(({ set, input, picks }) => {
   set({ last: '2026-12-25' });
   const choose = (v) => { input.value = v; input.fire('change'); };
   choose('2026-11-08');
   choose('2027-03-01');
   assert.deepEqual(picks, ['2026-11-08', '2026-12-25']);
-  for (const v of ['', '0202-12-08', '2026-02-30']) {
+  for (const v of ['0202-12-08', '2026-02-30']) {
     choose(v);
-    assert.equal(input.value, '2026-12-22', v);
+    assert.equal(input.value, v, '打到一半，不去动它');
   }
+  choose('');
+  assert.equal(input.value, '2026-12-22');
   assert.equal(picks.length, 2);
+}));
+
+test('日历钮：值、上限没变就不重写（重写会打断还在打的数字；开着的日历也不该被动到）', () => withStrip(({ set, input }) => {
+  set({ day: '2026-12-08' });
+  let value = input.value; const writes = []; const attr = input.setAttribute;
+  Object.defineProperty(input, 'value', { get: () => value, set: (v) => { writes.push(v); value = v; } });
+  input.setAttribute = (k, v) => { writes.push(`${k}=${v}`); attr(k, v); };
+  value = '2026-12-01';   // 用户在日历里选的，onPick 之后画的就是同一天
+  set({ day: '2026-12-01' });
+  assert.deepEqual(writes, []);
+  set({ day: '2026-12-09', last: '2026-12-25' });
+  assert.deepEqual(writes, ['max=2026-12-25', '2026-12-09']);
 }));
 
 // ---------- CSS ----------

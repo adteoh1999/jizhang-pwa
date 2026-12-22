@@ -37,7 +37,7 @@ export function mountDayStrip({ onPick }) {
   input.addEventListener('change', () => {
     const v = input.value;
     if (isValidDateString(v) && v >= MIN_DATE) onPick(v > last ? last : v);   // 有些手机的日历不挡 max
-    else input.value = shown ?? '';   // 日历里按了清除：写回正在看的那天
+    else if (!v) input.value = shown ?? '';   // 日历里按了清除：写回正在看的那天（太早的不写回：键盘打年份会被打断）
   });
 
   // 还有日子在外面的那一边才淡出
@@ -86,8 +86,9 @@ export function mountDayStrip({ onPick }) {
     const moved = s.day !== shown;
     shown = s.day;
     last = s.last;
-    input.setAttribute('max', last);
-    input.value = shown ?? '';
+    // 真的变了才写：重写会打断还在打的数字，开着的日历也不该被动到
+    if (input.getAttribute('max') !== last) input.setAttribute('max', last);
+    if (input.value !== (shown ?? '')) input.value = shown ?? '';
     if (rebuilt && hadFocus) (tiles.find((t) => t.date === shown) ?? tiles.at(-1)).el.focus({ preventScroll: true });
     if (rebuilt || moved) center(rebuilt ? 'auto' : 'smooth');
     else edges();
