@@ -48,9 +48,9 @@ test('存好一笔、撤销删除 → 列表跳到那一天：先换月份（set
     "if (plan.target) viewMonth.set(plan.target, 'home');", "if (day) viewMonth.setDay(day, 'home');", 'return plan.undoHit;');
 });
 
-test('点一天：同一天不做事；换日子 → 那排马上换 → 走 goMonth(0)（关滑开的列、淡出、错开进场都照旧）', () => {
+test('点一天：同一天不做事（开着过了午夜、还没重画过：看起来是今天的那格其实是昨天，要换）；换日子 → 那排马上换 → 走 goMonth(0)（关滑开的列、淡出、错开进场都照旧）', () => {
   inOrder(slice('function pickDay(day) {', '\n  }'),
-    'if (day === viewMonth.getDay()) return;', "viewMonth.setDay(day, 'home');", 'view = viewMonth.resolve(all);', 'paintDays(all);', 'goMonth(0);');
+    'if (day === viewMonth.getDay() && todayLocal() === today) return;', "viewMonth.setDay(day, 'home');", 'view = viewMonth.resolve(all);', 'paintDays(all);', 'goMonth(0);');
   assert.match(js, /const dayStrip = mountDayStrip\(\{ onPick: pickDay \}\);/);
 });
 

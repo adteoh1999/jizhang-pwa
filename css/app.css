@@ -1594,6 +1594,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   gap: 4px;
   margin-left: -4px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;   /* 滑到头不带动浏览器回上一页 */
   scrollbar-width: none;
   -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--cut-l), #000 calc(100% - var(--cut-r)), transparent);
   mask-image: linear-gradient(to right, transparent, #000 var(--cut-l), #000 calc(100% - var(--cut-r)), transparent);
@@ -1633,7 +1634,7 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   background: var(--seg-track);
   color: var(--ink);
 }
-.day-cal:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.day-cal:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }   /* 用键盘才画：手指选完日期，焦点还留在 input 上 */
 /* 透明的日期栏盖满整个钮：iPhone 点了直接开系统日历；字 16px，聚焦时 iPhone 才不会放大画面 */
 .day-cal input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
 .day-cal input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; cursor: pointer; }   /* 桌面 Chrome：点哪里都开日历 */

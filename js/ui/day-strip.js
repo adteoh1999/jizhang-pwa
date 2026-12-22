@@ -37,6 +37,7 @@ export function mountDayStrip({ onPick }) {
   input.addEventListener('change', () => {
     const v = input.value;
     if (isValidDateString(v) && v >= MIN_DATE) onPick(v > last ? last : v);   // 有些手机的日历不挡 max
+    else input.value = shown ?? '';   // 日历里按了清除：写回正在看的那天
   });
 
   // 还有日子在外面的那一边才淡出
@@ -76,7 +77,9 @@ export function mountDayStrip({ onPick }) {
       const top = name.split(' ').at(-1);   // 「今天」「昨天」，其他是最后的「周二」
       const has = s.have.has(t.date);
       if (t.top.textContent !== top) t.top.textContent = top;
-      t.el.setAttribute('aria-label', has ? `${name}，有记账` : name);
+      const [, m, d] = t.date.split('-').map(Number);
+      const full = name === top ? `${name}，${m} 月 ${d} 日` : name;   // 今天、昨天也念几号
+      t.el.setAttribute('aria-label', has ? `${full}，有记账` : full);
       t.el.setAttribute('aria-pressed', t.date === s.day ? 'true' : 'false');
       t.el.classList.toggle('has-tx', has);
     }

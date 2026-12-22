@@ -544,7 +544,8 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   // 换日子（点那排、日历里选）：那排马上换；goMonth(0)＝月份不动，其他跟换月份一样（关滑开的列、列表淡出再错开进场）。
   // 选了别的月份的日子：setDay 会通知统计页，卡片跟着列表一起换
   function pickDay(day) {
-    if (day === viewMonth.getDay()) return;
+    // 开着过了午夜、还没重画过：选中的那格其实已经是昨天，点它要换
+    if (day === viewMonth.getDay() && todayLocal() === today) return;
     haptic('selection');
     viewMonth.setDay(day, 'home');
     const all = store.transactions();

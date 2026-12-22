@@ -51,6 +51,7 @@ export const NOT_SCREEN = {
   'js/ui/cards-page.js#mountHero': '卡包大卡：在 cards 量',
   'js/ui/ring.js#mountRing': '圆环：在 home、stats 量',
   'js/ui/month-switch.js#mountMonthSwitch': '月份切换：在 home、stats 量',
+  'js/ui/day-strip.js#mountDayStrip': '选哪一天那排：在 home 量',
   'js/app.js#showLedgerChangedNotice': '跟 showDbClosedNotice 同一个阻挡画面（showBlockingNotice），只是字不同：在 blocking 量',
   'js/app.js#showBlockingNotice': '阻挡画面本体：在 blocking 量',
   'js/app.js#showBlockingNotice（dialog）': '阻挡画面本体：在 blocking 量',

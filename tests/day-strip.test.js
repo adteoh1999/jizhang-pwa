@@ -90,7 +90,8 @@ test('每一格：上面写今天／昨天／周几、下面几号；读屏念�
   assert.deepEqual([22, 21, 20, 8].map((n) => tile(n).children[0].textContent), ['今天', '昨天', '周日', '周二']);
   assert.equal(tile(8).getAttribute('aria-label'), '12 月 8 日 周二，有记账');
   assert.equal(tile(9).getAttribute('aria-label'), '12 月 9 日 周三');
-  assert.equal(tile(22).getAttribute('aria-label'), '今天，有记账');
+  assert.equal(tile(22).getAttribute('aria-label'), '今天，12 月 22 日，有记账', '画面上看得到几号，读屏也要听得到');
+  assert.equal(tile(21).getAttribute('aria-label'), '昨天，12 月 21 日');
   assert.deepEqual(strip.children.filter((t) => t.classList.contains('has-tx')).map((t) => t.children[1].textContent), ['8', '22']);
   for (const t of strip.children) { assert.equal(t.tag, 'button'); assert.equal(t.getAttribute('type'), 'button'); }
 }));
@@ -169,6 +170,8 @@ test('两边淡出：那一边还有日子才淡；到头那边不淡；全部�
   assert.deepEqual(cut(), [true, true]);
   set({ day: '2026-12-01' });
   assert.deepEqual(cut(), [false, true]);
+  strip.scrollLeft = 100; strip.fire('scroll');
+  assert.deepEqual(cut(), [true, true], '手指滑动时也跟着换');
   strip.clientWidth = 400; // 7 格 350，放得下
   set({ month: '2027-01', today: '2027-01-01', day: '2027-01-01', last: '2027-01-01' });
   assert.deepEqual(cut(), [false, false]);
@@ -184,16 +187,17 @@ test('日历钮：手机自己的日历（date input，读屏「选别的日期�
   assert.equal(input.value, '');
 }));
 
-test('日历钮：选了就 onPick；比上限晚 → 当上限（有些手机不挡）；空的、怪的、太早的不理，值在下次画的时候写回来', () => withStrip(({ set, input, picks }) => {
+test('日历钮：选了就 onPick；比上限晚 → 当上限（有些手机不挡）；空的、怪的、太早的不理，马上写回正在看的那天', () => withStrip(({ set, input, picks }) => {
   set({ last: '2026-12-25' });
   const choose = (v) => { input.value = v; input.fire('change'); };
   choose('2026-11-08');
   choose('2027-03-01');
   assert.deepEqual(picks, ['2026-11-08', '2026-12-25']);
-  for (const v of ['', '0202-12-08', '2026-02-30']) choose(v);
+  for (const v of ['', '0202-12-08', '2026-02-30']) {
+    choose(v);
+    assert.equal(input.value, '2026-12-22', v);
+  }
   assert.equal(picks.length, 2);
-  set({});
-  assert.equal(input.value, '2026-12-22');
 }));
 
 // ---------- CSS ----------
@@ -203,6 +207,7 @@ const rule = (sel) => { const a = css.indexOf(`\n${sel} {`); assert.ok(a >= 0, `
 test('CSS：那排自己左右滑、不撑宽页面；两边淡出；一格、日历钮都 ≥ 44', () => {
   const s = rule('.day-strip');
   assert.match(s, /overflow-x:\s*auto/);
+  assert.match(s, /overscroll-behavior-x:\s*contain/, '滑到头不带动浏览器回上一页');
   assert.match(s, /min-width:\s*0/);
   assert.match(s, /position:\s*relative/, '格子的 offsetLeft 从这排算起');
   for (const p of ['-webkit-mask-image', 'mask-image']) assert.match(s, new RegExp(`\\n\\s*${p}: linear-gradient\\(to right, transparent, #000 var\\(--cut-l\\), #000 calc\\(100% - var\\(--cut-r\\)\\), transparent\\);`));
@@ -225,5 +230,6 @@ test('CSS：选中＝--sel-bg 底、--sel-ink 字；小点只给有记账的；�
   assert.match(i, /inset:\s*0/);
   assert.match(i, /opacity:\s*0/);
   assert.match(i, /font-size:\s*16px/);
-  assert.match(rule('.day-cal:focus-within'), /outline:\s*2px solid var\(--ink\)/);
+  assert.match(rule('.day-cal:has(input:focus-visible)'), /outline:\s*2px solid var\(--ink\)/);
+  assert.doesNotMatch(css, /\.day-cal:focus-within/, '用手指选完日期，焦点还在 input 上，框不能一直留着');
 });
