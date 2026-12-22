@@ -1581,6 +1581,63 @@ body.has-toast .shell { --shell-pad-bottom: calc(var(--tabbar-total) + 16px + 48
   padding: 0;
 }
 
+/* 选哪一天（js/ui/day-strip.js，用户 2026-12-22 样子 2）：一排日子自己左右滑，右边日历钮。
+   --cut-l／--cut-r：那一边还有日子在外面时淡出 28px，被切一半的字才不会像切坏（JS 照捲动位置加 class）；
+   一格的宽度：一次看得到 6 格，大字级跟着放大。选中同 .cat-tile（--sel-bg 底、--sel-ink 字） */
+.day-bar { display: flex; align-items: stretch; gap: 8px; margin-top: calc(10rem / 17); }
+.day-strip {
+  --cut-l: 0px; --cut-r: 0px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+  margin-left: -4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--cut-l), #000 calc(100% - var(--cut-r)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--cut-l), #000 calc(100% - var(--cut-r)), transparent);
+}
+.day-strip::-webkit-scrollbar { display: none; }
+.day-strip.is-cut-l { --cut-l: 28px; }
+.day-strip.is-cut-r { --cut-r: 28px; }
+.day-tile {
+  flex: 0 0 calc((100% - 20px) / 6);
+  min-width: max(var(--hit), calc(44rem / 17));
+  min-height: max(var(--hit), calc(66rem / 17));
+  padding: calc(8rem / 17) 0 calc(7rem / 17);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border-radius: 16px;
+  color: var(--ink);
+}
+.day-tile-top { font: var(--font-caption); color: var(--ink-2); white-space: nowrap; }
+.day-tile-num { font: var(--font-headline); font-variant-numeric: tabular-nums; }
+.day-tile::after { content: ""; width: 5px; height: 5px; border-radius: 50%; }
+.day-tile.has-tx::after { background: currentColor; }
+.day-tile:not([aria-pressed="true"]).has-tx::after { opacity: 0.6; }
+.day-tile[aria-pressed="true"] { background: var(--sel-bg); color: var(--sel-ink); }
+.day-tile[aria-pressed="true"] .day-tile-top { color: inherit; }
+.day-tile:focus-visible { outline-offset: -4px; }   /* 画在格子里：那排会把外面的框裁掉 */
+.day-tile[aria-pressed="true"]:focus-visible { outline-color: var(--sel-ink); }
+.day-cal {
+  position: relative;
+  flex: none;
+  width: max(var(--hit), 48px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: var(--seg-track);
+  color: var(--ink);
+}
+.day-cal:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* 透明的日期栏盖满整个钮：iPhone 点了直接开系统日历；字 16px，聚焦时 iPhone 才不会放大画面 */
+.day-cal input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+.day-cal input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; cursor: pointer; }   /* 桌面 Chrome：点哪里都开日历 */
+
 /* 空月份提示（v3.8）：日历线条图示（圆底，同账单分类圆标，改版 C）＋标题＋说明；静态，无动画 */
 .home-empty-state {
   display: flex;

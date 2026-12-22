@@ -28,8 +28,8 @@ test('cardLabelText：本月「本月结余」，其他月「N 月结余」（�
 
 test('emptyText：本月／以前的月份／未来的月份', () => {
   assert.deepEqual(emptyText('2026-12', '2026-12'), { title: '12 月还没有记账', sub: '点上面的「记一笔」开始记账' });
-  assert.deepEqual(emptyText('2026-10', '2026-12'), { title: '10 月没有记录', sub: '要补记的话，记一笔时把日期选到 10 月' });
-  assert.deepEqual(emptyText('2027-02', '2026-12'), { title: '2 月没有记录', sub: '' }, '未来的空月份不说「补记」');
+  assert.deepEqual(emptyText('2026-10', '2026-12'), { title: '10 月没有记账', sub: '要补记的话，记一笔时把日期选到 10 月' });
+  assert.deepEqual(emptyText('2027-02', '2026-12'), { title: '2 月没有记账', sub: '' }, '未来的空月份不说「补记」');
 });
 
 test('meterText／cardView：没有收入的那句跟着月份（读屏不再在 11 月念「本月」）', () => {
@@ -86,9 +86,10 @@ test('updateCard：月份来自 viewMonth；卡片标题与「没有收入」跟
   assert.match(pc, /cardView\(lastSummary, hidden, cardWord\)/);
 });
 
-test('render：列表、共 N 笔、显示更多都只算这个月；空的时候放空白提示、不显示笔数', () => {
+// 用户 2026-12-22 改：列表、共 N 笔原本算整个月 → 只算正在看的那天（变数名照旧）
+test('render：列表、共 N 笔、显示更多都只算正在看的那天；空的时候放空白提示、不显示笔数', () => {
   const render = slice(js, 'function render(', 'function setOffset(');
-  assert.match(render, /const monthTx = all\.filter\(\(t\) => monthOf\(t\.occurred_on\) === view\.month\);/);
+  assert.match(render, /const monthTx = all\.filter\(\(t\) => t\.occurred_on === viewMonth\.getDay\(\)\);/);
   assert.match(render, /countEl\.textContent = monthTx\.length \? countText\(monthTx\.length\) : '';/);
   assert.match(render, /groupByDate\(monthTx\)/);
   assert.ok(!/groupByDate\(all\)/.test(render));

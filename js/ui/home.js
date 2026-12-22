@@ -1,5 +1,6 @@
 // 首页：月份切换「‹ 2026 年 12 月 ›」、该月结余卡（眼睛隐藏金额 + 右下圆环）、「记一笔」、该月账单抽屉（按日期分组，左滑删除 + 撤销）。
 // v3.8（用户 2026-12-01）：只显示「正在看的月份」，月份与统计页共用（viewMonth）；打开 App 默认本月。
+// 用户 2026-12-22：账单列表只显示「正在看的那天」（也在 viewMonth），上面一排日子可以换；结余卡、圆环照旧算整个月。
 // 注意：entry-sheet.js 必须静态导入，openEntrySheet 必须在点击事件里同步呼叫（不能先 await），
 // iOS 才会在金额框 focus() 时弹出键盘。
 //
@@ -22,6 +23,7 @@ import { summarizeMonth, groupByDate } from '../stats.js';
 import { formatRM } from '../money.js';
 import { todayLocal, monthOf, shiftMonth, formatDayHeader } from '../dates.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
+import { mountDayStrip } from './day-strip.js';
 import { ringView, mountRing, ringAnimMode } from './ring.js';
 import { measureVisible, playStagger } from './stagger.js';
 import { attachSpotlight } from './spotlight.js';
@@ -341,7 +343,7 @@ export function eyeButtonState(hidden) {
 // 比例线文案 meterText 搬到 ring.js（圆环也用；home.js 会 import ring.js，放这里会互相 import），这里转出，旧的 import 照样能用。
 export { meterText } from './ring.js';
 
-/** 抽屉标题右侧：这个月的记录数。 */
+/** 抽屉标题右侧：那一天的记录数。 */
 export function countText(n) {
   return `共 ${n} 笔`;
 }
@@ -362,21 +364,31 @@ function cardWordOf(month, cur) {
 export function emptyText(month, cur) {
   const m = monthNum(month);
   if (month === cur) return { title: `${m} 月还没有记账`, sub: '点上面的「记一笔」开始记账' };
-  return { title: `${m} 月没有记录`, sub: month < cur ? `要补记的话，记一笔时把日期选到 ${m} 月` : '' };
+  return { title: `${m} 月没有记账`, sub: month < cur ? `要补记的话，记一笔时把日期选到 ${m} 月` : '' };
+}
+
+/** 那一天没有账（那个月有别的账，或选了整个月没账的月份里的某一天）。 */
+export function emptyDayText(day, today) {
+  if (day === today) return { title: '今天还没记账', sub: '点上面的「记一笔」开始记账' };
+  return { title: '这天还没记账', sub: '点上面的「记一笔」，就记在这天' };
+}
+
+/** ids 从最后一个往前找第一个在 txs 里的，回它的日子；都找不到 → null。 */
+export function jumpDay(ids, txs) {
+  for (let i = ids.length - 1; i >= 0; i--) {
+    const tx = txs.find((t) => t.id === ids[i]);
+    if (tx) return tx.occurred_on;
+  }
+  return null;
 }
 
 /**
- * 存好一笔（或撤销删除）后要跳到哪个月（纯函数）：ids 从最后一个往前找第一个在 txs 里的；
+ * 存好一笔（或撤销删除）后要跳到哪个月（纯函数）：那一笔照 jumpDay 找；
  * 它的月份不是正在看的月份就回那个月份，否则（同月、都找不到）回 null。
  */
 export function jumpTarget(ids, txs, month) {
-  for (let i = ids.length - 1; i >= 0; i--) {
-    const tx = txs.find((t) => t.id === ids[i]);
-    if (!tx) continue;
-    const m = monthOf(tx.occurred_on);
-    return m === month ? null : m;
-  }
-  return null;
+  const day = jumpDay(ids, txs);
+  return day === null || monthOf(day) === month ? null : monthOf(day);
 }
 
 /**
@@ -500,6 +512,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
       h('h2', { class: 'home-drawer-title', id: 'home-drawer-title' }, '账单'), countEl),
     list, moreBtn);
 
+  const dayStrip = mountDayStrip({ onPick: pickDay });
+  list.before(dayStrip.element);   // 标题下面、列表上面
+
   const cardWrap = h('div', { class: 'home-card-wrap' }, summary);
   // 柠檬卡按压与 spotlight（Task 19）：建骨架时挂一次、不放进 render；按在眼睛上不按压，后叠两张跟着卡片动
   attachSpotlight(summary, { exclude: '.home-eye', wrap: cardWrap });
@@ -526,8 +541,27 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     monthSlide.slide();
   }
 
+  // 换日子（点那排、日历里选）：那排马上换；goMonth(0)＝月份不动，其他跟换月份一样（关滑开的列、列表淡出再错开进场）。
+  // 选了别的月份的日子：setDay 会通知统计页，卡片跟着列表一起换
+  function pickDay(day) {
+    if (day === viewMonth.getDay()) return;
+    haptic('selection');
+    viewMonth.setDay(day, 'home');
+    const all = store.transactions();
+    view = viewMonth.resolve(all);
+    paintDays(all);
+    goMonth(0);
+  }
+  function paintDays(all) {
+    const have = new Set(all.map((t) => t.occurred_on));
+    const last = [...have].reduce((a, b) => (b > a ? b : a), today);
+    dayStrip.set({ month: view.month, today, day: viewMonth.getDay(), last, have });
+  }
+
   function emptyState() {
-    const t = emptyText(view.month, view.cur);
+    const day = viewMonth.getDay();
+    const monthEmpty = !store.transactions().some((t) => monthOf(t.occurred_on) === view.month);
+    const t = monthEmpty && (day === null || day === today) ? emptyText(view.month, view.cur) : emptyDayText(day, today);
     return h('div', { class: 'home-empty-state' },
       h('span', { class: 'home-empty-icon', 'aria-hidden': 'true' }, icon('calendar', 26)),
       h('p', { class: 'home-empty-title' }, t.title),
@@ -769,15 +803,17 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     else el.remove();
   }
 
-  // 本机刚存（新增、编辑）或刚撤销删除的那一笔不在正在看的月份 → 跳到它的月份（统计页跟着）。
+  // 本机刚存（新增、编辑）或刚撤销删除的那一笔不在正在看的那天 → 跳到那天；月份不同就连月份一起跳（统计页跟着）。
   // 只在 render 里、takeSavedForList 之前判断：同一次同步执行里标记就被取走，不会重复跳（审核 I-1）。
   // 回传撤销的那一笔（找到了）：月份变了时要让它进场。
   function jumpToSaved(reason) {
     if (reason !== 'data') return null;
     const all = store.transactions();
+    const day = jumpDay([...peekSaved(), peekUndo()], all);
     const plan = jumpPlan({ savedIds: peekSaved(), undoId: peekUndo(), txs: all, month: viewMonth.resolve(all).month });
     if (plan.undoHit) clearUndo(plan.undoHit);   // 命中就清掉（不然之后每次资料变动都会被拉回那个月）
     if (plan.target) viewMonth.set(plan.target, 'home');
+    if (day) viewMonth.setDay(day, 'home');
     return plan.undoHit;
   }
 
@@ -806,7 +842,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     const local = takeSavedForList();
     // 错开进场的旗标：每次画都取走（含空月份提前 return；首页藏着、补位或本机刚存进场时取走但不播）
     const stagger = takeStagger(staggerNext, reason); staggerNext = false;
-    const monthTx = all.filter((t) => monthOf(t.occurred_on) === view.month);
+    paintDays(all);
+    // 正在看的那天的账（名字还叫 monthTx：好几条旧测试拿它当锚点）
+    const monthTx = all.filter((t) => t.occurred_on === viewMonth.getDay());
     const monthChanged = lastMonth !== null && lastMonth !== view.month;
     lastMonth = view.month;
     if (monthChanged) shown = PAGE;   // 换月份回到 200 笔

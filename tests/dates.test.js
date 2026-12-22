@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toLocalDateString, todayLocal, monthOf, shiftMonth, formatMonthTitle, formatDayHeader, isValidDateString } from '../js/dates.js';
+import { toLocalDateString, todayLocal, monthOf, shiftMonth, shiftDay, formatMonthTitle, formatDayHeader, isValidDateString } from '../js/dates.js';
 
 test('晚上 11 点记账仍是当地当天', () => {
   const d = new Date(2026, 10, 20, 23, 30);
@@ -13,6 +13,14 @@ test('monthOf', () => {
 test('shiftMonth 跨年', () => {
   assert.equal(shiftMonth('2026-01', -1), '2025-12');
   assert.equal(shiftMonth('2026-12', 1), '2027-01');
+});
+test('shiftDay：跨月、跨年、闰年二月都对；0 天＝原来那天', () => {
+  assert.equal(shiftDay('2026-12-08', 1), '2026-12-09');
+  assert.equal(shiftDay('2026-12-01', -1), '2026-11-30');
+  assert.equal(shiftDay('2026-12-31', 1), '2027-01-01');
+  assert.equal(shiftDay('2028-03-01', -1), '2028-02-29');
+  assert.equal(shiftDay('2026-12-22', -6), '2026-12-16');
+  assert.equal(shiftDay('2026-12-22', 0), '2026-12-22');
 });
 test('isValidDateString', () => {
   assert.ok(isValidDateString('2028-02-29'));

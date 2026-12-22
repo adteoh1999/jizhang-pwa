@@ -23,14 +23,15 @@ test('resolve：正在看本月时跨月 → 跟到新的本月', () => {
   assert.deepEqual(vm.resolve([]), { month: '2026-12', cur: '2026-12', max: '2026-12' });
 });
 
-test('resolve：正在看别的月份时跨月 → 留在原月份', () => {
+// 用户 2026-12-22 改（首页只显示一天）：原本「正在看别的月份就留在原月份」→ 隔天一律回今天、这个月
+test('resolve：正在看别的月份时跨月 → 回到新的本月', () => {
   let day = '2026-11-30';
   const vm = createViewMonth({ today: () => day });
   vm.resolve([]);
   vm.set('2026-10', 'home');
   day = '2026-12-01';
   const r = vm.resolve([]);
-  assert.equal(r.month, '2026-10');
+  assert.equal(r.month, '2026-12');
   assert.equal(r.cur, '2026-12');
 });
 
@@ -72,4 +73,89 @@ test('resolve：跨月跟随或被上限拉回都不通知订阅者（各页自�
   got.length = 0;
   assert.equal(vm.resolve([]).month, '2026-12', '拉回');
   assert.deepEqual(got, []);
+});
+
+// ---------- 正在看的那一天（用户 2026-12-22：首页列表只显示一天） ----------
+const tx = (occurred_on) => ({ occurred_on });
+const vmAt = (day, txs = []) => {
+  const now = { day };
+  const vm = createViewMonth({ today: () => now.day });
+  vm.resolve(txs);
+  return { vm, now };
+};
+
+test('那一天：打开就是今天（今天没记账、这个月有未来的账也一样）', () => {
+  assert.equal(vmAt('2026-12-22').vm.getDay(), '2026-12-22');
+  assert.equal(vmAt('2026-12-22', [tx('2026-12-08'), tx('2026-12-28')]).vm.getDay(), '2026-12-22');
+});
+
+test('那一天：换到别的月份 → 那个月最后有记账的那天（未来的月份一样）；换回这个月 → 今天', () => {
+  const txs = [tx('2026-11-03'), tx('2026-11-28'), tx('2026-11-15'), tx('2026-12-02'), tx('2027-01-05')];
+  const { vm } = vmAt('2026-12-22', txs);
+  for (const [month, src, want] of [['2026-11', 'home', '2026-11-28'], ['2027-01', 'stats', '2027-01-05'], ['2026-12', 'stats', '2026-12-22']]) {
+    vm.set(month, src);
+    vm.resolve(txs);
+    assert.equal(vm.getDay(), want, month);
+  }
+});
+
+test('那一天：整个月没账 → null；之后同步进来那个月的账 → 最后有记账的那天', () => {
+  const { vm } = vmAt('2026-12-22');
+  vm.set('2026-10', 'home');
+  vm.resolve([]);
+  assert.equal(vm.getDay(), null);
+  vm.resolve([tx('2026-10-09'), tx('2026-10-20')]);
+  assert.equal(vm.getDay(), '2026-10-20');
+});
+
+test('setDay：同一个月只换日子、不通知；别的月份连月份一起换、通知一次（通知时日子已经是新的）', () => {
+  const txs = [tx('2026-11-03'), tx('2026-11-28')];
+  const { vm } = vmAt('2026-12-01', txs);
+  const got = [];
+  vm.subscribe((m, src) => got.push([m, src, vm.getDay()]));
+  vm.setDay('2026-11-30', 'home');
+  assert.deepEqual(got, [['2026-11', 'home', '2026-11-30']]);
+  assert.equal(vm.resolve(txs).month, '2026-11');
+  assert.equal(vm.getDay(), '2026-11-30', '选的那天没记账也照样是那天，不跳去 28 日');
+  vm.setDay('2026-11-03', 'home');
+  assert.equal(got.length, 1, '同一个月不通知');
+  assert.equal(vm.getDay(), '2026-11-03');
+});
+
+test('那一天：看着的时候那天的账删光、别天多了账 → 不动', () => {
+  const { vm } = vmAt('2026-12-22', [tx('2026-11-08'), tx('2026-11-20')]);
+  vm.setDay('2026-11-08', 'home');
+  vm.resolve([tx('2026-11-20')]);
+  assert.equal(vm.getDay(), '2026-11-08');
+  vm.set('2026-11', 'stats');
+  vm.resolve([tx('2026-11-20'), tx('2026-11-25')]);
+  assert.equal(vm.getDay(), '2026-11-08', '同一个月份再设一次不算换月');
+});
+
+test('那一天：日期变了 → 一律回今天、这个月（同一个月里过夜、跨月、本来停在别的月份）', () => {
+  for (const [from, picked, to] of [['2026-12-22', '2026-12-08', '2026-12-23'], ['2026-12-22', '2026-12-22', '2026-12-23'], ['2026-12-31', '2026-12-31', '2027-01-01'], ['2026-12-22', '2026-11-08', '2026-12-23']]) {
+    const { vm, now } = vmAt(from);
+    vm.setDay(picked, 'home');
+    now.day = to;
+    assert.equal(vm.resolve([tx('2026-12-08'), tx('2026-11-08')]).month, to.slice(0, 7), `${picked} → ${to}`);
+    assert.equal(vm.getDay(), to);
+  }
+});
+
+test('那一天：月份被上限拉回 → 跟着回今天', () => {
+  const { vm } = vmAt('2026-12-22', [tx('2027-01-05')]);
+  vm.setDay('2027-01-05', 'home');
+  vm.resolve([]);
+  assert.equal(vm.getDay(), '2026-12-22');
+});
+
+test('App 一直开着过了午夜，还没重画就按 ‹ 或点一天 → 照按的走，不会被「日期变了回今天」吃掉', () => {
+  const txs = [tx('2026-11-20')];
+  for (const [act, want] of [[(vm) => vm.set('2026-11', 'home'), '2026-11-20'], [(vm) => vm.setDay('2026-12-08', 'home'), '2026-12-08'], [(vm) => vm.setDay('2026-11-03', 'home'), '2026-11-03']]) {
+    const { vm, now } = vmAt('2026-12-22', txs);
+    now.day = '2026-12-23';
+    act(vm);
+    assert.equal(vm.resolve(txs).month, want.slice(0, 7));
+    assert.equal(vm.getDay(), want);
+  }
 });

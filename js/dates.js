@@ -41,6 +41,12 @@ function dayNumber(s) {
   return Date.UTC(y, m - 1, d) / 86400000;
 }
 
+/** 往前／往后几天（跨月、跨年都对；与时区无关）。 */
+export function shiftDay(dateStr, delta) {
+  const d = new Date((dayNumber(dateStr) + delta) * 86400000);
+  return `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
 export function formatDayHeader(dateStr, today) {
   const diff = dayNumber(today) - dayNumber(dateStr);
   if (diff === 0) return '今天';
