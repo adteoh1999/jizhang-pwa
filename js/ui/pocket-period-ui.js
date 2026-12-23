@@ -5,8 +5,8 @@ import { optionSegmented } from './components.js';
 import { icon } from './icons.js';
 import { haptic } from '../tg-chrome.js';
 import { dayNumber, isValidDateString, shiftDay } from '../dates.js';
+import { dayText } from '../pocket-period.js';
 
-export const OVERLAP = '开始日期要在上一期结束之后';
 const [FIRST_DAY, LAST_DAY] = ['2000-01-01', '2099-12-31']; // 同服务器（pocket_rules 的检查）
 const MODES = [{ id: 'none', label: '不重新算' }, { id: 'month', label: '每个月' }, { id: 'custom', label: '自定义' }];
 
@@ -53,7 +53,7 @@ export function formSection({ id, label, hint, parts, shake, controls, live }) {
 
 const usable = (day) => isValidDateString(day) && day >= FIRST_DAY && day <= LAST_DAY;
 
-/** 开始、结束两个日期。check(after) 回 { value: { starts, ends } } 或 { error, at（哪一格）}；after＝开始要晚过这一天，没有就给 ''。 */
+/** 开始、结束两个日期。check(after, today) 回 { value: { starts, ends } } 或 { error, at（哪一格）}；after＝开始要晚过这一天，没有就给 ''。 */
 function dateRows(id, { starts, ends }, onInput) {
   const make = (key, label, value) => {
     const input = h('input', { class: 'entry-input', id: `${id}-${key}`, type: 'date', min: FIRST_DAY, max: LAST_DAY, on: { input: onInput, change: onInput } });
@@ -66,12 +66,12 @@ function dateRows(id, { starts, ends }, onInput) {
     inputs: [a.input, b.input],
     value: () => ({ starts: a.input.value, ends: b.input.value }),
     changed: () => a.input.value !== starts || b.input.value !== ends,
-    check(after) {
+    check(after, today) {
       const value = { starts: a.input.value, ends: b.input.value };
       if (!usable(value.starts)) return { error: '请选择日期', at: a.input };
       if (!usable(value.ends)) return { error: '请选择日期', at: b.input };
       if (value.ends < value.starts) return { error: '结束日期不能早过开始日期', at: b.input };
-      return value.starts <= after ? { error: OVERLAP, at: a.input } : { value };
+      return value.starts <= after ? { error: `上一期到 ${dayText(after, today)}，开始日期要在那之后`, at: a.input } : { value };
     },
   };
 }
@@ -120,14 +120,14 @@ export function periodField({ rules, keys, today, onMode = () => {} }) {
     dirty: () => seg.value() !== was || (own && dates.changed()),
     check() {
       if (seg.value() !== 'custom') return { value: { mode: seg.value() } };
-      const r = dates.check(after);
+      const r = dates.check(after, today);
       return r.error ? r : { value: { mode: mode(), ...r.value } };
     },
   };
 }
 
-/** 「开始新的一期」的日期那一格：last＝结束了的那一期。先填隔天开始、天数一样。 */
-export function nextField(last) {
+/** 「开始新的一期」的日期那一格：last＝结束了的那一期，today＝马来西亚今天。先填隔天开始、天数一样。 */
+export function nextField(last, today) {
   const id = `pk-period-${++seq}`;
   const starts = shiftDay(last.ends, 1);
   const dates = dateRows(id, { starts, ends: shiftDay(starts, dayNumber(last.ends) - dayNumber(last.starts)) }, () => part.clear());
@@ -135,7 +135,7 @@ export function nextField(last) {
   return {
     key: 'period', ...part, dirty: dates.changed,
     check() {
-      const r = dates.check(last.ends);
+      const r = dates.check(last.ends, today);
       return r.error ? r : { value: { mode: 'next', ...r.value } };
     },
   };

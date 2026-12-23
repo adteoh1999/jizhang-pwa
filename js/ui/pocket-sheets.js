@@ -9,7 +9,7 @@ import { confirmDiscard } from './components.js';
 import { announce } from './announce.js';
 import { bigCode, copyText, sendButtons, shareOut } from './invites-page.js';
 import { depth, whenIdle } from './nav.js';
-import { formSection, nextField, OVERLAP, periodField } from './pocket-period-ui.js';
+import { formSection, nextField, periodField } from './pocket-period-ui.js';
 import { showToastLater } from './toast.js';
 import { haptic } from '../tg-chrome.js';
 import { todayMY } from '../card-periods.js';
@@ -32,7 +32,7 @@ export const REASON = Object.freeze({
   bad: '邀请码不对，或已经过期。跟朋友要一个新的',
   full: '这个 Pocket 已经满 8 个人',
   limited: '试太多次了，过 1 小时再试',
-  overlap: OVERLAP,
+  overlap: '开始日期要在上一期结束之后', // 服务器说的（少见）；平常面板自己先挡，写得出是哪一天
   changed: '这个 Pocket 刚在别的地方改过，关掉再打开看一次。',
   unsent: '还有账没上传，连上网络再试',
   stuck: '有账传不上去，再按一次「退出」会写清楚有几笔',
@@ -73,7 +73,7 @@ export function staleLine(onRetry, onLost) {
   };
 }
 
-const sorry = (title, reason) => messageDialog({ title, message: REASON[reason] || REASON.error })
+const sorry = (title, message) => messageDialog({ title, message })
   .catch((e) => console.error(`[pocket] 对话框没开出来：${e?.name || 'Error'}`));
 
 /** 挡住画面做一件事；丢错当成没成功。 */
@@ -93,7 +93,7 @@ async function hold(text, fn) {
 export async function perform(text, failTitle, fn) {
   const r = await hold(text, fn);
   if (!r.ok) haptic('error');
-  if (!r.ok && r.reason !== 'gone') sorry(failTitle, r.reason);
+  if (!r.ok && r.reason !== 'gone') sorry(failTitle, REASON[r.reason] || REASON.error);
   return r;
 }
 
@@ -129,11 +129,11 @@ function textField({ key, label, value, placeholder, hint, prefix, attrs, check 
 }
 
 /**
- * 共用的小表单。kind：标题和按钮的字（TITLES、BUTTONS）。fields：每一格（见 textField）。before(values)：送出前先问，回 false 就留在面板。
+ * 共用的小表单。kind：标题和按钮的字（TITLES、BUTTONS）。again：再按一次就可能好的（连不上、没成功）改写这一句。fields：每一格（见 textField）。before(values)：送出前先问，回 false 就留在面板。
  * send(values) → { ok: true, spoken（读屏念）或 say（提示条）[, after（面板收完才叫）] }；{ ok: false, reason[, field] }：
  * 有 field 就写在那一格下面，没有就跳对话框；从明细页打开的（建、加入以外）遇到 gone 只关面板（明细页会说）。
  */
-function openForm({ kind, busyText, failTitle, fields: rows, before = () => true, send }) {
+function openForm({ kind, busyText, failTitle, again, fields: rows, before = () => true, send }) {
   let busy = false;
   let confirming = false;
 
@@ -180,7 +180,7 @@ function openForm({ kind, busyText, failTitle, fields: rows, before = () => true
     const row = rows.find((r) => r.key === res.field);
     if (row) { row.fail(text); return; }
     haptic('error');
-    sorry(failTitle, res.reason);
+    sorry(failTitle, (text === REASON.net || text === REASON.error) && again || text);
   }
 
   const sheet = openSheet({
@@ -309,10 +309,11 @@ export function openPocketEdit({ pocket, act, keys, today, syncFirst }) {
 }
 
 /** 开始新的一期（最后一期是自定义、已经结束，建的人才有）。 */
-export function openPocketNext({ pocket, act }) {
+export function openPocketNext({ pocket, act, today }) {
   const last = lastRule(pocket);
   openForm({
-    kind: 'next', busyText: '正在开始…', failTitle: '没开始', fields: [nextField(last), limitField(minorToDecimalString(pocket.limit_minor))],
+    kind: 'next', busyText: '正在开始…', failTitle: '没开始成功', again: '等一下再按一次。',
+    fields: [nextField(last, today), limitField(minorToDecimalString(pocket.limit_minor))],
     send: async ({ limit, period }) => {
       const r = await act('edit', { pocket: pocket.id, name: pocket.name, limit, ...period, was: last.starts }, (p) => p.limit_minor === limit && samePeriod(p, period));
       return r.ok ? { ok: true, spoken: '开始了新的一期' } : { ...r, field: r.reason === 'overlap' ? 'period' : undefined };

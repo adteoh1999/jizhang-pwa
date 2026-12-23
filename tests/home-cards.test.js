@@ -139,7 +139,7 @@ test('列上的字：名称 17 中等、备注 13 灰字、金额 17 半粗等�
   const a = rule('.home-row-amount');
   assert.match(a, /font-weight:\s*600;/);
   assert.match(a, /font-variant-numeric:\s*tabular-nums;/);
-  assert.match(a, /white-space:\s*nowrap;/);
+  assert.match(a, /flex:\s*none;/, '照内容宽，平常不折行（字最大时怎么办见 row-wrap.test.js）');
 });
 
 test('名称、金额行高 22（同样品；token 的 1.294 算出 21.998，字会被取整往上 1px，同月份标题的写法）', () => {

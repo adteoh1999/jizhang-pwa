@@ -473,6 +473,11 @@ test('面板开着时，卡包页右上角两颗（眼睛、「＋」）淡掉�
   assert.match(css, /\nbody:has\(> \.overlay-modal\.is-visible\) \.cards-actions \{ opacity: 0; \}/);
   assert.match(blockAfter(css, '\n.cards-actions {'), /transition: opacity 0\.2s ease;/);
 });
+test('面板开着时，后面那页的导航列（返回、标题、右上角的钮）也淡掉：字开到很大时它们的上缘比面板高，会露出几个小黑点（用户 2026-12-23）；底色不动', () => {
+  assert.match(css, /\nbody:has\(> \.overlay-modal\.is-visible\) \.nav-page-bar > \* \{ opacity: 0; \}/);
+  assert.match(css, /\n\.nav-page-bar > \* \{ transition: opacity 0\.2s ease; \}/);
+  assert.match(css, /\n\.nav-page-bar > :active \{ transition: none; \}/, '按「返回」照旧马上变淡，不会慢半拍');
+});
 
 // ---------- 底部选单 ----------
 test('底部选单开着时，贴在底下的三样（导航、明细页的「记一笔」、提示条）都淡掉：两块中间的缝才不会露出它们的边；关上再淡回来', () => {

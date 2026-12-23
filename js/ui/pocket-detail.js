@@ -74,7 +74,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     h('p', { class: 'pk-split-h' }, h('span', null, '谁花了多少'), spentEl), split, legend);
   const wide = (label, onClick) => h('div', { class: 'pk-invite', hidden: true }, h('button', { type: 'button', class: 'info-action pressable', on: { click: onClick } }, label));
   const inviteBox = wide('邀请朋友', () => { invite(); });
-  const nextBox = wide('开始新的一期', () => openPocketNext({ pocket: store.pocketById(id), act }));
+  const nextBox = wide('开始新的一期', () => openPocketNext({ pocket: store.pocketById(id), act, today: todayMY(now()) }));
   const count = h('span', { class: 'home-drawer-count', role: 'status' });
   const list = h('div', { class: 'pk-days' });
   const moreBtn = h('button', { type: 'button', class: 'home-more', on: { click: () => { older(); } } });

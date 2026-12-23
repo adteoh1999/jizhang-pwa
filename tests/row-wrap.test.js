@@ -54,8 +54,29 @@ test(`.home-row-amount：不缩、靠右（margin-left: auto、text-align: right
   assert.equal(one(b, 'flex', '.home-row-amount'), 'none');
   assert.equal(one(b, 'margin-left', '.home-row-amount'), 'auto');
   assert.equal(one(b, 'text-align', '.home-row-amount'), 'right');
-  assert.equal(one(b, 'white-space', '.home-row-amount'), 'nowrap');
   assert.equal(one(b, 'min-width', '.home-row-amount'), RESERVE);
+  // 平常照内容宽、不会折行；比列内宽还宽（字最大的 RM 10,000 以上）才在 RM 后面折，不会凸出去被裁掉
+  assert.equal(one(b, 'max-width', '.home-row-amount'), '100%');
+  assert.deepEqual([decls(b, 'white-space'), one(b, 'overflow-wrap', '.home-row-amount')], [[], 'anywhere']);
+});
+
+test('字开到最大：一般金额（−RM 9,999.99，17px 量到 115.64）整个放得进列里；17–33px 照旧跟着手机的字级（用户 2026-12-23：最窄的手机金额凸出去）', () => {
+  const v = one(only('.home-row-amount'), 'font-size', '.home-row-amount');
+  assert.equal(v, 'min(1rem, (100vw - 2 * var(--margin) - 28rem / 17) / 6.9)', '28＝列的左右内距 12＋16');
+  const px = (w, fs) => Math.min(fs, (w - 32 - (28 * fs) / 17) / 6.9);
+  for (const w of [320, 375, 390, 430]) {
+    for (const fs of [14, 17, 19, 23, 28, 33]) assert.equal(px(w, fs), fs, `${w} 宽 ${fs}px 不该缩`);
+    for (const fs of [40, 47, 53]) assert.ok((115.64 / 17) * px(w, fs) <= w - 32 - (28 * fs) / 17, `${w} 宽 ${fs}px`);
+  }
+});
+
+test('日期那一行：合计放不下就自己换到下一行、靠右；日期至少留 4 个字宽；平常照旧日期自己折行', () => {
+  assert.equal(one(only('.home-day-header'), 'flex-wrap', '.home-day-header'), 'wrap');
+  assert.equal(one(only('.home-day-header'), 'gap', '.home-day-header'), '0 12px');
+  const label = only('.home-day-header > :first-child');
+  assert.deepEqual([one(label, 'flex', '日期'), one(label, 'min-width', '日期'), one(label, 'text-wrap', '日期')], ['1 1 4em', '0', 'balance'], '折行时不会剩「一」自己一行');
+  const net = only('.home-day-net');
+  assert.deepEqual([one(net, 'flex', '合计'), one(net, 'max-width', '合计'), one(net, 'margin-left', '合计'), one(net, 'text-align', '合计'), decls(net, 'white-space')], ['none', '100%', 'auto', 'right', []]);
 });
 
 test('保留宽算式里的数字跟版面对得上：40px＝分类圆标宽，218＝两个间距 12＋名称最小宽 78＋金额保留宽 116', () => {

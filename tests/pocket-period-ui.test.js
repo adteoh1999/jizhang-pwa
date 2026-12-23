@@ -101,7 +101,7 @@ test('多久重新算：日期不对写在那一格下面、光标到不对的�
   for (const [rules, dates, at, say] of [
     [TRIP, ['', '2026-12-28'], 0, '请选择日期'], [TRIP, ['2026-12-24', ''], 1, '请选择日期'],
     [TRIP, ['1999-12-31', '2026-12-28'], 0, '请选择日期'], [TRIP, ['2026-12-24', '2100-01-01'], 1, '请选择日期'],
-    [TRIP, ['2026-12-24', '2026-12-23'], 1, '结束日期不能早过开始日期'], [TWO, ['2026-11-10', '2026-12-28'], 0, '开始日期要在上一期结束之后'],
+    [TRIP, ['2026-12-24', '2026-12-23'], 1, '结束日期不能早过开始日期'], [TWO, ['2026-11-10', '2026-12-28'], 0, '上一期到 11 月 10 日，开始日期要在那之后'], [TWO, ['2026-11-08', '2026-12-28'], 0, '上一期到 11 月 10 日，开始日期要在那之后'],
   ]) {
     await field(t, { rules }, async (p) => {
       p.set(...dates);
@@ -115,6 +115,7 @@ test('多久重新算：日期不对写在那一格下面、光标到不对的�
       assert.deepEqual([p.live('.field-error').length, el.getAttribute('aria-invalid')], [0, null]);
     });
   }
+  await field(t, { rules: TWO, today: '2027-01-03' }, async (p) => { p.set('2026-11-10', '2026-12-28'); assert.equal(p.f.check().error, '上一期到 2026 年 11 月 10 日，开始日期要在那之后', '不是今年的写年份'); });
   await field(t, { rules: TWO }, async (p) => { p.set('2026-11-11', '2026-11-12'); assert.deepEqual(p.f.check().value, { mode: 'custom', starts: '2026-11-11', ends: '2026-11-12' }); });
   await field(t, { rules: TRIP }, async (p) => { // 切去别的选法：日期的错误跟着收掉，送得出去
     p.set('', '2026-12-28');
@@ -263,10 +264,13 @@ test('开始新的一期：开始日期还在上一期里 → 本机先挡；没
   await next(t, {}, async (p) => {
     p.type(p.dates()[0], '2026-12-05');
     await p.send();
-    assert.deepEqual([p.sent, p.live('.field-error').map((e) => p.dom.textOf(e))], [[], ['开始日期要在上一期结束之后']]);
+    assert.deepEqual([p.sent, p.live('.field-error').map((e) => p.dom.textOf(e))], [[], ['上一期到 12 月 5 日，开始日期要在那之后']]);
   });
   await next(t, { acts: [{ rules: [...OVER, custom('2026-12-06', '2026-12-06', '2026-12-10')] }] }, async (p) => { await p.send(); assert.ok(p.closed()); });
-  await next(t, { acts: [{ rules: OVER }] }, async (p) => { await p.send(); assert.deepEqual([p.closed(), /没开始/.test(p.dialog())], [false, true]); });
+  await next(t, { acts: [{ rules: OVER }] }, async (p) => { await p.send(); assert.deepEqual([p.closed(), p.dialog()], [false, '没开始成功等一下再按一次。好']); });
+  for (const [reason, say] of [['error', '等一下再按一次。'], ['offline', '要连上网络才行'], ['changed', '这个 Pocket 刚在别的地方改过，关掉再打开看一次。']]) {
+    await next(t, { acts: [reason] }, async (p) => { await p.send(); assert.equal(p.dialog(), `没开始成功${say}好`, '再按也没用的照旧说原因'); });
+  }
   await next(t, { acts: ['gone'] }, async (p) => { await p.send(); assert.deepEqual([p.closed(), p.dialog()], [true, '']); });
 });
 
@@ -280,11 +284,22 @@ test('样式：哪一期那一排——只有一期时两颗按钮不显示、�
 
 test('样式：面板里的三选一、日期——字最大、320 宽也放得进自己那一格（iOS 会写「2026年12月24日」）', () => {
   assert.match(blockAfter(css, '\n.pk-form .segment {'), /font-size: min\(0\.8824rem, 6\.5vw\);/);
-  assert.match(blockAfter(css, '\n.pk-dates .entry-input {'), /font-size: min\(1rem, 8\.5vw\);/);
+  // 记一笔的日期也是同一条。最小 16px：再小 iPhone 一按就把整个画面放大
+  assert.match(blockAfter(css, '\n.entry-list .entry-input[type="date"] {'), /margin-block: 6px;\s*font-size: clamp\(16px, 1rem, 8\.5vw\);/);
+  assert.match(blockAfter(css, '\n.entry-list .entry-row {'), /flex-wrap: wrap;\s*row-gap: 0;/, '放不下就换到下一行');
+  assert.doesNotMatch(css, /\.pk-dates \.entry-input/);
 });
 
-test('样式：「记到「出去玩」· 12 月 28 日」中间那个点两边一样宽（两个引擎量过：」右边那半格空白都留着，再用负的间距拉回来）', () => {
-  assert.match(blockAfter(css, '\n.entry-day.is-pocket {'), /text-spacing-trim: space-all; font-variant-numeric: proportional-nums;/);
-  assert.match(blockAfter(css, '\n.entry-dot {'), /margin: 0 0\.12em 0 -0\.46em;/);
+test('样式：「记到「出去玩」· 12 月 28 日」——点两边跟清单一样宽（同一个 .pk-gmeta-in），」自己带的半格空白扣掉；最多两行：名字太长就切尾，日期自己一行，那时点不显示', () => {
+  assert.match(blockAfter(css, '\n.entry-day.is-pocket {'), /max-width: 100%;\s*text-spacing-trim: space-all;\s*font-variant-numeric: proportional-nums;/, '名字写满 20 个字也不比画面宽');
+  assert.match(blockAfter(css, '\n.entry-day-cut {'), /display: block;\s*overflow: hidden;/);
+  assert.match(blockAfter(css, '\n.entry-day-cut .nb {'), /flex: 1 1 auto;\s*max-width: 100%;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;/);
+  assert.match(blockAfter(css, '\n.entry-day-end {'), /display: inline-block;\s*width: 0\.5em;/, '」的空白半格不算进这一块的宽：自己一行时也正中。不能用负的间距：Safari 会当成放不下、切成「出去…」');
+  assert.match(blockAfter(css, '\n.entry-day-cut .nb:not(:last-child) {'), /margin-right: -0\.09em;/, '两边都是 0.47–0.485 个字宽（两个引擎量过）');
+  assert.doesNotMatch(css, /\.entry-dot/);
   assert.match(blockAfter(css, '\n.settings-footer.entry-late {'), /color: var\(--ink\);/);
+});
+
+test('样式：日期下面那句、面板里的说明和红字要折行时，每行差不多长（最窄的手机不会剩一个字自己一行）', () => {
+  assert.match(css, /\n\.entry-late, \.pk-form \.settings-footer, \.pk-form \.field-error \{ text-wrap: balance; \}/);
 });

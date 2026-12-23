@@ -243,6 +243,8 @@ test('「记在 …」：跟首页选中的那格同一对颜色、字对比够�
   const b = blockAfter(css, '\n.entry-day {');
   assert.match(b, /background:\s*var\(--sel-bg\);\s*color:\s*var\(--sel-ink\);/);
   for (const t of ['light', 'dark']) assert.ok(contrast(color(t, '--sel-ink'), stackBg(t, ['--sel-bg'])) >= 7);
-  assert.match(b, /padding:\s*calc\(5rem \/ 17\) calc\(14rem \/ 17\);\s*border-radius:\s*calc\(16rem \/ 17\);/);
-  assert.match(b, /font:\s*var\(--font-headline\);/, '一行 22＋上下各 5＝32');
+  // 字放大有上限（同面板标题 25px，用户 2026-12-23）；内距、圆角跟着字走，不跟着手机的字级
+  assert.match(b, /padding:\s*calc\(5em \/ 17\) calc\(14em \/ 17\);\s*border-radius:\s*calc\(16em \/ 17\);/);
+  assert.match(b, /font:\s*var\(--font-headline\);\s*font-size:\s*min\(1rem, 25px\);/, '一行 22＋上下各 5＝32');
+  assert.match(blockAfter(css, '\n.modal-sheet-title {'), /font-size:\s*min\(1rem, 25px\);/);
 });

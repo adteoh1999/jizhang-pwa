@@ -131,15 +131,16 @@ test('从 Pocket 里记：日期不是今天就在最上面多写那天，改日
   await sheet(t, { pocket: { id: P1, name: '出去玩' }, date: '2026-12-28' }, async (p) => {
     const pill = p.one('.modal-sheet .entry-day');
     const read = () => p.dom.textOf(pill);
-    assert.equal(read(), '记到「出去玩」·12 月 28 日');
+    assert.equal(read(), '记到「出去玩」12 月 28 日');
+    assert.deepEqual(pill.querySelectorAll('.pk-gmeta-in > .nb').map((e) => p.dom.textOf(e)), ['记到「出去玩」', '12 月 28 日'], '两块：中间的点跟清单同一套样式，换行时点不见');
+    assert.equal(p.dom.textOf(pill.querySelector('.entry-day-end')), '」');
     assert.ok(pill.classList.contains('is-pocket'));
-    assert.equal(p.dom.textOf(pill.querySelector('.entry-dot')), '·', '点自己一个元素：两边的空隙用样式给');
     p.day('2027-01-03');
-    assert.equal(read(), '记到「出去玩」·2027 年 1 月 3 日');
+    assert.equal(read(), '记到「出去玩」2027 年 1 月 3 日');
     p.day('2026-12-22');
     assert.equal(read(), '记到「出去玩」');
     p.day('2026-12-21');
-    assert.equal(read(), '记到「出去玩」·12 月 21 日');
+    assert.equal(read(), '记到「出去玩」12 月 21 日');
     p.day('');
     assert.equal(read(), '记到「出去玩」');
     assert.equal(pill.hidden, false, '记到哪里还是要看得到');

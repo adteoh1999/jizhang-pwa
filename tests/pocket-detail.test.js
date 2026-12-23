@@ -1177,7 +1177,12 @@ test('「开始新的一期」：存好就关，画面换到新的那一期；�
     await flush();
     assert.match(p.texts('.home-day-header > span')[0], /算进下一期$/);
     p.click('.pk-invite button', '开始新的一期');
-    p.live('.modal-sheet input').filter((e) => e.getAttribute('type') === 'date').forEach((e, i) => p.type(e, ['2026-12-20', '2026-12-25'][i]));
+    const dates = p.live('.modal-sheet input').filter((e) => e.getAttribute('type') === 'date');
+    p.type(dates[0], '2026-12-14');
+    p.click('.modal-sheet-right');
+    await flush();
+    assert.deepEqual(p.live('.modal-sheet .field-error').map((e) => p.dom.textOf(e)), ['上一期到 12 月 14 日，开始日期要在那之后']);
+    dates.forEach((e, i) => p.type(e, ['2026-12-20', '2026-12-25'][i]));
     p.click('.modal-sheet-right');
     await flush();
     assert.deepEqual(p.sent[1], ['edit', { pocket: P1, name: '出去玩', limit: 100000, mode: 'next', starts: '2026-12-20', ends: '2026-12-25', was: '2026-12-10' }]);
@@ -1246,7 +1251,7 @@ test('记一笔：今天在这一期就填今天；翻到以前的月份填那�
     assert.deepEqual(await record(p), ['2026-12-22', '记到「出去玩」', '']);
     assert.equal(p.text('.month-switch-title'), '2026 年 12 月');
     await step(p, '上一期');
-    assert.deepEqual(await record(p), ['2026-11-30', '记到「出去玩」·11 月 30 日', '']);
+    assert.deepEqual(await record(p), ['2026-11-30', '记到「出去玩」11 月 30 日', '']);
     assert.deepEqual([p.text('.month-switch-title'), p.texts('.pk-legend li')[0]], ['2026 年 11 月', '我RM 11.00']);
     assert.deepEqual(p.sent[p.sent.length - 1], ['rows', P1, 30, NOV]);
   });
@@ -1264,7 +1269,7 @@ test('记一笔：改了日期就停在那笔账的那一期；算进下一期�
   const end = two({ rules: ENDED() });
   await page(t, { first: end, txs: [], rows: Array.from({ length: 3 }, () => got({ pocket: end, rows: [] })) }, async (p) => {
     await flush();
-    assert.deepEqual(await record(p, '2026-12-22'), ['2026-12-14', '记到「出去玩」·12 月 14 日', '这一期到 12 月 14 日，这天的账会算进下一期']);
+    assert.deepEqual(await record(p, '2026-12-22'), ['2026-12-14', '记到「出去玩」12 月 14 日', '这一期到 12 月 14 日，这天的账会算进下一期']);
     assert.deepEqual([p.text('.month-switch-title'), p.texts('.home-day-header > span')[0]], ['12 月 10–14 日', '今天 · 算进下一期']);
   });
 });
