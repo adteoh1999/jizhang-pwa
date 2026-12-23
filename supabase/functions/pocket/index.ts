@@ -1,15 +1,19 @@
 // Pocket（几个人一起记的预算袋）：App 叫 Pocket 的唯一入口。要用户 token（邮箱登录）。App 送 { action, … }：
 //   list                       → 200 { pockets: [pocket…] }
-//   rows   { pocket, n }       → 200 { pocket, rows, more }（别人的账，新到旧前 n 笔，1–3000）
-//   create { id, name, limit, me } → 200 { id }／409 { code: 'many' }（已经建了 20 个）。id 由 App 产生：没收到回应就带同一个再送，不会多一个；
+//   rows   { pocket, n, key?, after? } → 200 { pocket, rows, more }（别人的账，新到旧前 n 笔，1–3000）。
+//                                       key：只要那一期的（all｜2026-12｜2026-12-24｜next）；after：再加上日期晚过那天的
+//   create { id, name, limit, me, mode?, starts?, ends? } → 200 { id }／409 { code: 'many' }（已经建了 20 个）。id 由 App 产生：没收到回应就带同一个再送，不会多一个；
 //                                       编号是别人的或用过的 → 503（App 的编号是随机的，碰不到，不另外分）
-//   edit   { pocket, name, limit }｜delete { pocket }｜revoke { pocket }｜leave { pocket }｜remove { pocket, no }｜rename { pocket, me } → 200 { ok: true }
+//   edit   { pocket, name, limit, mode?, starts?, ends?, was? } → 200 { ok: true }／409 { code: 'overlap' }（跟别的一期重叠）／409 { code: 'changed' }（别的地方刚改过）
+//          多久重新算 mode：none｜month｜custom｜next（开始新的一期，只有 edit）；custom、next 要有 starts、ends。edit 有 mode 就要有 was＝App 以为现在是什么（none｜month｜最后一期的开始日期）
+//          没带这几样（v4.8）→ 送给资料库的跟以前一字不差，多久重新算不会变
+//   delete { pocket }｜revoke { pocket }｜leave { pocket }｜remove { pocket, no }｜rename { pocket, me } → 200 { ok: true }
 //   invite { pocket }          → 200 { code, expires_at }
 //   join   { code, me }        → 200 { id }／400 { code: 'bad' }／409 { code: 'full' }／409 { code: 'already', id }／429 { code: 'limited' }
 // 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；动作或参数不对 → 400（一个服务器都不叫）；
 //   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；没有这个 Pocket、不是成员、不是建的人 → 404 { code: 'gone' }（不分是哪一种）；
 //   资料库失败或回的样子不对 → 503；服务器少了设定 → 500。
-// 谁能看、谁能改都写在 SQL 里（11-pocket.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
+// 谁能看、谁能改、分期怎么算都写在 SQL 里（11-pocket.sql、12-pocket-period.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
 // 日志只记「哪个动作＋rpc 固定文字」，绝不记名字、金额、备注、邀请码、id、邮箱、token。
 import { json, secretKey, rpc, corsHeaders } from '../_shared/http.ts';
 import { getUser, bearer } from '../_shared/user.ts';
@@ -26,6 +30,7 @@ const PK_BAD_MSG = '看不懂这个请求';
 const PK_LOGIN_MSG = '请重新登录后再试';
 const PK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PK_CODE_RE = /^[A-HJKMNP-Z2-9]{10}$/;   // 同 11-pocket.sql 的 svc_pocket_join
+const PK_KEY_RE = /^(all|next|\d{4}-\d\d(-\d\d)?)$/;   // 同 12-pocket-period.sql 的 pocket_key；很久以前的账也翻得到，所以不限年份
 // 看不见的字（零宽字、软连字号、改文字方向的）：名字会显示在别人手机上，先拿掉
 const PK_INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 const PK_CONTROL = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
@@ -48,6 +53,21 @@ const pkPocketName = (raw: unknown) => pkName(raw, 20);
 const pkMe = (raw: unknown) => { const s = pkName(raw, 12); return s === null || s.includes('@') ? null : s; };
 const pkCode = (raw: string) => raw.toUpperCase().replace(/[\s\p{Pd}]/gu, '');
 
+// 真的有那一天，2000–2099 年（同 12 的表）
+const pkDate = (x: unknown): x is string => {
+  if (typeof x !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(x)) return false;
+  const t = Date.parse(`${x}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === x;
+};
+// 多久重新算：什么都没带 → {}；不对 → null
+function pkPeriod(x: PkObj, modes: string[]): PkObj | null {
+  const none = x.starts === undefined && x.ends === undefined;
+  if (x.mode === undefined) return none && x.was === undefined ? {} : null;
+  if (!modes.includes(x.mode)) return null;
+  if (x.mode === 'none' || x.mode === 'month') return none ? { p_mode: x.mode } : null;
+  return pkDate(x.starts) && pkDate(x.ends) && x.starts <= x.ends ? { p_mode: x.mode, p_starts: x.starts, p_ends: x.ends } : null;
+}
+
 const pkOnlyPocket = (x: PkObj) => (pkId(x.pocket) ? { p_pocket: x.pocket } : null);
 const pkDone = (r: unknown): [number, unknown] | null => (r === true ? [200, { ok: true }] : r === false ? PK_GONE : null);
 
@@ -59,7 +79,14 @@ const PK_ACTIONS = new Map<string, PkAction>([
   }],
   ['rows', {
     rpc: 'svc_pocket_rows',
-    args: (x) => (pkId(x.pocket) && pkInt(x.n, 3000) ? { p_pocket: x.pocket, p_n: x.n } : null),
+    args: (x) => {
+      if (!pkId(x.pocket) || !pkInt(x.n, 3000)) return null;
+      const args = { p_pocket: x.pocket, p_n: x.n };
+      if (x.key === undefined) return x.after === undefined ? args : null;
+      if (typeof x.key !== 'string' || !PK_KEY_RE.test(x.key)) return null;
+      if (x.after === undefined) return { ...args, p_key: x.key };
+      return pkDate(x.after) ? { ...args, p_key: x.key, p_after: x.after } : null;
+    },
     back: (r) => (r === null ? PK_GONE : pkIsObj(r) && pkIsObj(r.pocket) && Array.isArray(r.rows) && typeof r.more === 'boolean'
       ? [200, { pocket: r.pocket, rows: r.rows, more: r.more }] : null),
   }],
@@ -68,7 +95,8 @@ const PK_ACTIONS = new Map<string, PkAction>([
     args: (x) => {
       const name = pkPocketName(x.name);
       const me = pkMe(x.me);
-      return pkId(x.id) && name && me && pkInt(x.limit, 9999999999) ? { p_id: x.id, p_name: name, p_limit: x.limit, p_me: me } : null;
+      const period = x.was === undefined ? pkPeriod(x, ['none', 'month', 'custom']) : null;
+      return pkId(x.id) && name && me && period && pkInt(x.limit, 9999999999) ? { p_id: x.id, p_name: name, p_limit: x.limit, p_me: me, ...period } : null;
     },
     back: (r) => (r === null ? [409, { code: 'many' }] : pkId(r) ? [200, { id: r }] : null),
   }],
@@ -76,9 +104,13 @@ const PK_ACTIONS = new Map<string, PkAction>([
     rpc: 'svc_pocket_edit',
     args: (x) => {
       const name = pkPocketName(x.name);
-      return pkId(x.pocket) && name && pkInt(x.limit, 9999999999) ? { p_pocket: x.pocket, p_name: name, p_limit: x.limit } : null;
+      const period = pkPeriod(x, ['none', 'month', 'custom', 'next']);
+      if (!pkId(x.pocket) || !name || !period || !pkInt(x.limit, 9999999999)) return null;
+      const args = { p_pocket: x.pocket, p_name: name, p_limit: x.limit };
+      if (x.mode === undefined) return args;
+      return x.was === 'none' || x.was === 'month' || pkDate(x.was) ? { ...args, ...period, p_was: x.was } : null;
     },
-    back: pkDone,
+    back: (r) => (r === 'overlap' || r === 'changed' ? [409, { code: r }] : pkDone(r)),
   }],
   ['delete', { rpc: 'svc_pocket_delete', args: pkOnlyPocket, back: pkDone }],
   ['invite', {

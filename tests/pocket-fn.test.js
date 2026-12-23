@@ -43,6 +43,14 @@ const OK = [
   [{ action: 'leave', pocket: PID }, 'svc_pocket_leave', { p_pocket: PID }, true, 200, { ok: true }],
   [{ action: 'remove', pocket: PID, no: 2 }, 'svc_pocket_remove', { p_pocket: PID, p_no: 2 }, true, 200, { ok: true }],
   [{ action: 'rename', pocket: PID, me: '新乙' }, 'svc_pocket_rename_me', { p_pocket: PID, p_me: '新乙' }, true, 200, { ok: true }],
+  // v4.9 多久重新算：带了才多送；没带的（上面那几条）跟 v4.8 一字不差
+  [{ action: 'rows', pocket: PID, n: 30, key: '2026-12' }, 'svc_pocket_rows', { p_pocket: PID, p_n: 30, p_key: '2026-12' }, ROWS, 200, ROWS],
+  [{ action: 'rows', pocket: PID, n: 30, key: '2026-12-24', after: '2026-12-28' }, 'svc_pocket_rows', { p_pocket: PID, p_n: 30, p_key: '2026-12-24', p_after: '2026-12-28' }, ROWS, 200, ROWS],
+  [{ action: 'create', id: PID, name: '出去玩', limit: 1, me: '甲', mode: 'month' }, 'svc_pocket_create', { p_id: PID, p_name: '出去玩', p_limit: 1, p_me: '甲', p_mode: 'month' }, PID, 200, { id: PID }],
+  [{ action: 'create', id: PID, name: '出去玩', limit: 1, me: '甲', mode: 'custom', starts: '2026-12-24', ends: '2026-12-28' }, 'svc_pocket_create', { p_id: PID, p_name: '出去玩', p_limit: 1, p_me: '甲', p_mode: 'custom', p_starts: '2026-12-24', p_ends: '2026-12-28' }, PID, 200, { id: PID }],
+  [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, mode: 'none', was: 'month' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_mode: 'none', p_was: 'month' }, true, 200, { ok: true }],
+  [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, mode: 'custom', starts: '2028-02-29', ends: '2028-02-29', was: 'none' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_mode: 'custom', p_starts: '2028-02-29', p_ends: '2028-02-29', p_was: 'none' }, true, 200, { ok: true }],
+  [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, mode: 'next', starts: '2026-12-24', ends: '2026-12-28', was: '2026-12-01' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_mode: 'next', p_starts: '2026-12-24', p_ends: '2026-12-28', p_was: '2026-12-01' }, true, 200, { ok: true }],
 ];
 const byAction = (a) => OK.find(([b]) => b.action === a);
 
@@ -74,11 +82,18 @@ test('原始码：顶层名字一律 pk／Pk／PK_ 开头；含 _shared 的行�
   assert.deepEqual(lines.map((l) => l.match(/_shared\/([\w.-]+\.ts)/)[1]).sort(), ['http.ts', 'user.ts']);
 });
 
-test('叫的 rpc 名与参数，跟 11-pocket.sql 的函数签名对得上（PostgREST 照参数名找函数，差一个就找不到）', () => {
-  const sql = readFileSync(new URL('../supabase/sql/11-pocket.sql', import.meta.url), 'utf8');
-  const sigs = [...sql.matchAll(/create or replace function svc\.(\w+)\(([^)]*)\)/g)].map((m) => [m[1], m[2].split(',').map((x) => x.trim().split(' ')[0]).sort()]);
-  assert.equal(sigs.length, 11);
-  assert.deepEqual(OK.map(([, name, args]) => [name, ['p_user', ...Object.keys(args)].sort()]).sort(), sigs.sort());
+test('叫的 rpc 名与参数，跟 SQL 的函数签名对得上（11，再盖上 12 改过的；PostgREST 照参数名找函数，差一个就找不到）', () => {
+  const sigs = new Map();
+  for (const f of ['11-pocket.sql', '12-pocket-period.sql']) for (const m of readFileSync(new URL(`../supabase/sql/${f}`, import.meta.url), 'utf8').matchAll(/create or replace function svc\.(\w+)\(([^)]*)\)/g)) sigs.set(m[1], m[2].split(',').map((x) => x.trim()));
+  assert.equal(sigs.size, 11);
+  assert.deepEqual([...new Set(OK.map(([, name]) => name))].sort(), [...sigs.keys()].sort());
+  for (const [name, ps] of sigs) {
+    const sent = OK.filter(([, n]) => n === name).map(([, , args]) => ['p_user', ...Object.keys(args)]);
+    const all = ps.map((p) => p.split(' ')[0]); const must = ps.filter((p) => !p.endsWith(' default null')).map((p) => p.split(' ')[0]);
+    for (const s of sent) assert.ok(must.every((p) => s.includes(p)) && s.every((p) => all.includes(p)), `${name}：${s.join(',')}`);
+    assert.deepEqual([...new Set(sent.flat())].sort(), all.sort(), `${name}：每个参数都有送到过`);
+    assert.deepEqual(sent[0].sort(), must.sort(), `${name}：v4.8 的叫法，新的参数一个都没有`);
+  }
 });
 
 for (const [label, mod] of await loadBoth('pocket')) {
@@ -140,7 +155,7 @@ for (const [label, mod] of await loadBoth('pocket')) {
 
   // ---------- 每个动作 ----------
   for (const [b, name, args, back, status, body] of OK) {
-    test(`${label}：${b.action} → 刚好叫一次 ${name}（p_user 是查到的人，不是 App 说的）→ ${status}`, async () => {
+    test(`${label}：${b.action}${b.mode ?? b.after ?? b.key ? ` ${b.mode ?? b.after ?? b.key}` : ''} → 刚好叫一次 ${name}（p_user 是查到的人，不是 App 说的）→ ${status}`, async () => {
       const f = routes({ reply: () => jsonRes(200, back) });
       const r = await run({ ...b, user: 'someone', p_user: 'someone' }, f);
       assert.deepEqual([r.status, r.body], [status, body]);
@@ -168,6 +183,17 @@ for (const [label, mod] of await loadBoth('pocket')) {
     }
     const r = await run(byAction('create')[0], routes({ reply: () => jsonRes(200, null) }));
     assert.deepEqual([r.status, r.body], [409, { code: 'many' }]);
+  });
+
+  test(`${label}：edit 的其他结果——日期重叠 409 overlap、别的地方刚改过 409 changed；别的动作回这两个字算坏掉`, async () => {
+    for (const code of ['overlap', 'changed']) {
+      for (const [b] of OK.filter(([x]) => x.action === 'edit')) {
+        const r = await run(b, routes({ reply: () => jsonRes(200, code) }));
+        assert.deepEqual([r.status, r.body], [409, { code }]);
+        assert.deepEqual(r.logs, [], '不是坏掉，不写日志');
+      }
+      for (const a of ['delete', 'revoke', 'leave', 'remove', 'rename', 'create']) assert.equal((await run(byAction(a)[0], routes({ reply: () => jsonRes(200, code) }))).status, 503, a);
+    }
   });
 
   test(`${label}：join 的其他结果——bad 400、already 409（带 id）、full 409、limited 429`, async () => {
@@ -217,8 +243,20 @@ for (const [label, mod] of await loadBoth('pocket')) {
       ...['create', 'join', 'rename'].flatMap((a) => [undefined, null, 5, '', ' ', '长'.repeat(13), 'a@b', `a${ch(9)}b`].map((me) => with_(a, { me }))),
       ...[undefined, null, 5].map((code) => with_('join', { code })),
       ...[undefined, null, '', 'abc', 5, `${PID}x`, [PID]].map((id) => with_('create', { id })),
+      // 多久重新算
+      ...['create', 'edit'].flatMap((a) => [
+        ...[null, '', 'week', 'Month', 5, ['month']].map((mode) => ({ mode })),
+        ...['none', 'month'].flatMap((mode) => [{ mode, starts: '2026-12-24', ends: '2026-12-28' }, { mode, ends: '2026-12-28' }, { mode, starts: null }]),
+        { mode: 'custom' }, { mode: 'custom', starts: '2026-12-24' }, { mode: 'custom', ends: '2026-12-24' }, { starts: '2026-12-24', ends: '2026-12-28' },
+        ...[null, 5, '', '2026-2-3', '2026-02-30', '2027-02-29', '2026-13-01', '2026-00-10', '1999-12-31', '2100-01-01', '2026-12-24T00:00:00Z', ' 2026-12-24', ['2026-12-24']].flatMap((d) => [{ mode: 'custom', starts: d, ends: '2099-12-31' }, { mode: 'custom', starts: '2000-01-01', ends: d }]),
+        { mode: 'custom', starts: '2026-12-24', ends: '2026-12-23' },
+      ].map((o) => with_(a, a === 'edit' ? { was: 'none', ...o } : o))),
+      with_('create', { mode: 'next', starts: '2026-12-24', ends: '2026-12-28' }), with_('create', { mode: 'month', was: 'none' }), with_('create', { was: 'none' }),
+      ...[undefined, null, '', 'custom', 'all', 5, '2026-12', '2026-02-30'].map((was) => with_('edit', { mode: 'month', was })), with_('edit', { was: 'month' }),
+      ...[null, '', 'All', 'none', 5, '2026', '2026-1', '2026-12-', '2026-12-24 ', "2026-12'--", ['all']].map((key) => with_('rows', { key })),
+      ...[null, '', 5, '2026-12', '2026-02-30', ['2026-12-28']].map((after) => with_('rows', { key: '2026-12', after })), with_('rows', { after: '2026-12-28' }),
     ];
-    assert.ok(cases.length > 100);
+    assert.ok(cases.length > 200);
     for (const b of cases) {
       const r = await run(b, f);
       assert.deepEqual([r.status, r.body], [400, BAD], JSON.stringify(b));
