@@ -2248,10 +2248,10 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .cards-actions { flex: none; display: flex; gap: 10px; padding: 0 2px 8px 0; margin-inline-start: auto; transition: opacity 0.2s ease; }   /* 换到下一行时照旧靠右（同 iOS 导航列按钮在尾端） */
 /* 面板开着时先淡掉：它们的上缘比面板高（字级 17 时高 1px，手机字调到最小时高 8px），不然面板上面会露出一截（用户 2026-12-23） */
 body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
-/* 有返回键的那几页也一样：字开到很大时，导航列的字比面板高（53px 时高 3px） */
+/* 有返回键的那几页也一样：字开到很大时，导航列的字比面板高（53px 时高 3px）。只淡排在面板前面（被盖住）的那页；记一笔 → ＋新增 的分类页排在面板后面、盖在上面，不能淡 */
 .nav-page-bar > * { transition: opacity 0.2s ease; }
 .nav-page-bar > :active { transition: none; }
-body:has(> .overlay-modal.is-visible) .nav-page-bar > * { opacity: 0; }
+.nav-page:has(~ .overlay-modal.is-visible) > .nav-page-bar > * { opacity: 0; }
 .cards-ibtn {
   display: flex;
   align-items: center;

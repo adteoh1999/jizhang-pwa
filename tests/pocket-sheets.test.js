@@ -473,8 +473,9 @@ test('面板开着时，卡包页右上角两颗（眼睛、「＋」）淡掉�
   assert.match(css, /\nbody:has\(> \.overlay-modal\.is-visible\) \.cards-actions \{ opacity: 0; \}/);
   assert.match(blockAfter(css, '\n.cards-actions {'), /transition: opacity 0\.2s ease;/);
 });
-test('面板开着时，后面那页的导航列（返回、标题、右上角的钮）也淡掉：字开到很大时它们的上缘比面板高，会露出几个小黑点（用户 2026-12-23）；底色不动', () => {
-  assert.match(css, /\nbody:has\(> \.overlay-modal\.is-visible\) \.nav-page-bar > \* \{ opacity: 0; \}/);
+test('面板开着时，后面那页的导航列（返回、标题、右上角的钮）也淡掉：字开到很大时它们的上缘比面板高，会露出几个小黑点（用户 2026-12-23）；底色不动。只淡排在面板前面的那页：记一笔 → ＋新增 的分类页盖在面板上面，标题和返回键要看得见', () => {
+  assert.match(css, /\n\.nav-page:has\(~ \.overlay-modal\.is-visible\) > \.nav-page-bar > \* \{ opacity: 0; \}/);
+  assert.doesNotMatch(css, /body:has\([^{]*\.nav-page-bar/, '不能连盖在面板上面的那页一起淡掉');
   assert.match(css, /\n\.nav-page-bar > \* \{ transition: opacity 0\.2s ease; \}/);
   assert.match(css, /\n\.nav-page-bar > :active \{ transition: none; \}/, '按「返回」照旧马上变淡，不会慢半拍');
 });
