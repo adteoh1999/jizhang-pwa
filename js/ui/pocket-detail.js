@@ -290,9 +290,13 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     };
     const [put, taken] = stuck();
     const more = () => { const [a, b] = stuck(); return a > put || b > taken; };
+    const again = '还没传上去，退出前会再试一次';
+    const say = put && taken ? `有 ${put + taken} 笔${again}。还是不行的话，放进来的 ${put} 笔不会出现在里面，拿出来的 ${taken} 笔会留在里面。`
+      : put ? `有 ${put} 笔${again}，还是不行就不会出现在这个 Pocket 里。`
+        : taken ? `有 ${taken} 笔拿出来的${again}，还是不行就会留在里面。` : '';
     quit({
       action: 'leave', title: `退出「${p.name}」？`, label: '退出',
-      message: `你放进来的账会留在里面，自己的账也都还在。${put ? `有 ${put} 笔还没传上去，退出前会再试一次，还是不行就不会出现在这个 Pocket 里。` : ''}${taken ? `有 ${taken} 笔拿出来的还没传上去，退出前会再试一次，还是不行就会留在里面。` : ''}`,
+      message: `你放进来的账会留在里面，自己的账也都还在。${say}`,
       busyText: '正在退出…', failTitle: '没退出', said: `退出了「${p.name}」`,
       before: async () => await unsent(put + taken > 0) || (more() ? 'stuck' : null), // 刚刚那一下才传不上去的，还没跟他说过
     });

@@ -1,8 +1,8 @@
 -- 记账 App · 12（Pocket 多久重新算）、13（查 Telegram 编号）的检查
 --   PP0 结构与权限：规则表锁住、删 Pocket 跟着删、8 个函数的设定、svc_pocket_* 没有同名的两个；
 --   PP1 v4.8 的叫法（没有新参数）三个都叫得通，回的跟以前一样；PP2 每一天算在哪一期；
---   PP3 每个月：只改这个月起的额度；另一台画面还是旧的 → changed，什么都没改；PP4 自定义、下一期、重叠 → overlap，什么都没改；
---   PP5 自定义结束了改回每个月：那一期留着、以前月份的额度不变；PP6 只拿某一期、加上以后的账，各期加起来＝累计；
+--   PP3 每个月：只改这个月起的额度；另一台画面还是旧的 → changed，什么都没改；PP4 自定义、下一期、重叠 → overlap，什么都没改；结束了没有账的那期改掉、不留；
+--   PP5 自定义结束了改回每个月：里面有账的那一期留着（拿 custom 盖它 → changed）、没有账的不留、以前月份的额度不变；PP6 只拿某一期、加上以后的账，各期加起来＝累计；
 --   PP7 马来西亚的日子、一般登录和没登录都叫不到；PP8 查 Telegram 编号：有连、没连；删 Pocket 规则跟着删
 -- 用法：先跑过 12-pocket-period.sql、13-tg-chat.sql，再 supabase db query --remote -f supabase/sql/verify-v49.sql --yes（或贴到 SQL Editor 按 Run）。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY v49: 通过数 / 总数 PASS。失败: …
@@ -121,6 +121,11 @@ begin
     if svc.svc_pocket_edit(a, p3, '重叠', 7, 'next', '2026-12-28', '2026-12-30', '2026-12-24') is distinct from '"overlap"'::jsonb
        or svc.svc_pocket_edit(a, p3, '重叠', 7, 'custom', '2026-12-05', '2026-12-30', '2026-12-24') is distinct from '"overlap"'::jsonb then v := v || '重叠没挡下 '; end if;
     if svc.svc_pocket_rows(a, p3, 1)->'pocket' is distinct from j then v := v || '挡下却改到了 '; end if;
+    -- 结束了又没有账的那一期不留：改日期就直接改掉，改回每个月也不多一期空的
+    if private.pocket_rule_set(p3, 'custom', '2027-02-01', '2027-02-05', 600, '2026-12-24', '2027-01-05') is distinct from 'ok'
+       or private.pocket_rule_set(p3, 'month', null, null, 600, '2027-02-01', '2027-03-01') is distinct from 'ok' then v := v || '空的那期改不动 '; end if;
+    select string_agg(r.mode || coalesce(to_char(r.starts_on, 'MMDD'), ''), ',' order by r.from_on) into rl from private.pocket_rules r where r.pocket_id = p3;
+    if rl is distinct from 'custom1201,month' then v := v || '空的那期还留着=' || coalesce(rl, 'null') || ' '; end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PP4 自定义:' || v)); end if;
   exception when others then fails := array_append(fails, ('PP4:' || sqlerrm));
   end;
@@ -129,6 +134,7 @@ begin
   total := total + 1;
   begin
     v := '';
+    if private.pocket_rule_set(p1, 'custom', '2027-01-04', '2027-01-06', 9, '2026-12-24', '2027-01-05') is distinct from 'changed' then v := v || '有账的那期被盖掉 '; end if;
     if private.pocket_rule_set(p1, 'month', null, null, 900, '2026-12-24', '2027-01-05') is distinct from 'ok' then v := v || '改不回去 '; end if;
     select string_agg(coalesce(to_char(r.starts_on, 'MMDD'), '月') || ':' || case when r.from_on > '-infinity' then to_char(r.from_on, 'YYYYMMDD') else '最早' end || '=' || r.limit_minor, ',' order by r.from_on) into rl from private.pocket_rules r where r.pocket_id = p1;
     if rl is distinct from '月:最早=1000,1224:20261224=500,月:20261229=1000,月:20270101=900' then v := v || coalesce(rl, 'null') || ' '; end if;

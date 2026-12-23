@@ -161,7 +161,7 @@ test('12：create——除了设规则，跟 11 一样；同一个编号再送�
 });
 
 test('12：规则改了会提醒——分期算得对不对只有沙盒（不进 git）跑得出来', () => {
-  assert.equal(createHash('sha256').update(s12()).digest('hex').slice(0, 16), '8de17ac196f0d6f6',
+  assert.equal(createHash('sha256').update(s12()).digest('hex').slice(0, 16), 'c26475d79d578c17',
     '12 改过了：先重跑沙盒 tp_period.mjs（rpc、fn）、tp_period_mut.mjs、tp_mix.mjs 都过，再更新这个指纹。已经上线的话不要改 12，另写一个新档');
 });
 

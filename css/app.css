@@ -1540,8 +1540,8 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 /* ---------- 圆环（改版 C §5.4；js/ui/ring.js 的 mountRing，结构照样品 v3） ----------
    只用 transform 转：两个半圆窗口（.rg-rot）旋转露出画好的渐变圆环（.rg-con）；窗口里的圆环反向补正，窗口＋圆环＝圆头角度；圆头（.rg-head）跟着转。
    渐变只写在这里、贴着圆头：圆头那端 --ring-to，往回 --rg-a 度到 --ring-from，再往回都是 --ring-from（从旧值往回转时尾巴不缺一块）。
-   不到 100 度的照 100 度铺（v4.9）：不然颜色挤在一小截里，两头像两颗圆点；尾巴停在半路的颜色，起点圆头盖 --rg-k 的 --ring-to 才接得上。
-   --rg-a、--rg-k 由 mountRing 在 set 时设一次（＝目前角度），动画中不改（起点圆头上盖的那层 .rg-cap > i 自己跟着每一格的角度变浓淡）；--rg-s／--rg-w（大小、线宽）也由它设。
+   不到 100 度的照 100 度铺（v4.9）：不然颜色挤在一小截里，两头像两颗圆点；尾巴停在半路的颜色，起点圆头也走到 --rg-k 那个颜色才接得上。
+   --rg-a、--rg-k 由 mountRing 在 set 时设一次（＝目前角度），动画中不改（起点圆头 .rg-cap > i 自己跟着每一格的角度变色）；--rg-s／--rg-w（大小、线宽）也由它设。
    超支是另一层整圈红（.rg-over），跟一般层（.rg-fill）用 opacity 交叉淡入淡出。is-empty（fill 为 0）藏起填色、圆头、起点圆点。 */
 .rg { position: relative; display: block; flex: none; width: var(--rg-s); height: var(--rg-s); }
 .rg-track,
@@ -1567,8 +1567,8 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .rg-con { background: conic-gradient(var(--ring-from) calc(360deg - max(var(--rg-a), 100deg)), var(--ring-to)); }
 .rg-head { transform-origin: 50% 50%; }
 .rg-dot { position: absolute; left: 50%; top: 0; width: var(--rg-w); height: var(--rg-w); margin-left: calc(var(--rg-w) / -2); border-radius: 50%; }
-.rg-cap { background: var(--ring-from); }
-.rg-cap > i { position: absolute; inset: 0; border-radius: 50%; background: var(--ring-to); opacity: var(--rg-k, 0); }
+/* 起点圆头只画一层：100 倍高的渐变，只露出 --rg-k 那一格＝那个角度的颜色。叠两颗圆的话，边缘半透明的那一圈会漏出底下的浅色，看起来像一圈细线 */
+.rg-cap > i { position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(var(--ring-from) 1%, var(--ring-to) 99%) 0 calc(var(--rg-k, 0) * 100%) / 100% 10000% no-repeat; }
 .rg-head .rg-dot { background: var(--ring-to); }
 .rg.is-empty .rg-half,
 .rg.is-empty .rg-head,

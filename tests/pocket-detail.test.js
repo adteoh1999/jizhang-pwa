@@ -760,6 +760,8 @@ const LEAVE = '退出「出去玩」？你放进来的账会留在里面，自�
 
 const IN = (n) => `有 ${n} 笔还没传上去，退出前会再试一次，还是不行就不会出现在这个 Pocket 里。`;
 const OUT = (n) => `有 ${n} 笔拿出来的还没传上去，退出前会再试一次，还是不行就会留在里面。`;
+// 两种都有（用户 12-23 定）：合成一句，先说总共几笔
+const BOTH = (a, b) => `有 ${a + b} 笔还没传上去，退出前会再试一次。还是不行的话，放进来的 ${a} 笔不会出现在里面，拿出来的 ${b} 笔会留在里面。`;
 
 test('退出的确认：有几笔传不上去就写几笔，再试一次还是不行，照样可以退出；没有就不写', async (t) => {
   const others = [
@@ -774,7 +776,8 @@ test('退出的确认：有几笔传不上去就写几笔，再试一次还是�
     [[stuck(1), stuck(2), ...others], LEAVE + IN(2), ['retry']],
     [[out(1), ...others], LEAVE + OUT(1), ['retry']],
     [[stuck(4, { pocket_id: P2 }), ...others], LEAVE + OUT(1), ['retry']], // 从这里换到别的 Pocket 却没传上去：服务器上还在这里
-    [[out(1, { kind: 'income' }), stuck(2), out(9), ...others], LEAVE + IN(1) + OUT(2), ['retry']],
+    [[out(1, { kind: 'income' }), stuck(2), out(9), ...others], LEAVE + BOTH(1, 2), ['retry']],
+    [[stuck(1), stuck(2), out(9)], `退出「出去玩」？你放进来的账会留在里面，自己的账也都还在。有 3 笔还没传上去，退出前会再试一次。还是不行的话，放进来的 2 笔不会出现在里面，拿出来的 1 笔会留在里面。`, ['retry']],
   ]) {
     await page(t, { ...guestPage(), txs, acts: [OK], lists: [[]] }, async (p) => {
       await flush();
@@ -814,7 +817,7 @@ test('退出前再试一次：记号清掉、传上去了就退出；清掉了�
 
 test('退出前同步那一下才变成传不上去：先不退、说一声；再按一次就写得出几笔', async (t) => {
   const syncNow = (store) => store.markSyncError('transactions', own(1).id, '22000', own(1).updated_at, { owner: A });
-  for (const [pocket_id, then] of [[P1, IN(2)], [null, IN(1) + OUT(1)]]) await page(t, { ...guestPage(), txs: [own(1, { dirty: 1, pocket_set: 1, pocket_id }), stuck(2)], retryNow: syncNow, acts: [OK], lists: [[]] }, async (p) => {
+  for (const [pocket_id, then] of [[P1, IN(2)], [null, BOTH(1, 1)]]) await page(t, { ...guestPage(), txs: [own(1, { dirty: 1, pocket_set: 1, pocket_id }), stuck(2)], retryNow: syncNow, acts: [OK], lists: [[]] }, async (p) => {
     await flush();
     await p.menu('退出这个 Pocket');
     assert.equal(headOf(p), LEAVE + IN(1));

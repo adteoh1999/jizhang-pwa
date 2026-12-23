@@ -60,13 +60,15 @@ $$;
 --   p_mode：none｜month｜custom（改现在这一期）｜next（接着开新的一期）｜null（没动，只改额度；v4.8 都是这样）。
 --   p_was：App 以为现在是什么（none｜month｜最后一期的开始日期）。对不上 → changed：另一台手机画面还是旧的，不能把分期盖掉。null＝不比（建的时候）。
 --   overlap：跟别的一期重叠。changed、overlap 都什么都没改。
--- 「算不算新的一期」由 App 决定（custom 或 next），这里不猜：画面怎么说就怎么做，两边的钟差一天也不会做成相反的。
+-- 结束了的那一期，里面有账才留着（用户 12-23）：年份打错、建好就「结束了」的，改对日期（custom）或改成每个月，不会多一期空的。
+-- 「算不算新的一期」由 App 决定（custom 或 next），这里不猜：画面怎么说就怎么做。App 以为里面没有账、送来直接改，其实有（别人刚记的）→ changed，不能盖掉。
 create or replace function private.pocket_rule_set(p_pocket uuid, p_mode text, p_starts date, p_ends date, p_limit bigint, p_was text, p_today date) returns text
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
 declare
   l     private.pocket_rules;  -- 最后一列（没有列时每一栏都是 null）
   b     private.pocket_rules;  -- 新的一列前面那一列
   v_old bigint;                -- 以前最后一段按月的额度
+  v_keep boolean;              -- 最后一期结束了、里面有账：要留着
 begin
   if p_mode not in ('none', 'month', 'custom', 'next') then raise exception '参数不合格'; end if;
   select * into l from private.pocket_rules r where r.pocket_id = p_pocket order by r.from_on desc limit 1;
@@ -85,6 +87,7 @@ begin
     return 'changed';
   end if;
 
+  v_keep := l.mode = 'custom' and l.ends_on < p_today and exists (select 1 from private.pocket_shown(p_pocket) s where s.occurred_on between l.from_on and l.ends_on);
   if p_mode = 'none' then
     delete from private.pocket_rules r where r.pocket_id = p_pocket;
     return 'ok';
@@ -94,9 +97,9 @@ begin
     elsif l.mode = 'custom' then
       -- 以前本来就按月的：先接回原本的额度，以前的月份才不会变
       select r.limit_minor into v_old from private.pocket_rules r where r.pocket_id = p_pocket and r.mode = 'month' order by r.from_on desc limit 1;
-      if l.ends_on < p_today then  -- 结束了：那一期留着，隔天起按月
+      if v_keep then  -- 结束了：那一期留着，隔天起按月
         insert into private.pocket_rules (pocket_id, from_on, mode, limit_minor) values (p_pocket, l.ends_on + 1, 'month', coalesce(v_old, p_limit)) returning * into l;
-      else                         -- 还没结束：直接改成按月，前面本来按月的就接回去
+      else            -- 还没结束、或空的：直接改成按月，前面本来按月的就接回去
         delete from private.pocket_rules r where r.pocket_id = p_pocket and r.from_on = l.from_on;
         select * into b from private.pocket_rules r where r.pocket_id = p_pocket order by r.from_on desc limit 1;
         if b.mode = 'month' then
@@ -117,6 +120,7 @@ begin
       if l.mode is distinct from 'custom' or p_starts <= l.ends_on then return 'overlap'; end if;
       b := l;
     else
+      if v_keep and p_starts > l.ends_on then return 'changed'; end if;
       if exists (select 1 from private.pocket_rules r where r.pocket_id = p_pocket and r.mode = 'custom' and r.ends_on >= p_starts and r.from_on <> l.from_on) then
         return 'overlap';
       end if;

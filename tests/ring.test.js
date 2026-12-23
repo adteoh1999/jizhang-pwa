@@ -250,10 +250,11 @@ test('mountRing：role=img、aria-label＝读屏句子、中间字 aria-hidden�
 // 超支红层交叉淡入淡出、起点圆点淡入、中间字淡入用 opacity（全局限制允许 transform／opacity）。
 test('mountRing：只用 rotate 转窗口、不重画渐变', async () => {
   assert.ok(!/conic-gradient/.test(RING_SRC), '渐变只写在 CSS，ring.js 不拼渐变字串');
-  assert.ok(!/\.background\b/.test(RING_SRC), 'ring.js 不改背景');
+  assert.ok(!/\.background\b/.test(RING_SRC), 'ring.js 不写 background（起点圆头只移动 backgroundPosition）');
   await withRing((ring, dom) => {
     const spin = new Set(Object.values(spinParts(ring.el)));
-    const fadeOK = new Set(['rg-over', 'rg-fill', 'rg-cap', 'rg-mid'].map((c) => find(ring.el, c)).concat(find(ring.el, 'rg-cap').children[0])); // 最后一个：起点圆头上盖的那层
+    const fadeOK = new Set(['rg-over', 'rg-fill', 'rg-cap', 'rg-mid'].map((c) => find(ring.el, c)));
+    const dot = find(ring.el, 'rg-cap').children[0]; // 起点那颗圆头：只移动渐变露出的那一格（很小一颗，重画没关系）
     const before = dom.props.length;
     const seq = [[V.r33, 'from0'], [V.over, 'fromOld'], [V.r50, 'fromOld'], [V.zero, 'fromOld'], [V.hidden, 'none'], [V.r75, 'from0'], [V.r30, 'fromOld']];
     for (const [v, anim] of seq) ring.set(v, { anim });
@@ -266,6 +267,8 @@ test('mountRing：只用 rotate 转窗口、不重画渐变', async () => {
         if (spin.has(a.el)) {
           assert.deepEqual(keys, ['transform'], '旋转层只动 transform');
           assert.match(kf.transform, /^rotate\(-?[\d.e+-]+deg\)$/);
+        } else if (a.el === dot) {
+          assert.deepEqual(keys, ['backgroundPosition']);
         } else {
           assert.ok(keys.every((k) => k === 'opacity' || k === 'transform'), `只动 transform／opacity：${keys}`);
           if (keys.includes('opacity')) assert.ok(fadeOK.has(a.el), `opacity 只给红层、一般层、起点圆点、中间字：${a.el.className}`);
@@ -277,7 +280,9 @@ test('mountRing：只用 rotate 转窗口、不重画渐变', async () => {
   const rule = (sel) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((s) => s.trim()).includes(sel)).map((m) => m[2]).join('\n');
   // 至少铺开 100 度（v4.9）：花得少时颜色才不会挤在一小截里、两头像两颗圆点
   assert.match(rule('.rg-con'), /background:\s*conic-gradient\(var\(--ring-from\) calc\(360deg - max\(var\(--rg-a\), 100deg\)\), var\(--ring-to\)\)/);
-  assert.match(rule('.rg-cap > i'), /position:\s*absolute;\s*inset:\s*0;\s*border-radius:\s*50%;\s*background:\s*var\(--ring-to\);\s*opacity:\s*var\(--rg-k, 0\);/, '起点那颗圆头跟着变色');
+  // 起点那颗圆头只画一层（100 倍高的渐变，只露出 --rg-k 那一格）：两颗圆叠着的话，边缘半透明的那一圈会漏出底下的浅色，看起来像一圈细线
+  assert.match(rule('.rg-cap > i'), /position:\s*absolute;\s*inset:\s*0;\s*border-radius:\s*50%;\s*background:\s*linear-gradient\(var\(--ring-from\) 1%, var\(--ring-to\) 99%\) 0 calc\(var\(--rg-k, 0\) \* 100%\) \/ 100% 10000% no-repeat;/, '起点那颗圆头跟着变色');
+  assert.equal(rule('.rg-cap'), '', '底下不能再有另一颗');
   assert.match(rule('.rg-over'), /background:\s*conic-gradient\(var\(--over-from\), var\(--over-to\)\)/);
 });
 
@@ -321,7 +326,7 @@ test('mountRing set none：直接画最终角度（ringAngles）、--rg-a 固定
   });
 });
 
-// v4.9：不到 100 度的，渐变固定铺 100 度，尾巴那端已经走到一半的颜色；起点那颗圆头要跟那里同色（--rg-k＝盖多少 --ring-to）
+// v4.9：不到 100 度的，渐变固定铺 100 度，尾巴那端已经走到一半的颜色；起点那颗圆头要跟那里同色（--rg-k＝往 --ring-to 走了多少）
 test('mountRing set：--rg-k＝1 − 角度／100；100 度以上、满了、超支都是 0，不会是负数', async () => {
   await withRing((ring) => {
     for (const [fill, a, k] of [[0.05, '18deg', 0.82], [0.2, '72deg', 0.28], [100 / 360, '100deg', 0], [0.5, '180deg', 0], [1, '360deg', 0]]) {
@@ -337,7 +342,7 @@ test('mountRing set：--rg-k＝1 − 角度／100；100 度以上、满了、超
   });
 });
 
-test('mountRing：转的每一格，起点圆头盖多少 --ring-to 都照当下的角度算（50% → 5% 时不会一开始就变深）', async () => {
+test('mountRing：转的每一格，起点圆头的颜色都照当下的角度算（50% → 5% 时不会一开始就变深）', async () => {
   const at = (f) => ({ ...V.r33, fill: f, big: String(f) });
   // [从, 到, 渐变铺几度, 第一格, 最后一格]
   for (const [a, b, span, k0, k40] of [[0.5, 0.05, 100, 0, 0.82], [0.05, 0.5, 180, 0.9, 0], [0, 0.05, 100, 1, 0.82]]) {
@@ -347,9 +352,10 @@ test('mountRing：转的每一格，起点圆头盖多少 --ring-to 都照当下
       const [shade, ...more] = animsOf(dom, find(ring.el, 'rg-cap').children[0]);
       assert.ok(shade && more.length === 0, `${a} → ${b}：刚好一个`);
       const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-9, `${a} → ${b}：${x}，应该是 ${y}`);
-      near(shade.keyframes[0].opacity, k0);
-      near(shade.keyframes[40].opacity, k40);
-      animsOf(dom, spinParts(ring.el).head)[0].keyframes.forEach((f, i) => near(shade.keyframes[i].opacity, Math.max(0, 1 - Number(f.transform.slice(7, -4)) / span)));
+      const k = (i) => { const m = /^0 ([\d.e-]+)%$/.exec(shade.keyframes[i].backgroundPosition); assert.ok(m, shade.keyframes[i].backgroundPosition); return Number(m[1]) / 100; };
+      near(k(0), k0);
+      near(k(40), k40);
+      animsOf(dom, spinParts(ring.el).head)[0].keyframes.forEach((f, i) => near(k(i), Math.max(0, 1 - Number(f.transform.slice(7, -4)) / span)));
       assert.deepEqual([shade.options.duration, shade.options.delay, shade.options.easing, shade.id], [500, 40, 'linear', 'ring']);
       ring.set(at(b + 0.1), { anim: 'none' });
       assert.equal(shade.cancelled, true, '换画面时一起取消');
