@@ -97,9 +97,17 @@ const TX = {
   loadFail: '暂时连不上，稍后再试。',
   saveFail: '没存到，稍后再试。',
   noKey: '暂时开不了，稍后再试。', // Task 10：用户 12-14 22:51 逐字定稿（金钥还没设好）
-  testSent: '测试通知送出了。几秒内没收到，看看 iPhone 设置里通知有没有开。',
+  testSent: '测试通知发出去了。几秒内没收到，看看 iPhone 设置里通知有没有开。',
+  // v4.9：选哪边测哪边（用户 12-23 逐字定）
+  testTg: '测试通知发出去了，去 Telegram 看。',
+  testBoth: '两边都发出去了，看看这台手机和 Telegram。',
+  testNoDevice: 'Telegram 发出去了。这台手机还没开通知，所以没有发。',
+  testHomeOff: 'Telegram 发出去了。主屏幕的记账 App 还没开通知，所以没有发。',
+  testHomeOn: 'Telegram 发出去了。手机通知要打开主屏幕的记账 App 来测。',
+  testNoApp: 'Telegram 发出去了，这台手机没发出去，稍后再试。',
+  testNoTg: '这台手机发出去了，Telegram 没发出去，稍后再试。',
   limited: '测试太多次了，一小时后再试。',
-  testFail: '测试通知没送出，稍后再试。',
+  testFail: '测试通知没发出去，稍后再试。',
   testGone: '这台手机的通知失效了，再开一次就好。', // Task 10：用户 12-14 22:51 逐字定稿（测试回 404＋none／410＋gone）
   appInTg: '主屏幕的记账 App',
   noDevice: '还没有手机开通知，App 收不到提醒。',
@@ -133,19 +141,19 @@ const BASE = { env: 'ok', permission: 'default', status: ST(), local: false, reg
 const view = (o) => remindView({ ...BASE, ...o });
 
 test("remindView：status 'loading' → 三个都停用、都不勾、没有小字、device loading（审核 I10：状态未知不能按）", () => {
-  assert.deepEqual(view({ status: 'loading' }), { checked: null, disabled: ALL, note: null, device: 'loading' });
+  assert.deepEqual(view({ status: 'loading' }), { checked: null, disabled: ALL, note: null, device: 'loading', test: null });
   assert.deepEqual(view({ status: 'loading', permission: 'granted', local: true, regReady: false }),
-    { checked: null, disabled: ALL, note: null, device: 'loading' });
+    { checked: null, disabled: ALL, note: null, device: 'loading', test: null });
   // 环境、权限排在读取中前面（复审 S5 的顺序）
   assert.equal(view({ status: 'loading', env: 'telegram' }).device, 'needHome');
   assert.equal(view({ status: 'loading', permission: 'denied' }).device, 'denied');
 });
 
 test("remindView：status 'fail' → 三个都停用、都不勾、device fail；env 不是 ok 照样 needHome／unsupported，权限 denied 照样 denied", () => {
-  assert.deepEqual(view({ status: 'fail' }), { checked: null, disabled: ALL, note: null, device: 'fail' });
-  assert.deepEqual(view({ status: 'fail', env: 'telegram' }), { checked: null, disabled: ALL, note: null, device: 'needHome' });
-  assert.deepEqual(view({ status: 'fail', env: 'browser' }), { checked: null, disabled: ALL, note: null, device: 'needHome' });
-  assert.deepEqual(view({ status: 'fail', env: 'unsupported' }), { checked: null, disabled: ALL, note: null, device: 'unsupported' });
+  assert.deepEqual(view({ status: 'fail' }), { checked: null, disabled: ALL, note: null, device: 'fail', test: null });
+  assert.deepEqual(view({ status: 'fail', env: 'telegram' }), { checked: null, disabled: ALL, note: null, device: 'needHome', test: null });
+  assert.deepEqual(view({ status: 'fail', env: 'browser' }), { checked: null, disabled: ALL, note: null, device: 'needHome', test: null });
+  assert.deepEqual(view({ status: 'fail', env: 'unsupported' }), { checked: null, disabled: ALL, note: null, device: 'unsupported', test: null });
   assert.equal(view({ status: 'fail', permission: 'denied' }).device, 'denied');
 });
 
@@ -209,6 +217,23 @@ test('remindView：device 照顺序第一个成立的（复审 S5）：环境 �
     [{ permission: 'granted' }, 'enable'],
   ];
   for (const [o, want] of cases) assert.equal(view(o).device, want, JSON.stringify(o));
+});
+
+test('remindView：test——按「发一则测试通知」会发到哪几边：照勾的那项，App 要这台已开、Telegram 要有连；两边都不行 → null（不放按钮）', () => {
+  const on = { permission: 'granted', local: true };
+  const cases = [ // [channel, 有连 Telegram, 这台, 要的]
+    ['telegram', true, 'on', { app: false, tg: true }], ['telegram', true, 'off', { app: false, tg: true }], ['telegram', false, 'on', null],
+    [null, true, 'off', { app: false, tg: true }], [null, false, 'on', null],
+    ['app', true, 'on', { app: true, tg: false }], ['app', true, 'off', null], ['app', false, 'on', { app: true, tg: false }],
+    ['both', true, 'on', { app: true, tg: true }], ['both', true, 'off', { app: false, tg: true }],
+    ['both', false, 'on', { app: true, tg: false }], ['both', false, 'off', null],
+  ];
+  for (const [channel, tg, dev, want] of cases) {
+    const o = { status: ST({ channel, tg, device: dev === 'on' ? 'mine' : 'none', subs: 1 }), ...(dev === 'on' ? on : {}) };
+    assert.deepEqual(view(o).test, want, JSON.stringify([channel, tg, dev]));
+  }
+  for (const env of ['telegram', 'browser', 'unsupported']) assert.deepEqual(view({ env, status: ST({ channel: 'both', device: 'mine', subs: 1 }), ...on }).test, { app: false, tg: true }, env);
+  assert.deepEqual(view({ status: ST({ channel: 'both', subs: 1 }), regReady: false }).test, { app: false, tg: true }, '注册还没好：Telegram 照样测得到');
 });
 
 // ---------------- 假 DOM（照 tests/tg-no-back.test.js） ----------------
@@ -604,6 +629,7 @@ function fakeStore({ invalid = false, userId = 'u-A', owner = false } = {}) {
   };
 }
 const ON = ST({ channel: 'both', device: 'mine', subs: 1 });
+const ON_APP = ST({ channel: 'app', device: 'mine', subs: 1 }); // 只要 App：测试通知走 v4.8 就有的那种（只带网址）
 const NAV = { depth, canPop, popLayer, onDepthChange };
 
 /**
@@ -673,7 +699,7 @@ const detailOf = (row) => { const d = row.querySelectorAll('.inset-row-detail');
 const checkedOf = (pg) => radios(pg).filter((r) => r.getAttribute('aria-checked') === 'true').map(labelOf);
 const disabledOf = (pg) => radios(pg).filter((r) => r.getAttribute('aria-disabled') === 'true').map(labelOf);
 const deviceLines = (pg) => one(deviceSec(pg), '.inset-group').querySelectorAll('.inset-row-label').map((l) => l.textContent);
-const acts = (pg) => pg.querySelectorAll('[data-act]').map((b) => b.getAttribute('data-act'));
+const acts = (pg) => deviceSec(pg).querySelectorAll('[data-act]').map((b) => b.getAttribute('data-act'));
 const act = (pg, name) => one(pg, `[data-act="${name}"]`);
 const notesOf = (sec) => sec.querySelectorAll('.settings-footer').filter((p) => !p.classList.contains('remind-msg')).map((p) => p.textContent);
 const msgOf = (sec) => {
@@ -686,7 +712,7 @@ const LABELS = () => [T.telegram, T.app, T.both];
 const OPTS = { telegram: 0, app: 1, both: 2 };
 
 // ---------------- 开页 ----------------
-test('开页（主屏幕 App、已开）：标题、返回「设置」、焦点在返回键；「发到哪里」一组三个 radio（打勾、tabindex）；「这台手机」三列＋两句小字；status 带本机订阅网址', async (t) => {
+test('开页（主屏幕 App、已开）：标题、返回「设置」、焦点在返回键；「发到哪里」一组三个 radio（打勾、tabindex）；测试按钮在三个选项下面；「这台手机」两列＋两句小字；status 带本机订阅网址', async (t) => {
   await withEnv(t, {}, async (env) => {
     const pw = pushWin();
     const net = fakeNet({ status: [ok(ON)] }, pw.log);
@@ -726,8 +752,8 @@ test('开页（主屏幕 App、已开）：标题、返回「设置」、焦点�
     assert.equal(rows[0].querySelectorAll('.appearance-check svg').length, 0);
     assert.deepEqual(notesOf(groupSec(pg)), [], 'subs 1：没有 noDevice');
     // 第 2 区：这台手机（已开）
-    assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off]);
-    assert.deepEqual(acts(pg), ['test', 'off']);
+    assert.deepEqual(deviceLines(pg), [T.on, T.off]);
+    assert.deepEqual(acts(pg), ['off']);
     for (const a of ['test', 'off']) {
       const b = act(pg, a);
       assert.equal(b.tagName, 'BUTTON');
@@ -735,6 +761,9 @@ test('开页（主屏幕 App、已开）：标题、返回「设置」、焦点�
       assert.equal(b.getAttribute('aria-disabled'), null);
     }
     assert.deepEqual(notesOf(deviceSec(pg)), [T.onNote, T.note], '已开：先 onNote 再 note');
+    assert.ok(groupSec(pg).contains(act(pg, 'test')) && deviceSec(pg).contains(act(pg, 'off')), '测试在「发到哪里」、关掉在「这台手机」');
+    assert.equal(act(pg, 'test').textContent, T.test);
+    assert.deepEqual(groupSec(pg).querySelectorAll('.inset-group').map((g) => g.contains(act(pg, 'test'))), [false, true], '自己一张卡，排在三个选项下面');
     assert.deepEqual(msgs(pg), [null, null], '还没有状态字');
     // status：带这台的订阅网址、用 session 的 token；只叫一次
     assert.deepEqual(net.keys(), ['status']);
@@ -966,7 +995,7 @@ test('开启：派发点按后不等，马上检查 requestPermission 已叫 1 �
     assert.deepEqual(net.of('subscribe')[0].body, { endpoint: EP, keys: { p256dh: P256, auth: AUTH }, action: 'subscribe' });
     assert.deepEqual(net.of('status')[1].body, { endpoint: EP, action: 'status' }, '重新读 status 带新的订阅网址');
     assert.equal(count(pw.log, 'ready'), 1, 'regPromise 只用开页那一个');
-    assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off]);
+    assert.deepEqual(deviceLines(pg), [T.on, T.off]);
     assert.deepEqual(checkedOf(pg), [T.both]);
     assert.deepEqual(disabledOf(pg), []);
     assert.deepEqual(msgs(pg), [null, null]);
@@ -1040,19 +1069,19 @@ const TEST_CASES = [
   ['连不上（0）', 'net', 'testFail', false],
 ];
 for (const [what, reply, msgKey, reload] of TEST_CASES) {
-  test(`测试通知：${what} → ${reload ? '重新读 status（成功）后' : ''}${msgKey ? `「这台手机」下面状态字 ${msgKey}` : ''}${reload ? '' : '，不重新读 status'}`, async (t) => {
+  test(`测试通知：${what} → ${reload ? '重新读 status（成功）后' : ''}${msgKey ? `${reload ? '「这台手机」' : '按钮'}下面状态字 ${msgKey}` : ''}${reload ? '' : '，不重新读 status'}`, async (t) => {
     await withEnv(t, {}, async (env) => {
       const pw = pushWin();
-      const net = fakeNet({ status: [ok(ON), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], test: [reply] });
+      const net = fakeNet({ status: [ok(ON_APP), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], test: [reply] });
       const pg = await open(env, { pw, net });
       fire(act(pg, 'test'), 'click');
       await settle();
       assert.deepEqual(net.of('test')[0].body, { endpoint: EP, action: 'test' });
       assert.deepEqual(net.keys(), reload ? ['status', 'test', 'status'] : ['status', 'test']);
-      assert.deepEqual(msgs(pg), [null, msgKey ? TX[msgKey] : null]);
+      assert.deepEqual(msgs(pg), reload ? [null, TX[msgKey]] : [TX[msgKey], null]);
       assert.deepEqual(announced(), msgKey ? [TX[msgKey]] : []);
       if (reload) assert.deepEqual(deviceLines(pg), [T.enable], '服务器说这台不是你的：回到开启');
-      else assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off]);
+      else assert.deepEqual(deviceLines(pg), [T.on, T.off]);
       assert.equal(count(pw.log, 'unsubscribe'), 0, '只有 410＋gone 才取消本机订阅');
     });
   });
@@ -1062,7 +1091,7 @@ test('测试通知：送出时测试、关掉、选项都停用（同时只做�
   await withEnv(t, {}, async (env) => {
     const pw = pushWin();
     const gate = deferred();
-    const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise, ok({ ok: true })], 'set-channel': [{ status: 503, body: {} }] });
+    const net = fakeNet({ status: [ok(ON_APP)], test: [() => gate.promise, ok({ ok: true })], 'set-channel': [{ status: 503, body: {} }] });
     const pg = await open(env, { pw, net });
     fire(act(pg, 'test'), 'click');
     assert.equal(act(pg, 'test').getAttribute('aria-disabled'), 'true');
@@ -1070,7 +1099,7 @@ test('测试通知：送出时测试、关掉、选项都停用（同时只做�
     assert.deepEqual(disabledOf(pg), LABELS());
     fire(act(pg, 'test'), 'click');
     fire(act(pg, 'off'), 'click');
-    fire(radios(pg)[OPTS.app], 'click');
+    fire(radios(pg)[OPTS.telegram], 'click');
     await settle();
     assert.deepEqual(net.keys(), ['status', 'test']);
     assert.equal(count(pw.log, 'unsubscribe'), 0);
@@ -1078,9 +1107,9 @@ test('测试通知：送出时测试、关掉、选项都停用（同时只做�
     await settle();
     assert.equal(act(pg, 'test').getAttribute('aria-disabled'), null);
     assert.deepEqual(disabledOf(pg), []);
-    assert.deepEqual(msgs(pg), [null, T.testSent]);
-    // 下一个动作（选项存失败）：设备那句清掉，换成选项那句
-    fire(radios(pg)[OPTS.app], 'click');
+    assert.deepEqual(msgs(pg), [T.testSent, null]);
+    // 下一个动作（选项存失败）：测试那句清掉，换成选项那句
+    fire(radios(pg)[OPTS.telegram], 'click');
     assert.deepEqual(msgs(pg), [null, null]);
     await settle();
     assert.deepEqual(msgs(pg), [T.saveFail, null], '新的盖旧的：一次只一句');
@@ -1090,7 +1119,7 @@ test('测试通知：送出时测试、关掉、选项都停用（同时只做�
 test('测试通知：时限 25 秒（假计时器拨到 24.999 秒还在等，到 25 秒中断 → testFail；fetch 收到的 signal 已中断）', async (t) => {
   await withEnv(t, {}, async (env) => {
     const pw = pushWin();
-    const net = fakeNet({ status: [ok(ON)], test: ['abort'] });
+    const net = fakeNet({ status: [ok(ON_APP)], test: ['abort'] });
     const pg = await open(env, { pw, net });
     fire(act(pg, 'test'), 'click');
     await settle();
@@ -1102,7 +1131,7 @@ test('测试通知：时限 25 秒（假计时器拨到 24.999 秒还在等，�
     t.mock.timers.tick(1);
     await settle();
     assert.equal(net.of('test')[0].init.signal.aborted, true);
-    assert.deepEqual(msgs(pg), [null, T.testFail]);
+    assert.deepEqual(msgs(pg), [T.testFail, null]);
   });
 });
 
@@ -1115,7 +1144,7 @@ test('测试通知：410＋gone → 先取消本机订阅（只叫 1 次，在�
   for (const [what, unsubscribe, needTick] of variants) {
     await withEnv(t, {}, async (env) => {
       const pw = pushWin({ unsubscribe });
-      const net = fakeNet({ status: [ok(ON), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], test: [{ status: 410, body: { code: 'gone' } }] }, pw.log);
+      const net = fakeNet({ status: [ok(ON_APP), ok(ST({ channel: 'both', device: 'none', subs: 0 }))], test: [{ status: 410, body: { code: 'gone' } }] }, pw.log);
       const pg = await open(env, { pw, net });
       fire(act(pg, 'test'), 'click');
       await settle();
@@ -1138,12 +1167,12 @@ test('测试通知：登录过期（401、换新还是 401）→ 状态字 relog
   await withEnv(t, {}, async (env) => {
     const pw = pushWin();
     const fresh = ok({ access_token: 'tok-A2', refresh_token: 'ref-A2', expires_in: 3600, user: { id: 'u-A', email: 'me@x.com' } });
-    const net = fakeNet({ status: [ok(ON)], test: [{ status: 401, body: { error: 'x' } }], refresh: [fresh] });
+    const net = fakeNet({ status: [ok(ON_APP)], test: [{ status: 401, body: { error: 'x' } }], refresh: [fresh] });
     const pg = await open(env, { pw, net });
     fire(act(pg, 'test'), 'click');
     await settle();
     assert.deepEqual(net.keys(), ['status', 'test', 'refresh', 'test']);
-    assert.deepEqual(msgs(pg), [null, T.relogin]);
+    assert.deepEqual(msgs(pg), [T.relogin, null]);
   });
 });
 
@@ -1462,7 +1491,7 @@ const topRule = (css, sel) => {
 };
 const otherUser = (store) => store.meta.set('session', { ...store.meta.get('session'), user_id: 'u-B', access_token: 'tok-B' });
 
-test('审核修正 1：状态字排在那一区说明小字的前面、紧贴那组列（foot 的第一个子元素）——「发到哪里」配 noDevice、「这台手机」配两句说明都一样', async (t) => {
+test('审核修正 1：状态字排在那一区说明小字的前面、紧贴那组列（foot 的第一个子元素）——「发到哪里」配 noDevice、测试按钮下面、「这台手机」配两句说明都一样', async (t) => {
   await withEnv(t, {}, async (env) => {
     const pw = pushWin({ permission: 'default', hasSub: false });
     const net = fakeNet({ status: [ok(ST({ channel: 'app' }))], 'set-channel': [{ status: 503, body: {} }] });
@@ -1473,11 +1502,12 @@ test('审核修正 1：状态字排在那一区说明小字的前面、紧贴那
   });
   await withEnv(t, {}, async (env) => {
     const pw = pushWin();
-    const net = fakeNet({ status: [ok(ON)], test: [ok({ ok: true })] });
+    const net = fakeNet({ status: [ok(ON_APP)], test: [ok({ ok: true })] });
     const pg = await open(env, { pw, net });
     fire(act(pg, 'test'), 'click');
     await settle();
-    assert.deepEqual(footTexts(deviceSec(pg)), [`［状态］${T.testSent}`, T.onNote, T.note]);
+    assert.deepEqual([msgs(pg), footTexts(deviceSec(pg))], [[T.testSent, null], [T.onNote, T.note]]);
+    assert.deepEqual(groupSec(pg).children.map((e) => e.querySelectorAll('.remind-msg').length), [0, 0, 0, 0, 1], '结果排在测试按钮下面');
   });
 });
 
@@ -1488,14 +1518,14 @@ test('审核修正 1：状态字出来时捲到看得到（scrollIntoView，bloc
     FakeNode.prototype.scrollIntoView = function scrollIntoView(o) { calls.push({ el: this, o }); };
     try {
       const pw = pushWin();
-      const net = fakeNet({ status: [ok(ON)], test: [ok({ ok: true })] });
+      const net = fakeNet({ status: [ok(ON_APP)], test: [ok({ ok: true })] });
       const pg = await open(env, { pw, net });
       assert.equal(calls.length, 0, '开页不捲');
       fire(act(pg, 'test'), 'click');
       await settle();
       assert.equal(calls.length, 1, '状态字出来捲一次');
       assert.deepEqual(calls[0].o, { block: 'nearest' });
-      assert.equal(calls[0].el, one(deviceSec(pg), '.remind-msg'), '捲的是画面上那一句');
+      assert.equal(calls[0].el, one(groupSec(pg), '.remind-msg'), '捲的是画面上那一句');
       assert.equal(calls[0].el.textContent, T.testSent);
     } finally {
       delete FakeNode.prototype.scrollIntoView;
@@ -1509,18 +1539,18 @@ test('审核修正 1：CSS——状态字用主要文字色（.remind-body .remi
   for (const r of topRules(css).filter((x) => x.head.startsWith('@'))) assert.doesNotMatch(r.body, /\.remind-body/, `${r.head} 里不准有 .remind-body`);
 });
 
-test('审核修正 2：焦点在「发一则测试通知」→ 按下、忙碌重建后焦点在新的那颗测试按钮；做完还在', async (t) => {
+test('审核修正 2：焦点在「发一则测试通知」→ 按下、做完都还在（同一颗，没重建）', async (t) => {
   await withEnv(t, {}, async (env) => {
     const pw = pushWin();
     const gate = deferred();
-    const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise] });
+    const net = fakeNet({ status: [ok(ON_APP)], test: [() => gate.promise] });
     const pg = await open(env, { pw, net });
     const old = act(pg, 'test');
     old.focus();
     fire(old, 'click');
     const now = act(pg, 'test');
-    assert.notEqual(now, old, '忙碌时整区重建（是新的按钮）');
-    assert.equal(env.doc.activeElement, now, '焦点跟到新的测试按钮');
+    assert.equal(now, old);
+    assert.equal(env.doc.activeElement, now);
     gate.resolve({ status: 200, json: async () => ({ ok: true }) });
     await settle();
     assert.equal(env.doc.activeElement, act(pg, 'test'), '做完还在测试按钮');
@@ -1562,10 +1592,10 @@ test('审核修正 2：焦点在选项上时，「这台手机」那区重建不
     const net = fakeNet({ status: [ok(ON)], 'set-channel': [() => gate.promise] });
     const pg = await open(env, { pw, net });
     const row = radios(pg)[OPTS.app];
-    const before = act(pg, 'test');
+    const before = act(pg, 'off');
     row.focus();
     fire(row, 'click');
-    assert.notEqual(act(pg, 'test'), before, '忙碌：这台手机那区重建了');
+    assert.notEqual(act(pg, 'off'), before, '忙碌：这台手机那区重建了');
     assert.equal(env.doc.activeElement, row, '焦点留在选项');
     gate.resolve({ status: 200, json: async () => ({ ok: true }) });
     await settle();
@@ -1683,7 +1713,7 @@ test('Task 10：讲 iPhone 设置页的三句写「设置」（onNote、denied�
   const RT = need('REMIND_TEXT');
   assert.equal(RT.onNote, '手机关机、或在 iPhone 设置里关掉通知，就收不到。');
   assert.equal(RT.denied, '通知被关掉了，到 iPhone 设置 › 记账 打开');
-  assert.equal(RT.testSent, '测试通知送出了。几秒内没收到，看看 iPhone 设置里通知有没有开。');
+  assert.equal(RT.testSent, '测试通知发出去了。几秒内没收到，看看 iPhone 设置里通知有没有开。');
   for (const [k, v] of Object.entries(RT)) assert.ok(!v.includes('设定'), `REMIND_TEXT.${k} 不写「设定」：${v}`);
   assert.ok(!read('../js/ui/remind-page.js').includes('设定'), 'remind-page.js（含注释）不再写「设定」；指设定值请换个说法');
 });
@@ -1718,7 +1748,7 @@ test('Task 10：测试回 404＋none／410＋gone → 重新读 status 读到之
     await withEnv(t, {}, async (env) => {
       const pw = pushWin();
       const gate = deferred();
-      const net = fakeNet({ status: [ok(ON), () => gate.promise], test: [reply] }, pw.log);
+      const net = fakeNet({ status: [ok(ON_APP), () => gate.promise], test: [reply] }, pw.log);
       const pg = await open(env, { pw, net });
       fire(act(pg, 'test'), 'click');
       await settle();
@@ -1743,8 +1773,8 @@ test('Task 10（主控裁定）：测试回 404＋none／410＋gone，重新读 
         const k = `${what}｜${fail}`;
         const pw = pushWin();
         const store = fakeStore();
-        const routes = { status: [ok(ON), { status: 503, body: {} }], test: [reply] };
-        if (fail === 'relogin') Object.assign(routes, { status: [ok(ON), { status: 401, body: { error: 'x' } }], refresh: [fresh] });
+        const routes = { status: [ok(ON_APP), { status: 503, body: {} }], test: [reply] };
+        if (fail === 'relogin') Object.assign(routes, { status: [ok(ON_APP), { status: 401, body: { error: 'x' } }], refresh: [fresh] });
         // 换了账号：测试的回应回来之前，别的分页换成另一个人（重读时 remindCall 核对账号 → switched）
         if (fail === 'switched') routes.test = [async () => { otherUser(store); return { status: reply.status, json: async () => reply.body }; }];
         const net = fakeNet(routes);
@@ -1884,7 +1914,7 @@ test('Task 9 修正 2：回前景安静重读——重读进行中画面不动�
     vis('visible');
     await settle();
     assert.deepEqual(net.keys(), ['status', 'status'], '回前景：重读');
-    assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off], '不显示「正在读取…」');
+    assert.deepEqual(deviceLines(pg), [T.on, T.off], '不显示「正在读取…」');
     assert.equal(act(pg, 'test'), btn, '这台手机那区没重建');
     assert.deepEqual(checkedOf(pg), [T.both], '勾照旧（不会三个都不勾）');
     assert.deepEqual(disabledOf(pg), [], '选项不停用');
@@ -1919,7 +1949,7 @@ test('Task 9 修正 2：回前景重读读不到（503、连不上、登录失�
       btn.focus();
       vis('visible');
       await settle();
-      assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off], `${what}：按钮留着`);
+      assert.deepEqual(deviceLines(pg), [T.on, T.off], `${what}：按钮留着`);
       assert.equal(act(pg, 'off'), btn, `${what}：这台手机那区没重建`);
       assert.deepEqual(checkedOf(pg), [T.both], `${what}：勾留着`);
       assert.deepEqual(disabledOf(pg), [], what);
@@ -1971,7 +2001,7 @@ test('Task 9 修正 2：重读还没回来时选了一项 → 那次重读的结
     const pw = pushWin();
     const gate = deferred();
     const sending = deferred();
-    const net = fakeNet({ status: [ok(ON), () => gate.promise], test: [() => sending.promise] });
+    const net = fakeNet({ status: [ok(ON_APP), () => gate.promise], test: [() => sending.promise] });
     const pg = await open(env, { pw, net });
     vis('visible');
     await settle();
@@ -1980,11 +2010,11 @@ test('Task 9 修正 2：重读还没回来时选了一项 → 那次重读的结
     assert.deepEqual(net.keys(), ['status', 'status', 'test'], '重读中照样能按测试');
     gate.resolve({ status: 200, json: async () => ST({ channel: 'both', device: 'none', subs: 0 }) });
     await settle();
-    assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off], '测试还在送：重读的结果丢掉');
+    assert.deepEqual(deviceLines(pg), [T.on, T.off], '测试还在送：重读的结果丢掉');
     sending.resolve({ status: 200, json: async () => ({ ok: true }) });
     await settle();
-    assert.deepEqual(msgs(pg), [null, T.testSent]);
-    assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off]);
+    assert.deepEqual(msgs(pg), [T.testSent, null]);
+    assert.deepEqual(deviceLines(pg), [T.on, T.off]);
   });
   await withEnv(t, {}, async (env) => {
     const vis = visHook(env);
@@ -2011,7 +2041,7 @@ test('Task 9 修正 3（Task 10 Minor 1）：测试回 404＋none／410＋gone�
   for (const [what, reply, unsubscribe, gone] of cases) {
     await withEnv(t, {}, async (env) => {
       const pw = pushWin({ unsubscribe });
-      const net = fakeNet({ status: [ok(ON), ok(ON)], test: [reply] });
+      const net = fakeNet({ status: [ok(ON_APP), ok(ON_APP)], test: [reply] });
       const pg = await open(env, { pw, net });
       fire(act(pg, 'test'), 'click');
       await settle();
@@ -2021,7 +2051,7 @@ test('Task 9 修正 3（Task 10 Minor 1）：测试回 404＋none／410＋gone�
         assert.deepEqual(msgs(pg), [null, TX.testGone], what);
         assert.deepEqual(announced(), [TX.testGone], what);
       } else {
-        assert.deepEqual(deviceLines(pg), [T.on, T.test, T.off], `${what}：还是已开`);
+        assert.deepEqual(deviceLines(pg), [T.on, T.off], `${what}：还是已开`);
         assert.deepEqual(msgs(pg), [null, null], `${what}：没有 testGone`);
         assert.deepEqual(announced(), [], `${what}：不念`);
       }
@@ -2119,7 +2149,7 @@ test('Task 14：按「发一则测试通知」、还没回来就关页 → 送�
     await withEnv(t, {}, async (env) => {
       const pw = pushWin();
       const store = fakeStore();
-      const net = fakeNet({ status: [ok(ON)], ...(reply ? { test: [reply] } : {}) }, pw.log);
+      const net = fakeNet({ status: [ok(ON_APP)], ...(reply ? { test: [reply] } : {}) }, pw.log);
       const pg = await open(env, { pw, net, store });
       fire(act(pg, 'test'), 'click');
       if (before) before(store);
@@ -2140,7 +2170,7 @@ test('Task 14：按「发一则测试通知」、还没回来就关页 → 送�
 test('Task 14：关着时测试回 410＋gone → 先取消本机订阅、再出提示条：取消一直不回，拨到 999 毫秒还没有，1 秒到才出 testGone', async (t) => {
   await withEnv(t, {}, async (env) => {
     const pw = pushWin({ unsubscribe: () => new Promise(() => {}) });
-    const net = fakeNet({ status: [ok(ON)], test: [{ status: 410, body: { code: 'gone' } }] }, pw.log);
+    const net = fakeNet({ status: [ok(ON_APP)], test: [{ status: 410, body: { code: 'gone' } }] }, pw.log);
     const pg = await open(env, { pw, net });
     fire(act(pg, 'test'), 'click');
     popLayer();
@@ -2185,7 +2215,7 @@ test('Task 14：页开着时服务器先回来、重读 status 还没回就关�
   const cases = [
     ['开好了', { permission: 'default', hasSub: false, ask: 'granted' }, ST(), { subscribe: [ok({ ok: true })] }, 'enable', 'enabled', OK_MS],
     ['关好了', {}, ON, { unsubscribe: [ok({ ok: true })] }, 'off', 'disabled', OK_MS],
-    ['测试 410＋gone', {}, ON, { test: [{ status: 410, body: { code: 'gone' } }] }, 'test', 'testGone', FAIL_MS],
+    ['测试 410＋gone', {}, ON_APP, { test: [{ status: 410, body: { code: 'gone' } }] }, 'test', 'testGone', FAIL_MS],
     ['关掉失败（页上已说 saveFail）', { unsubscribe: () => Promise.reject(new Error('测试：取消失败')) }, ON, { unsubscribe: [ok({ ok: true })] }, 'off', null, 0],
   ];
   for (const [what, pwOpts, first, routes, btn, key, ms] of cases) {
@@ -2218,8 +2248,8 @@ test('Task 14：页开着时做完 → 照旧只有页上的状态字（或重�
     ['选项存不进', { permission: 'default', hasSub: false }, { status: [ok(ST({ channel: 'telegram' }))], 'set-channel': [{ status: 503, body: {} }] }, (pg) => fire(radios(pg)[OPTS.app], 'click'), [TX.saveFail, null]],
     ['开好了（重读）', { permission: 'default', hasSub: false, ask: 'granted' }, { status: [ok(ST()), ok(ON)], subscribe: [ok({ ok: true })] }, (pg) => fire(act(pg, 'enable'), 'click'), [null, null]],
     ['金钥没设好', { permission: 'default', hasSub: false }, { status: [ok(ST())] }, (pg) => fire(act(pg, 'enable'), 'click'), [null, TX.noKey], ''],
-    ['测试送出了', {}, { status: [ok(ON)], test: [ok({ ok: true })] }, (pg) => fire(act(pg, 'test'), 'click'), [null, TX.testSent]],
-    ['测试 410＋gone（重读）', {}, { status: [ok(ON), ok(NONE)], test: [{ status: 410, body: { code: 'gone' } }] }, (pg) => fire(act(pg, 'test'), 'click'), [null, TX.testGone]],
+    ['测试送出了', {}, { status: [ok(ON_APP)], test: [ok({ ok: true })] }, (pg) => fire(act(pg, 'test'), 'click'), [TX.testSent, null]],
+    ['测试 410＋gone（重读）', {}, { status: [ok(ON_APP), ok(NONE)], test: [{ status: 410, body: { code: 'gone' } }] }, (pg) => fire(act(pg, 'test'), 'click'), [null, TX.testGone]],
     ['关好了（重读）', {}, { status: [ok(ON), ok(NONE)], unsubscribe: [ok({ ok: true })] }, (pg) => fire(act(pg, 'off'), 'click'), [null, null]],
   ];
   for (const [what, pwOpts, routes, go, want, publicKey = PUB] of scenes) {
@@ -2248,7 +2278,7 @@ test('Task 14（方案审核必须改 4）：关页 → 又开了别的浮层 �
   await withEnv(t, {}, async (env) => {
     const pw = pushWin();
     const gate = deferred();
-    const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise] });
+    const net = fakeNet({ status: [ok(ON_APP)], test: [() => gate.promise] });
     const pg = await open(env, { pw, net });
     fire(act(pg, 'test'), 'click');
     await settle();
@@ -2295,7 +2325,7 @@ test('修正 1（I-1）：关页 → 用户在别处删了一笔（带「撤销�
     await withEnv(t, {}, async (env) => {
       const pw = pushWin();
       const gate = deferred();
-      const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise] });
+      const net = fakeNet({ status: [ok(ON_APP)], test: [() => gate.promise] });
       const pg = await open(env, { pw, net });
       fire(act(pg, 'test'), 'click');
       await settle();
@@ -2335,7 +2365,7 @@ test('修正 1（I-1）：结果在排队（撤销那条还在）时又开了浮
   await withEnv(t, {}, async (env) => {
     const pw = pushWin();
     const gate = deferred();
-    const net = fakeNet({ status: [ok(ON)], test: [() => gate.promise] });
+    const net = fakeNet({ status: [ok(ON_APP)], test: [() => gate.promise] });
     const pg = await open(env, { pw, net });
     fire(act(pg, 'test'), 'click');
     await settle();
@@ -2418,4 +2448,117 @@ test('修正 1（I-2）：关页 → 重开同一页 → 旧动作才做完 → 
       });
     }
   }
+});
+
+// ================ v4.9：测试通知选哪边测哪边（设计 §7） ================
+const both = (app, tg) => ok({ app, tg });
+// [说明, 在哪里打开, pushWin 选项, status, 送出去的, 回应, 写什么]
+const SIDES = [
+  ['只要 Telegram、这台没开', {}, { permission: 'default', hasSub: false }, { channel: 'telegram' }, [null, true], both(null, 'ok'), 'testTg'],
+  ['没选过（照 Telegram 算）、这台已开', {}, {}, { channel: null, device: 'mine', subs: 1 }, [null, true], both(null, 'ok'), 'testTg'],
+  ['只要 Telegram、没成功', {}, {}, { channel: 'telegram' }, [null, true], both(null, 'fail'), 'testFail'],
+  ['两个都要、都成功', {}, {}, { channel: 'both', device: 'mine', subs: 1 }, [EP, true], both('ok', 'ok'), 'testBoth'],
+  ['两个都要、手机没成功', {}, {}, { channel: 'both', device: 'mine', subs: 1 }, [EP, true], both('push', 'ok'), 'testNoApp'],
+  ['两个都要、Telegram 没成功', {}, {}, { channel: 'both', device: 'mine', subs: 1 }, [EP, true], both('ok', 'fail'), 'testNoTg'],
+  ['两个都要、都没成功', {}, {}, { channel: 'both', device: 'mine', subs: 1 }, [EP, true], both('push', 'fail'), 'testFail'],
+  ['两个都要、服务器还是旧的（只推了手机）', {}, {}, { channel: 'both', device: 'mine', subs: 1 }, [EP, true], ok({ ok: true }), 'testNoTg'],
+  ['两个都要、连不上', {}, {}, { channel: 'both', device: 'mine', subs: 1 }, [EP, true], 'net', 'testFail'],
+  ['两个都要、太多次', {}, {}, { channel: 'both', device: 'mine', subs: 1 }, [EP, true], { status: 429, body: { error: 'x' } }, 'limited'],
+  ['两个都要、这台没开', {}, { permission: 'default', hasSub: false }, { channel: 'both', subs: 1 }, [null, true], both(null, 'ok'), 'testNoDevice'],
+  ['两个都要、这台把通知关掉了', {}, { permission: 'denied' }, { channel: 'both', subs: 1 }, [null, true], both(null, 'ok'), 'testNoDevice'],
+  ['两个都要、这台没开、Telegram 没成功', {}, { permission: 'default', hasSub: false }, { channel: 'both', subs: 1 }, [null, true], both(null, 'fail'), 'testFail'],
+  ['两个都要、Telegram 解除了、这台已开', {}, {}, { channel: 'both', tg: false, device: 'mine', subs: 1 }, [EP], ok({ ok: true }), 'testSent'],
+  ['在 Telegram 里、只要 Telegram', { telegram: true }, {}, { channel: 'telegram', subs: 1 }, [null, true], both(null, 'ok'), 'testTg'],
+  ['在 Telegram 里、两个都要、没有手机开通知', { telegram: true }, {}, { channel: 'both' }, [null, true], both(null, 'ok'), 'testHomeOff'],
+  ['在 Telegram 里、两个都要、有手机开了', { telegram: true }, {}, { channel: 'both', subs: 2 }, [null, true], both(null, 'ok'), 'testHomeOn'],
+  ['在 Telegram 里、两个都要、没成功', { telegram: true }, {}, { channel: 'both', subs: 2 }, [null, true], both(null, 'fail'), 'testFail'],
+  ['Safari 分页、两个都要、有手机开了（不知道是不是这台）', {}, { standalone: false }, { channel: 'both', subs: 1 }, [null, true], both(null, 'ok'), 'testHomeOn'],
+];
+for (const [what, o, pwOpts, st, [endpoint, telegram], reply, key] of SIDES) {
+  test(`选哪边测哪边：${what} → ${key}（按钮下面写、读屏念一次；页关了出提示条）`, async (t) => {
+    const good = !['testFail', 'testNoApp', 'testNoTg', 'limited'].includes(key);
+    for (const closed of [false, true]) {
+      await withEnv(t, {}, async (env) => {
+        const pw = pushWin(pwOpts);
+        const net = fakeNet({ status: [ok(ST(st))], test: [reply] });
+        const pg = await open(env, { pw, net, ...o });
+        announced(); // 开页时念的「正在读取…」（Telegram、Safari 分页那几种）不算
+        fire(act(pg, 'test'), 'click');
+        if (closed) popLayer();
+        await settle();
+        assert.deepEqual(net.of('test').map((c) => c.body), [{ endpoint, ...(telegram ? { telegram } : {}), action: 'test' }]);
+        assert.deepEqual(net.keys(), ['status', 'test'], '不重读');
+        if (closed) { assert.deepEqual(announced(), []); expectToast(t, env, TX[key], good ? OK_MS : FAIL_MS, what); return; }
+        assert.deepEqual([msgs(pg), announced(), toastTexts(env)], [[TX[key], null], [TX[key]], []]);
+        assert.equal(act(pg, 'test').getAttribute('aria-disabled'), null);
+      });
+    }
+  });
+}
+
+test('选哪边测哪边：没得测就不放按钮——选这个 App 又没开、选 Telegram 又没连、读取中、读不到；改选项马上跟着变', async (t) => {
+  const box = (pg) => act(pg, 'test').closest('.inset-group');
+  const cases = [
+    [{ permission: 'default', hasSub: false }, ok(ST({ channel: 'app' }))], [{}, ok(ST({ channel: 'telegram', tg: false, device: 'mine', subs: 1 }))],
+    [{}, ok(ST({ channel: null, tg: false, device: 'mine', subs: 1 }))], [{}, { status: 503, body: {} }], [{}, () => new Promise(() => {})],
+  ];
+  for (const [pwOpts, status] of cases) {
+    await withEnv(t, {}, async (env) => {
+      const net = fakeNet({ status: [status] });
+      const pg = await open(env, { pw: pushWin(pwOpts), net });
+      assert.equal(box(pg).hidden, true);
+      fire(act(pg, 'test'), 'click');
+      await settle();
+      assert.deepEqual(net.keys(), ['status'], '藏着的按了也不送');
+    });
+  }
+  await withEnv(t, {}, async (env) => {
+    const gate = deferred();
+    const net = fakeNet({ status: [ok(ST({ channel: 'app' }))], 'set-channel': [() => gate.promise, { status: 503, body: {} }] });
+    const pg = await open(env, { pw: pushWin({ permission: 'default', hasSub: false }), net });
+    assert.equal(box(pg).hidden, true);
+    fire(radios(pg)[OPTS.telegram], 'click');
+    assert.deepEqual([box(pg).hidden, act(pg, 'test').getAttribute('aria-disabled')], [false, 'true'], '还在存：看得到、先不能按');
+    gate.resolve({ status: 200, json: async () => ({ ok: true }) });
+    await settle();
+    assert.deepEqual([box(pg).hidden, act(pg, 'test').getAttribute('aria-disabled')], [false, null]);
+    fire(radios(pg)[OPTS.app], 'click');
+    await settle();
+    assert.deepEqual([checkedOf(pg), box(pg).hidden], [[T.telegram], false], '没存进：选项和按钮一起回原样');
+  });
+});
+
+test('选哪边测哪边：两个都要时这台失效了（gone／none）→ gone 先取消本机订阅、再重读，Telegram 发出去了的那句照说；Telegram 也没成功 → 只说没发出去；Telegram 已经解除 → 重读', async (t) => {
+  const NONE = ST({ channel: 'both', device: 'none', subs: 0 });
+  const cases = [ // [回应, 重读读到的, 写什么, 本机取消几次, 这台手机那区]
+    [both('gone', 'ok'), ok(NONE), 'testNoDevice', 1, [T.enable]], [both('none', 'ok'), ok(NONE), 'testNoDevice', 0, [T.enable]],
+    [both('gone', 'fail'), ok(NONE), 'testFail', 1, [T.enable]], [both('none', 'ok'), ok(ON), 'testNoApp', 0, [T.on, T.off]],
+    [both('gone', 'ok'), { status: 503, body: {} }, 'testNoApp', 1, [TX.loadFail]],
+    [both('ok', 'none'), ok(ST({ channel: 'both', tg: false, device: 'mine', subs: 1 })), 'testNoTg', 0, [T.on, T.off]],
+  ];
+  for (const [reply, again, key, off, lines] of cases) {
+    for (const closed of [false, true]) {
+      await withEnv(t, {}, async (env) => {
+        const k = JSON.stringify([reply.body, closed]);
+        const pw = pushWin();
+        const net = fakeNet({ status: [ok(ON), again], test: [reply] }, pw.log);
+        const pg = await open(env, { pw, net });
+        act(pg, 'test').focus();
+        fire(act(pg, 'test'), 'click');
+        if (closed) popLayer();
+        await settle();
+        assert.equal(count(pw.log, 'unsubscribe'), off, k);
+        assert.deepEqual(net.keys(), closed ? ['status', 'test'] : ['status', 'test', 'status'], k);
+        if (closed) { expectToast(t, env, TX[key === 'testNoApp' && reply.body.app !== 'push' ? 'testNoDevice' : key], FAIL_MS, k); return; }
+        if (off) assert.ok(pw.log.indexOf('unsubscribe') < pw.log.lastIndexOf('fetch:status'), k);
+        assert.deepEqual([msgs(pg), announced().at(-1), deviceLines(pg)], [[TX[key], null], TX[key], lines], k);
+        assert.equal(env.doc.activeElement, radios(pg)[OPTS.both], `${k}：重读时按钮先不见：焦点放到选着的那项，不会掉到画面外`);
+      });
+    }
+  }
+});
+
+test('选哪边测哪边：CSS——测试按钮那张卡跟上面隔 16px；结果那句折行时每行差不多长（不会剩一个「发。」自己一行）', () => {
+  assert.equal(topRule(read('../css/app.css'), '.remind-test')['margin-top'], '16px');
+  assert.equal(topRule(read('../css/app.css'), '.remind-body .remind-msg')['text-wrap'], 'balance');
 });

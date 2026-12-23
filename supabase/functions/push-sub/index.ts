@@ -7,16 +7,21 @@
 //   test        ：{ endpoint } → 推一则测试通知到这台：200 { ok: true }／404 { code: 'none' }（不是这个人的订阅）／
 //                 410 { code: 'gone' }（推送服务说失效，已删）／502 { code: 'push' }（其他失败）／429（一小时 5 次）／
 //                 503（没有推送金钥或资料库失败）
+//                 { endpoint: 网址或 null, telegram: true }（v4.9：选哪边测哪边）→ 200 { app, tg }，同时送、一边失败不影响另一边，只算一次：
+//                 app：ok／none／gone／push（其他失败，含没有推送金钥）／null（没要）；tg：ok／none（没连 Telegram）／fail。
+//                 429 照旧；限次出错 503。没写 telegram（或 false）的回应跟以前一字不差（v4.8 的手机还在用）
 // 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；action 或参数形状不对 → 400（一个服务器都不叫）；
 //   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；
 //   subscribe 的主机、标准写法、金钥格式、试加密不合格 → 400（查身份之后才查：只叫过查身份，记一行固定文字日志）；
 //   资料库失败（含 409 撞 unique）→ 503。
-// 时间预算（照 auto-key）：查身份 3＋rpc 4＝7 秒 < App 15 秒；test＝查身份 3＋限次 4＋取订阅 4＋推送 5＋写结果 4＝20 秒 < App 25 秒。
+// 时间预算（照 auto-key）：查身份 3＋rpc 4＝7 秒 < App 15 秒；test＝查身份 3＋限次 4＋取订阅 4＋推送 5＋写结果 4＝20 秒 < App 25 秒
+// （Telegram 那边：查编号 4＋送 5，跟推送同时走，不会更久）。
 // 叫 rpc 时每个参数的键都要传（PostgREST 照参数名找函数，少一个键就找不到）：没有 endpoint 也传 p_endpoint: null。
-// 日志只记「哪一步＋状态码／rpc 固定文字」，绝不记订阅网址、金钥、token、JWT、邮箱、user id、订阅 id、推送内容。
+// 日志只记「哪一步＋状态码／rpc 固定文字」，绝不记订阅网址、金钥、token、JWT、邮箱、user id、订阅 id、Telegram 编号、推送内容。
 import { json, secretKey, rpc, corsHeaders } from '../_shared/http.ts';
 import { getUser, bearer } from '../_shared/user.ts';
 import { PUSH_VAPID_PUBLIC, pushHostOk, pushKeysOk, pushEncrypt, pushVapidLoad, pushSend, pushResult, pushDeclarative } from '../_shared/push.ts';
+import { tgBotCallResult } from '../_shared/telegram.ts';
 
 type PsDeps = {
   env: (k: string) => string | undefined;
@@ -26,7 +31,9 @@ type PsDeps = {
   jwts?: Map<string, { jwt: string; exp: number }>;   // 只给测试注入（每条测试一个新的）；预设模组层的 PS_JWTS
 };
 type PsReply = (status: number, obj: unknown) => Response;
-type PsArgs = { endpoint: string | null; p256dh: string; auth: string; channel: string };
+type PsArgs = { endpoint: string | null; p256dh: string; auth: string; channel: string; telegram: boolean };
+type PsCall = (name: string, body: unknown, emptyOk: boolean) => Promise<unknown>;
+type PsVapid = Awaited<ReturnType<typeof pushVapidLoad>>;
 type PsSub = { id: string; endpoint: string; p256dh: string; auth: string };
 
 // 画面文字（limited 是草稿，等用户定稿；App 的 REMIND_TEXT.limited 同一句）
@@ -37,6 +44,7 @@ export const PS_TEXT = Object.freeze({
 });
 const PS_RPC_MS = 4000;          // svc_push_*：比 SQL 的 lock_timeout 3 秒长（同 auto-key）
 const PS_PUSH_MS = 5000;         // 推送一次的时限（同 card-remind）
+const PS_TG_MS = 5000;           // Telegram 送一次的时限（同 card-remind）
 const PS_TEST_TTL = 600;         // 测试通知 10 分钟内送不到就不送了
 const PS_TEST_URL = 'https://jizhang.adteoh.com/?tab=cards';
 const PS_TEST_TAG = 'push-test';
@@ -106,7 +114,7 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
   if (user.kind !== 'email') return reply(403, { error: '没有权限' });
 
   // 回传 jsonb／text／boolean 的函数：空内容当异常（emptyOk false）；回传 void 的（pref_set、results）传 true
-  const call = (name: string, body: unknown, emptyOk: boolean) => rpc(deps.fetch, base, key, name, body, PS_RPC_MS, { emptyOk });
+  const call: PsCall = (name, body, emptyOk) => rpc(deps.fetch, base, key, name, body, PS_RPC_MS, { emptyOk });
   const fail = (step: string, e: unknown) => {
     psLog(step, psErrText(e));
     return reply(503, { error: PS_FAIL_MSG });
@@ -163,27 +171,28 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
     }
 
     case 'test':
-      return await psTest(deps, user.id, args.endpoint as string, call, fail, reply);
+      return await psTest(deps, user.id, args, call, fail, reply);
   }
   return reply(400, { error: PS_BAD_MSG });
 }
 
-// 测试通知：金钥 → 限次 → 取这台的订阅 → 推送 → 写结果。
-// 金钥放在限次之前：没有金钥（正式环境金钥那一步之前）不扣测试次数、一个请求都不送。
+// 测试通知：金钥 → 限次 → 要哪边送哪边（两边同时）。
+// 金钥放在限次之前：只要推送、又没有金钥（正式环境金钥那一步之前）不扣测试次数、一个请求都不送。
 async function psTest(
-  deps: PsDeps, userId: string, endpoint: string,
-  call: (name: string, body: unknown, emptyOk: boolean) => Promise<unknown>,
-  fail: (step: string, e: unknown) => Response, reply: PsReply,
+  deps: PsDeps, userId: string, { endpoint, telegram }: PsArgs,
+  call: PsCall, fail: (step: string, e: unknown) => Response, reply: PsReply,
 ): Promise<Response> {
-  let vapid: Awaited<ReturnType<typeof pushVapidLoad>> = null;
-  try {
-    vapid = await pushVapidLoad(deps.env('VAPID_PRIVATE_KEY'), deps.pushPublic ?? PUSH_VAPID_PUBLIC);
-  } catch {
-    vapid = null;
-  }
-  if (!vapid) {
-    psLog('test', '没有推送金钥');
-    return reply(503, { error: PS_FAIL_MSG });
+  let vapid: PsVapid = null;
+  if (endpoint) {
+    try {
+      vapid = await pushVapidLoad(deps.env('VAPID_PRIVATE_KEY'), deps.pushPublic ?? PUSH_VAPID_PUBLIC);
+    } catch {
+      vapid = null;
+    }
+    if (!vapid) {
+      psLog('test', '没有推送金钥');
+      if (!telegram) return reply(503, { error: PS_FAIL_MSG });
+    }
   }
 
   let took: unknown;
@@ -195,14 +204,32 @@ async function psTest(
   }
   if (!took) return reply(429, { error: PS_TEXT.limited });
 
+  const [app, tg] = await Promise.all([
+    endpoint ? psTestApp(deps, userId, endpoint, vapid, call) : null,
+    telegram ? psTestTg(deps, userId, call) : null,
+  ]);
+  if (telegram) return reply(200, { app: app === 'db' ? 'push' : app, tg });
+  if (app === 'ok') return reply(200, { ok: true });
+  if (app === 'none') return reply(404, { code: 'none' });
+  if (app === 'gone') return reply(410, { code: 'gone' });
+  if (app === 'db') return reply(503, { error: PS_FAIL_MSG });
+  return reply(502, { code: 'push' });
+}
+
+// 推到这台：取订阅 → 推送 → 写结果。none：不是这个人的订阅；gone：推送服务说失效，已删；db：取订阅失败；push：其他没送成
+async function psTestApp(
+  deps: PsDeps, userId: string, endpoint: string, vapid: PsVapid, call: PsCall,
+): Promise<'ok' | 'none' | 'gone' | 'push' | 'db'> {
+  if (!vapid) return 'push';
   let sub: unknown;
   try {
     sub = await call('svc_push_sub_get', { p_user: userId, p_endpoint: endpoint }, false);
     if (sub !== null && !psSubOk(sub)) throw new Error('rpc svc_push_sub_get 失败：回传格式不对');
   } catch (e) {
-    return fail('test 取订阅', e);
+    psLog('test 取订阅', psErrText(e));
+    return 'db';
   }
-  if (sub === null) return reply(404, { code: 'none' });
+  if (sub === null) return 'none';
   const s = sub as PsSub;
 
   const now = deps.now ?? (() => new Date());
@@ -219,22 +246,42 @@ async function psTest(
   } catch (e) {
     psLog('test 写结果', psErrText(e));
   }
-  if (r === 'ok') return reply(200, { ok: true });
-  if (r === 'gone') return reply(410, { code: 'gone' });
-  return reply(502, { code: 'push' });
+  return r === 'fail' ? 'push' : r;
+}
+
+// 送到 Telegram：查编号 → 送一则。none：没连 Telegram；fail：查不到、被封锁、逾时……
+async function psTestTg(deps: PsDeps, userId: string, call: PsCall): Promise<'ok' | 'none' | 'fail'> {
+  let chat: unknown;
+  try {
+    chat = await call('svc_tg_chat', { p_user: userId }, false);
+    if (chat !== null && !(Number.isSafeInteger(chat) && (chat as number) > 0)) throw new Error('rpc svc_tg_chat 失败：回传格式不对');
+  } catch (e) {
+    psLog('test 查 Telegram', psErrText(e));
+    return 'fail';
+  }
+  if (chat === null) return 'none';
+  const r = await tgBotCallResult(deps.fetch, deps.env('TELEGRAM_BOT_TOKEN'), 'sendMessage',
+    { chat_id: chat, text: `${PS_TEXT.testTitle}\n${PS_TEXT.testBody}` }, PS_TG_MS);
+  if (r.ok) return 'ok';
+  psLog('test Telegram', `HTTP ${r.status}`);   // 0＝连不上、逾时、没有 bot token
+  return 'fail';
 }
 
 // 各 action 的参数形状（不连网，查身份之前）；不合格回 null。subscribe 这里只查形状，深层检查在 psSubWhy
 function psArgs(action: string, input: Record<string, any>): PsArgs | null {
-  const none: PsArgs = { endpoint: null, p256dh: '', auth: '', channel: '' };
+  const none: PsArgs = { endpoint: null, p256dh: '', auth: '', channel: '', telegram: false };
   switch (action) {
     case 'status': {
       const ep = input.endpoint;
       if (ep === undefined || ep === null) return none;
       return psEndpointOk(ep) ? { ...none, endpoint: ep } : null;
     }
+    case 'test': {
+      const { endpoint: ep = null, telegram = false } = input;
+      if (typeof telegram !== 'boolean' || (ep === null ? !telegram : !psEndpointOk(ep))) return null;
+      return { ...none, endpoint: ep, telegram };
+    }
     case 'unsubscribe':
-    case 'test':
       return psEndpointOk(input.endpoint) ? { ...none, endpoint: input.endpoint } : null;
     case 'set-channel':
       if (input.topic !== PS_TOPIC || typeof input.channel !== 'string' || !PS_CHANNELS.includes(input.channel)) return null;

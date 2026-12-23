@@ -24,6 +24,8 @@ const EMAIL = 'fakepush@example.invalid';
 const TOKEN = 'eyJ.user-access-token.sig';
 const EP = 'https://web.push.apple.com/QFAKE-sub-1';
 const SUB_ID = 'a0000000-0000-4000-8000-000000000001';
+const BOT = `7000000001:${'F'.repeat(35)}`;   // 假的 bot token
+const CHAT = 7000000123;                       // 假的 Telegram 编号
 const NOW_SEC = 1_800_000_000;
 const NOW_MS = NOW_SEC * 1000 + 999;   // 带毫秒：nowSec 要取整
 const FAIL = { error: '暂时无法连接，请稍后再试' };
@@ -44,7 +46,7 @@ async function newVapid() {
 }
 const V = await newVapid();
 const V2 = await newVapid();
-const ENV_OBJ = { SUPABASE_URL: BASE, SUPABASE_SECRET_KEYS: `{"default":"${KEY}"}`, VAPID_PRIVATE_KEY: V.d };
+const ENV_OBJ = { SUPABASE_URL: BASE, SUPABASE_SECRET_KEYS: `{"default":"${KEY}"}`, VAPID_PRIVATE_KEY: V.d, TELEGRAM_BOT_TOKEN: BOT };
 const ENV = envOf(ENV_OBJ);
 
 // ---- 解密小工具（只用 node:crypto，照 tests/push-shared.test.js 的写法；不 import push.ts 的加密） ----
@@ -105,6 +107,8 @@ function routes({
   take = () => jsonRes(200, true),
   get = () => jsonRes(200, SUB_ROW),
   results = empty(),
+  chat = () => jsonRes(200, CHAT),
+  tg = () => jsonRes(200, { ok: true, result: { message_id: 1 } }),
   push = empty(201),   // 假推送一律回真的 Response（pushSend 会叫 body.cancel()）
 } = {}) {
   const table = new Map([
@@ -116,6 +120,8 @@ function routes({
     [RPC('svc_push_test_take'), take],
     [RPC('svc_push_sub_get'), get],
     [RPC('svc_push_results'), results],
+    [RPC('svc_tg_chat'), chat],
+    [`https://api.telegram.org/bot${BOT}/sendMessage`, tg],
     [EP, push],
   ]);
   const calls = [];
@@ -131,7 +137,7 @@ function routes({
   f.callsTo = (part) => calls.filter((c) => c.url.includes(part));
   // 每次呼叫的简称（看顺序用）：user、rpc 名（去掉 svc_）、push
   f.names = () => calls.map((c) => (c.url.includes('/auth/v1/user') ? 'user'
-    : c.url.includes('/rpc/') ? c.url.split('/rpc/')[1].replace(/^svc_/, '') : c.url === EP ? 'push' : c.url));
+    : c.url.includes('/rpc/') ? c.url.split('/rpc/')[1].replace(/^svc_/, '') : c.url === EP ? 'push' : c.url.endsWith(`${BOT}/sendMessage`) ? 'telegram' : c.url));
   return f;
 }
 const rpcCalls = (f) => f.callsTo('/rest/v1/');
@@ -166,7 +172,7 @@ async function withTimeouts(fn) {
 // 日志不能有：token、secret key、邮箱（含大小写原样）、user id、订阅网址、金钥、订阅 id、JWT
 function assertCleanLogs(logs, what, extra = []) {
   const all = logs.join('\n');
-  for (const s of [TOKEN, 'eyJ', KEY, EMAIL, 'FakePush@', 'fakepush', UID, EP, 'QFAKE', 'web.push.apple.com', P256, AUTH, V.d, SUB_ID, 'vapid t=', 'vapid', ...extra]) {
+  for (const s of [BOT, String(CHAT), 'api.telegram', TOKEN, 'eyJ', KEY, EMAIL, 'FakePush@', 'fakepush', UID, EP, 'QFAKE', 'web.push.apple.com', P256, AUTH, V.d, SUB_ID, 'vapid t=', 'vapid', ...extra]) {
     assert.ok(!all.includes(s), `${what}：日志不能含 ${String(s).slice(0, 12)}…`);
   }
   assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(all), `${what}：日志不能含 uuid`);
@@ -185,11 +191,11 @@ test('原始码：顶层名字一律 ps／Ps／PS_ 开头（打包后跟共用�
   assert.deepEqual(names.filter((n) => !/^(ps|Ps|PS_)/.test(n)), []);
 });
 
-test('原始码：含 _shared 的每一行都是单行 import（打包规则），用到 http、user、push', () => {
+test('原始码：含 _shared 的每一行都是单行 import（打包规则），用到 http、user、push、telegram', () => {
   const lines = SRC.split('\n').filter((l) => l.includes('_shared'));
   for (const l of lines) assert.match(l, /^import\s+\{[^}]*\}\s+from\s+'\.\.\/_shared\/[\w.-]+\.ts';$/, l);
   const files = lines.map((l) => l.match(/_shared\/([\w.-]+\.ts)/)[1]).sort();
-  assert.deepEqual(files, ['http.ts', 'push.ts', 'user.ts']);
+  assert.deepEqual(files, ['http.ts', 'push.ts', 'telegram.ts', 'user.ts']);
 });
 
 test('原始码：JWT 快取预设是模组层的一个 Map（暖的执行环境里重用）；nowSec 用 Math.floor(….getTime() / 1000)', () => {
@@ -870,6 +876,116 @@ for (const [label, mod] of await loadBoth('push-sub')) {
     assert.equal(jwts.get('https://web.push.apple.com').exp, NOW_SEC + 43200);
   });
 
+  // ---------- test：选哪边测哪边（v4.9） ----------
+  const TG = (endpoint = null, o = {}) => ({ action: 'test', endpoint, telegram: true, ...o });
+
+  test(`${label}：test 只要 Telegram → 查身份→限次→查编号→送；一则跟推送同样的两句；不看推送金钥、不取订阅；回 200 { app: null, tg: 'ok' }`, async () => {
+    for (const body of [TG(), { action: 'test', telegram: true }]) {
+      const f = routes();
+      const asked = [];
+      const env = (k) => { asked.push(k); return ENV(k); };
+      const r = await run(body, f, { over: { env } });
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { app: null, tg: 'ok' });
+      assert.deepEqual(f.names(), ['user', 'push_test_take', 'tg_chat', 'telegram']);
+      assert.deepEqual(bodyOf(f, 'svc_push_test_take'), { p_user: UID });
+      assert.deepEqual(bodyOf(f, 'svc_tg_chat'), { p_user: UID });
+      assert.deepEqual(f.calls.at(-1).body, { chat_id: CHAT, text: '通知开好了 ✓\n卡包到期会在这里提醒你。' });
+      assert.equal(asked.includes('VAPID_PRIVATE_KEY'), false);
+      assert.ok(!JSON.stringify(f.calls.at(-1).init.headers).includes(TOKEN));
+      assert.deepEqual(r.logs, []);
+    }
+    const f = routes(); // 正式环境还没有推送金钥也测得到 Telegram
+    assert.deepEqual((await run(TG(), f, { over: { pushPublic: '' } })).body, { app: null, tg: 'ok' });
+  });
+
+  test(`${label}：test 两边都要 → 限次只扣一次；两边同时送（一边等着另一边也已经开始）；回 200 { app: 'ok', tg: 'ok' }`, async () => {
+    const began = {};
+    const both = ['push', 'tg'].map((k) => new Promise((res) => { began[k] = res; }));
+    const wait = (k, reply) => async () => {
+      began[k]();
+      let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(new TypeError('另一边没有同时开始')), 500); });
+      try { await Promise.race([Promise.all(both), late]); } finally { clearTimeout(timer); }
+      return reply();
+    };
+    const f = routes({ push: wait('push', empty(201)), tg: wait('tg', () => jsonRes(200, { ok: true, result: {} })) });
+    const r = await run(TG(EP), f);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { app: 'ok', tg: 'ok' });
+    assert.deepEqual(f.names().slice(0, 2), ['user', 'push_test_take']);
+    assert.deepEqual(f.names().slice(2).sort(), ['push', 'push_results', 'push_sub_get', 'telegram', 'tg_chat']);
+    assert.deepEqual(bodyOf(f, 'svc_push_results'), { p_results: [{ id: SUB_ID, r: 'ok' }] });
+    assertCleanLogs(r.logs, '两边都送');
+  });
+
+  test(`${label}：test 两边都要、一边失败 → 另一边照送，各自说自己的结果；日志没有 Telegram 编号、bot token`, async () => {
+    const boom = () => { throw new TypeError('net'); };
+    const slow = () => Promise.reject(new DOMException('signal timed out', 'TimeoutError'));
+    const noKey = { over: { pushPublic: '' } };
+    const app = [ // [说明, 路由, 结果, 选项, 有没有写推送结果]
+      ['不是这个人的订阅', { get: () => jsonRes(200, null) }, 'none', {}, 0], ['失效', { push: empty(410) }, 'gone', {}, 1],
+      ['推送 500', { push: empty(500) }, 'push', {}, 1], ['推送连不上', { push: boom }, 'push', {}, 1],
+      ['取订阅 500', { get: () => jsonRes(500, {}) }, 'push', {}, 0], ['取订阅格式不对', { get: () => jsonRes(200, 'x') }, 'push', {}, 0],
+      ['没有推送金钥', {}, 'push', noKey, 0],
+    ];
+    for (const [what, o, want, opts, wrote] of app) {
+      const f = routes(o);
+      const r = await run(TG(EP), f, opts);
+      assert.equal(r.status, 200, what);
+      assert.deepEqual(r.body, { app: want, tg: 'ok' }, what);
+      assert.deepEqual([f.callsTo('sendMessage').length, f.callsTo('svc_push_results').length, f.callsTo('svc_push_test_take').length], [1, wrote, 1], what);
+      if (want !== 'none') assert.ok(r.logs.length > 0, `${what}：要有日志`);
+      assertCleanLogs(r.logs, what);
+    }
+    const tg = [ // [说明, 路由, 结果, 有没有送, 日志看得到]
+      ['没连 Telegram', { chat: () => jsonRes(200, null) }, 'none', 0, null],
+      ['查编号 500', { chat: () => jsonRes(500, {}) }, 'fail', 0, /svc_tg_chat.*500/], ['查编号连不上', { chat: boom }, 'fail', 0, /svc_tg_chat/],
+      ...['7000000123', -5, 0, 1.5, {}, 2 ** 60].map((v) => [`编号不对 ${typeof v}`, { chat: () => jsonRes(200, v) }, 'fail', 0, /svc_tg_chat.*格式不对/]),
+      ['封锁了 bot', { tg: () => jsonRes(403, { ok: false, description: `blocked ${CHAT}` }) }, 'fail', 1, /HTTP 403/],
+      ['回 200 可是说不成功', { tg: () => jsonRes(200, { ok: false }) }, 'fail', 1, /HTTP 200/],
+      ['Telegram 逾时', { tg: slow }, 'fail', 1, /HTTP 0/],
+    ];
+    for (const [what, o, want, sent, log] of tg) {
+      const f = routes(o);
+      const r = await run(TG(EP), f);
+      assert.equal(r.status, 200, what);
+      assert.deepEqual(r.body, { app: 'ok', tg: want }, what);
+      assert.deepEqual([f.callsTo('sendMessage').length, f.callsTo(EP).length], [sent, 1], what);
+      if (log) assert.match(r.logs.join('\n'), log, what);
+      else assert.deepEqual(r.logs, [], what);
+      assertCleanLogs(r.logs, what);
+    }
+    const noBot = { over: { env: envOf({ ...ENV_OBJ, TELEGRAM_BOT_TOKEN: undefined }) } };
+    assert.deepEqual((await run(TG(EP), routes(), noBot)).body, { app: 'ok', tg: 'fail' });
+    assert.deepEqual((await run(TG(EP), routes({ get: () => jsonRes(500, {}), chat: boom }))).body, { app: 'push', tg: 'fail' });
+  });
+
+  test(`${label}：test 要 Telegram 时限次照旧：满了 → 429 同一句、哪一边都不送；限次出错 → 503`, async () => {
+    for (const b of [TG(), TG(EP)]) {
+      let f = routes({ take: () => jsonRes(200, false) });
+      let r = await run(b, f);
+      assert.deepEqual([r.status, r.body, f.names()], [429, { error: mod.PS_TEXT.limited }, ['user', 'push_test_take']]);
+      f = routes({ take: () => jsonRes(500, {}) });
+      r = await run(b, f);
+      assert.deepEqual([r.status, r.body, f.names()], [503, FAIL, ['user', 'push_test_take']]);
+    }
+  });
+
+  test(`${label}：test 的 telegram 只收 true／false；两边都没要、网址不对 → 400，不叫任何服务器；telegram: false 跟没写一样（v4.8 那种回应）`, async () => {
+    for (const b of [TG(null, { telegram: false }), TG(null, { telegram: undefined }), TG(EP, { telegram: 'true' }), TG(EP, { telegram: 1 }), TG(EP, { telegram: null }), TG(''), TG(9), TG('h'.repeat(1025))]) {
+      const f = routes();
+      const r = await run(b, f);
+      assert.deepEqual([r.status, r.body, f.calls.length], [400, BAD, 0], JSON.stringify(b).slice(0, 60));
+    }
+    for (const [o, status, body] of [[{}, 200, { ok: true }], [{ get: () => jsonRes(200, null) }, 404, { code: 'none' }], [{ push: empty(410) }, 410, { code: 'gone' }],
+      [{ push: empty(500) }, 502, { code: 'push' }], [{ get: () => jsonRes(500, {}) }, 503, FAIL]]) {
+      const f = routes(o);
+      const r = await run(TG(EP, { telegram: false }), f);
+      assert.deepEqual([r.status, r.body, f.callsTo('sendMessage').length, f.callsTo('svc_tg_chat').length], [status, body, 0, 0]);
+    }
+  });
+
   // ---------- 意外错误 ----------
 
   test(`${label}：意外错误（注入的 now 丢错，test 推送前会叫到）→ 500 暂时无法连接、带 CORS 与 no-store，日志只有一行意外错误`, async () => {
@@ -894,6 +1010,7 @@ for (const [label, mod] of await loadBoth('push-sub')) {
       [{ action: 'unsubscribe', endpoint: EP }, [3000, 4000]],
       [{ action: 'set-channel', topic: 'card_remind', channel: 'both' }, [3000, 4000]],
       [{ action: 'test', endpoint: EP }, [3000, 4000, 4000, 5000, 4000]],
+      [TG(), [3000, 4000, 4000, 5000]],   // 查身份 3＋限次 4＋查编号 4＋送 5＝16 秒；两边都要时跟推送那条同时走，最久还是 20 秒
     ];
     for (const [b, want] of cases) {
       const f = routes();

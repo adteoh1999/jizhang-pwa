@@ -2923,8 +2923,9 @@ button.inset-row:active { background: var(--press-bg); }
 .remind-body .inset-row[aria-disabled="true"] { color: var(--secondary-label); }
 .remind-body .inset-row[aria-disabled="true"] .appearance-check { color: var(--secondary-label); }
 .remind-body button.inset-row[aria-disabled="true"]:active { background: none; }
+.remind-test { margin-top: 16px; }   /* 「发一则测试通知」：自己一张卡，排在三个选项下面 */
 /* 审核修正 1：结果状态字（存失败、测试送出了…）用主要文字色，跟次要色的说明小字分得出来（排在说明前面，见 remind-page.js render） */
-.remind-body .remind-msg { color: var(--label); }
+.remind-body .remind-msg { color: var(--label); text-wrap: balance; }
 /* 审核修正 4：有「先连 Telegram」的列（has-long-detail）——放不下时整句小字落到第二行、靠右，不在字中间断开（「Telegra／m」）；
    390 宽放得下就跟原来一样一行。只在这页，不动共用的 has-long-detail（邮箱、邀请码备注那几列还是可以在任何地方换行） */
 .remind-body .inset-row.has-long-detail { flex-wrap: wrap; row-gap: 2px; padding-right: 48px; }

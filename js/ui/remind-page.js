@@ -1,6 +1,7 @@
 // 第二批 Task 7：卡包到期提醒子页面（设置 ›「提醒」›「卡包到期提醒」）。两区：
 //   「发到哪里」：三个选项 Telegram／这个 App／两个都要（选择跟着账号走：Telegram 小程序里也能选），选了马上叫 push-sub set-channel；
-//   「这台手机」：开启这台手机的通知（只有主屏幕 App 有）、已开时「发一则测试通知」「关掉这台手机的通知」。
+//     下面「发一则测试通知」（v4.9）：选哪边就测哪边，两个都要就两边都发；两边都发不了（这台没开、没连 Telegram）就不放按钮；
+//   「这台手机」：开启这台手机的通知（只有主屏幕 App 有）、已开时「关掉这台手机的通知」。
 // - 画什么由纯函数 remindView 决定；画面只做接线。骨架照 appearance-page.js：pageBar、nav-page、radiogroup／radio 打勾。
 // - 页开着时，结果提示写在那一区下面的状态字（p.remind-msg）＋读屏朗读（announce）：子页面盖住 toast（app.css .toast z-index 80 <
 //   .nav-page 100；toast.js 有浮层就 inert），所以页开着不用 toast（主控 12-14 裁定）。一次只一句，下一个动作开始时清掉；
@@ -58,9 +59,18 @@ export const REMIND_TEXT = Object.freeze({
   loadFail: '暂时连不上，稍后再试。',
   saveFail: '没存到，稍后再试。',
   noKey: '暂时开不了，稍后再试。',
-  testSent: '测试通知送出了。几秒内没收到，看看 iPhone 设置里通知有没有开。',
+  testSent: '测试通知发出去了。几秒内没收到，看看 iPhone 设置里通知有没有开。',
+  // v4.9：选哪边测哪边（用户 12-23 逐字定）。要从主屏幕打开才测得到手机的地方（Telegram、Safari 分页）用 testHomeOff／testHomeOn：
+  // 程式不知道主屏幕的 App 是哪一台，只知道有几台开了通知
+  testTg: '测试通知发出去了，去 Telegram 看。',
+  testBoth: '两边都发出去了，看看这台手机和 Telegram。',
+  testNoDevice: 'Telegram 发出去了。这台手机还没开通知，所以没有发。',
+  testHomeOff: 'Telegram 发出去了。主屏幕的记账 App 还没开通知，所以没有发。',
+  testHomeOn: 'Telegram 发出去了。手机通知要打开主屏幕的记账 App 来测。',
+  testNoApp: 'Telegram 发出去了，这台手机没发出去，稍后再试。',
+  testNoTg: '这台手机发出去了，Telegram 没发出去，稍后再试。',
   limited: '测试太多次了，一小时后再试。',
-  testFail: '测试通知没送出，稍后再试。',
+  testFail: '测试通知没发出去，稍后再试。',
   testGone: '这台手机的通知失效了，再开一次就好。',
   appInTg: '主屏幕的记账 App',
   noDevice: '还没有手机开通知，App 收不到提醒。',
@@ -110,13 +120,14 @@ function statusOk(s) {
  * 决定画什么（纯函数）。输入 { env, permission, status, local, regReady }：
  *   env：pushEnv 的结果；permission：pushPermission 的结果；status：{ channel, tg, device, subs }｜'loading'｜'fail'；
  *   local：本机有订阅；regReady：开页时的 regPromise 已经有结果（不管是注册还是 null）。
- * 回 { checked, disabled, note, device }：
+ * 回 { checked, disabled, note, device, test }：
  *   status 不是物件（读取中、读不到）→ 三个都停用、都不勾；
  *   checked：channel 有值就勾它（Telegram 解除连接后存的 telegram／both 也照勾）；channel null → 有 Telegram 勾 telegram、没有都不勾；
  *   disabled：没 Telegram → telegram、both；note：勾 app／both 而且 subs 是 0 → 'noDevice'；
  *   device 照顺序第一个成立的（复审 S5）：① env telegram／browser → needHome，env 其他不是 ok → unsupported
  *   ② 权限 denied → denied ③ 读取中 → loading、读不到 → fail ④ device mine＋本机有订阅＋权限 granted → on
  *   ⑤ 注册还没好 → loading ⑥ 其他 → enable。
+ *   test：按「发一则测试通知」发到哪几边 { app, tg }——照勾的那项，App 要这台已开、Telegram 要有连；两边都不行（含读取中、读不到）是 null。
  */
 export function remindView({ env, permission, status, local = false, regReady = false } = {}) {
   const s = isObj(status) ? status : null;
@@ -137,7 +148,8 @@ export function remindView({ env, permission, status, local = false, regReady = 
   else if (s.device === 'mine' && local && permission === 'granted') device = 'on';
   else if (!regReady) device = 'loading';
   else device = 'enable';
-  return { checked, disabled, note, device };
+  const test = { app: device === 'on' && (checked === 'app' || checked === 'both'), tg: !!s && s.tg && (checked === 'telegram' || checked === 'both') };
+  return { checked, disabled, note, device, test: test.app || test.tg ? test : null };
 }
 
 // 跑 run()，最多等 ms；逾时、丢错都当做完（410 时取消本机订阅用）。计时器一定清掉
@@ -208,7 +220,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
   let local = false;
   let regReady = false;
   let busy = null;         // 正在做的事：'channel'｜'enable'｜'disable'｜'test'｜null
-  let msg = null;          // 状态字：{ where: 'group'｜'device', text }｜null
+  let msg = null;          // 状态字：{ where: 'group'｜'test'｜'device', text }｜null
   let scrollMsg = false;   // say() 之后第一次画出状态字时捲到看得到
   let loadSeq = 0;
   let lastDevice = '';     // 这台手机那区上次画的是什么（状态、忙碌、读不到的那句）
@@ -242,8 +254,12 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     }
   });
   const groupFoot = h('div', { class: 'remind-foot' });
+  const testBtn = h('button', { type: 'button', class: 'inset-row is-action', 'data-act': 'test', on: { click: () => onTest() } },
+    h('span', { class: 'inset-row-label' }, T.test));
+  const testBox = h('div', { class: 'inset-group remind-test' }, testBtn);
+  const testFoot = h('div');
   const groupSection = h('section', { class: 'settings-section', 'aria-labelledby': groupHeadId },
-    h('h2', { class: 'settings-header', id: groupHeadId }, T.groupTitle), group, groupFoot);
+    h('h2', { class: 'settings-header', id: groupHeadId }, T.groupTitle), group, groupFoot, testBox, testFoot);
 
   // ---- 这台手机 ----
   const deviceHeadId = `${uid}-device`;
@@ -267,6 +283,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     if (closed) return;
     const v = view();
     const noTg = isObj(status) && !status.tg;
+    const stop = rows.find((r) => r.getAttribute('tabindex') === '0'); // 重画以前选着的那项
     let first = v.checked ? REMIND_CHANNELS.indexOf(v.checked) : REMIND_CHANNELS.findIndex((c) => !v.disabled.includes(c));
     if (first < 0) first = 0;
     rows.forEach((r, i) => {
@@ -302,6 +319,12 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
       stateText ? footer(stateText, ' remind-msg') : null,
       v.note === 'noDevice' ? footer(T.noDevice) : null,
     ].filter(Boolean));
+    // 测试按钮：没得测就藏起来（焦点在它上面的话，放到选着的那项）；做事时停用
+    if (!v.test && stop && testBox.contains(document.activeElement)) stop.focus({ preventScroll: true });
+    testBox.hidden = !v.test;
+    if (busy) testBtn.setAttribute('aria-disabled', 'true');
+    else testBtn.removeAttribute('aria-disabled');
+    testFoot.replaceChildren(...(msg && msg.where === 'test' ? [msgEl] : []));
     renderDevice(v.device, msg && msg.where === 'device' ? msgEl : null);
     // 刚 say() 过：捲到看得到（旧浏览器、测试的假 DOM 没有 scrollIntoView 就不捲）
     if (scrollMsg && msgEl) {
@@ -324,7 +347,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
         lines = [actRow('enable', busy === 'enable' ? T.enabling : T.enable, onEnable)];
         deviceNotes = [T.note];
       } else if (device === 'on') {
-        lines = [textRow(T.on), actRow('test', T.test, onTest), actRow('off', busy === 'disable' ? T.disabling : T.off, onDisable)];
+        lines = [textRow(T.on), actRow('off', busy === 'disable' ? T.disabling : T.off, onDisable)];
         deviceNotes = [T.onNote, T.note];
       } else {
         const TEXT = { loading: T.loading, needHome: T.needHome, unsupported: T.unsupported, denied: T.denied, fail: failText };
@@ -444,29 +467,50 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     });
   }
 
+  // 发一则测试通知：选哪边测哪边。只测这台时照 v4.8 的写法只带网址（函数还没更新、或退回去也测得到）
   function onTest() {
-    if (closed || busy || view().device !== 'on' || !sub) return;
-    const mine = sub;
+    const v = view();
+    if (closed || busy || !v.test) return;
+    const { app, tg } = v.test;
+    const { subs } = status;
+    const mine = app ? sub : null;
     run('test', async () => {
-      const r = await remindCall(deps, 'test', { endpoint: mine.endpoint }, { timeoutMs: REMIND_TEST_MS });
+      const r = await remindCall(deps, 'test', { endpoint: mine ? mine.endpoint : null, ...(tg ? { telegram: true } : {}) }, { timeoutMs: REMIND_TEST_MS });
       if (r.reason) {
-        tell('device', T[r.reason], true);
+        tell('test', T[r.reason], true);
         return;
       }
       // 网关、平台自己也会回 404／429／401：连 body 一起看才算是 push-sub 的答案（Task 3 审核建议 4）
-      const code = r.body && typeof r.body.code === 'string' ? r.body.code : null;
-      if (r.status === 200) tell('device', T.testSent);
-      else if (r.status === 429 && r.body && typeof r.body.error === 'string') tell('device', T.limited, true);
-      else if ((r.status === 404 && code === 'none') || (r.status === 410 && code === 'gone')) {
-        // 410：服务器那列已删：本机失效的订阅也取消，不然下次开启可能拿回同一个、形成「开启 → 测试 → 410」的循环（关着时也取消，再说）
-        if (r.status === 410) await remindWithin(() => mine.unsubscribe(), REMIND_LOCAL_MS);
-        if (!closed) await load();
+      const body = isObj(r.body) ? r.body : {};
+      if (r.status === 429 && typeof body.error === 'string') {
+        tell('test', T.limited, true);
+        return;
+      }
+      // 两种回应写成一种：要 Telegram 的回 { app, tg }；只测这台的看状态码
+      let got = {};
+      if (r.status === 200) got = body.ok === true ? { app: 'ok' } : body;
+      else if (r.status === 404 || r.status === 410) got = { app: body.code }; // none、gone；网关回的没有这两个字
+      const lost = app && (got.app === 'gone' || got.app === 'none'); // 这台的订阅没了
+      // gone：服务器那列已删：本机失效的订阅也取消，不然下次开启可能拿回同一个、形成「开启 → 测试 → 410」的循环（关着时也取消，再说）
+      if (lost && got.app === 'gone') await remindWithin(() => mine.unsubscribe(), REMIND_LOCAL_MS);
+      if (!closed && (lost || got.tg === 'none')) await load();
+      const off = lost && (closed || view().device === 'enable');
+      if (lost && !tg) {
         // 关着时（或重读还没回来就关页）：不重读，直接说这台的通知失效了。
         // 页开着：重读后页面回到开启按钮那样（view().device 是 enable）才说（用户 12-14 定稿、主控裁定；Task 9 修正 3）；
         // 没读到（loadFail、relogin、switched）就只留页面上的失败字；服务器又说这台是你的、本机订阅也还在（还是已开）也不说
-        if (closed) toastClosed(T.testGone, { fail: true });
-        else if (view().device === 'enable') say('device', T.testGone);
-      } else tell('device', T.testFail, true);
+        if (off) tell('device', T.testGone, true);
+        return;
+      }
+      const appOk = got.app === 'ok';
+      const tgOk = got.tg === 'ok';
+      let text = T.testFail;
+      if (!tg) text = appOk ? T.testSent : T.testFail;
+      else if (v.checked !== 'both') text = tgOk ? T.testTg : T.testFail;
+      else if (tgOk && (!app || off)) text = v.device !== 'needHome' ? T.testNoDevice : subs > 0 ? T.testHomeOn : T.testHomeOff;
+      else if (tgOk) text = appOk ? T.testBoth : T.testNoApp;
+      else if (appOk) text = T.testNoTg;
+      tell('test', text, (app && !appOk) || (tg && !tgOk));
     });
   }
 
