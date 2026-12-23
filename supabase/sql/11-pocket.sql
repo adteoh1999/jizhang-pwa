@@ -1,5 +1,5 @@
 -- 记账 App · 11 Pocket（几个人一起记的预算袋）：账目多一栏 pocket_id、4 张私有表、3 个内部函数、11 个 svc 函数
--- 用法：在 Supabase SQL Editor 贴上整个文件，按 Run（或 supabase db query --remote -f supabase/sql/11-pocket.sql）。可以重复执行。
+-- 用法：在 Supabase SQL Editor 贴上整个文件，按 Run（或 supabase db query --remote -f supabase/sql/11-pocket.sql）。可以重复执行；跑过 12-pocket-period.sql 以后不行（会自己停下来）。
 -- 前提：01-tables.sql、02-private.sql、04-auto.sql 已经跑过（要用 private／svc 两个 schema、transactions.via）。
 --       正式跑之前先预演（这个档拿掉 commit ＋ verify-pocket.sql ＋ rollback，全部撤回）；跑完再用 verify-pocket.sql 检查。
 -- 部署顺序：先跑这个档，再上线会下载 pocket_id 的 App；反了 select=pocket_id 会 4xx，App 整个下载失败。
@@ -14,6 +14,13 @@ begin;
 
 -- 加栏、建索引、建外键要锁 transactions 与 auth.users：3 秒拿不到就放弃（整个文件撤回、什么都没改）
 set local lock_timeout = '3s';
+
+-- 跑过 12 以后不能再单独跑这个档：会把旧的三个函数建回来，同名两个，PostgREST 分不出要叫哪一个，Pocket 整个打不开
+do $$
+begin
+  if to_regclass('private.pocket_rules') is not null then raise exception '12 已经跑过了，不能再单独跑 11'; end if;
+end
+$$;
 
 -- ---------- 1. 账目多一栏 ----------
 -- 这笔账放进哪个 Pocket。可空、没有预设：旧账不会被改写。不设外键：Pocket 删了账还在，填错也不会让上传失败（卡住同步），

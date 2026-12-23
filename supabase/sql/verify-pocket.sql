@@ -7,7 +7,7 @@
 --   PK11 一小时试 10 次；PK12 未登录、一般登录的人叫不到、读不到，账目表还是只看得到自己的；
 --   PK13 照 App 的上传法：没带 pocket_id 留着旧的、带 null 才清掉；PK14 名字、额度不合格，一人最多 20 个，同一个编号重按不会多一个；
 --   PK15 不是建的人改不了，建的人不能退出，改名、改额度有效；PK16 删 Pocket、成员删号、建的人删号（放最后）
--- 用法：先跑过 11-pocket.sql，再 supabase db query --remote -f supabase/sql/verify-pocket.sql --yes（或贴到 SQL Editor 按 Run）。
+-- 用法：先跑过 11-pocket.sql 和 12-pocket-period.sql（v4.9 起查的是跑过 12 的样子），再 supabase db query --remote -f supabase/sql/verify-pocket.sql --yes（或贴到 SQL Editor 按 Run）。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY pocket: 通过数 / 总数 PASS。失败: …
 --       这是故意的：用错误结束，脚本里建的临时用户、账目、Pocket 会全部自动撤回，不留垃圾。
 --       看到「失败:」后面有项目名称，就把整段讯息贴给 Claude；红字开头不是 VERIFY pocket 也请整段贴回来。
@@ -43,8 +43,8 @@ declare
   t0  timestamptz := now() - interval '1 hour';
   tbs  text[] := array['private.pockets', 'private.pocket_members', 'private.pocket_frozen', 'private.pocket_tries'];
   inns text[] := array['private.pocket_shown(uuid)', 'private.pocket_json(uuid,uuid)', 'private.pocket_out(uuid,uuid)'];
-  svcs text[] := array['svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int)', 'svc.svc_pocket_create(uuid,uuid,text,bigint,text)', 'svc.svc_pocket_edit(uuid,uuid,text,bigint)', 'svc.svc_pocket_delete(uuid,uuid)', 'svc.svc_pocket_invite_new(uuid,uuid)', 'svc.svc_pocket_invite_revoke(uuid,uuid)', 'svc.svc_pocket_join(uuid,text,text)', 'svc.svc_pocket_leave(uuid,uuid)', 'svc.svc_pocket_remove(uuid,uuid,int)', 'svc.svc_pocket_rename_me(uuid,uuid,text)'];
-  ros  text[] := array['private.pocket_shown(uuid)', 'private.pocket_json(uuid,uuid)', 'svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int)'];
+  svcs text[] := array['svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int,text,date)', 'svc.svc_pocket_create(uuid,uuid,text,bigint,text,text,date,date)', 'svc.svc_pocket_edit(uuid,uuid,text,bigint,text,date,date,text)', 'svc.svc_pocket_delete(uuid,uuid)', 'svc.svc_pocket_invite_new(uuid,uuid)', 'svc.svc_pocket_invite_revoke(uuid,uuid)', 'svc.svc_pocket_join(uuid,text,text)', 'svc.svc_pocket_leave(uuid,uuid)', 'svc.svc_pocket_remove(uuid,uuid,int)', 'svc.svc_pocket_rename_me(uuid,uuid,text)'];
+  ros  text[] := array['private.pocket_shown(uuid)', 'private.pocket_json(uuid,uuid)', 'svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int,text,date)'];
   pass  int := 0;
   total int := 0;
   fails text[] := '{}';
@@ -148,8 +148,8 @@ begin
       v := v || '甲看到的不对 ';
     end if;
     if j #> '{pocket,members}' is distinct from jsonb_build_array(
-         jsonb_build_object('no', 1, 'slot', 0, 'name', '甲', 'me', false, 'owner', true, 'left', false, 'spent', 10000),
-         jsonb_build_object('no', 2, 'slot', 1, 'name', '乙', 'me', true, 'owner', false, 'left', false, 'spent', null::numeric)) then
+         jsonb_build_object('no', 1, 'slot', 0, 'name', '甲', 'me', false, 'owner', true, 'left', false, 'spent', 10000, 'by', jsonb_build_object('all', 10000)),
+         jsonb_build_object('no', 2, 'slot', 1, 'name', '乙', 'me', true, 'owner', false, 'left', false, 'spent', null::numeric, 'by', null::jsonb)) then
       v := v || '成员=' || coalesce((j #> '{pocket,members}')::text, 'null') || ' ';
     end if;
     if j #> '{pocket,invite}' is distinct from 'null'::jsonb or j2 #>> '{pocket,invite,code}' is distinct from cd
@@ -483,13 +483,13 @@ begin
   total := total + 1;
   begin
     v := '';
-    if svc.svc_pocket_edit(b, p, '乙改的', 1) or svc.svc_pocket_delete(b, p) or svc.svc_pocket_invite_revoke(b, p) or svc.svc_pocket_remove(b, p, 1) then
+    if svc.svc_pocket_edit(b, p, '乙改的', 1) = 'true'::jsonb or svc.svc_pocket_delete(b, p) or svc.svc_pocket_invite_revoke(b, p) or svc.svc_pocket_remove(b, p, 1) then
       v := v || '不是建的人改得动 ';
     end if;
     if svc.svc_pocket_invite_new(b, p) is not null then v := v || '不是建的人拿得到码 '; end if;
     if svc.svc_pocket_leave(a, p) then v := v || '建的人退得出 '; end if;
     if svc.svc_pocket_rows(b, p, 1) #>> '{pocket,name}' is distinct from '出去玩' then v := v || '名字被改了 '; end if;
-    if not svc.svc_pocket_edit(a, p, '新名字', 200000) or not svc.svc_pocket_rename_me(b, p, '新乙') then v := v || '该改的改不动 '; end if;
+    if svc.svc_pocket_edit(a, p, '新名字', 200000) is distinct from 'true'::jsonb or not svc.svc_pocket_rename_me(b, p, '新乙') then v := v || '该改的改不动 '; end if;
     if svc.svc_pocket_rows(b, p, 1) #>> '{pocket,name}' is distinct from '新名字' or svc.svc_pocket_rows(b, p, 1) #>> '{pocket,limit_minor}' is distinct from '200000'
        or svc.svc_pocket_rows(a, p, 1) #>> '{pocket,members,1,name}' is distinct from '新乙' then
       v := v || '改了看不到 ';
