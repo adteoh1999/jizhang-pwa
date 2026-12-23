@@ -430,8 +430,8 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     assert.ok(f.calls.every((c) => !c.url.includes('svc_auto_tg_blocked')));
   });
 
-  test(`${label}：不是这三天的不发（还有 2 天、4 天、过了 2 天、很远）→ 不叫 reserve、不发`, async () => {
-    for (const day of [14, 16, 10, 1, 28]) {
+  test(`${label}：不在提醒时间的不发（还有 4 天、过了 2 天、很远）→ 不叫 reserve、不发`, async () => {
+    for (const day of [16, 10, 1, 28]) {
       const { f, res, texts } = await one([card(1, { due_day: day })]);
       assert.equal(res.status, 202);
       assert.equal(f.callsTo('svc_card_remind_targets').length, 1, '背景真的跑过（不是空过）');
@@ -439,8 +439,83 @@ for (const [label, mod] of await loadBoth('card-remind')) {
       assert.equal(f.callsTo('svc_card_remind_reserve').length, 0, `每月 ${day} 号不叫 reserve`);
     }
     // 对照：同一个人另有一张今天到期的 → 只发那张
-    const { texts } = await one([card(1, { due_day: 14 }), card(2, { name: 'CIMB', due_day: 12 }), card(3, { due_day: 10 })]);
+    const { texts } = await one([card(1, { due_day: 16 }), card(2, { name: 'CIMB', due_day: 12 }), card(3, { due_day: 10 })]);
     assert.deepEqual(texts, ['⏰ CIMB Credit 今天到期']);
+  });
+
+  test(`${label}：补发（用户 2026-12-23）：剩 2 天、1 天也发，字写实际剩几天、剩 1 天写「明天到期」；登记一样用 pre3 和真的到期日；这一期还了的不发`, async () => {
+    const cases = [
+      // [卡, 马来西亚时间, 讯息, period, due_on]
+      [{ due_day: 15 }, '2026-12-12T09:00:00+08:00', '⏰ Maybank Credit 3 天后到期（12 月 15 号）', '2026-12', '2026-12-15'],
+      [{ due_day: 14 }, '2026-12-12T09:00:00+08:00', '⏰ Maybank Credit 2 天后到期（12 月 14 号）', '2026-12', '2026-12-14'],
+      [{ due_day: 13 }, '2026-12-12T12:00:00+08:00', '⏰ Maybank Credit 明天到期', '2026-12', '2026-12-13'],
+      [{ name: 'Public Bank 车贷', type: '车贷', due_day: 13 }, '2026-12-12T09:00:00+08:00', '⏰ Public Bank 车贷明天到期', '2026-12', '2026-12-13'],
+      [{ due_day: 1 }, '2026-12-31T09:00:00+08:00', '⏰ Maybank Credit 明天到期', '2027-01', '2027-01-01'],
+      [{ due_day: 31 }, '2027-02-26T09:00:00+08:00', '⏰ Maybank Credit 2 天后到期（2 月 28 号）', '2027-02', '2027-02-28'],
+      [{ due_kind: 'yearly', due_month: 1, due_day: 1 }, '2026-12-31T09:00:00+08:00', '⏰ Maybank Credit 明天到期', '2027', '2027-01-01'],
+      // 今天才建的卡，这个月的到期日还没到
+      [{ due_day: 14, start_on: TODAY }, '2026-12-12T12:00:00+08:00', '⏰ Maybank Credit 2 天后到期（12 月 14 号）', '2026-12', '2026-12-14'],
+    ];
+    for (const [o, when, text, period, due] of cases) {
+      const what = `${JSON.stringify(o)} ${when}`;
+      const opts = { now: () => new Date(at(when)) };
+      const { texts, reserves } = await one([card(1, o)], opts);
+      assert.deepEqual(texts, [text], what);
+      assert.deepEqual(reserves[0].p_items, [{ card_id: cid(1), period, kind: 'pre3', due_on: due }], what);
+      const paid = await one([card(1, { ...o, paid_through: period })], opts);
+      assert.deepEqual(paid.texts, [], `${what} 这一期还了`);
+      assert.deepEqual(paid.reserves, [], `${what} 这一期还了`);
+    }
+  });
+
+  test(`${label}：补发：剩 1、2、3 天和今天、昨天到期的合并成一则，到期日早的先`, async () => {
+    const { texts } = await one([15, 13, 11, 14, 12].map((day, i) => card(i + 1, { name: `卡${day}`, due_day: day })));
+    assert.deepEqual(texts, [[
+      HEAD, '卡11 Credit 昨天到期了', '卡12 Credit 今天到期', '卡13 Credit 明天到期',
+      '卡14 Credit 2 天后到期（12 月 14 号）', '卡15 Credit 3 天后到期（12 月 15 号）', HINT,
+    ].join('\n')]);
+  });
+
+  // 一天一天跑过去（每天 09:00、12:00 两轮）。登记照 supabase/sql/07-card-remind.sql：这天发过就回 []；
+  // 同一张卡、同一期、同一种、同一个到期日只登记一次；release 撤回这一天的。
+  test(`${label}：补发：提前提醒过的不重发，没提醒到的隔天补一次；到期当天、过期 1 天照旧；一天最多一则`, async () => {
+    const week = async (cardsAt, send = tgOk) => {
+      let sent = [];
+      const key = (x) => [x.card_id, x.period, x.kind, x.due_on].join('|');
+      const reserve = (u, i, b) => {
+        if (sent.some((x) => x.day === b.p_day)) return jsonRes(200, []);
+        const fresh = b.p_items.filter((x) => !sent.some((y) => y.key === key(x)));
+        sent.push(...fresh.map((x) => ({ key: key(x), day: b.p_day })));
+        return jsonRes(200, fresh);
+      };
+      const release = (u, i, b) => { sent = sent.filter((x) => x.day !== b.p_day); return new Response(null, { status: 204 }); };
+      const out = [];
+      for (let day = 11; day <= 17; day++) {
+        for (const hour of ['09', '12']) {
+          const when = `${day} ${hour}`;
+          const { texts, logs } = await one(cardsAt(when), { now: () => new Date(at(`2026-12-${day}T${hour}:00:00+08:00`)), routes: { reserve, release, send: () => send(when) } });
+          out.push(...texts.map((t) => `${when} ${t}`));
+          // 有要提醒的、但都发过了：日志不能写成「今天发过」（可能是前几天发的）
+          if (day === 14) assert.match(logs.find((l) => l.includes('完成')) ?? '', /发出 0 则、失败 0 则；发过了 1 人/, when);
+        }
+      }
+      return out;
+    };
+    const due = ['15 09 ⏰ Maybank Credit 今天到期', `16 09 ⏰ Maybank Credit 昨天到期了。${HINT}`];
+    const A = card(1);                          // 每月 15 号
+    const B = card(2, { name: 'CIMB' });        // 也是 15 号
+
+    assert.deepEqual(await week(() => [A]), ['12 09 ⏰ Maybank Credit 3 天后到期（12 月 15 号）', ...due], '一直都在：前 3 天发过，剩 2 天、1 天不再发');
+    assert.deepEqual(await week((when) => (when < '13' ? [] : [A])), ['13 09 ⏰ Maybank Credit 2 天后到期（12 月 15 号）', ...due], '12 号两轮之后才有这张卡：隔天补一次');
+    assert.deepEqual(await week(() => [A], (when) => (when < '13' ? jsonRes(500, { ok: false }) : tgOk())), [
+      '12 09 ⏰ Maybank Credit 3 天后到期（12 月 15 号）', '12 12 ⏰ Maybank Credit 3 天后到期（12 月 15 号）',
+      '13 09 ⏰ Maybank Credit 2 天后到期（12 月 15 号）', ...due,
+    ], '12 号两轮都没送成功：隔天补一次');
+    assert.deepEqual(await week((when) => (when < '13' ? [A] : [A, B])), [
+      '12 09 ⏰ Maybank Credit 3 天后到期（12 月 15 号）', '13 09 ⏰ CIMB Credit 2 天后到期（12 月 15 号）',
+      ['15 09 ⏰ 这几张要还了：', 'CIMB Credit 今天到期', 'Maybank Credit 今天到期'].join('\n'),
+      ['16 09 ⏰ 这几张要还了：', 'CIMB Credit 昨天到期了', 'Maybank Credit 昨天到期了', HINT].join('\n'),
+    ], '一张提醒过、一张没有：补发那则只写没提醒过的');
   });
 
   test(`${label}：这期已经还了的不发（到期日当天已还、昨天到期已还、提早还了 3 天后那期、提早还多期）`, async () => {

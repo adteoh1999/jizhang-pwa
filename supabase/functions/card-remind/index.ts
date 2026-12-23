@@ -1,6 +1,6 @@
 // 卡片到期提醒（第 4 件「卡包」阶段 B，Task 21）：排程每天马来西亚 09:00、12:00 补发（UTC 01:00、04:00，
 // supabase/sql/08-card-remind-cron.sql）POST 进来，用 Telegram bot 提醒卡片到期：
-//   pre3 到期前 3 天｜today 今天到期｜over1 昨天到期（这一期还没按「我还了」才发）。
+//   pre3 剩 3 天，这一期还没提前提醒过的话剩 2 天、1 天也补发｜today 今天到期｜over1 昨天到期（这一期还没按「我还了」才发）。
 // 部署要 --no-verify-jwt（不用登录）：header x-card-remind-secret 跟 env CARD_REMIND_SECRET 比（固定时间比较）。
 // 回应：不是 POST → 405；密钥不对（含 env 没设、空字串、env 的值不合格：不到 32 字或有英数与 _- 以外的字）→ 401；
 //   都马上回、不碰资料库、不进背景。
@@ -16,6 +16,7 @@
 //     both → Telegram 与推送同时送、各看各的（推送全失败也不再多发；不加 P4 那句，Q7）。
 //   bot token 不合格 → 只记日志，推送照推；推送金钥不能用 → 只记日志，Telegram 照发；两个都不能用才整个不做。
 //   reserve 结果不明（出错、逾时、回的不是阵列、一项都对不上）→ 不发、release（漏发比重发糟）。reserve 回 [] → 什么都不做。
+//     已知：release 撤的是这一天全部，所以 09:00 发成功、12:00 这一步才出错的话，隔天会多提前提醒一次。
 //   bot 被封锁（403）也只是 release：不叫自动记账那边记「被封锁」的函数、不暂停什么。一个人出错不影响下一个。
 // 日志只记步骤、人数、项目数、成功／失败次数与状态码；绝不记名称、类型、卡号、金额、user id、telegram id、密钥、
 //   订阅网址、p256dh、auth、推送内容。
@@ -40,7 +41,7 @@ type CrCard = {
   id: string; name: string; type: string; due_kind: string; due_month: number | null; due_day: number;
   paid_through: unknown; start_on: string;
 };
-type CrItem = { card: CrCard; kind: CrKind; period: string; due: string };
+type CrItem = { card: CrCard; kind: CrKind; period: string; due: string; left: number };   // left：离到期还有几天（昨天到期是 -1）
 type CrChannel = 'telegram' | 'app' | 'both' | null;
 type CrSub = { id: string; endpoint: string; p256dh: string; auth: string };
 // tg：null＝没连 Telegram；channel：null＝没选过；badSubs：格式不对、丢掉的订阅数
@@ -191,7 +192,7 @@ async function crRun(deps: CrDeps, today: string): Promise<void> {
   // 发出／失败：以人算（至少一个管道成功＝发出；全部管道都没成功＝失败）；推送成功／失败／删掉：以订阅算；
   // 改发 Telegram：只算推了但全失败、同一轮改发的人；没有管道：有要提醒的、但 Telegram 与推送都送不了的人
   console.log(`[card-remind] 完成: ${st.people} 人、要提醒 ${st.items} 项；发出 ${st.sent} 则、失败 ${st.failed} 则；` +
-    `今天发过 ${st.dup} 人、没有要提醒 ${st.none} 人；资料不对 ${st.bad} 人、${st.badCards} 张卡；` +
+    `发过了 ${st.dup} 人、没有要提醒 ${st.none} 人；资料不对 ${st.bad} 人、${st.badCards} 张卡；` +
     `推送成功 ${st.pushOk} 个、失败 ${st.pushFail} 个、删掉 ${st.pushGone} 个订阅；改发 Telegram ${st.fallback} 人；` +
     `没有管道 ${st.noWay} 人；坏订阅 ${st.badSubs} 个`);
 }
@@ -418,7 +419,8 @@ function crCardOf(c: unknown): CrCard | null {
 }
 
 // 这张卡今天要提醒的项目（审核 M8：不看 status，直接用 cur／next；「这期还了没」一律用 cpPaidOf 比）：
-//   pre3：next 还没还、next 的到期日正好是 3 天后（上一期没按「我还了」也照发）
+//   pre3：next 还没还、剩 1–3 天（next 的到期日一定在今天之后；上一期没按「我还了」也照发）。
+//     平常剩 3 天那天就发了；剩 2 天、1 天是补发（那时还没有这张卡、或没送成功），发过的由 reserve 挡掉
 //   today：cur 的到期日是今天、cur 还没还｜over1：cur 的到期日是昨天、cur 还没还
 // cur 早于第一期就是 null（新卡这个月的到期日在开始日之前 → 这个月不发 today／over1）。
 function crItemsOf(card: CrCard, today: string): CrItem[] {
@@ -428,12 +430,13 @@ function crItemsOf(card: CrCard, today: string): CrItem[] {
   const out: CrItem[] = [];
   if (next !== null && paid < next) {
     const due = cpDueDateOf(card, next) as string;
-    if (cpDayNumber(due) - todayN === 3) out.push({ card, kind: 'pre3', period: next, due });
+    const left = cpDayNumber(due) - todayN;
+    if (left <= 3) out.push({ card, kind: 'pre3', period: next, due, left });
   }
   if (cur !== null && paid < cur) {
     const due = cpDueDateOf(card, cur) as string;
-    if (due === today) out.push({ card, kind: 'today', period: cur, due });
-    else if (cpDayNumber(due) === todayN - 1) out.push({ card, kind: 'over1', period: cur, due });
+    if (due === today) out.push({ card, kind: 'today', period: cur, due, left: 0 });
+    else if (cpDayNumber(due) === todayN - 1) out.push({ card, kind: 'over1', period: cur, due, left: -1 });
   }
   return out;
 }
@@ -462,7 +465,7 @@ function crPick(items: CrItem[], got: unknown[]): CrItem[] {
 // 一张一句（名称接字照 App 的 nameWith：英文字母或数字结尾才空一格）
 function crLine(i: CrItem): string {
   const label = cpCardLabel(i.card);
-  if (i.kind === 'pre3') return cpNameWith(label, `3 天后到期（${cpDayText(i.due)}）`);
+  if (i.kind === 'pre3') return cpNameWith(label, i.left === 1 ? '明天到期' : `${i.left} 天后到期（${cpDayText(i.due)}）`);
   if (i.kind === 'today') return cpNameWith(label, '今天到期');
   return cpNameWith(label, '昨天到期了');
 }
