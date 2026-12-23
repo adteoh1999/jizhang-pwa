@@ -611,6 +611,8 @@ test('成员颜色：用户挑的甲，每个颜色上面的字都看得清（�
 
 test('样式：超出的字在浅色、两块深色都有颜色；一行放不下时「·」不会留在行尾；清单不会被长名字撑宽；增加对比度有线', () => {
   assert.deepEqual([...css.matchAll(/--pk-over: ([^;]+);/g)].map((m) => m[1]), ['var(--over-text)', 'var(--red-text)', 'var(--red-text)']);
+  assert.deepEqual([...css.matchAll(/--ring-pk-from: ([^;]+);/g)].map((m) => m[1]), ['#B0B1AD', '#BFE8EC', '#BFE8EC'], 'Pocket 清单的小圆环在米白卡上，起点的灰跟统计页（青色卡）不同；不透明');
+  assert.match(css, /\n\.rg-pk \{ --ring-from: var\(--ring-pk-from\);/);
   for (const sel of ['.pk-gleft.is-over', '.rg-pk.is-over .rg-mid b']) assert.match(ruleOf(sel), /color: var\(--pk-over\)/);
   assert.match(ruleOf('.pk-gmeta'), /overflow: hidden/);
   assert.match(ruleOf('.pk-gmeta-in'), /flex-wrap: wrap;[^}]*margin-left: -1em/);

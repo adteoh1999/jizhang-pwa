@@ -87,10 +87,11 @@
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
   /* 改版 C 统计分类卡（Task 13，设计 §5.6，照样品 v3 .cat-card／.sm-ring）：青色卡投影（往上）、每列半白小卡；
-     小圆环 浅 ink 28% → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示 */
+     小圆环 浅 冷灰 → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示。起点一律不透明（半透明会在起点叠出一颗灰点）：
+     统计页在青色卡上用冷一点的灰，Pocket 清单在米白卡上用 --ring-pk-from */
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
   --aqua-row: rgba(255, 255, 255, 0.5);
-  --ring-s-from: #B0B1AD; --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
+  --ring-s-from: #9AA7A8; --ring-pk-from: #B0B1AD; --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
   /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
      面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
   --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
@@ -173,7 +174,7 @@
     --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
-    --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
+    --ring-s-from: #BFE8EC; --ring-pk-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
     --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
     --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -217,7 +218,7 @@
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
-  --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
+  --ring-s-from: #BFE8EC; --ring-pk-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
   --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
   --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -1600,7 +1601,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .rg-home .rg-mid small { font: 500 min(0.6471rem, 11px)/1.3 var(--font-family); letter-spacing: 0.04em; color: var(--card-ink-2); }
 .rg.is-over .rg-mid b,
 .rg.is-over .rg-mid small { color: var(--over-text); }
-/* 统计分类卡的小圆环（50px、线宽 4.5，样品 v3 .sm-ring）：浅 ink 28% → ink、深 青 → 柠檬，底圈淡；
+/* 统计分类卡的小圆环（50px、线宽 4.5，样品 v3 .sm-ring）：浅 冷灰 → ink、深 青 → 柠檬，底圈淡；
    中间圆底内缩「线宽＋3px」放分类图示。只是装饰（aria-hidden）：占比由列上的百分比文字给 */
 .rg-stats { --ring-from: var(--ring-s-from); --ring-to: var(--ring-s-to); --ring-track: var(--ring-s-track); }
 .rg-stats .rg-mid { inset: calc(var(--rg-w) + 3px); border-radius: 50%; background: var(--ring-s-icon); color: var(--ink); }
@@ -2561,7 +2562,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-gmeta-in:not([hidden]) + .pk-gmeta-in { margin-top: 2px; }
 .pk-gmeta-in > .nb { position: relative; padding-left: 1em; }
 .pk-gmeta-in > .nb::before { content: "·"; position: absolute; left: 0; width: 1em; text-align: center; }
-.rg-pk { --ring-from: var(--ring-s-from); --ring-to: var(--ring-s-to); --ring-track: var(--ring-s-track); }
+.rg-pk { --ring-from: var(--ring-pk-from); --ring-to: var(--ring-s-to); --ring-track: var(--ring-s-track); }
 .rg-pk .rg-mid b { font: 650 14px/1 var(--font-family); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .rg-pk .rg-mid small:empty { display: none; }
 .rg-pk.is-over .rg-mid b { color: var(--pk-over); }

@@ -204,10 +204,10 @@ test('分类列不溢出（大字级、窄屏、长金额）：列宽锁在卡�
   assert.match(amt, /text-align:\s*right;/);
 });
 
-test('统计小圆环 token（样品 v3 --sm-*、--aqua-card-shadow）：浅 #B0B1AD（不透明，起点那颗圆头才不会叠出一颗灰点；v4.9）→ ink、深 青 → 柠檬；三块都有、两块深色相同；分类条的旧 token 拿掉', () => {
+test('统计小圆环 token（样品 v3 --sm-*、--aqua-card-shadow）：浅 #9AA7A8（冷一点的灰，用户 2026-12-23；不透明，起点那颗圆头才不会叠出一颗灰点）→ ink、深 青 → 柠檬；三块都有、两块深色相同；分类条的旧 token 拿掉', () => {
   assert.deepEqual(
     ['--ring-s-from', '--ring-s-to', '--ring-s-track', '--ring-s-icon', '--aqua-row', '--aqua-shadow'].map((n) => light[n]),
-    ['#B0B1AD', '#282828', 'rgba(40, 40, 40, 0.1)', 'rgba(255, 255, 255, 0.72)', 'rgba(255, 255, 255, 0.5)',
+    ['#9AA7A8', '#282828', 'rgba(40, 40, 40, 0.1)', 'rgba(255, 255, 255, 0.72)', 'rgba(255, 255, 255, 0.5)',
       'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5)']);
   for (const [name, t] of [['系统深色', mediaDark], ['data-theme 深色', attrDark]]) {
     assert.deepEqual(
