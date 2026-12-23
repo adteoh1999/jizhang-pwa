@@ -44,12 +44,13 @@ async function page(t, { rows = [got()], acts = [], lists = [], cache = null, fi
       const sent = [];
       const next = async (from, what) => { if (!from.length) { extra.push(what); return 'net'; } const a = from.shift(); return typeof a === 'function' ? a() : a; };
       const api = {
-        rows: async (id, n) => {
-          sent.push(['rows', id, n]);
+        rows: async (id, n, ...opts) => {
+          sent.push(['rows', id, n, ...opts]);
+          const { key, save = true } = opts[0] ?? {};
           const a = await next(rows, 'rows');
           if (typeof a === 'string') return { ok: false, reason: a };
-          await store.savePockets({ rows: { [id]: a } }, { owner: A });
-          return { ok: true };
+          await store.savePockets({ rows: { [id]: save ? { ...a, key } : { pocket: a.pocket } } }, { owner: A });
+          return save ? { ok: true } : { ok: true, data: { rows: a.rows, more: a.more } };
         },
         act: async (action, args) => { sent.push([action, args]); const a = await next(acts, action); return typeof a === 'string' ? { ok: false, reason: a } : a; },
       };
@@ -81,7 +82,7 @@ async function page(t, { rows = [got()], acts = [], lists = [], cache = null, fi
         alert: () => ui.live('.alert').map((e) => dom.textOf(e)).join('|'),
         say: said,
       });
-    });
+    }, clock.t);
   } finally {
     if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator;
   }
@@ -468,7 +469,7 @@ test('「···」：建的人和其他人看到的不一样，删和退出是�
     await flush();
     assert.equal(p.one('.pk-more-btn').getAttribute('aria-label'), '更多');
     await p.menu();
-    assert.deepEqual(items(p), ['邀请朋友', '成员', '改名字、额度', '改我在这里的名字', '删掉这个 Pocket!', '取消']);
+    assert.deepEqual(items(p), ['邀请朋友', '成员', 'Pocket 设置', '改我在这里的名字', '删掉这个 Pocket!', '取消']);
     await p.choose('取消');
   });
   await page(t, { first: guest(), rows: [got({ pocket: guest(), rows: [] })] }, async (p) => {
@@ -643,12 +644,12 @@ test('移出时他刚好自己先退出了：重拿名单就好，不说「不�
 });
 
 // ---------- 改名字、额度、我的名字 ----------
-test('改名字、额度：先填着现在的；存好就关，这一页跟着变', async (t) => {
+test('Pocket 设置：先填着现在的；存好就关，这一页跟着变', async (t) => {
   await page(t, { rows: [got(), got({ pocket: two({ name: '去槟城', limit_minor: 200050 }) })], acts: [OK] }, async (p) => {
     await flush();
-    await p.menu('改名字、额度');
-    const inputs = p.dom.doc.querySelectorAll('.modal-sheet input');
-    assert.deepEqual([p.dom.textOf(p.one('.modal-sheet-title')), p.dom.textOf(p.one('.modal-sheet-right')), inputs.map((e) => e.value)], ['改名字、额度', '储存', ['出去玩', '1000.00']]);
+    await p.menu('Pocket 设置');
+    const inputs = p.dom.doc.querySelectorAll('.modal-sheet input').filter((e) => e.getAttribute('type') !== 'date');
+    assert.deepEqual([p.dom.textOf(p.one('.modal-sheet-title')), p.dom.textOf(p.one('.modal-sheet-right')), inputs.map((e) => e.value)], ['Pocket 设置', '储存', ['出去玩', '1000.00']]);
     p.type(inputs[0], ' 去槟城 ');
     p.type(inputs[1], '2,000.50');
     p.click('.modal-sheet-right');
@@ -658,6 +659,39 @@ test('改名字、额度：先填着现在的；存好就关，这一页跟着�
     p.tick(200);
     assert.match(p.say(), /改好了/);
   });
+});
+
+const MONTH = [{ from: null, mode: 'month', starts: null, ends: null, limit_minor: 100000 }];
+const ENDED = (starts = '2026-12-10', ends = '2026-12-14') => [{ from: null, mode: 'custom', starts, ends, limit_minor: 100000 }];
+test('Pocket 设置改分期：还没传的账先传；服务器说「刚在别的地方改过」→ 再拿一次，已经是这样就算好了，不是才说', async (t) => {
+  for (const [rules, say, again] of [[MONTH, '', [['rows', P1, 30, { key: '2026-12', after: '2026-12-31', save: true }]]], [[], '没改成这个 Pocket 刚在别的地方改过，关掉再打开看一次。好', []]]) {
+    await page(t, { txs: [own(1, { dirty: 1 })], rows: [got(), got({ pocket: two({ rules }) }), ...again.map(() => got({ pocket: two({ rules }) }))], acts: ['changed'] }, async (p) => {
+      await flush();
+      await p.menu('Pocket 设置');
+      p.click('.modal-sheet .segment', '每个月');
+      p.click('.modal-sheet-right');
+      await flush();
+      assert.deepEqual(p.sent.slice(1), [['sync'], ['edit', { pocket: P1, name: '出去玩', limit: 100000, mode: 'month', was: 'none' }], ['rows', P1, 30], ...again], '分期变了：照新的那一期再拿');
+      assert.deepEqual([p.alert(), depth()], [say, say ? 3 : 1], '没改成：面板留着');
+    });
+  }
+});
+
+test('Pocket 设置：现在这一期里面有没有账——我的看本机（收入不算）、别人的看服务器加好的（退出了的也算）', async (t) => {
+  const past = (by, extra = []) => two({ rules: ENDED(), members: [member(1, { me: true, spent: null, by: null, name: '甲' }), member(2, { spent: 0, by, name: '小明' }), ...extra] });
+  for (const [first, txs, mode] of [
+    [past({}), [], 'custom'], [past({}), [own(1, { occurred_on: '2026-12-11' })], 'next'], [past({}), [own(1, { occurred_on: '2026-12-11', kind: 'income' })], 'custom'],
+    [past({ '2026-12-10': 5 }), [], 'next'], [past({}, [member(3, { left: true, spent: 5, by: { '2026-12-10': 5 }, name: 'Wei' })]), [], 'next'],
+  ]) {
+    await page(t, { first, txs, rows: [got({ pocket: first, rows: [] })], acts: ['error'] }, async (p) => {
+      await flush();
+      await p.menu('Pocket 设置');
+      p.live('.modal-sheet input').filter((e) => e.getAttribute('type') === 'date').forEach((e, i) => p.type(e, ['2026-12-20', '2026-12-25'][i]));
+      p.click('.modal-sheet-right');
+      await flush();
+      assert.equal(p.sent.pop()[1].mode, mode);
+    });
+  }
 });
 
 test('改我在这里的名字：没收到回应但再拿一次已经是新的＝成功；还是旧的 → 说连不上、面板留着', async (t) => {
@@ -908,6 +942,352 @@ test('删掉时没收到回应：清单里没有了＝删掉了；还在＝没�
     await flush();
     await p.wait(30_000);
     assert.match(p.alert(), /^这个 Pocket 已经不在了/, '后来真的没了，照样会说');
+  });
+});
+
+// ---------- 分期（v4.9） ----------
+const on = (n, occurred_on, amount_minor, note, o = {}) => own(n, { occurred_on, amount_minor, note, created_at: `${occurred_on}T01:00:00.000Z`, ...o });
+const his = (n, occurred_on, amount_minor, note, o = {}) => theirs(n, { occurred_on, amount_minor, note, created_at: `${occurred_on}T02:00:00.000Z`, ...o });
+/** 今天 2026-12-22。每个月从头算：11 月、12 月都有账，12 月起额度改过；一月已经先记了一笔。 */
+const monthly = (o = {}) => two({
+  rules: [...MONTH, { from: '2026-12-01', mode: 'month', starts: null, ends: null, limit_minor: 80000 }], limit_minor: 80000,
+  members: [member(1, { me: true, spent: null, by: null, name: '甲' }), member(2, { spent: 7000, by: { '2026-11': 2500, '2026-12': 4500 }, name: '小明' }), member(3, { spent: 300, by: { '2026-11': 300 }, left: true, name: '小芳' })], ...o,
+});
+const MINE = [on(1, '2026-12-20', 2250, '咖啡'), on(2, '2026-11-03', 1000, '车票'), on(3, '2027-01-03', 12000, '一月的水电')];
+const DEC = { key: '2026-12', after: '2026-12-31', save: true };
+const NOV = { key: '2026-11', after: null, save: false };
+const step = (p, label) => { fire(p.dom.doc.querySelectorAll('.month-switch-btn').find((e) => e.getAttribute('aria-label') === label), 'click'); return flush(); };
+const arrows = (p) => p.dom.doc.querySelectorAll('.month-switch-btn').map((e) => e.getAttribute('aria-disabled'));
+const names = (p) => p.texts('.home-row-name');
+const months = (o = {}) => ({ first: monthly(), txs: MINE, rows: [got({ pocket: monthly(), rows: [his(1, '2026-12-22', 4500, 'Nasi lemak')] })], ...o });
+
+test('分期：不重新算的没有「哪一期」那一排，送出去的跟以前一样', async (t) => {
+  await page(t, {}, async (p) => {
+    await flush();
+    assert.deepEqual([p.has('.month-switch'), p.sent], [false, [['rows', P1, 30]]]);
+  });
+});
+
+test('分期：现在这一期——标题、额度、已花、每个人花的、明细都只算这一期；以后的账列在最上面、写算进哪里、不算进圆环', async (t) => {
+  await page(t, months(), async (p) => {
+    await flush();
+    assert.deepEqual(p.sent, [['rows', P1, 30, DEC]]);
+    assert.deepEqual([p.text('.month-switch-title'), p.has('.pk-period-sub'), arrows(p)], ['2026 年 12 月', false, ['false', 'true']]);
+    assert.equal(p.text('.pk-mid'), '还有RM732.50额度 RM 800.00');
+    assert.equal(p.text('.pk-ringcard .sr-only'), '还有 RM 732.50，额度 RM 800.00，已花掉额度的 8%');
+    assert.deepEqual([p.text('.pk-split-h'), p.texts('.pk-legend li')], ['谁花了多少已花 RM 67.50', ['我RM 22.50', '小明RM 45.00']], '以前退出的人这一期没花：不列');
+    assert.deepEqual([names(p), p.text('.home-drawer-count')], [['一月的水电', 'Nasi lemak', '咖啡'], '3 笔']);
+    assert.match(p.texts('.home-day-header > span')[0], /^2027 年 1 月 3 日 周日 · 算进 1 月$/);
+    assert.ok(p.texts('.home-day-header > span').slice(1).every((x) => !x.includes('·')));
+  });
+});
+
+test('分期：‹ 翻到以前——当场去拿、不存进手机；写「剩下」、那时的额度、退出的人；› 翻回来还在；到头按了不动', async (t) => {
+  const nov = got({ pocket: monthly(), rows: [his(7, '2026-11-20', 2500, '电费')] });
+  const dec = () => got({ pocket: monthly(), rows: [his(1, '2026-12-22', 4500, 'Nasi lemak')] });
+  await page(t, months({ rows: [dec(), nov, dec()] }), async (p) => {
+    await flush();
+    p.el().querySelector('.nav-page-body').scrollTop = 300;
+    await step(p, '下一期');
+    assert.deepEqual([p.asked(), p.text('.month-switch-title')], [1, '2026 年 12 月'], '到头：不动、不拿');
+    await step(p, '上一期');
+    assert.deepEqual(p.sent.slice(1), [['rows', P1, 30, NOV]]);
+    assert.deepEqual([p.text('.month-switch-title'), arrows(p), p.el().querySelector('.nav-page-body').scrollTop], ['2026 年 11 月', ['true', 'false'], 0]);
+    assert.equal(p.text('.pk-mid'), '剩下RM962.00额度 RM 1,000.00');
+    assert.match(p.text('.pk-ringcard .sr-only'), /^剩下 RM 962\.00，/);
+    assert.deepEqual(p.texts('.pk-legend li'), ['我RM 10.00', '小明RM 25.00', '小芳已退出RM 3.00']);
+    assert.deepEqual([names(p), p.text('.home-drawer-count')], [['电费', '车票'], '2 笔'], '以后的账只在现在这一期列');
+    assert.deepEqual([p.store.pocketRows(P1).key, p.store.pocketRows(P1).rows.map((x) => x.note)], ['2026-12', ['Nasi lemak']], '手机里还是现在这一期的');
+    await step(p, '上一期');
+    assert.equal(p.asked(), 2);
+    await step(p, '下一期');
+    assert.deepEqual([p.text('.month-switch-title'), names(p), p.sent[2]], ['2026 年 12 月', ['一月的水电', 'Nasi lemak', '咖啡'], ['rows', P1, 30, DEC]]);
+  });
+});
+
+test('分期：换一期，圆环从 0 转起；同一期的资料变了，从原本的地方接着转', async (t) => {
+  const r = (amount) => got({ pocket: monthly({ members: [member(1, { me: true, spent: null, by: null, name: '甲' }), member(2, { name: '小明', spent: 0, by: { '2026-12': amount, '2026-11': 9000 } })] }), rows: [] });
+  await page(t, months({ rows: [r(4500), r(20000), r(20000)] }), async (p) => {
+    await flush();
+    const from = [];
+    p.dom.doc.querySelector('.pk-ringcard .rg-head').animate = (f) => { from.push(f[0].transform !== 'rotate(0deg)'); return { cancel() {}, finished: Promise.resolve() }; };
+    await p.wait(30_000);
+    await step(p, '上一期');
+    assert.deepEqual(from, [true, false]);
+  });
+});
+
+test('分期：换期时读屏听得到新的标题；两颗按钮读得出名字', async (t) => {
+  await page(t, months(), async (p) => {
+    await flush();
+    const live = p.one('.month-switch-title').parentNode ?? p.one('.month-switch-title').parent;
+    assert.equal(live.getAttribute('aria-live'), 'polite');
+    assert.deepEqual(p.dom.doc.querySelectorAll('.month-switch-btn').map((e) => e.getAttribute('aria-label')), ['上一期', '下一期']);
+  });
+});
+
+test('分期：翻以前的时候没有网络——自己的账和每个人的合计照样看得到，不说「还没有人记账」', async (t) => {
+  await page(t, months({ rows: [got({ pocket: monthly(), rows: [] }), 'net'], txs: [MINE[0]] }), async (p) => {
+    await flush();
+    await step(p, '上一期');
+    assert.deepEqual([p.text('.month-switch-title'), p.texts('.pk-legend li'), names(p)], ['2026 年 11 月', ['我RM 0.00', '小明RM 25.00', '小芳已退出RM 3.00'], []]);
+    assert.match(p.text('.pk-note'), /连不上，上次更新/);
+    assert.equal(p.has('.pk-none'), false);
+  });
+});
+
+test('分期：手机里存的是别期的账 → 当还没拿到，不能写「还没有人记账」', async (t) => {
+  let open;
+  const cache = { ...got({ pocket: monthly(), rows: [his(7, '2026-11-20', 2500, '电费')] }), key: '2026-11' };
+  await page(t, months({ cache, txs: [], rows: [() => new Promise((r) => { open = r; })] }), async (p) => {
+    assert.deepEqual([p.text('.home-drawer-count'), p.has('.pk-none'), names(p)], ['正在读取…', false, []]);
+    await flush();
+    open(got({ pocket: monthly(), rows: [] }));
+    await flush();
+    assert.deepEqual([p.text('.home-drawer-count'), p.has('.pk-none')], ['', true]);
+  });
+});
+
+test('分期：拿回来才知道建的人改了选法 → 马上照新的那一期再拿一次；之后一样就不再拿', async (t) => {
+  await page(t, { txs: MINE, rows: [got({ pocket: monthly() }), got({ pocket: monthly(), rows: [his(1, '2026-12-22', 4500, 'Nasi lemak')] })] }, async (p) => {
+    await flush();
+    assert.deepEqual(p.sent, [['rows', P1, 30], ['rows', P1, 30, DEC]]);
+    assert.deepEqual([p.text('.month-switch-title'), names(p)], ['2026 年 12 月', ['一月的水电', 'Nasi lemak', '咖啡']]);
+  });
+});
+
+test('分期：正在拿的时候又翻页 → 不一起拿两份，拿完接着拿新的那一期；晚到的不会画错期', async (t) => {
+  let open;
+  const nov = got({ pocket: monthly(), rows: [his(7, '2026-11-20', 2500, '电费')] });
+  await page(t, months({ rows: [() => new Promise((r) => { open = r; }), nov] }), async (p) => {
+    await flush();
+    await step(p, '上一期');
+    assert.deepEqual([p.asked(), p.text('.home-drawer-count')], [1, '正在读取…']);
+    open(got({ pocket: monthly(), rows: [his(1, '2026-12-22', 4500, 'Nasi lemak')] }));
+    await flush();
+    assert.deepEqual([p.sent.slice(1), names(p)], [[['rows', P1, 30, NOV]], ['电费', '车票']]);
+  });
+});
+
+test('分期：停着不动跨了月——看现在这一期的自己换过去；正在翻以前的不动', async (t) => {
+  const jan = { key: '2027-01', after: '2027-01-31', save: true };
+  for (const [back, want, last] of [[false, '2027 年 1 月', jan], [true, '2026 年 11 月', NOV]]) {
+    const r = () => got({ pocket: monthly(), rows: [] });
+    await page(t, months({ rows: Array.from({ length: 6 }, r) }), async (p) => {
+      await flush();
+      p.clock.t = Date.parse('2026-12-31T15:59:40.000Z'); // 马来西亚 23:59:40
+      if (back) await step(p, '上一期');
+      await p.wait(30_000);
+      assert.deepEqual([p.text('.month-switch-title'), p.sent[p.sent.length - 1]], [want, ['rows', P1, 30, last]]);
+    });
+  }
+});
+
+test('分期：正在看的那一期被建的人改没了 → 回到现在这一期', async (t) => {
+  const trip = two({ rules: ENDED('2026-12-24', '2026-12-28') });
+  await page(t, months({ rows: [got({ pocket: monthly(), rows: [] }), got({ pocket: trip, rows: [] }), got({ pocket: trip, rows: [] })] }), async (p) => {
+    await flush();
+    await step(p, '上一期');
+    assert.equal(p.text('.month-switch-title'), '12 月 24–28 日');
+    assert.equal(p.text('.pk-period-sub'), '还有 2 天开始');
+    assert.deepEqual(p.sent[2], ['rows', P1, 30, { key: '2026-12-24', after: '2026-12-28', save: true }]);
+  });
+});
+
+test('分期：按了「看更早的」还在等，期别自己换了（建的人改了选法）→ 新的那一期笔数从 30 起，按钮照样按得动', async (t) => {
+  const rows = Array.from({ length: 30 }, (_, i) => his(100 + i, '2026-12-22', 100, `第${i}笔`));
+  const flat = got({ pocket: two(), rows, more: true });
+  await page(t, months({ rows: [got({ pocket: monthly(), rows, more: true }), flat, flat, flat] }), async (p) => {
+    await flush();
+    p.click('.home-more', '看更早的');
+    await flush();
+    assert.deepEqual([p.sent.slice(1), p.text('.home-more')], [[['rows', P1, 60, DEC], ['rows', P1, 30]], '看更早的']);
+    p.click('.home-more');
+    await flush();
+    assert.deepEqual(p.sent[3], ['rows', P1, 60]);
+  });
+});
+
+test('拿账的时候丢了错：当成连不上，之后照样会再拿，不会一直停着', async (t) => {
+  const rows = Array.from({ length: 30 }, (_, i) => his(100 + i, '2026-12-22', 100, `第${i}笔`));
+  await page(t, { rows: [got({ rows, more: true }), () => { throw new TypeError('坏掉的资料'); }, got()] }, async (p) => {
+    await flush();
+    p.click('.home-more', '看更早的');
+    await flush();
+    assert.equal(p.text('.home-more'), '连不上，再试一次');
+    assert.deepEqual(p.logs.splice(0), ['[pocket] 拿明细失败：TypeError']);
+    await p.wait(30_000);
+    assert.equal(p.sent.length, 3);
+    assert.equal(p.has('.pk-stale'), false);
+  });
+});
+
+test('分期：开着面板时跨了月 → 关掉面板马上去拿新的那一期，不用等 30 秒', async (t) => {
+  const r = () => got({ pocket: monthly(), rows: [] });
+  await page(t, months({ rows: [r(), r(), r()] }), async (p) => {
+    await flush();
+    p.clock.t = Date.parse('2026-12-31T15:59:50.000Z'); // 马来西亚 23:59:50
+    p.dom.doc.fire('visibilitychange');
+    await flush();
+    await p.menu('成员');
+    p.clock.t += 15_000;
+    await p.store.saveTransaction({ kind: 'expense', amountMinor: 100, categoryId: 'food', occurredOn: '2026-12-31', note: '' });
+    p.click('.modal-sheet-right', '完成');
+    await flush();
+    assert.deepEqual([p.text('.month-switch-title'), p.sent[2]], ['2027 年 1 月', ['rows', P1, 30, { key: '2027-01', after: '2027-01-31', save: true }]]);
+  });
+});
+
+test('分期：以后才开始的那一期也翻得到，一样不存进手机；只有一期就没有 ‹ ›', async (t) => {
+  const rules = [...MONTH, { from: '2026-12-24', mode: 'custom', starts: '2026-12-24', ends: '2026-12-28', limit_minor: 50000 }];
+  const cut = () => two({ rules });
+  await page(t, { first: cut(), txs: [on(1, '2026-12-20', 2250, '咖啡'), on(2, '2026-12-25', 700, '门票')], rows: [got({ pocket: cut(), rows: [] }), got({ pocket: cut(), rows: [] })] }, async (p) => {
+    await flush();
+    assert.deepEqual([p.sent[0][3], names(p)], [{ key: '2026-12', after: '2026-12-23', save: true }, ['门票', '咖啡']]);
+    assert.match(p.texts('.home-day-header > span')[0], /^12 月 25 日 周五 · 算进 12 月 24–28 日$/);
+    assert.equal(p.one('.month-switch').classList.contains('is-solo'), false);
+    await step(p, '下一期');
+    assert.deepEqual([p.text('.month-switch-title'), p.text('.pk-period-sub'), p.sent[1][3]], ['12 月 24–28 日', '还有 2 天开始', { key: '2026-12-24', after: '2026-12-28', save: false }]);
+    assert.equal(p.text('.pk-mid'), '还有RM493.00额度 RM 500.00');
+    assert.equal(p.store.pocketRows(P1).key, '2026-12');
+  });
+  await page(t, { first: two({ rules: ENDED('2026-12-20', '2026-12-28') }), txs: [on(1, '2026-12-05', 100, '机票')], rows: [got({ pocket: two({ rules: ENDED('2026-12-20', '2026-12-28') }), rows: [] })] }, async (p) => {
+    await flush();
+    assert.ok(p.one('.month-switch').classList.contains('is-solo'));
+    assert.deepEqual([p.text('.pk-period-sub'), p.texts('.home-day-header > span')[0]], ['还剩 7 天', '12 月 5 日 周六 · 开始之前']);
+  });
+});
+
+test('分期：自定义结束了、下一期还没开——建的人才有「开始新的一期」；其他人看到在等谁；自己一个人时先不放「邀请朋友」', async (t) => {
+  const end = (f, o = {}) => f({ rules: ENDED(), ...o });
+  const see = async (first, want, sub) => page(t, { first, txs: [], rows: [got({ pocket: first, rows: [] })] }, async (p) => {
+    await flush();
+    assert.deepEqual([p.texts('.pk-invite button'), p.text('.pk-period-sub'), p.text('.pk-mid-k').split('|')[0]], [want, sub, '剩下']);
+  });
+  await see(end(two), ['开始新的一期'], '结束了');
+  await see(end(solo), ['开始新的一期'], '结束了');
+  await see(end(guest), [], '结束了 · 等小明开始新的一期');
+  await see(end(guest, { members: [member(1, { spent: 1, name: 'Daniel' }), member(2, { me: true, owner: false, spent: null, name: '甲' })] }), [], '结束了 · 等 Daniel 开始新的一期');
+});
+
+test('「开始新的一期」：存好就关，画面换到新的那一期；翻回上一期时按钮不在', async (t) => {
+  const now2 = two({ rules: [...ENDED(), { from: '2026-12-15', mode: 'custom', starts: '2026-12-20', ends: '2026-12-25', limit_minor: 100000 }] });
+  const old = two({ rules: ENDED() });
+  await page(t, { first: old, txs: [on(1, '2026-12-21', 500, '午餐')], rows: [got({ pocket: old, rows: [] }), got({ pocket: now2, rows: [] }), got({ pocket: now2, rows: [] }), got({ pocket: now2, rows: [] })], acts: [OK] }, async (p) => {
+    await flush();
+    assert.match(p.texts('.home-day-header > span')[0], /算进下一期$/);
+    p.click('.pk-invite button', '开始新的一期');
+    p.live('.modal-sheet input').filter((e) => e.getAttribute('type') === 'date').forEach((e, i) => p.type(e, ['2026-12-20', '2026-12-25'][i]));
+    p.click('.modal-sheet-right');
+    await flush();
+    assert.deepEqual(p.sent[1], ['edit', { pocket: P1, name: '出去玩', limit: 100000, mode: 'next', starts: '2026-12-20', ends: '2026-12-25', was: '2026-12-10' }]);
+    assert.deepEqual([depth(), p.text('.month-switch-title'), p.text('.pk-period-sub'), p.texts('.pk-invite button'), names(p)], [1, '12 月 20–25 日', '还剩 4 天', [], ['午餐']]);
+    await step(p, '上一期');
+    assert.deepEqual([p.text('.month-switch-title'), p.text('.pk-period-sub'), p.texts('.pk-invite button')], ['12 月 10–14 日', '结束了', []]);
+  });
+});
+
+test('分期：「看更早的」只管正在看的那一期；翻走以后晚到的不改新的那一期', async (t) => {
+  let open;
+  const many = Array.from({ length: 30 }, (_, i) => his(100 + i, '2026-12-22', 100, `第${i}笔`));
+  const dec = got({ pocket: monthly(), rows: many, more: true });
+  await page(t, months({ rows: [dec, () => new Promise((r) => { open = r; }), got({ pocket: monthly(), rows: [his(7, '2026-11-20', 2500, '电费')], more: true }), dec] }), async (p) => {
+    await flush();
+    p.click('.home-more');
+    await flush();
+    assert.equal(p.text('.home-more'), '正在读取…');
+    await step(p, '上一期');
+    assert.equal(p.has('.home-more'), false, '11 月自己的不到 30 笔');
+    open('net');
+    await flush();
+    assert.deepEqual([p.text('.month-switch-title'), names(p), p.text('.home-more')], ['2026 年 11 月', ['电费', '车票'], '看更早的'], '12 月的没拿到，不写在 11 月');
+    await step(p, '下一期');
+    assert.deepEqual([p.sent[3], p.text('.home-more'), p.text('.home-drawer-count')], [['rows', P1, 30, DEC], '看更早的', '最近 30 笔']);
+  });
+  // 已经展开到 60 笔、或 60 笔那次晚到：翻走以后都从 30 起
+  for (const late of [false, true]) {
+    await page(t, months({ rows: [dec, late ? () => new Promise((r) => { open = r; }) : dec, got({ pocket: monthly(), rows: [] })] }), async (p) => {
+      await flush();
+      p.click('.home-more');
+      await flush();
+      await step(p, '上一期');
+      if (late) open(dec);
+      await flush();
+      assert.deepEqual(p.sent.slice(1), [['rows', P1, 60, DEC], ['rows', P1, 30, NOV]], `晚到：${late}`);
+    });
+  }
+  // 按了「看更早的」还排着队就翻走：新的那一期笔数从 30 起
+  await page(t, months({ cache: { ...dec, key: '2026-12' }, rows: [() => new Promise((r) => { open = r; }), got({ pocket: monthly(), rows: [] })] }), async (p) => {
+    await flush();
+    p.click('.home-more');
+    await step(p, '上一期');
+    open(dec);
+    await flush();
+    assert.deepEqual(p.sent.slice(1), [['rows', P1, 30, NOV]]);
+  });
+});
+
+/** 在这一页记一笔：先看面板写什么，再填 1.00（可以改日期）存好。 */
+async function record(p, day) {
+  p.click('.pk-foot button', '记一笔');
+  const input = p.live('.modal-sheet input').find((e) => e.getAttribute('type') === 'date');
+  const seen = [input.value, p.dom.textOf(p.one('.modal-sheet .entry-day'))];
+  if (day) { input.value = day; fire(input, 'change'); }
+  const late = p.live('.entry-late').map((e) => p.dom.textOf(e)).join('');
+  p.type(p.one('.entry-amount-input'), '1');
+  p.click('.modal-sheet-right');
+  await flush();
+  return [...seen, late];
+}
+test('记一笔：今天在这一期就填今天；翻到以前的月份填那个月最后一天，存好停在那个月', async (t) => {
+  const r = (rows = []) => got({ pocket: monthly(), rows });
+  await page(t, months({ rows: [r(), r(), r(), r(), r()] }), async (p) => {
+    await flush();
+    assert.deepEqual(await record(p), ['2026-12-22', '记到「出去玩」', '']);
+    assert.equal(p.text('.month-switch-title'), '2026 年 12 月');
+    await step(p, '上一期');
+    assert.deepEqual(await record(p), ['2026-11-30', '记到「出去玩」·11 月 30 日', '']);
+    assert.deepEqual([p.text('.month-switch-title'), p.texts('.pk-legend li')[0]], ['2026 年 11 月', '我RM 11.00']);
+    assert.deepEqual(p.sent[p.sent.length - 1], ['rows', P1, 30, NOV]);
+  });
+});
+
+test('记一笔：改了日期就停在那笔账的那一期；算进下一期、以后的月份 → 停在现在这一期，那笔列在最上面', async (t) => {
+  const r = () => got({ pocket: monthly(), rows: [] });
+  await page(t, months({ rows: Array.from({ length: 8 }, r), txs: MINE.slice(0, 2) }), async (p) => {
+    await flush();
+    assert.equal((await record(p, '2026-11-05'))[2], '这天的账会算进 11 月');
+    assert.equal(p.text('.month-switch-title'), '2026 年 11 月');
+    assert.equal((await record(p, '2027-01-05'))[2], '这天的账会算进 1 月');
+    assert.deepEqual([p.text('.month-switch-title'), p.texts('.home-day-header > span')[0]], ['2026 年 12 月', '2027 年 1 月 5 日 周二 · 算进 1 月']);
+  });
+  const end = two({ rules: ENDED() });
+  await page(t, { first: end, txs: [], rows: Array.from({ length: 3 }, () => got({ pocket: end, rows: [] })) }, async (p) => {
+    await flush();
+    assert.deepEqual(await record(p, '2026-12-22'), ['2026-12-14', '记到「出去玩」·12 月 14 日', '这一期到 12 月 14 日，这天的账会算进下一期']);
+    assert.deepEqual([p.text('.month-switch-title'), p.texts('.home-day-header > span')[0]], ['12 月 10–14 日', '今天 · 算进下一期']);
+  });
+});
+
+test('记一笔：存在同一期就不跳回最上面、已经展开的笔数也不收', async (t) => {
+  const many = Array.from({ length: 60 }, (_, i) => his(100 + i, '2026-12-22', 100, `第${i}笔`));
+  const r = () => got({ pocket: monthly(), rows: many, more: true });
+  await page(t, months({ rows: [r(), r(), r()] }), async (p) => {
+    await flush();
+    p.click('.home-more');
+    await flush();
+    p.el().querySelector('.nav-page-body').scrollTop = 500;
+    await record(p);
+    assert.deepEqual([p.sent[2], p.el().querySelector('.nav-page-body').scrollTop], [['rows', P1, 60, DEC], 500]);
+  });
+});
+
+test('分期：关着眼睛——标题看得到，金额、有没有超出都看不到', async (t) => {
+  await page(t, months({ hidden: true }), async (p) => {
+    await flush();
+    await flush();
+    assert.equal(p.text('.month-switch-title'), '2026 年 12 月');
+    assert.ok(!/RM \d/.test(p.text('.pk-page') + p.texts('.home-day').join('')));
   });
 });
 

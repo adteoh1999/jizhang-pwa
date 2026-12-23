@@ -12,6 +12,7 @@ import { depth, whenIdle } from './nav.js';
 import { haptic } from '../tg-chrome.js';
 import { parseAmount, minorToDecimalString } from '../money.js';
 import { MAX_DAYS_AHEAD, dayNumber, todayLocal, isValidDateString, formatDay } from '../dates.js';
+import { dayText } from '../pocket-period.js';
 import { ValidationError, NOTE_MAX } from '../model.js';
 import { uuid } from '../uuid.js';
 import {
@@ -66,7 +67,8 @@ function hiddenNow(amountsHidden) {
  * prefill { kind, categoryId, date, note }：初始值（金额空；isDirty 跟它比）。id：新增那笔的 id（预设新的 uuid）。
  * saveTx(input)：取代 store.saveTransaction（回 Promise）；丢 name 是 'SaveAborted' 的错 → 面板直接关、不弹窗。
  * onSaved(input)：存好、面板关掉之后呼叫一次。onClosed()：面板任何途径关掉之后呼叫一次。
- * pocket { id, name }：从那个 Pocket 里记一笔——最上面写「记到「出去玩」」、只能记支出、存的时候带它的编号。
+ * pocket { id, name, note? }：从那个 Pocket 里记一笔——最上面写「记到「出去玩」」（日期不是今天再接「· 12 月 28 日」）、只能记支出、存的时候带它的编号。
+ *   note(日期) → 日期下面那行字（这天的账会算进哪一期），'' ＝不写；这里不认识分期。
  * amountsHidden()（第一批 Task 6f，只对编辑既有记录的「删除」有用）：删掉、面板关掉之后出提示条那一刻，眼睛有没有藏金额
  * （藏 →「删掉了 午餐 RM ••••」；没给＝不遮；读的时候丢错＝当藏着）。首页点列开编辑面板时传 () => hidden。
  * 一定要传函数（不能直接传 true／false）：传 null 或不是函数的值，读的时候会丢错 → 当藏着，并记一条错误。
@@ -245,16 +247,24 @@ export function openEntrySheet(store, {
     h('span', { class: 'pk-pick' }, pocketSel, icon('chevron-right', 16)));
   function paintPocket() { if (pocketRow) pocketRow.hidden = state.kind === 'income'; }
   paintPocket();
+  const late = pocket?.note ? h('p', { class: 'settings-footer entry-late', hidden: true }) : null;
   const detailField = h('div', { class: 'entry-section' },
     h('div', { class: 'entry-card entry-list' }, dateRow, noteRow, pocketRow),
-    dateError, noteError);
+    late && h('div', { 'aria-live': 'polite' }, late), dateError, noteError);
 
   // ---------- 记在别的日子、记到 Pocket：最上面写清楚 ----------
-  const dayLine = !tx && !pre && (pocket || initial.date !== todayLocal()) ? h('p', { class: 'entry-day', id: `${uid}-day` }, pocket && `记到「${pocket.name}」`) : null;
+  const dayLine = !tx && !pre && (pocket || initial.date !== todayLocal()) ? h('p', { class: `entry-day${pocket ? ' is-pocket' : ''}`, id: `${uid}-day` }) : null;
   function paintDay() {
-    if (!dayLine || pocket) return;
-    dayLine.hidden = !isValidDateString(dateInput.value);   // 日期清空了：不留旧的日子
-    dayLine.textContent = dayLine.hidden ? '' : `记在 ${formatDay(dateInput.value, todayLocal())}`;
+    if (!dayLine) return;
+    const day = dateInput.value;
+    const ok = isValidDateString(day);   // 日期清空了：不留旧的日子
+    if (pocket) {
+      dayLine.replaceChildren(`记到「${pocket.name}」`, ...(ok && day !== todayLocal() ? [h('span', { class: 'entry-dot' }, '·'), dayText(day, todayLocal())] : []));
+      if (late) { late.textContent = pocket.note(day); late.hidden = !late.textContent; }
+      return;
+    }
+    dayLine.hidden = !ok;
+    dayLine.textContent = ok ? `记在 ${formatDay(day, todayLocal())}` : '';
   }
   paintDay();
 

@@ -27,8 +27,9 @@ async function sheet(t, { tx = null, list = TWO, ...opts }, fn) {
       save: async () => { ui.click('.modal-sheet-right'); await flush(); },
       amount: (v) => ui.type(ui.dom.doc.querySelector('.entry-amount-input'), v),
       saved: () => store.transactions()[0],
+      day: (v) => { const el = ui.dom.doc.querySelector('.modal-sheet input[type="date"]') ?? ui.live('.modal-sheet input').find((e) => e.getAttribute('type') === 'date'); el.value = v; fire(el, 'input'); fire(el, 'change'); },
     });
-  });
+  }, clock.t);
 }
 
 // ---------- 编辑面板那一列 ----------
@@ -124,6 +125,47 @@ test('从 Pocket 里记：最上面写「记到「出去玩」」，没有支出
     await p.save();
     assert.deepEqual([p.saved().pocket_id, p.saved().kind, p.saved().amount_minor], [P1, 'expense', 1250]);
   });
+});
+
+test('从 Pocket 里记：日期不是今天就在最上面多写那天，改日期跟着变、改回今天就拿掉；不是今年才写年份；清空就不写', async (t) => {
+  await sheet(t, { pocket: { id: P1, name: '出去玩' }, date: '2026-12-28' }, async (p) => {
+    const pill = p.one('.modal-sheet .entry-day');
+    const read = () => p.dom.textOf(pill);
+    assert.equal(read(), '记到「出去玩」·12 月 28 日');
+    assert.ok(pill.classList.contains('is-pocket'));
+    assert.equal(p.dom.textOf(pill.querySelector('.entry-dot')), '·', '点自己一个元素：两边的空隙用样式给');
+    p.day('2027-01-03');
+    assert.equal(read(), '记到「出去玩」·2027 年 1 月 3 日');
+    p.day('2026-12-22');
+    assert.equal(read(), '记到「出去玩」');
+    p.day('2026-12-21');
+    assert.equal(read(), '记到「出去玩」·12 月 21 日');
+    p.day('');
+    assert.equal(read(), '记到「出去玩」');
+    assert.equal(pill.hidden, false, '记到哪里还是要看得到');
+  });
+  await sheet(t, { pocket: { id: P1, name: '出去玩' }, date: '2026-12-28' }, async (p) => {
+    p.click('.modal-sheet-left');
+    await flush();
+    assert.equal(depth(), 0, '先填好的日期没动过：不问「放弃」');
+  });
+});
+
+test('从 Pocket 里记：note 说的那句写在日期下面，读屏听得到；没有就不占位置；首页记的、编辑旧账没有这一行', async (t) => {
+  const asked = [];
+  const note = (day) => { asked.push(day); return day === '2026-12-30' ? '这一期到 12 月 28 日，这天的账会算进下一期' : ''; };
+  await sheet(t, { pocket: { id: P1, name: '出去玩', note }, date: '2026-12-28' }, async (p) => {
+    const line = p.dom.doc.querySelector('.modal-sheet .entry-late');
+    assert.deepEqual([line.hidden, asked], [true, ['2026-12-28']]);
+    p.day('2026-12-30');
+    assert.deepEqual([line.hidden, p.dom.textOf(line)], [false, '这一期到 12 月 28 日，这天的账会算进下一期']);
+    assert.equal((line.parentNode ?? line.parent).getAttribute('aria-live'), 'polite', '外面那层一直都在，读屏才会念');
+    p.day('2026-12-27');
+    assert.equal(line.hidden, true);
+  });
+  for (const o of [{}, { tx: own(1) }, { date: '2026-12-08' }, { pocket: { id: P1, name: '出去玩' } }]) {
+    await sheet(t, o, async (p) => assert.equal(p.has('.modal-sheet .entry-late'), false, JSON.stringify(o)));
+  }
 });
 
 // ---------- 首页那一列 ----------

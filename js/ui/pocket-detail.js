@@ -1,5 +1,6 @@
 // 一个 Pocket 的明细（第 4b 段）：还剩多少、谁花了多少、大家的账、记一笔、「···」。外观照样稿 v3。
 // 我自己的账永远从本机算（刚记的马上算进去），别人的用 api.rows() 拿回来存在本机的那份。
+// 分期的（v4.9）：标题写哪一期，‹ › 翻以前的；手机只存现在这一期那份，翻到别期当场去拿、关页就没了。
 // 停在这一页：每 30 秒、回到 App、关掉上面的面板时去拿；锁屏、开着面板时不拿。日志只记错误种类，不记名字、金额。
 import { h } from './dom.js';
 import { icon } from './icons.js';
@@ -13,12 +14,17 @@ import { keepFocus } from './invites-page.js';
 import { mountRing, ringAnimMode } from './ring.js';
 import { HIDDEN_AMOUNT, showToastLater } from './toast.js';
 import {
-  confirmRed, openPocketEdit, openPocketInvite, openPocketMembers, openPocketRename, perform, REASON, staleLine,
+  confirmRed, openPocketEdit, openPocketInvite, openPocketMembers, openPocketNext, openPocketRename, perform, REASON, staleLine,
 } from './pocket-sheets.js';
+import { periodBar } from './pocket-period-ui.js';
 import { haptic } from '../tg-chrome.js';
+import { todayMY } from '../card-periods.js';
 import { formatDayHeader, toLocalDateString } from '../dates.js';
 import { formatRM } from '../money.js';
-import { byline, memberColor, myPocketTxs, pocketDays, pocketMembers, pocketMore, pocketRing, pocketTotals } from '../pocket.js';
+import {
+  byline, memberColor, memberSpent, myPocketTxs, periodTxs, pocketDays, pocketKeys, pocketMembers, pocketMore, pocketRing, pocketTotals, waitLine,
+} from '../pocket.js';
+import { currentKey, dayMark, entryDate, entryNote, periodKey, periodList, periodSpan, periodState, periodTitle, rulesOf } from '../pocket-period.js';
 import { normalizeTs } from '../timefmt.js';
 
 const PAGE = 30;
@@ -48,11 +54,16 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   let closed = false;
   let lastTry = -Infinity;
   let lastRing = null;
+  let view = null;      // 翻到哪一期；null＝现在这一期（跨了月会自己换）
+  let lastKey = null;   // 上次画的是哪一期
+  let loaded = false;   // 画面上这一期，别人的账拿到过没有
+  const old = new Map(); // 翻过的别期 → { rows, more, at }
 
   // ---------- 骨架 ----------
   const more = h('button', { type: 'button', class: 'pk-more-btn', 'aria-label': '更多', on: { click: () => { menu(); } } }, '•••');
   const top = pageBar({ backLabel: '卡包', onBack: () => handle.close(), titleId: `${uid}-title`, end: more });
   const stale = staleLine(() => { pull(); }, () => focusPageStart(top));
+  const bar = periodBar({ onStep: go });
   const mid = h('span', { class: 'pk-mid' });
   const ring = mountRing({ size: 184, stroke: 15, variant: 'pkbig', center: mid });
   const sum = h('p', { class: 'sr-only' });
@@ -61,17 +72,50 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   const legend = h('ul', { class: 'pk-legend', role: 'list' });
   const card = h('article', { class: 'home-card pk-ringcard' }, ring.el, sum,
     h('p', { class: 'pk-split-h' }, h('span', null, '谁花了多少'), spentEl), split, legend);
-  const inviteBox = h('div', { class: 'pk-invite', hidden: true },
-    h('button', { type: 'button', class: 'info-action pressable', on: { click: () => { invite(); } } }, '邀请朋友'));
+  const wide = (label, onClick) => h('div', { class: 'pk-invite', hidden: true }, h('button', { type: 'button', class: 'info-action pressable', on: { click: onClick } }, label));
+  const inviteBox = wide('邀请朋友', () => { invite(); });
+  const nextBox = wide('开始新的一期', () => openPocketNext({ pocket: store.pocketById(id), act }));
   const count = h('span', { class: 'home-drawer-count', role: 'status' });
   const list = h('div', { class: 'pk-days' });
   const moreBtn = h('button', { type: 'button', class: 'home-more', on: { click: () => { older(); } } });
-  const body = h('div', { class: 'nav-page-body' }, stale.el, card, inviteBox,
+  const body = h('div', { class: 'nav-page-body' }, stale.el, bar.el, card, inviteBox, nextBox,
     h('div', { class: 'home-drawer-head pk-dhead' }, h('h3', { class: 'home-drawer-title' }, '明细'), count), list, moreBtn);
   const foot = h('div', { class: 'pk-foot' },
     h('button', { type: 'button', class: 'home-add pressable', on: { click: () => add() } }, icon('plus', 20), '记一笔'));
   const page = h('div', { class: 'nav-page pk-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, top.bar, body, foot);
   trapFocus(page, page);
+
+  // ---------- 哪一期 ----------
+  /** 正在看的那一期。later＝现在这一期或更后面的：日期更晚的账也列。Pocket 没了 → null。 */
+  function scope() {
+    const p = store.pocketById(id);
+    if (!p) return null;
+    const rules = rulesOf(p);
+    const today = todayMY(now());
+    const mine = myPocketTxs(store.transactions(), id);
+    const periods = periodList(rules, pocketKeys(p, mine), today);
+    const cur = currentKey(rules, today);
+    if (view === cur || !periods.includes(view)) view = null; // 翻回现在这一期、或那一期被改没了
+    const key = view ?? cur;
+    const at = periods.indexOf(key);
+    return { p, rules, today, mine, periods, cur, key, at, later: at >= periods.indexOf(cur) };
+  }
+  /** 要跟服务器拿什么；不重新算的 → undefined（送出去的跟 v4.8 一样）。 */
+  const want = (s) => (!s || s.key === 'all' ? undefined
+    : { key: s.key, after: s.later ? periodSpan(s.rules, s.key).to : null, save: s.key === s.cur });
+  /** 翻到那一期；翻不到的（下一期、以后的月份）＝现在这一期。 */
+  function show(key) {
+    view = key;
+    if (scope()?.key !== lastKey) body.scrollTop = 0;
+    render();
+  }
+  function go(step) {
+    const s = scope();
+    const to = s?.periods[s.at + step];
+    if (!to) return;
+    show(to);
+    if (!busy) pull(); // 正在拿的话，拿完会看到换了期、自己再拿
+  }
 
   // ---------- 画面 ----------
   /** 金额；眼睛关着：画面写点点，读屏念「已隐藏」。 */
@@ -86,20 +130,20 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     draw(value);
   }
 
-  function drawCard({ limit, spent, left, people }, reason) {
+  function drawCard({ limit, spent, left, people, ended }, reason, moved) {
     const over = !hidden && left < 0; // 关着眼睛就不说有没有超出
-    const word = over ? '超出' : '还有';
+    const word = over ? '超出' : ended ? '剩下' : '还有';
     const [int, dec] = hidden ? ['••••', ''] : formatRM(Math.abs(left)).slice(3).split('.');
     const num = h('span', { class: 'pk-mid-v' }, h('i', null, 'RM'), h('b', null, int), dec && h('s', null, `.${dec}`));
     num.style.setProperty('--fs', `${midSize(int)}px`);
     const quota = h('span', { class: 'pk-mid-k' }, `额度 ${hidden ? HIDDEN_AMOUNT : formatRM(limit)}`);
     quota.style.setProperty('--fs', `${210 / quota.textContent.length}px`); // 这行靠近圆环下缘，太长会碰到
     mid.replaceChildren(h('span', { class: 'pk-mid-k' }, word), num, quota);
-    const view = pocketRing(limit, spent, hidden);
-    ring.set(view, { anim: reason === 'eye' ? 'none' : ringAnimMode({ first: !lastRing, reason, moved: false, hidden, prev: lastRing, next: view }) });
-    lastRing = view;
+    const ringNow = pocketRing(limit, spent, hidden);
+    ring.set(ringNow, { anim: reason === 'eye' ? 'none' : ringAnimMode({ first: !lastRing, reason, moved, hidden, prev: lastRing, next: ringNow }) });
+    lastRing = ringNow;
     card.classList.toggle('is-over', over);
-    sum.textContent = hidden ? '金额和花掉多少已隐藏' : `${word} ${formatRM(Math.abs(left))}，额度 ${formatRM(limit)}，${view.label}`;
+    sum.textContent = hidden ? '金额和花掉多少已隐藏' : `${word} ${formatRM(Math.abs(left))}，额度 ${formatRM(limit)}，${ringNow.label}`;
     spentEl.replaceChildren('已花 ', ...[money(spent)].flat());
     split.replaceChildren(...people.filter((m) => !hidden && m.spent > 0).map((m) => {
       const bar = h('span', { class: `is-${m.color}` });
@@ -127,11 +171,11 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
       : h('div', { class: 'home-row-content' }, inner));
   }
 
-  function drawList({ days, names, today, cut, none }) {
+  function drawList({ days, names, today, marks, cut, none }) {
     const at = list.contains(document.activeElement) ? document.activeElement.closest('[data-key]').getAttribute('data-key') : null;
     const who = new Map(names);
     list.replaceChildren(...days.map((d, i) => h('section', { class: 'home-day' },
-      h('h4', { class: 'home-day-header' }, h('span', null, formatDayHeader(d.date, today)),
+      h('h4', { class: 'home-day-header' }, h('span', null, [formatDayHeader(d.date, today), marks[i]].filter(Boolean).join(' · ')),
         // 还有更早的：最后那天可能没列完，不写合计
         h('span', { class: 'home-day-net' }, cut && i === days.length - 1 ? '' : money(d.items.reduce((n, t) => n + t.amount_minor, 0)))),
       h('ul', { class: 'home-group', role: 'list' }, d.items.map((t) => row(t, who))))));
@@ -140,25 +184,39 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   }
 
   function paint(reason) {
-    const p = store.pocketById(id);
-    if (!p) { gone = true; return; } // 画面先留着，settle() 关掉
-    const got = store.pocketRows(id);
-    const mine = myPocketTxs(store.transactions(), id);
+    const s = scope();
+    if (!s) { gone = true; return; } // 画面先留着，settle() 关掉
+    const { p, rules, today, key } = s;
+    const moved = lastKey !== key; // 手翻的、跨了月、选法改了都算：笔数从头来
+    if (moved) { shown = PAGE; moreState = ''; }
+    lastKey = key;
+    const saved = store.pocketRows(id);
+    const got = key === s.cur ? (saved?.key === key ? saved : null) : old.get(key) ?? null; // 存的是别期的：当还没拿到
+    loaded = !!got;
+    const [mine, rows] = [s.mine, got ? got.rows : []].map((txs) => periodTxs(txs, rules, key, s.later));
     const me = p.members.find((m) => m.me);
-    const total = pocketTotals(p, mine);
-    const people = [...pocketMembers(p), ...p.members.filter((m) => m.left && m.spent > 0)]
-      .map((m) => ({ name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, spent: m.me ? total.mine : m.spent }));
+    const total = pocketTotals(p, s.mine, key);
+    const people = [...pocketMembers(p), ...p.members.filter((m) => m.left && memberSpent(m, key) > 0)]
+      .map((m) => ({ name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, spent: m.me ? total.mine : memberSpent(m, key) }));
+    const state = periodState(rules, key, today);
+    const sub = state.waiting && !p.owner ? `${state.text} · ${waitLine(p.members.find((m) => m.owner).name)}` : state.text;
+    const alone = pocketMembers(p).length === 1; // 只剩一个人的一定是建的人
     const had = page.contains(document.activeElement);
 
     when('title', p.name, () => { top.titleEl.textContent = p.name; });
-    when('card', { limit: p.limit_minor, spent: total.spent, left: total.left, people, hidden }, (v) => drawCard(v, reason));
-    inviteBox.hidden = pocketMembers(p).length > 1; // 只剩一个人的一定是建的人
+    when('bar', key === 'all' ? null : { title: periodTitle(rules, key, today), sub, prev: s.at > 0, next: s.at < s.periods.length - 1, solo: s.periods.length === 1 }, (v) => {
+      bar.el.hidden = !v;
+      if (v) bar.set(v);
+    });
+    when('card', { limit: total.limit, spent: total.spent, left: total.left, people, ended: state.over, hidden }, (v) => drawCard(v, reason, moved));
+    nextBox.hidden = !(p.owner && state.waiting);
+    inviteBox.hidden = !alone || !nextBox.hidden;
 
-    const days = pocketDays(mine, got ? got.rows : [], me.no, shown);
+    const days = pocketDays(mine, rows, me.no, shown);
     const items = days.reduce((n, d) => n + d.items.length, 0);
-    const cut = pocketMore(mine, got ? got.rows : [], !!got && got.more, shown);
+    const cut = pocketMore(mine, rows, !!got && got.more, shown);
     when('list', {
-      days, today: toLocalDateString(now()), cut, none: !!got && items === 0, hidden,
+      days, today: toLocalDateString(now()), marks: days.map((d) => dayMark(rules, key, d.date, today)), cut, none: !!got && items === 0, hidden,
       names: p.members.map((m) => [m.no, m.me ? '我' : m.name]), cats: mine.map((t) => store.categoryById(t.category_id)),
     }, drawList);
     when('count', got ? (items === 0 ? '' : cut ? `最近 ${items} 笔` : `${items} 笔`) : (fail ? '' : '正在读取…'), (text) => { count.textContent = text; });
@@ -182,15 +240,31 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   let line = Promise.resolve(); // 一个一个拿，画面才不会被晚到的旧资料盖掉
   let busy = 0;
   function pull(n = shown) {
+    const key = lastKey;
     busy += 1;
     line = line.then(async () => {
       lastTry = now().getTime();
-      const r = await api.rows(id, Math.max(n, shown));
+      let r;
+      let again = false;
+      try {
+        const ask = want(scope());
+        const count = lastKey === key ? Math.max(n, shown) : shown; // 排队的时候翻了页：笔数从头来
+        r = await api.rows(id, count, ...(ask ? [ask] : []));
+        if (r.ok && ask && !ask.save) old.set(ask.key, { ...r.data, at: now().getTime() });
+        const next = want(scope()); // 等的时候翻了页、跨了月，或拿回来才知道选法改了
+        if (r.ok && next?.key === ask?.key) shown = Math.max(count, shown);
+        again = JSON.stringify(next) !== JSON.stringify(ask);
+      } catch (e) { // 当成没拿到：后面排队的、之后每 30 秒那次照样要跑
+        console.error(`[pocket] 拿明细失败：${e?.name || 'Error'}`);
+        r = { ok: false, reason: 'error' };
+      }
       busy -= 1;
       gone = gone || r.reason === 'gone';
       fail = r.ok || gone ? null : r.reason;
-      if (r.ok) shown = Math.max(n, shown);
-      if (!closed) { render(); settle(); }
+      if (closed) return r;
+      render();
+      settle();
+      if (again && !gone && !busy) pull();
       return r;
     });
     return line;
@@ -199,7 +273,9 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     if (moreState === 'busy') return;
     moreState = 'busy';
     render();
+    const key = lastKey;
     const r = await pull(shown + PAGE);
+    if (lastKey !== key) return; // 翻到别期了
     moreState = r.ok ? '' : 'fail';
     render();
   }
@@ -216,7 +292,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     if (!watching()) return;
     if (!page.contains(document.activeElement)) focusPageStart(top);
     settle();
-    if (!gone && !busy && now().getTime() - lastTry >= POLL_MS) pull();
+    if (!gone && !busy && ((!loaded && !fail) || now().getTime() - lastTry >= POLL_MS)) pull(); // 开着面板时跨了月：马上拿
   }
   let timer = 0;
   function poll() {
@@ -226,12 +302,12 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   const onVisible = () => { if (watching() && !busy) pull(); };
 
   /**
-   * 做一件事，再看一次（look）刚拿到的样子。没收到回应、或服务器说不在了：看到的已经是这样（done）就算成功。
+   * 做一件事，再看一次（look）刚拿到的样子。没收到回应、或服务器说不在了、分期刚在别的地方改过：看到的已经是这样（done）就算成功。
    * 回 { ok: true[, data] } 或 { ok: false, reason }；reason 是 gone＝真的不在了，back() 会说。
    */
   async function act(action, args, done, look = pull) {
     const r = await api.act(action, args);
-    if (!r.ok && r.reason !== 'net' && r.reason !== 'gone') return r;
+    if (!r.ok && !['net', 'gone', 'changed'].includes(r.reason)) return r;
     const seen = await look();
     if (r.ok) return r;
     if (seen.ok && done(store.pocketById(id))) return { ok: true };
@@ -241,7 +317,14 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
 
   // ---------- 操作 ----------
   function add() {
-    openEntrySheet(store, { pocket: { id, name: store.pocketById(id)?.name ?? '' }, onAddCategory, onSaved: () => { pull(); } });
+    const s = scope();
+    if (!s) return;
+    const today = () => toLocalDateString(now());
+    openEntrySheet(store, {
+      pocket: { id, name: s.p.name, note: (day) => entryNote(s.rules, s.key, day, today()) },
+      date: entryDate(s.rules, s.key, today()), onAddCategory,
+      onSaved: ({ occurredOn }) => { show(periodKey(s.rules, occurredOn)); pull(); }, // 停在那笔账的那一期
+    });
     haptic('light');
   }
 
@@ -308,7 +391,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     const items = [
       p.owner && ['邀请朋友', invite],
       ['成员', () => openPocketMembers({ store, id, act })],
-      p.owner && ['改名字、额度', () => openPocketEdit({ pocket: p, act })],
+      p.owner && ['Pocket 设置', () => openPocketEdit({ pocket: p, act, keys: pocketKeys(p, myPocketTxs(store.transactions(), id)), today: todayMY(now()), syncFirst: () => unsent() })],
       ['改我在这里的名字', () => openPocketRename({ pocket: p, act })],
       p.owner
         ? ['删掉这个 Pocket', () => quit({

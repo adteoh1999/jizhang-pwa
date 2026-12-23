@@ -10,8 +10,8 @@ import { css, blockAfter } from './helpers/css-tokens.js';
 import { A, P1, P2, P3, member, pocket, flush, makeStore, said, withDom } from './helpers/pocket-ui.js';
 
 /** acts、lists：依序的答案（函数就叫它）。lists 的一个＝阵列（拿到这份清单）或字串（失败的 reason）。 */
-async function sheet(t, open, { acts = [], lists = [], ...seed }, fn) {
-  const clock = { t: Date.parse('2026-12-22T09:00:00.000Z') };
+async function sheet(t, open, { acts = [], lists = [], at = '2026-12-22T09:00:00.000Z', ...seed }, fn) {
+  const clock = { t: Date.parse(at) };
   const { store } = await makeStore({ clock, ...seed });
   const extra = []; // 多送的：在假 api 里丢错会被面板接住，所以记下来、最后才断言
   await withDom(t, async (ui) => {
@@ -26,8 +26,8 @@ async function sheet(t, open, { acts = [], lists = [], ...seed }, fn) {
     };
     const api = { act: async (action, args) => { sent.push([action, args]); const a = await next(acts, action); return typeof a === 'string' ? { ok: false, reason: a } : a; } };
     const entered = [];
-    open({ store, api, refresh, onReady: (id) => entered.push(id) });
-    const inputs = () => ui.dom.doc.querySelectorAll('.modal-sheet input');
+    open({ store, api, refresh, onReady: (id) => entered.push(id), now: () => new Date(clock.t) });
+    const inputs = () => ui.dom.doc.querySelectorAll('.modal-sheet input').filter((e) => e.getAttribute('type') !== 'date'); // 打字的几格（日期在 pocket-period-ui.test.js）
     const p = {
       ...ui, store, sent, acts, lists, inputs, entered,
       fill: (...vals) => vals.forEach((v, i) => ui.type(inputs()[i], v)),
@@ -47,10 +47,11 @@ const OK = { ok: true, data: { id: P1 } };
 const mine = (o = {}) => pocket(P1, { name: '出去玩', limit_minor: 100000, ...o });
 
 // ---------- 建 ----------
-test('建：三格、每格的名字和说明都接得上；名字那格先有光标', async (t) => {
+test('建：四格照顺序（名字、额度、多久重新算、你在这里叫什么）、每格的名字和说明都接得上；名字那格先有光标', async (t) => {
   await create(t, {}, async (p) => {
     assert.deepEqual(p.live('.modal-sheet-bar button, .modal-sheet-title').map((e) => p.dom.textOf(e)), ['取消', '建一个 Pocket', '建立']);
     assert.equal(p.dom.doc.activeElement, p.inputs()[0]);
+    assert.deepEqual(p.live('.entry-section-label').map((e) => p.dom.textOf(e)), ['名字', '额度', '多久重新算', '你在这里叫什么']);
     const by = (e, k) => (e.getAttribute(k) ?? '').split(' ').filter(Boolean).map((id) => { const x = p.dom.doc.querySelector(`#${id}`); assert.ok(x, `${k} 指到不存在的 ${id}`); return p.dom.textOf(x); }).join('');
     assert.deepEqual(p.inputs().map((e) => [by(e, 'aria-labelledby'), e.getAttribute('placeholder'), by(e, 'aria-describedby'), e.getAttribute('inputmode')]), [
       ['名字', '例如出去玩、家用', '', null],
@@ -82,13 +83,30 @@ test('建：送出整理过的名字、额度（仙）、我的名字；建好�
     await p.send();
     const { id, ...rest } = p.sent[0][1];
     assert.ok(isLowerUuid(id), '编号由 App 带，服务器只收小写');
-    assert.deepEqual([p.sent[0][0], rest, p.sent[1], p.sent.length], ['create', { name: '出去玩', limit: 100000, me: '甲' }, 'list', 2]);
+    assert.deepEqual([p.sent[0][0], rest, p.sent[1], p.sent.length], ['create', { name: '出去玩', limit: 100000, me: '甲', mode: 'none' }, 'list', 2], '默认不重新算');
     assert.ok(p.closed());
     assert.equal(p.store.pockets().length, 1);
     p.tick(1000);
     await flush();
     assert.equal(p.has('.toast'), false, '看得到新的那一列，就不用再说一次');
   });
+});
+
+test('建：选「自定义」→ 今天用马来西亚的日期、连两个日期一起送；没收到回应时分期也对才算建好；建好以后照拿到的画', async (t) => {
+  const trip = (ends) => mine({ rules: [{ from: null, mode: 'custom', starts: '2026-12-23', ends, limit_minor: 100000 }] });
+  for (const [answer, list, good] of [[OK, trip('2026-12-29'), true], ['net', trip('2026-12-29'), true], ['net', trip('2026-12-28'), false], ['net', mine({ rules: [] }), false], [OK, mine({ name: '别的手机改过', rules: [] }), true]]) {
+    let made;
+    await create(t, { at: '2026-12-22T17:00:00.000Z', acts: [answer], lists: [() => [{ ...list, id: made() }]] }, async (p) => { // 马来西亚已经 23 号
+      made = () => p.sent[0][1].id;
+      p.fill('出去玩', '1000', '甲');
+      p.click('.modal-sheet .segment', '自定义');
+      await p.send();
+      const { id, ...rest } = p.sent[0][1];
+      assert.deepEqual(rest, { name: '出去玩', limit: 100000, me: '甲', mode: 'custom', starts: '2026-12-23', ends: '2026-12-29' });
+      p.tick(1000);
+      assert.deepEqual([p.closed(), p.entered], good ? [true, [id]] : [false, []], JSON.stringify(list.rules));
+    });
+  }
 });
 
 test('建：我的名字先填上一个 Pocket 用的；没动过直接关，改过才问要不要放弃', async (t) => {

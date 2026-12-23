@@ -1,4 +1,4 @@
-// Pocket 的面板：建一个、用邀请码加入、改名字和额度、改自己的名字、邀请、成员；还有清单和明细共用的小东西。
+// Pocket 的面板：建一个、用邀请码加入、Pocket 设置、开始新的一期、改自己的名字、邀请、成员；还有清单和明细共用的小东西。
 // 外观、错误的写法照卡片面板 card-sheet.js，邀请照生成邀请码的结果（invites-page.js）。
 // 有输入框的必须在使用者的点击里「同步」呼叫：第一格的 focus() 在任何 await 之前，iOS 才会弹出键盘。
 // 日志不记名字、额度、邀请码。
@@ -9,12 +9,15 @@ import { confirmDiscard } from './components.js';
 import { announce } from './announce.js';
 import { bigCode, copyText, sendButtons, shareOut } from './invites-page.js';
 import { depth, whenIdle } from './nav.js';
+import { formSection, nextField, OVERLAP, periodField } from './pocket-period-ui.js';
 import { showToastLater } from './toast.js';
 import { haptic } from '../tg-chrome.js';
+import { todayMY } from '../card-periods.js';
 import { formatDay, toLocalDateString } from '../dates.js';
 import { expiryTimeLabel, pocketShareText } from '../invite-format.js';
 import { minorToDecimalString, parseAmount } from '../money.js';
 import { cleanName, memberColor, pocketMembers } from '../pocket.js';
+import { lastRule, ruleName, rulesOf } from '../pocket-period.js';
 import { uuid } from '../uuid.js';
 
 /** 没成功的原因（js/pocket-api.js 的 reason）→ 画面上的字；没列到的一律用 error 那句。 */
@@ -29,13 +32,15 @@ export const REASON = Object.freeze({
   bad: '邀请码不对，或已经过期。跟朋友要一个新的',
   full: '这个 Pocket 已经满 8 个人',
   limited: '试太多次了，过 1 小时再试',
+  overlap: OVERLAP,
+  changed: '这个 Pocket 刚在别的地方改过，关掉再打开看一次。',
   unsent: '还有账没上传，连上网络再试',
   stuck: '有账传不上去，再按一次「退出」会写清楚有几笔',
 });
 
 // 面板标题、右上角的字（tests/sheet-bar-cap.test.js 照着量宽度，改字要重量）
-const TITLES = { create: '建一个 Pocket', join: '加入 Pocket', edit: '改名字、额度', me: '改我的名字' };
-const BUTTONS = { create: '建立', join: '加入', edit: '储存', me: '储存' };
+const TITLES = { create: '建一个 Pocket', join: '加入 Pocket', edit: 'Pocket 设置', next: '开始新的一期', me: '改我的名字' };
+const BUTTONS = { create: '建立', join: '加入', edit: '储存', next: '开始', me: '储存' };
 
 /** 拿资料没成功的原因：要他重新登录、重新整理的照实说，其他都是「连不上」。 */
 export const failText = (reason) => (reason === 'relogin' || reason === 'switched' ? REASON[reason] : REASON.net);
@@ -99,66 +104,42 @@ export const confirmRed = async (title, message, label) => (
 let seq = 0;
 
 /**
- * 共用的小表单。kind：标题和按钮的字（TITLES、BUTTONS）。fields：
- * [{ key, label, value, placeholder, hint, prefix（写在格子里最前面）, attrs, check(打的字) → { value } 或 { error } }]。
- * send(values) → { ok: true, spoken（读屏念）或 say（提示条）[, after（面板收完才叫）] }；{ ok: false, reason[, field] }：
- * 有 field 就写在那一格下面，没有就跳对话框；改的时候 gone 只关面板（明细页会说）。
+ * 打字的一格。prefix＝写在格子里最前面的字；check(打的字) → { value } 或 { error }。
+ * 每一格（这个、pocket-period-ui.js 的 periodField、nextField）给 openForm 的样子都一样：
+ * { key, box, input（打开时有光标的那种才有）, check() → { value } 或 { error[, at] }, dirty(), clear(), fail(字, at) }。
  */
-function openForm({ kind, busyText, failTitle, fields, send }) {
-  const uid = `pk-form-${++seq}`;
+function textField({ key, label, value, placeholder, hint, prefix, attrs, check }) {
+  const id = `pk-form-${++seq}`;
+  const pre = prefix && h('label', { class: 'entry-amount-prefix', id: `${id}-prefix`, for: id, 'aria-hidden': 'true' }, prefix);
+  const input = h('input', {
+    class: 'entry-input entry-note', id, type: 'text', autocomplete: 'off', enterkeyhint: 'done',
+    placeholder, 'aria-labelledby': `${id}-label${pre ? ` ${id}-prefix` : ''}`, ...attrs,
+  });
+  input.value = value;
+  const card = h('div', { class: 'entry-card' }, h('div', { class: 'entry-row' }, pre, input));
+  const part = formSection({ id, label, hint, parts: [card], shake: card, controls: [input] });
+  input.addEventListener('input', part.clear);
+  // Enter 只收键盘，不送出；输入法组字中不管
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.key !== 'Enter') return;
+    e.preventDefault();
+    input.blur();
+  });
+  return { key, input, ...part, check: () => check(input.value), dirty: () => input.value !== value };
+}
+
+/**
+ * 共用的小表单。kind：标题和按钮的字（TITLES、BUTTONS）。fields：每一格（见 textField）。before(values)：送出前先问，回 false 就留在面板。
+ * send(values) → { ok: true, spoken（读屏念）或 say（提示条）[, after（面板收完才叫）] }；{ ok: false, reason[, field] }：
+ * 有 field 就写在那一格下面，没有就跳对话框；从明细页打开的（建、加入以外）遇到 gone 只关面板（明细页会说）。
+ */
+function openForm({ kind, busyText, failTitle, fields: rows, before = () => true, send }) {
   let busy = false;
   let confirming = false;
 
-  const rows = fields.map((f, i) => {
-    const id = `${uid}-${i}`;
-    const hint = f.hint ? h('p', { class: 'settings-footer', id: `${id}-hint` }, f.hint) : null;
-    const prefix = f.prefix && h('label', { class: 'entry-amount-prefix', id: `${id}-prefix`, for: id, 'aria-hidden': 'true' }, f.prefix);
-    const input = h('input', {
-      class: 'entry-input entry-note', id, type: 'text', autocomplete: 'off', enterkeyhint: 'done',
-      placeholder: f.placeholder, 'aria-labelledby': `${id}-label${prefix ? ` ${id}-prefix` : ''}`, 'aria-describedby': hint && `${id}-hint`, ...f.attrs,
-    });
-    input.value = f.value;
-    const card = h('div', { class: 'entry-card' }, h('div', { class: 'entry-row' }, prefix, input));
-    const err = h('p', { class: 'field-error', id: `${id}-err`, role: 'alert', hidden: true });
-    const box = h('div', { class: 'entry-section' }, h('h3', { class: 'entry-section-label', id: `${id}-label` }, f.label), card, hint, err);
-    const describe = (...ids) => {
-      const list = [hint && `${id}-hint`, ...ids].filter(Boolean).join(' ');
-      if (list) input.setAttribute('aria-describedby', list);
-      else input.removeAttribute('aria-describedby');
-    };
-    const clear = () => {
-      err.hidden = true;
-      err.textContent = '';
-      box.classList.remove('has-error');
-      input.removeAttribute('aria-invalid');
-      describe();
-    };
-    const fail = (text) => {
-      err.textContent = text;
-      err.hidden = false; // role=alert：读屏会念
-      box.classList.add('has-error');
-      input.setAttribute('aria-invalid', 'true');
-      describe(`${id}-err`);
-      card.classList.remove('is-shaking');
-      void card.offsetWidth; // 重新触发动画（减少动态效果时 CSS 不做）
-      card.classList.add('is-shaking');
-      setTimeout(() => card.classList.remove('is-shaking'), 500);
-      input.focus({ preventScroll: false });
-      haptic('error');
-    };
-    input.addEventListener('input', clear);
-    // Enter 只收键盘，不送出；输入法组字中不管
-    input.addEventListener('keydown', (e) => {
-      if (e.isComposing || e.keyCode === 229 || e.key !== 'Enter') return;
-      e.preventDefault();
-      input.blur();
-    });
-    return { ...f, box, input, clear, fail };
-  });
-
   async function onDismissRequest(close) {
     if (busy || confirming) return;
-    if (rows.every((r) => r.input.value === r.value)) { close(); return; }
+    if (!rows.some((r) => r.dirty())) { close(); return; }
     confirming = true;
     try {
       if (await confirmDiscard()) close();
@@ -172,9 +153,15 @@ function openForm({ kind, busyText, failTitle, fields, send }) {
     const values = {};
     for (const r of rows) r.clear();
     for (const r of rows) {
-      const v = r.check(r.input.value);
-      if (v.error) { r.fail(v.error); return; }
+      const v = r.check();
+      if (v.error) { r.fail(v.error, v.at); return; }
       values[r.key] = v.value;
+    }
+    confirming = true;
+    try {
+      if (!await before(values)) return;
+    } finally {
+      confirming = false;
     }
     busy = true;
     const res = await hold(busyText, () => send(values));
@@ -188,7 +175,7 @@ function openForm({ kind, busyText, failTitle, fields, send }) {
       if (res.after) whenIdle(res.after);
       return;
     }
-    if (res.reason === 'gone' && (kind === 'edit' || kind === 'me')) { sheet.close(); return; }
+    if (res.reason === 'gone' && kind !== 'create' && kind !== 'join') { sheet.close(); return; }
     const text = REASON[res.reason] || REASON.error;
     const row = rows.find((r) => r.key === res.field);
     if (row) { row.fail(text); return; }
@@ -203,7 +190,7 @@ function openForm({ kind, busyText, failTitle, fields, send }) {
     rightAction: { label: BUTTONS[kind], bold: true, onClick: () => { submit(); } },
     onDismissRequest,
   });
-  rows[0].input.focus({ preventScroll: true });
+  (rows[0].input || sheet.panel.querySelector('button')).focus({ preventScroll: true }); // 第一格是日期的不抢光标：会一打开就跳出日期选单
 }
 
 const checkName = (max, noAt) => (raw) => {
@@ -212,9 +199,10 @@ const checkName = (max, noAt) => (raw) => {
   return noAt && value.includes('@') ? { error: '名字不能有 @' } : { value };
 };
 
-const nameField = (value) => ({ key: 'name', label: '名字', value, placeholder: '例如出去玩、家用', check: checkName(20) });
-const limitField = (value) => ({
-  key: 'limit', label: '额度', prefix: 'RM', value, placeholder: '例如 1000', hint: '大家加起来最多花多少', attrs: { inputmode: 'decimal' },
+const LIMIT_HINT = '大家加起来最多花多少';
+const nameField = (value) => textField({ key: 'name', label: '名字', value, placeholder: '例如出去玩、家用', check: checkName(20) });
+const limitField = (value) => textField({
+  key: 'limit', label: '额度', prefix: 'RM', value, placeholder: '例如 1000', hint: LIMIT_HINT, attrs: { inputmode: 'decimal' },
   check: (raw) => {
     if (raw.trim() === '') return { error: '额度还没填' };
     const minor = parseAmount(raw);
@@ -222,27 +210,34 @@ const limitField = (value) => ({
   },
 });
 /** 「你在这里叫什么」：别人看得到，不能填邮箱；先填这个 Pocket（建、加入时是上一个）用的名字。 */
-const meField = (pocket) => ({
+const meField = (pocket) => textField({
   key: 'me', label: '你在这里叫什么', placeholder: '例如小明', hint: '一起记的人看得到这个名字，和你放进这个 Pocket 的账',
   value: pocket?.members?.find((m) => m.me)?.name ?? '', check: checkName(12, true),
 });
 
+/** 刚拿到的分期已经是送出去的 want（{ mode, starts?, ends? }）了吗。额度另外看 limit_minor：它永远是现在这一期的。 */
+function samePeriod(p, { mode, starts, ends }) {
+  const is = ruleName(rulesOf(p));
+  return mode === 'none' || mode === 'month' ? is === mode : is === starts && lastRule(p).ends === ends;
+}
+
 /** 建一个。refresh()＝重新拿清单、画面跟着变（清单页给的），回 { ok } 或 { ok: false, reason }；onReady(id)：清单里有了、面板也收完才叫。 */
-export function openPocketCreate({ store, api, refresh, onReady }) {
+export function openPocketCreate({ store, api, refresh, onReady, now = () => new Date() }) {
   const id = uuid(); // 打开时就决定编号：没收到回应再按一次，服务器认得是同一个，不会多建
-  async function send({ name, limit, me }) {
-    const r = await api.act('create', { id, name, limit, me });
+  async function send({ name, limit, period, me }) {
+    const r = await api.act('create', { id, name, limit, me, ...period });
     if (!r.ok && r.reason !== 'net') return r;
     const seen = (await refresh()).ok;
     const done = { ok: true, spoken: '建好了', after: () => onReady(id) };
     if (r.ok) return seen ? done : { ok: true, say: '建好了，连上网络就看得到' };
     // 没收到回应：刚拿到的清单里已经是这次的内容，就是建好了
     const p = seen && store.pocketById(id);
-    return p?.name === name && p.limit_minor === limit && p.members?.some((m) => m.name === me) ? done : r;
+    return p?.name === name && p.limit_minor === limit && samePeriod(p, period) && p.members?.some((m) => m.name === me) ? done : r;
   }
 
   openForm({
-    kind: 'create', busyText: '正在建立…', failTitle: '没建成', send, fields: [nameField(''), limitField(''), meField(store.pockets().pop())],
+    kind: 'create', busyText: '正在建立…', failTitle: '没建成', send,
+    fields: [nameField(''), limitField(''), periodField({ rules: [], keys: [], today: todayMY(now()) }), meField(store.pockets().pop())],
   });
 }
 
@@ -272,7 +267,7 @@ export function openPocketJoin({ store, api, refresh, onReady }) {
   openForm({
     kind: 'join', busyText: '正在加入…', failTitle: '没加入', send,
     fields: [
-      {
+      textField({
         key: 'code', label: '邀请码', value: '', placeholder: '10 个英文字母和数字', hint: '朋友传来的整段话也可以直接贴上',
         attrs: { autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false' },
         check: (raw) => { // 字对不对交给服务器说
@@ -280,7 +275,7 @@ export function openPocketJoin({ store, api, refresh, onReady }) {
           if (value === '') return { error: '邀请码还没填' };
           return value.length === 10 ? { value } : { error: '邀请码是 10 个字，再看一次' };
         },
-      },
+      }),
       meField(store.pockets().pop()),
     ],
   });
@@ -289,13 +284,38 @@ export function openPocketJoin({ store, api, refresh, onReady }) {
 // ---------- 从明细页打开的。act(动作, 内容, done(刚拿到的 pocket) → 已经是这样了吗)：做一件事，回 { ok } 或 { ok: false, reason } ----------
 const CHANGED = { ok: true, spoken: '改好了' };
 
-/** 改名字、额度（只有建的人）。 */
-export function openPocketEdit({ pocket, act }) {
+/**
+ * Pocket 设置：名字、额度、多久重新算（只有建的人）。keys＝有账的期名（pocketKeys），today＝马来西亚今天；
+ * syncFirst()＝先把没传的账传上去：服务器才知道现在这一期里面有没有账（有才留）。传不上去也照存，账不会错。
+ */
+export function openPocketEdit({ pocket, act, keys, today, syncFirst }) {
+  const rules = rulesOf(pocket);
+  const was = ruleName(rules);
+  const limitRow = limitField(minorToDecimalString(pocket.limit_minor));
+  const period = periodField({
+    rules, keys, today, onMode: (m) => limitRow.setHint(m === 'month' && was === 'month' ? `${LIMIT_HINT}。改了从这个月起算，之前的不变` : LIMIT_HINT),
+  });
   openForm({
-    kind: 'edit', busyText: '正在储存…', failTitle: '没改成', fields: [nameField(pocket.name), limitField(minorToDecimalString(pocket.limit_minor))],
-    send: async ({ name, limit }) => {
-      const r = await act('edit', { pocket: pocket.id, name, limit }, (p) => p.name === name && p.limit_minor === limit);
-      return r.ok ? CHANGED : r;
+    kind: 'edit', busyText: '正在储存…', failTitle: '没改成',
+    // 没动过就不送：另一台手机改过的分期才不会被盖掉
+    fields: [nameField(pocket.name), limitRow, { ...period, check: () => (period.dirty() ? period.check() : { value: null }) }],
+    before: ({ period: want }) => want?.mode !== 'none' || confirmRed('改成不重新算？', '以前每一期会合在一起算，之后就分不回来了。账都还在。', '改成不重新算'),
+    send: async ({ name, limit, period: want }) => {
+      if (want) await syncFirst();
+      const r = await act('edit', { pocket: pocket.id, name, limit, ...(want && { ...want, was }) }, (p) => p.name === name && p.limit_minor === limit && (!want || samePeriod(p, want)));
+      return r.ok ? CHANGED : { ...r, field: r.reason === 'overlap' ? 'period' : undefined };
+    },
+  });
+}
+
+/** 开始新的一期（最后一期是自定义、已经结束，建的人才有）。 */
+export function openPocketNext({ pocket, act }) {
+  const last = lastRule(pocket);
+  openForm({
+    kind: 'next', busyText: '正在开始…', failTitle: '没开始', fields: [nextField(last), limitField(minorToDecimalString(pocket.limit_minor))],
+    send: async ({ limit, period }) => {
+      const r = await act('edit', { pocket: pocket.id, name: pocket.name, limit, ...period, was: last.starts }, (p) => p.limit_minor === limit && samePeriod(p, period));
+      return r.ok ? { ok: true, spoken: '开始了新的一期' } : { ...r, field: r.reason === 'overlap' ? 'period' : undefined };
     },
   });
 }

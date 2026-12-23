@@ -5,9 +5,12 @@ import { ringView } from './ui/ring.js';
 import { periodKey, periodLimit, periodSpan, rulesOf } from './pocket-period.js';
 
 const FULL_WIDTH = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\uff00-\uffef]/u;
+const gap = (ch) => (FULL_WIDTH.test(ch) ? '' : ' ');
 /** 「小明记的」「Daniel 记的」：最后一个字是中日韩文字或全角标点才不空格。自己传「我」。
  *  取最后一个字再比，不写成 /[…]$/：Chrome 的引擎对罕用字（𠮷）会漏。 */
-export const byline = (name) => `${name}${FULL_WIDTH.test([...name].pop()) ? '' : ' '}记的`;
+export const byline = (name) => `${name}${gap([...name].pop())}记的`;
+/** 自定义结束了，不是建的人看到的：「等小明开始新的一期」「等 Daniel 开始新的一期」。 */
+export const waitLine = (name) => `等${gap([...name][0])}${name}${gap([...name].pop())}开始新的一期`;
 
 /** 我自己在这个 Pocket 的账。跟服务器同一条规则：收入不算（bot 把一笔改成收入时 pocket_id 会留着）。 */
 export const myPocketTxs = (txs, id) => txs.filter((t) => t.pocket_id === id && t.kind === 'expense' && !t.deleted);

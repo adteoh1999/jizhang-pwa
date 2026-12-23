@@ -129,6 +129,35 @@ test('每一列：还有多少、额度、已花（我的从这台算）、头�
   });
 });
 
+test('分期的多一行写哪一期；钱和圆环只算现在这一期；结束了写「剩下」；读屏多念期别；不重新算的不多', async (t) => {
+  const month = [{ from: null, mode: 'month', starts: null, ends: null, limit_minor: 60000 }];
+  const trip = (starts, ends) => [{ from: null, mode: 'custom', starts, ends, limit_minor: 80000 }];
+  const him = (by) => [member(1, { me: true, spent: null, by: null }), member(2, { spent: 99900, by, name: '小明' })];
+  const list = [
+    pocket(P1, { name: '家用', limit_minor: 60000, rules: month, members: him({ '2026-11': 90000, '2026-12': 3000 }) }),
+    pocket(P2, { name: '跨年', limit_minor: 80000, rules: trip('2026-12-20', '2026-12-26'), members: him({ '2026-12-20': 23000 }) }),
+    pocket(P3, { name: '出去玩', limit_minor: 80000, rules: trip('2026-12-10', '2026-12-14'), members: him({ '2026-12-10': 10000 }) }),
+  ];
+  await page(t, { txs: [own(1), own(2, { occurred_on: '2026-11-30', amount_minor: 7 })], answers: [list] }, async (p) => {
+    await p.go('Pocket');
+    const lines = p.rows().map((li) => li.querySelectorAll('.pk-gmeta-in').map((e) => e.querySelectorAll('.nb').map((x) => p.dom.textOf(x))));
+    assert.deepEqual(lines, [
+      [['12 月'], ['额度 RM 600.00', '已花 RM 40.00']], [['12 月 20–26 日', '还剩 5 天'], ['额度 RM 800.00', '已花 RM 230.00']], [['12 月 10–14 日', '结束了'], ['额度 RM 800.00', '已花 RM 100.00']],
+    ]);
+    assert.deepEqual(p.rows().map((li) => p.dom.textOf(li.querySelector('.pk-gleft'))), ['还有 RM 560.00', '还有 RM 570.00', '剩下 RM 700.00']);
+    assert.equal(p.rows()[1].querySelector('.pk-gmain').getAttribute('aria-label'), '跨年，12 月 20–26 日，还剩 5 天，还有 RM 570.00，额度 RM 800.00，已花 RM 230.00，一起记的有：我、小明');
+  });
+  await page(t, { answers: [[pocket(P1)]] }, async (p) => {
+    await p.go('Pocket');
+    assert.equal(p.rows()[0].querySelectorAll('.pk-gmeta-in').filter((e) => !e.hidden).length, 1);
+  });
+  await page(t, { answers: [[pocket(P1, { rules: month })]] }, async (p) => { // 换月看马来西亚的日期（这时是 1 月 1 日 00:30）
+    p.clock.t = Date.parse('2026-12-31T16:30:00.000Z');
+    await p.go('Pocket');
+    assert.equal(p.dom.textOf(p.rows()[0].querySelector('.pk-gmeta-in')), '1 月');
+  });
+});
+
 test('头像：最多 4 个；5 个人以上放 3 个再写「+几」；刚好花完不算超出；表情名字不会切坏', async (t) => {
   const many = (n) => Array.from({ length: n }, (_, i) => member(i + 1, i === 0 ? { me: true, spent: null } : { name: i === 1 ? '🍋酸' : `丙${i}`, spent: 0 }));
   await page(t, { answers: [[pocket(P1, { members: many(4) }), pocket(P2, { members: many(8) }), pocket(P3, { limit_minor: 700, members: [member(1, { me: true, spent: null }), member(2, { spent: 700 })] })]] }, async (p) => {
@@ -482,7 +511,7 @@ test('建好：面板关完就直接进那个 Pocket，不用自己找', async (
   await page(t, { answers: [[], () => [pocket(id, { name: '出去玩' })]], acts: [(args) => { id = args.id; return { ok: true, data: { id } }; }] }, async (p) => {
     await p.go('Pocket');
     p.click('.pk-cta', '建一个');
-    const inputs = p.dom.doc.querySelectorAll('.modal-sheet input');
+    const inputs = p.dom.doc.querySelectorAll('.modal-sheet input').filter((e) => e.getAttribute('type') !== 'date');
     ['出去玩', '1000', '甲'].forEach((v, i) => p.type(inputs[i], v));
     p.click('.modal-sheet-right');
     await flush();
@@ -511,7 +540,7 @@ test('建好了但清单拿不到：不硬开一个空的明细', async (t) => {
   await page(t, { answers: [[], 'net'], acts: [() => ({ ok: true, data: {} })] }, async (p) => {
     await p.go('Pocket');
     p.click('.pk-cta', '建一个');
-    ['出去玩', '1000', '甲'].forEach((v, i) => p.type(p.dom.doc.querySelectorAll('.modal-sheet input')[i], v));
+    ['出去玩', '1000', '甲'].forEach((v, i) => p.type(p.dom.doc.querySelectorAll('.modal-sheet input').filter((e) => e.getAttribute('type') !== 'date')[i], v));
     p.click('.modal-sheet-right');
     await flush();
     p.tick(1000);

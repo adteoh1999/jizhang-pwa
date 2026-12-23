@@ -45,8 +45,8 @@ export async function makeStore({ owner = A, list = null, txs = [], clock }) {
   return { db, store };
 }
 
-/** 装上假的 document／window，跑完还原。logs：console 印过的字。 */
-export async function withDom(t, fn) {
+/** 装上假的 document／window，跑完还原。logs：console 印过的字。at：连「今天」也用假的（毫秒，跟着 tick 走）。 */
+export async function withDom(t, fn, at) {
   const keys = ['document', 'Node', 'Element', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'];
   const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
   const keepLog = [console.warn, console.error];
@@ -61,7 +61,7 @@ export async function withDom(t, fn) {
   });
   console.warn = (...a) => { logs.push(a.join(' ')); };
   console.error = console.warn;
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable(at ? { apis: ['setTimeout', 'Date'], now: at } : { apis: ['setTimeout'] });
   const live = (sel) => dom.doc.querySelectorAll(sel).filter(dom.reachable);
   const one = (sel, text) => {
     const found = live(sel).filter((e) => text === undefined || dom.textOf(e) === text);

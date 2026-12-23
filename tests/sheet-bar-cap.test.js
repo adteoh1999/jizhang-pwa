@@ -105,7 +105,7 @@ test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openS
     for (const l of c.labels) assert.ok(len(l) <= 2, `${c.where}：按钮「${l}」${len(l)} 字，超过量测时最长的 2 字 → 重量`);
   }
   assert.equal(Math.max(...calls.flatMap((c) => c.titles.map(len))), 6.5, '最长标题是量测时的 6.5 字（读到的字跟量测对得上）');
-  assert.equal(calls.flatMap((c) => c.titles).length, 16, '16 种标题（新增、编辑各算一种）');
+  assert.equal(calls.flatMap((c) => c.titles).length, 17, '17 种标题（新增、编辑各算一种；v4.9 多「开始新的一期」）');
 });
 
 // 修正第 2 轮（复审 Important、Minor）：面板打开之后才改标题列的字（例如邀请码按「生成」后右钮变「正在生成…」），上面那条读不到。

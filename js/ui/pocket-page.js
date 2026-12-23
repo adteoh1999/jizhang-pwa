@@ -13,6 +13,8 @@ import { openPocketDetail } from './pocket-detail.js';
 import { avatar, failText, openPocketCreate, openPocketJoin, REASON, staleLine } from './pocket-sheets.js';
 import { formatRM } from '../money.js';
 import { myPocketTxs, pocketMembers, pocketRing, pocketTotals } from '../pocket.js';
+import { currentKey, periodShort, periodState, rulesOf } from '../pocket-period.js';
+import { todayMY } from '../card-periods.js';
 
 const AGAIN_MS = 30_000; // 回到 App、换新手机自己去拿：两次至少隔这么久
 const CREATE = '建一个';
@@ -28,19 +30,24 @@ function makeRow(onOpen) {
   const name = h('span', { class: 'pk-gname' });
   const stack = h('span', { class: 'pk-stack' });
   const left = h('span', { class: 'pk-gleft' });
+  const when = h('span', { class: 'pk-gmeta-in', hidden: true }); // 哪一期；不重新算的没有
   const meta = h('span', { class: 'pk-gmeta-in' });
   const btn = h('button', { type: 'button', class: 'pk-gmain', on: { click: () => onOpen(id) } },
     ring.el,
-    h('span', { class: 'pk-gtext' }, h('span', { class: 'pk-gtop' }, name, stack), left, h('span', { class: 'pk-gmeta' }, meta)));
+    h('span', { class: 'pk-gtext' }, h('span', { class: 'pk-gtop' }, name, stack), left, h('span', { class: 'pk-gmeta' }, when, meta)));
   const el = h('li', { class: 'pk-gcard' }, btn);
 
-  function paint(p, txs, hidden, reason) {
+  function paint(p, txs, hidden, reason, today) {
     id = p.id;
-    const t = pocketTotals(p, myPocketTxs(txs, p.id));
+    const rules = rulesOf(p);
+    const key = currentKey(rules, today);
+    const state = periodState(rules, key, today);
+    const period = key === 'all' ? [] : [periodShort(rules, key, today), state.text].filter(Boolean);
+    const t = pocketTotals(p, myPocketTxs(txs, p.id), key);
     const over = !hidden && t.over; // 关着眼睛就不说有没有超出
     const rm = (n) => (hidden ? HIDDEN_AMOUNT : formatRM(n));
     const people = pocketMembers(p);
-    const word = over ? '超出' : '还有';
+    const word = over ? '超出' : state.over ? '剩下' : '还有';
     const amount = rm(Math.abs(t.left));
     name.textContent = p.name;
     const shown = people.length > 4 ? people.slice(0, 3) : people;
@@ -49,10 +56,12 @@ function makeRow(onOpen) {
     if (people.length > 4) stack.append(h('span', { class: 'pk-av is-more' }, `+${people.length - 3}`));
     left.replaceChildren(nb(word), ' ', nb(amount));
     left.classList.toggle('is-over', over);
-    meta.replaceChildren(nb(`额度 ${rm(p.limit_minor)}`), nb(`已花 ${rm(t.spent)}`));
-    const money = hidden ? '金额已隐藏' : `${word} ${amount}，额度 ${rm(p.limit_minor)}，已花 ${rm(t.spent)}`;
-    btn.setAttribute('aria-label', `${p.name}，${money}，一起记的有：${people.map((m) => (m.me ? '我' : m.name)).join('、')}`);
-    const view = { ...pocketRing(p.limit_minor, t.spent, hidden), small: '' };
+    when.replaceChildren(...period.map(nb));
+    when.hidden = period.length === 0;
+    meta.replaceChildren(nb(`额度 ${rm(t.limit)}`), nb(`已花 ${rm(t.spent)}`));
+    const money = hidden ? '金额已隐藏' : `${word} ${amount}，额度 ${rm(t.limit)}，已花 ${rm(t.spent)}`;
+    btn.setAttribute('aria-label', `${[p.name, ...period, money].join('，')}，一起记的有：${people.map((m) => (m.me ? '我' : m.name)).join('、')}`);
+    const view = { ...pocketRing(t.limit, t.spent, hidden), small: '' };
     ring.set(view, { anim: reason === 'eye' ? 'none' : ringAnimMode({ first: !last, reason, moved: false, hidden, prev: last, next: view }) });
     last = view;
   }
@@ -117,7 +126,7 @@ export function mountPocketPage(screenEl, store, { api, sync, retry, cards, onSt
     h('span', { class: 'home-empty-icon', 'aria-hidden': 'true' }, icon('people', 28)),
     h('p', { class: 'cards-empty-title' }, title), sub && h('p', { class: 'cards-empty-sub' }, sub), buttons);
   const main = (label, onClick, ico) => h('button', { type: 'button', class: 'info-action pk-cta pressable', on: { click: onClick } }, ico, label);
-  const deps = { store, api, refresh, onReady: (id) => open(id) };
+  const deps = { store, api, refresh, onReady: (id) => open(id), now };
   const VIEWS = {
     loading: () => h('p', { class: 'pk-loading' }, '正在读取…'),
     unclaimed: () => block(REASON.unclaimed, null, main('开始同步', () => onStartSync())),
@@ -148,11 +157,12 @@ export function mountPocketPage(screenEl, store, { api, sync, retry, cards, onSt
 
   function paintList(pockets, reason) {
     const txs = store.transactions();
+    const today = todayMY(now());
     const els = [];
     for (const p of pockets) {
       if (!rows.has(p.id)) rows.set(p.id, makeRow(open));
       try {
-        rows.get(p.id).paint(p, txs, hidden, reason);
+        rows.get(p.id).paint(p, txs, hidden, reason, today);
         els.push(rows.get(p.id).el);
       } catch (e) { // 一个的资料坏掉，其他照样看得到
         console.error(`[pocket] 画不出一列：${e?.name || 'Error'}`);

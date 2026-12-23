@@ -1103,6 +1103,13 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   text-align: center;
 }
 
+/* 从 Pocket 里记、不是今天：「记到「出去玩」· 12 月 28 日」。那个点两边要一样宽（用户 2026-12-23）：
+   」的右半格是空白，Chrome 会自己缩掉、Safari 不会 → 先叫它别缩，再用负的间距拉回来；数字用自然宽度，1 开头的才不会多一点空 */
+.entry-day.is-pocket { text-spacing-trim: space-all; font-variant-numeric: proportional-nums; }
+.entry-dot { margin: 0 0.12em 0 -0.46em; }
+/* 日期下面「这天的账会算进…」：选了才有，字色深一点才看得到 */
+.settings-footer.entry-late { color: var(--ink); }
+
 /* 金额卡（改版 C 设计 §5.8，样品 v3 .e-amt）：米白浮起卡、大字、前面固定 RM（600 20/25 次要色） */
 .entry-amount-row {
   display: flex;
@@ -2476,6 +2483,10 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-seg { margin: 2px 0 14px; }
 .pk-seg .segment { font-size: min(0.8824rem, 42px); }   /* 320 宽、最大一档字：再大「Pocket」会凸出格子 */
 .pk-loading { padding: 44px 24px; text-align: center; font: var(--font-subhead); color: var(--secondary-label); }
+/* 三格、日期格一直这么宽：字最大时照画面宽度封顶，「不重新算」不会直排、「2026年12月24日」不会被切掉 */
+.pk-form .segment { font-size: min(0.8824rem, 6.5vw); }
+.pk-dates .entry-input { font-size: min(1rem, 8.5vw); }
+.pk-form .segmented + .pk-dates { margin-top: 8px; }   /* 「多久重新算」选自定义才有的两个日期 */
 .entry.pk-form { gap: 24px; }   /* 说明那行离下一个标题远一点，不会看成同一段 */
 .pk-form .entry-amount-prefix { font: var(--font-body); font-weight: 600; }   /* 记一笔那个 20px 是配大金额的；这里跟旁边输入的字一样大，才对得齐 */
 .pk-stale { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 10px; }
@@ -2529,6 +2540,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* 「·」放在每一段的前面；排到行首的那个落在左边被裁掉的地方，换行后行尾、行首都不会留一个「·」（用户 2026-12-22） */
 .pk-gmeta { overflow: hidden; font: 400 min(0.7647rem, 28px)/1.35 var(--font-family); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .pk-gmeta-in { display: flex; flex-wrap: wrap; margin-left: -1em; }
+.pk-gmeta-in:not([hidden]) + .pk-gmeta-in { margin-top: 2px; }
 .pk-gmeta-in > .nb { position: relative; padding-left: 1em; }
 .pk-gmeta-in > .nb::before { content: "·"; position: absolute; left: 0; width: 1em; text-align: center; }
 .rg-pk { --ring-from: var(--ring-s-from); --ring-to: var(--ring-s-to); --ring-track: var(--ring-s-track); }
@@ -2572,6 +2584,13 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 }
 .pk-more-btn { justify-self: end; min-width: var(--hit); min-height: var(--hit); margin-right: 4px; color: var(--ink); font-size: 15px; letter-spacing: 1px; }
 .pk-more-btn:active { opacity: 0.5; }
+/* 哪一期（‹ › 沿用首页换月份那一排）；只有一期时两颗不显示、位置留着，标题才在正中间 */
+.pk-page .month-switch { margin-bottom: 6px; }
+.pk-page .month-switch.is-solo .month-switch-btn { visibility: hidden; }
+.pk-period { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; text-align: center; }
+/* 上限：再大，320 宽要折成好几行（同上面那排的名字） */
+.pk-period .month-switch-title { margin: 0; font-size: min(1rem, 28px); line-height: min(calc(1rem * 22 / 17), 36px); }
+.pk-period-sub { font: var(--font-footnote); font-size: min(0.7647rem, 22px); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .pk-ringcard.home-card { align-items: center; min-height: auto; margin-top: 6px; padding: 22px 22px 20px; border-radius: 30px; }
 .pk-ringcard > .sr-only { position: absolute; }   /* .home-card > * 会把它变成 relative，占掉 1px */
 .pk-mid { display: grid; justify-items: center; gap: 4px; color: var(--card-ink); }

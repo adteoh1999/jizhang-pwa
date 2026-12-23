@@ -10,6 +10,7 @@ const ASSETS = [
   './js/admin-api.js',
   './js/pocket.js',
   './js/pocket-period.js',
+  './js/ui/pocket-period-ui.js',
   './js/pocket-api.js',
   './js/owner-check.js',
   './js/invite-format.js',
