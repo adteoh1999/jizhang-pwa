@@ -110,7 +110,7 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     on: { click: () => chooseType(t) },
   }, t === CUSTOM ? CUSTOM_LABEL : typeText(t))); // 看得到的字用显示字（信用卡→Credit，用户 2026-12-11），data-type 照存的字
   const customInput = textInput('entry-note card-type-input', {
-    maxlength: String(CARD_TYPE_MAX), placeholder: '例如 学费、手机分期', 'aria-label': '类型名称',
+    maxlength: String(CARD_TYPE_MAX), placeholder: '例如学费、手机分期', 'aria-label': '类型名称',
   });
   customInput.value = editing && typeChoice === CUSTOM && typeof card.type === 'string' ? card.type : '';
   const customBox = h('div', { class: 'entry-card card-type-custom' }, h('div', { class: 'entry-row' }, customInput));

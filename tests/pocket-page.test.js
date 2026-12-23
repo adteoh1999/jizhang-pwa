@@ -340,8 +340,38 @@ test('换新手机：同步下来的账有 Pocket、这台没有清单 → 同�
   });
 });
 
-test('账里没有 Pocket、或清单里都有：同步完不拿；已经删掉的账不算', async (t) => {
-  await page(t, { txs: [own(1), own(2, { pocket_id: null }), own(3, { pocket_id: P2, deleted: true })], list: [pocket(P1)] }, async (p) => {
+test('有 Pocket 的人每次开 App：第一次同步好就自己拿一次清单，不用点进来（被移出、被删的，首页才不会还写着它）；拿到之后不再拿', async (t) => {
+  await page(t, { txs: [own(1), own(2, { pocket_id: P2 })], list: [pocket(P1), pocket(P2, { name: '假家用' })], answers: ['net', [pocket(P1)]], startState: 'syncing' }, async (p) => {
+    await p.syncTo('syncing');
+    assert.equal(p.loads.length, 0, '还没同步好');
+    await p.syncTo('idle');
+    assert.equal(p.loads.length, 1);
+    await p.syncTo('idle');
+    assert.equal(p.loads.length, 1, '刚失败，30 秒内不再试');
+    p.clock.t += 30_000;
+    await p.syncTo('idle');
+    assert.equal(p.loads.length, 2, '上次没拿到，再拿一次');
+    assert.equal(p.store.pocketById(P2) ?? null, null, '已经不在里面的拿掉了');
+    p.clock.t += 3600_000;
+    await p.syncTo('idle');
+    assert.equal(p.loads.length, 2, '拿到了就不再拿');
+  });
+});
+
+test('自己点进来拿过了：之后同步好不用再拿', async (t) => {
+  await page(t, { txs: [own(1)], list: [pocket(P1)], answers: [[pocket(P1)]], startState: 'syncing' }, async (p) => {
+    await p.go('Pocket');
+    assert.equal(p.loads.length, 1);
+    p.clock.t += 3600_000;
+    await p.syncTo('idle');
+    assert.equal(p.loads.length, 1);
+  });
+});
+
+test('没有 Pocket 的人：同步完不拿；已经删掉的账不算', async (t) => {
+  await page(t, { txs: [own(1, { pocket_id: null }), own(3, { pocket_id: P2, deleted: true })], list: [] }, async (p) => {
+    await p.syncTo('idle');
+    p.clock.t += 3600_000;
     await p.syncTo('idle');
     assert.equal(p.loads.length, 0);
   });
@@ -426,6 +456,8 @@ test('app.js：Pocket 挂在卡包页之后；切进卡包先回到「卡片」�
   assert.ok(at("if (id === 'cards') pocketPage.enter();") < at("if (id === 'cards') cards.enter();"));
   const sw = read('../sw.js');
   assert.match(app, /onStartSync: \(\) => runClaim\(true\), onAddCategory/);
+  assert.match(app, /retry: async \(\) => \{ await store\.clearSyncErrors\(\{ owner: session\.user_id \}\); await sync\.syncNow\(\); \}/, '退出前再试一次：先清掉记号才会真的再送');
+  assert.match(read('../js/ui/pocket-page.js'), /openPocketDetail\(store, id, \{ api, refresh, sync, retry, /, '接到明细页');
   for (const f of ['pocket-page', 'pocket-sheets', 'pocket-detail']) assert.ok(sw.includes(`./js/ui/${f}.js`), f);
 });
 

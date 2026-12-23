@@ -160,6 +160,18 @@ test('saveCategory：新分类 sort 取同 kind 最大 +1（含已删除）', as
   assert.equal(e.name, '宠物店');
 });
 
+test('categories()：sort 一样时照编号排（同 Telegram bot），先来后到、重新打开 App 都不会变；不一样的照旧', async () => {
+  const { store, db } = await setup();
+  await store.setMeta('owner_user_id', 'u-1');
+  const cat = (id, sort) => ({ id, kind: 'expense', name: id, icon: 'other', sort, updated_at: '2026-12-10T00:00:00.000Z', deleted: false });
+  const order = (s) => s.categories('expense').map((c) => c.id).filter((id) => id.startsWith('z-'));
+  assert.equal(await store.applyRemote('categories', [cat('z-c', 6), cat('z-b', 6), cat('z-a', 9), cat('z-d', 5.5)], { owner: 'u-1' }), 4);
+  assert.deepEqual(order(store), ['z-d', 'z-b', 'z-c', 'z-a']);
+  const again = createStore({ db });
+  await again.init();
+  assert.deepEqual(order(again), ['z-d', 'z-b', 'z-c', 'z-a']);
+});
+
 test('meta 读写', async () => {
   const { store } = await setup();
   assert.equal(await store.getMeta('k'), undefined);

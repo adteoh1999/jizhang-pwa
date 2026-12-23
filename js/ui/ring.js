@@ -126,7 +126,8 @@ export function mountRing({ size, stroke, variant, center = null }) {
     return { el: h('span', { class: `rg-half ${side}` }, rot), rot, con };
   };
   const r = half('r'), l = half('l');
-  const cap = h('span', { class: 'rg-dot rg-cap' });
+  const shade = h('i');   // 起点圆头上再盖一层 --ring-to
+  const cap = h('span', { class: 'rg-dot rg-cap' }, shade);
   const head = h('span', { class: 'rg-head' }, h('span', { class: 'rg-dot' }));
   const fillLayer = h('span', { class: 'rg-fill' }, r.el, l.el, cap, head);
   const over = h('span', { class: 'rg-over' }, h('span', { class: 'rg-dot' }));
@@ -159,6 +160,9 @@ export function mountRing({ size, stroke, variant, center = null }) {
     el.classList.toggle('is-empty', to === 0);
     el.classList.toggle('is-over', isOver);
     el.style.setProperty('--rg-a', `${to * 360}deg`);
+    // 渐变至少铺 100 度（app.css .rg-con）：不到的，起点圆头要盖多少 --ring-to 才跟尾巴同色
+    const tint = (deg) => Math.max(0, 1 - deg / Math.max(100, to * 360));
+    el.style.setProperty('--rg-k', String(tint(to * 360)));
     const end = spinAngles(to);
     for (const k of Object.keys(spin)) spin[k].style.transform = `rotate(${end[k]}deg)`;
 
@@ -172,6 +176,7 @@ export function mountRing({ size, stroke, variant, center = null }) {
       const frames = ringFrames(from, to, 40).map(spinAngles);
       const opt = { duration: dur, delay, easing: 'linear', id: 'ring' };
       for (const k of Object.keys(spin)) animate(spin[k], frames.map((a) => ({ transform: `rotate(${a[k]}deg)` })), opt);
+      animate(shade, frames.map((a) => ({ opacity: tint(a.head) })), opt);
       // 起点圆点：从空圈转出来时，起点颜色要等转到后段才是 --ring-from，所以后段才淡入
       if (from === 0) animate(cap, [{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], opt);
     }

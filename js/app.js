@@ -271,6 +271,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   // 卡包页里的「Pocket」分段（第三批）：眼睛的状态问卡片那边，所以挂在它后面
   const pocketPage = mountPocketPage(screens.get('cards'), store, {
     api: createPockets({ store, fetchFn, userId: session.user_id }), sync, cards, onStartSync: () => runClaim(true), onAddCategory,
+    retry: async () => { await store.clearSyncErrors({ owner: session.user_id }); await sync.syncNow(); }, // 退出 Pocket 前：被服务器拒绝过的也再试一次
   });
 
   // 有浮层时，底下的画面不可操作（VoiceOver 也不会读到）

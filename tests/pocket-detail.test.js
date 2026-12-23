@@ -28,7 +28,7 @@ const OK = { ok: true, data: {} };
  * rows：每次拿账依序的答案（物件＝拿到、存起来；字串＝失败的 reason；函数＝自己决定）；acts：每个动作的答案；lists：重拿清单的答案。
  * cache：开之前本机就有的 rows。share／clip：navigator 的分享、剪贴簿（没给＝这台没有）。
  */
-async function page(t, { rows = [got()], acts = [], lists = [], cache = null, first = two(), txs = [own(1, { amount_minor: 2250, note: '咖啡' })], hidden = false, share, clip, syncNow, onAddCategory, ...seed }, fn) {
+async function page(t, { rows = [got()], acts = [], lists = [], cache = null, first = two(), txs = [own(1, { amount_minor: 2250, note: '咖啡' })], hidden = false, share, clip, syncNow, retryNow, onAddCategory, ...seed }, fn) {
   const clock = { t: Date.parse('2026-12-22T09:00:00.000Z') };
   const { store } = await makeStore({ clock, list: [first, pocket(P2, { name: '家用' })], txs, ...seed });
   if (cache) await store.savePockets({ rows: { [P1]: cache } }, { owner: A });
@@ -65,7 +65,7 @@ async function page(t, { rows = [got()], acts = [], lists = [], cache = null, fi
       const { subscribe } = store;
       store.subscribe = (f) => { subs += 1; const off = subscribe(f); return () => { subs -= 1; off(); }; };
       const shown = openPocketDetail(store, P1, {
-        api, refresh, sync: { syncNow: async () => { sent.push(['sync']); if (syncNow) await syncNow(store); } }, hidden, onAddCategory, onClosed: () => { closed += 1; }, now: () => new Date(clock.t),
+        api, refresh, sync: { syncNow: async () => { sent.push(['sync']); if (syncNow) await syncNow(store); } }, retry: async () => { sent.push(['retry']); if (retryNow) await retryNow(store); }, hidden, onAddCategory, onClosed: () => { closed += 1; }, now: () => new Date(clock.t),
       });
       const el = () => dom.doc.querySelector('.pk-page');
       const texts = (sel) => (el() ? el().querySelectorAll(sel).filter((e) => dom.visible(e)).map((e) => dom.textOf(e)) : []);
@@ -753,47 +753,80 @@ test('退出前有账还没上传：先同步；同步完才退，没同步完�
   });
 });
 
-// 传不上去的（有错误记号）不挡退出；要让人知道那几笔不会在里面
+// 传不上去的（有错误记号）不挡退出：退出前再试一次（v4.9），还是不行也照样退；要让人知道那几笔会怎样
 const stuck = (n, o = {}) => own(n, { dirty: 1, pocket_set: 1, sync_error: { code: '22000', at: '2026-12-22T08:00:00.000Z' }, ...o });
 const headOf = (p) => p.dom.textOf(p.one('.action-sheet .sheet-head'));
 const LEAVE = '退出「出去玩」？你放进来的账会留在里面，自己的账也都还在。';
 
-test('退出的确认：有几笔传不上去就写几笔，照样可以退出；没有就不写', async (t) => {
+const IN = (n) => `有 ${n} 笔还没传上去，退出前会再试一次，还是不行就不会出现在这个 Pocket 里。`;
+const OUT = (n) => `有 ${n} 笔拿出来的还没传上去，退出前会再试一次，还是不行就会留在里面。`;
+
+test('退出的确认：有几笔传不上去就写几笔，再试一次还是不行，照样可以退出；没有就不写', async (t) => {
   const others = [
     own(3), // 传好的
-    stuck(4, { pocket_id: P2 }), stuck(5, { pocket_id: undefined }), stuck(6, { kind: 'income' }), stuck(7, { deleted: true }), // 不在这个 Pocket 的
+    stuck(5, { pocket_id: undefined, pocket_set: undefined }), stuck(6, { kind: 'income' }), stuck(7, { deleted: true }), // 不在这个 Pocket 的
     stuck(8, { pocket_set: undefined }), // 早就在里面、后来改了才传不上去：里面还有改之前的，不能说「不会出现」
   ];
-  for (const [txs, head] of [
-    [others, LEAVE],
-    [[stuck(1), ...others], `${LEAVE}有 1 笔还没传上去，退出后不会出现在这个 Pocket 里。`],
-    [[stuck(1), stuck(2), ...others], `${LEAVE}有 2 笔还没传上去，退出后不会出现在这个 Pocket 里。`],
+  const out = (n, o) => stuck(n, { pocket_id: null, ...o }); // 拿出来的：只知道动过、不知道原本在哪个 Pocket，一律算（宁可多说）
+  for (const [txs, head, again] of [
+    [others, LEAVE, []],
+    [[stuck(1), ...others], LEAVE + IN(1), ['retry']],
+    [[stuck(1), stuck(2), ...others], LEAVE + IN(2), ['retry']],
+    [[out(1), ...others], LEAVE + OUT(1), ['retry']],
+    [[stuck(4, { pocket_id: P2 }), ...others], LEAVE + OUT(1), ['retry']], // 从这里换到别的 Pocket 却没传上去：服务器上还在这里
+    [[out(1, { kind: 'income' }), stuck(2), out(9), ...others], LEAVE + IN(1) + OUT(2), ['retry']],
   ]) {
     await page(t, { ...guestPage(), txs, acts: [OK], lists: [[]] }, async (p) => {
       await flush();
       await p.menu('退出这个 Pocket');
       assert.equal(headOf(p), head);
       await p.choose('退出');
-      assert.deepEqual([p.sent.slice(1).map((x) => x[0]), depth()], [['leave', 'list'], 0], '照样退得出去');
+      assert.deepEqual([p.sent.slice(1).map((x) => x[0]), depth()], [[...again, 'leave', 'list'], 0], '照样退得出去');
+    });
+  }
+});
+
+test('退出前再试一次：记号清掉、传上去了就退出；清掉了却没传完（没网络）→ 不退；25 秒没消息也不会一直转', async (t) => {
+  const clear = (store) => store.clearSyncErrors({ owner: A });
+  const sentAll = async (store) => { await clear(store); await store.markUploaded('transactions', store.transactions(), [], { owner: A }); };
+  await page(t, { ...guestPage(), txs: [stuck(1)], retryNow: sentAll, acts: [OK], lists: [[]] }, async (p) => {
+    await flush();
+    await p.menu('退出这个 Pocket');
+    await p.choose('退出');
+    assert.deepEqual(p.sent.slice(1).map((x) => x[0]), ['retry', 'leave', 'list']);
+    assert.equal(p.store.syncCounts().txErrors, 0);
+    assert.equal(depth(), 0);
+  });
+  for (const retryNow of [clear, async (store) => { await clear(store); return new Promise(() => {}); }]) {
+    await page(t, { ...guestPage(), txs: [stuck(1)], retryNow }, async (p) => {
+      await flush();
+      await p.menu('退出这个 Pocket');
+      await p.choose('退出');
+      await p.wait(25_000);
+      assert.deepEqual(p.sent.filter((x) => x[0] === 'leave'), []);
+      assert.equal(p.alert(), '没退出还有账没上传，连上网络再试好');
+      p.click('.alert-button');
+      await flush();
+      assert.ok(p.has('.pk-page'), '还在这一页');
     });
   }
 });
 
 test('退出前同步那一下才变成传不上去：先不退、说一声；再按一次就写得出几笔', async (t) => {
   const syncNow = (store) => store.markSyncError('transactions', own(1).id, '22000', own(1).updated_at, { owner: A });
-  await page(t, { ...guestPage(), txs: [own(1, { dirty: 1, pocket_set: 1 }), stuck(2)], syncNow, acts: [OK], lists: [[]] }, async (p) => {
+  for (const [pocket_id, then] of [[P1, IN(2)], [null, IN(1) + OUT(1)]]) await page(t, { ...guestPage(), txs: [own(1, { dirty: 1, pocket_set: 1, pocket_id }), stuck(2)], retryNow: syncNow, acts: [OK], lists: [[]] }, async (p) => {
     await flush();
     await p.menu('退出这个 Pocket');
-    assert.match(headOf(p), /有 1 笔还没传上去/);
+    assert.equal(headOf(p), LEAVE + IN(1));
     await p.choose('退出');
-    assert.deepEqual(p.sent.slice(1), [['sync']], '还没退出');
+    assert.deepEqual(p.sent.slice(1), [['retry']], '还没退出');
     assert.equal(p.alert(), '没退出有账传不上去，再按一次「退出」会写清楚有几笔好');
     p.click('.alert-button');
     await flush();
     await p.menu('退出这个 Pocket');
-    assert.match(headOf(p), /有 2 笔还没传上去/);
+    assert.equal(headOf(p), LEAVE + then);
     await p.choose('退出');
-    assert.deepEqual(p.sent.slice(2).map((x) => x[0]), ['leave', 'list']);
+    assert.deepEqual(p.sent.slice(2).map((x) => x[0]), ['retry', 'leave', 'list']);
     assert.equal(depth(), 0);
   });
 });
@@ -880,6 +913,13 @@ test('样式：成员颜色三个地方（头像、长条、图例圆点）用�
   assert.match(css, /\n\.pk-av\.is-0, \.pk-split \.is-0, \.pk-dot\.is-0 \{ background: #2396A9;/);
   assert.match(css, /\n\.pk-av\.is-left, \.pk-split \.is-left, \.pk-dot\.is-left \{ background: #7F8175;/);
   assert.match(blockAfter(css, '\n.pk-page .nav-page-title {'), /text-overflow: ellipsis;/);
+  // v4.9：那颗钮不被上面卡片的影子盖到、用明细卡片的底色（一页只有「记一笔」一颗主要的）
+  assert.match(blockAfter(css, '\n.pk-invite {'), /position: relative;\s*z-index: 1;/);
+  assert.match(blockAfter(css, '\n.pk-invite > button {'), /background: var\(--drawer\);\s*color: var\(--ink\);\s*box-shadow: var\(--row-shadow\);/);
+  // v4.9：明细在「记一笔」上面慢慢淡掉；最下面一列捲到底时停在淡掉那截的上面
+  const body = blockAfter(css, '\n.pk-page .nav-page-body {');
+  for (const re of [/padding-bottom: 40px;/, /-webkit-mask-image: linear-gradient\(#000 calc\(100% - 40px\), transparent\);/, /[^-]mask-image: linear-gradient\(#000 calc\(100% - 40px\), transparent\);/]) assert.match(body, re);
+  assert.match(blockAfter(css, '\n.pk-foot {'), /padding: 4px /);
   assert.match(css, /\n\.pk-ringcard > \.sr-only \{ position: absolute; \}/, '读屏那句不占位置（.home-card > * 会把它变成 relative）');
   assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /'\.\/js\/ui\/pocket-detail\.js'/);
 });

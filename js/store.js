@@ -252,7 +252,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     },
     categories(kind) {
       return [...cats.values()].filter((c) => !c.deleted && c.kind === kind)
-        .sort((a, b) => a.sort - b.sort).map(copy);
+        .sort((a, b) => a.sort - b.sort || (a.id < b.id ? -1 : 1)).map(copy);   // 同分照编号（同 bot-categories.ts）：不然刚同步回来和重新打开 App 顺序会变
     },
     categoryById(id) {
       const c = cats.get(id);

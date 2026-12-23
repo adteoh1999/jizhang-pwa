@@ -618,7 +618,7 @@ test('「其他…」：出现打字框（读屏名称「类型名称」、place
     const input = one('.card-type-input');
     assert.ok(dom.visible(box));
     assert.equal(input.getAttribute('aria-label'), '类型名称');
-    assert.equal(input.getAttribute('placeholder'), '例如 学费、手机分期');
+    assert.equal(input.getAttribute('placeholder'), '例如学费、手机分期');
     assert.equal(input.getAttribute('maxlength'), '12');
     assert.equal(dom.doc.activeElement, input, '按「其他…」之后直接可以打字');
     click(typeBtn('保险'));

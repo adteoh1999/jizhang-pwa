@@ -212,7 +212,7 @@ const checkName = (max, noAt) => (raw) => {
   return noAt && value.includes('@') ? { error: '名字不能有 @' } : { value };
 };
 
-const nameField = (value) => ({ key: 'name', label: '名字', value, placeholder: '例如 出去玩、家用', check: checkName(20) });
+const nameField = (value) => ({ key: 'name', label: '名字', value, placeholder: '例如出去玩、家用', check: checkName(20) });
 const limitField = (value) => ({
   key: 'limit', label: '额度', prefix: 'RM', value, placeholder: '例如 1000', hint: '大家加起来最多花多少', attrs: { inputmode: 'decimal' },
   check: (raw) => {
@@ -223,7 +223,7 @@ const limitField = (value) => ({
 });
 /** 「你在这里叫什么」：别人看得到，不能填邮箱；先填这个 Pocket（建、加入时是上一个）用的名字。 */
 const meField = (pocket) => ({
-  key: 'me', label: '你在这里叫什么', placeholder: '例如 小明', hint: '一起记的人看得到这个名字，和你放进这个 Pocket 的账',
+  key: 'me', label: '你在这里叫什么', placeholder: '例如小明', hint: '一起记的人看得到这个名字，和你放进这个 Pocket 的账',
   value: pocket?.members?.find((m) => m.me)?.name ?? '', check: checkName(12, true),
 });
 

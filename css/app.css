@@ -90,7 +90,7 @@
      小圆环 浅 ink 28% → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示 */
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
   --aqua-row: rgba(255, 255, 255, 0.5);
-  --ring-s-from: rgba(40, 40, 40, 0.28); --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
+  --ring-s-from: #B0B1AD; --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
   /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
      面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
   --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
@@ -1540,7 +1540,8 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 /* ---------- 圆环（改版 C §5.4；js/ui/ring.js 的 mountRing，结构照样品 v3） ----------
    只用 transform 转：两个半圆窗口（.rg-rot）旋转露出画好的渐变圆环（.rg-con）；窗口里的圆环反向补正，窗口＋圆环＝圆头角度；圆头（.rg-head）跟着转。
    渐变只写在这里、贴着圆头：圆头那端 --ring-to，往回 --rg-a 度到 --ring-from，再往回都是 --ring-from（从旧值往回转时尾巴不缺一块）。
-   --rg-a 由 mountRing 在 set 时设一次（＝目前角度），动画中不改；--rg-s／--rg-w（大小、线宽）也由它设。
+   不到 100 度的照 100 度铺（v4.9）：不然颜色挤在一小截里，两头像两颗圆点；尾巴停在半路的颜色，起点圆头盖 --rg-k 的 --ring-to 才接得上。
+   --rg-a、--rg-k 由 mountRing 在 set 时设一次（＝目前角度），动画中不改（起点圆头上盖的那层 .rg-cap > i 自己跟着每一格的角度变浓淡）；--rg-s／--rg-w（大小、线宽）也由它设。
    超支是另一层整圈红（.rg-over），跟一般层（.rg-fill）用 opacity 交叉淡入淡出。is-empty（fill 为 0）藏起填色、圆头、起点圆点。 */
 .rg { position: relative; display: block; flex: none; width: var(--rg-s); height: var(--rg-s); }
 .rg-track,
@@ -1563,10 +1564,11 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .rg-half.l .rg-win { left: 50%; }
 .rg-half.r .rg-con { left: 0; }
 .rg-half.l .rg-con { left: -100%; }
-.rg-con { background: conic-gradient(var(--ring-from) calc(360deg - var(--rg-a)), var(--ring-to)); }
+.rg-con { background: conic-gradient(var(--ring-from) calc(360deg - max(var(--rg-a), 100deg)), var(--ring-to)); }
 .rg-head { transform-origin: 50% 50%; }
 .rg-dot { position: absolute; left: 50%; top: 0; width: var(--rg-w); height: var(--rg-w); margin-left: calc(var(--rg-w) / -2); border-radius: 50%; }
 .rg-cap { background: var(--ring-from); }
+.rg-cap > i { position: absolute; inset: 0; border-radius: 50%; background: var(--ring-to); opacity: var(--rg-k, 0); }
 .rg-head .rg-dot { background: var(--ring-to); }
 .rg.is-empty .rg-half,
 .rg.is-empty .rg-head,
@@ -2221,7 +2223,9 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .cards-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .cards-head .large-title { flex: 1 1 auto; min-width: 0; }   /* 基础宽＝标题自己的字宽（不是 0）：跟按钮放不下同一排时，按钮整组换到下一行，标题不被挤到字中间断 */
 /* 按钮列：预览是 40 的钮、下距 10；钮放大到 44 后下距改 8，钮的中线跟预览一样离标题框底 30 */
-.cards-actions { flex: none; display: flex; gap: 10px; padding: 0 2px 8px 0; margin-inline-start: auto; }   /* 换到下一行时照旧靠右（同 iOS 导航列按钮在尾端） */
+.cards-actions { flex: none; display: flex; gap: 10px; padding: 0 2px 8px 0; margin-inline-start: auto; transition: opacity 0.2s ease; }   /* 换到下一行时照旧靠右（同 iOS 导航列按钮在尾端） */
+/* 面板开着时先淡掉：它们的上缘比面板高（字级 17 时高 1px，手机字调到最小时高 8px），不然面板上面会露出一截（用户 2026-12-23） */
+body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .cards-ibtn {
   display: flex;
   align-items: center;
@@ -2472,6 +2476,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .pk-seg { margin: 2px 0 14px; }
 .pk-seg .segment { font-size: min(0.8824rem, 42px); }   /* 320 宽、最大一档字：再大「Pocket」会凸出格子 */
 .pk-loading { padding: 44px 24px; text-align: center; font: var(--font-subhead); color: var(--secondary-label); }
+.entry.pk-form { gap: 24px; }   /* 说明那行离下一个标题远一点，不会看成同一段 */
 .pk-form .entry-amount-prefix { font: var(--font-body); font-weight: 600; }   /* 记一笔那个 20px 是配大金额的；这里跟旁边输入的字一样大，才对得齐 */
 .pk-stale { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 10px; }
 .pk-note { margin: 0; font: var(--font-footnote); color: var(--secondary-label); }
@@ -2559,7 +2564,12 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 /* 明细页 */
 .pk-page .nav-back, .pk-page .nav-page-title { font-size: min(1rem, 28px); }   /* 再大名字就只剩一个字 */
 .pk-page .nav-page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pk-page .nav-page-body { padding-bottom: 16px; }
+/* 明细在「记一笔」上面慢慢淡掉，不是整齐切断；捲到底时最后一列停在淡掉那截的上面 */
+.pk-page .nav-page-body {
+  padding-bottom: 40px;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+}
 .pk-more-btn { justify-self: end; min-width: var(--hit); min-height: var(--hit); margin-right: 4px; color: var(--ink); font-size: 15px; letter-spacing: 1px; }
 .pk-more-btn:active { opacity: 0.5; }
 .pk-ringcard.home-card { align-items: center; min-height: auto; margin-top: 6px; padding: 22px 22px 20px; border-radius: 30px; }
@@ -2583,7 +2593,9 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .pk-legend-left { flex: none; }
 .pk-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; }
 .pk-legend-v { font: 600 min(0.8824rem, 34px)/1.2 var(--font-family); color: var(--card-ink); font-variant-numeric: tabular-nums; }
-.pk-invite > button { width: 100%; margin-top: 14px; }
+.pk-invite { position: relative; z-index: 1; }   /* 圆环那张卡的影子不盖到它 */
+/* 底色同明细卡片：一页只有「记一笔」一颗主要的 */
+.pk-invite > button { width: 100%; margin-top: 14px; background: var(--drawer); color: var(--ink); box-shadow: var(--row-shadow); }
 .pk-dhead.home-drawer-head { margin: 22px 4px 0; padding: 0; }
 .pk-dhead .home-drawer-title { margin: 0; }
 .pk-days .home-day:first-child .home-day-header { margin-top: calc(10rem / 17); }
@@ -2597,7 +2609,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .pk-by-c { flex: 0 9 auto; min-width: 1em; }
 .pk-by-dot { flex: none; white-space: pre; }
 .pk-none { padding: 32px 24px; text-align: center; font: var(--font-subhead); color: var(--secondary-label); }
-.pk-foot { flex: none; padding: 10px calc(var(--margin) + var(--safe-right)) calc(var(--safe-bottom) + 16px) calc(var(--margin) + var(--safe-left)); transition: opacity 0.2s ease; }
+.pk-foot { flex: none; padding: 4px calc(var(--margin) + var(--safe-right)) calc(var(--safe-bottom) + 16px) calc(var(--margin) + var(--safe-left)); transition: opacity 0.2s ease; }
 .pk-page .toast { bottom: calc(var(--safe-bottom) + 90px); }   /* 记一笔那颗钮的上面 */
 
 /* 邀请、成员面板 */
@@ -3385,6 +3397,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   /* 卡包清单的每一列（Task 14）：跟账单卡一样，浮起阴影换成一圈实线 */
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-gcard { box-shadow: 0 0 0 1px var(--ink-2); }
+  .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */
   .card-row-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
   /* 卡号中间「****」（大卡、清单）：一般模式照样品变淡 .72（浅色清单约 3.2:1），增加对比度时不变淡（修正轮 2） */

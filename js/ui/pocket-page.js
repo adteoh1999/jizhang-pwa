@@ -61,10 +61,10 @@ function makeRow(onOpen) {
 
 /**
  * 挂在卡包页里（mountCards 之后）。api＝createPockets 的 { load, rows, act }；sync＝同步引擎（status、subscribe、syncNow）；
- * cards＝mountCards 回的（问眼睛）；onStartSync()＝开始同步；onAddCategory＝记一笔里的「＋ 新增」；onOpen(id)＝点其中一个（预设开明细页）。
+ * retry()＝传不上去的清掉记号、再同步一轮；cards＝mountCards 回的（问眼睛）；onStartSync()＝开始同步；onAddCategory＝记一笔里的「＋ 新增」；onOpen(id)＝点其中一个（预设开明细页）。
  * 回 { enter }：每次切进卡包叫一次，回到「卡片」（小红点说的是卡片）。
  */
-export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync, onAddCategory, onOpen, now = () => new Date() }) {
+export function mountPocketPage(screenEl, store, { api, sync, retry, cards, onStartSync, onAddCategory, onOpen, now = () => new Date() }) {
   const content = screenEl.querySelector('.screen-content');
   const cardAdd = screenEl.querySelector('.cards-add');
   let hidden = cards.amountsHidden(); // 之后靠 onHiddenChange 的通知
@@ -72,6 +72,7 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
   let lastTry = -Infinity;
   let shownView = null;
   let refocus = false; // 焦点在的那颗按钮被换掉了 → 下一个画面的第一颗接手
+  let got = false;     // 这次开 App 拿到过清单了
   const asked = new Set(); // 问过了、清单里还是没有的 id（退出了、被删了）：不再为它去拿
   const rows = new Map();
 
@@ -99,7 +100,7 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
     render('data');
     const r = await api.load();
     fail = r.ok ? null : r.reason;
-    if (r.ok) for (const id of missing()) asked.add(id);
+    if (r.ok) { got = true; for (const id of missing()) asked.add(id); }
     render('data');
     if (loud && watching()) announce(r.ok ? (store.pockets().length ? `有 ${store.pockets().length} 个 Pocket` : '还没有 Pocket') : failText(fail));
     return r;
@@ -173,7 +174,7 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
   // ---------- 操作 ----------
   const open = onOpen || openDetail;
   function openDetail(id) {
-    openPocketDetail(store, id, { api, refresh, sync, hidden, onAddCategory, onClosed: () => render('data'), now });
+    openPocketDetail(store, id, { api, refresh, sync, retry, hidden, onAddCategory, onClosed: () => render('data'), now });
   }
 
   function select(v) {
@@ -210,7 +211,8 @@ export function mountPocketPage(screenEl, store, { api, sync, cards, onStartSync
     // 刚开始同步 → 第一轮还在跑、没成功也要换（还没开始的人这里只查本机，不送请求）
     if (fail === 'unclaimed') { if (state !== 'unclaimed') refresh(); return; }
     // 换新手机：账同步下来了、清单还没有 → 拿一次，别处才写得出 Pocket 的名字
-    if (state === 'idle' && rested() && missing().size) refresh();
+    // 有 Pocket 的人每次开 App 也拿一次：被移出、被删的，首页才不会还写着它。没有 Pocket 的人不送
+    if (state === 'idle' && rested() && (missing().size || (!got && store.pockets().length))) refresh();
   });
 
   return { enter };

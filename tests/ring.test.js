@@ -253,12 +253,12 @@ test('mountRing：只用 rotate 转窗口、不重画渐变', async () => {
   assert.ok(!/\.background\b/.test(RING_SRC), 'ring.js 不改背景');
   await withRing((ring, dom) => {
     const spin = new Set(Object.values(spinParts(ring.el)));
-    const fadeOK = new Set(['rg-over', 'rg-fill', 'rg-cap', 'rg-mid'].map((c) => find(ring.el, c)));
+    const fadeOK = new Set(['rg-over', 'rg-fill', 'rg-cap', 'rg-mid'].map((c) => find(ring.el, c)).concat(find(ring.el, 'rg-cap').children[0])); // 最后一个：起点圆头上盖的那层
     const before = dom.props.length;
     const seq = [[V.r33, 'from0'], [V.over, 'fromOld'], [V.r50, 'fromOld'], [V.zero, 'fromOld'], [V.hidden, 'none'], [V.r75, 'from0'], [V.r30, 'fromOld']];
     for (const [v, anim] of seq) ring.set(v, { anim });
-    // set 只设 --rg-a（每次一个，固定渐变范围），不碰别的自订属性
-    assert.deepEqual(dom.props.slice(before).map(([el, k]) => [el === ring.el, k]), seq.map(() => [true, '--rg-a']));
+    // set 只设 --rg-a、--rg-k（每次各一个，固定渐变范围和起点颜色），不碰别的自订属性
+    assert.deepEqual(dom.props.slice(before).map(([el, k]) => [el === ring.el, k]), seq.flatMap(() => [[true, '--rg-a'], [true, '--rg-k']]));
     assert.ok(dom.anims.some((a) => spin.has(a.el)), '有转动画');
     for (const a of dom.anims) {
       for (const kf of a.keyframes) {
@@ -275,7 +275,9 @@ test('mountRing：只用 rotate 转窗口、不重画渐变', async () => {
   });
   // 渐变只写在 CSS：一般层吃 --rg-a 固定范围；红层是整圈
   const rule = (sel) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((s) => s.trim()).includes(sel)).map((m) => m[2]).join('\n');
-  assert.match(rule('.rg-con'), /background:\s*conic-gradient\(var\(--ring-from\) calc\(360deg - var\(--rg-a\)\), var\(--ring-to\)\)/);
+  // 至少铺开 100 度（v4.9）：花得少时颜色才不会挤在一小截里、两头像两颗圆点
+  assert.match(rule('.rg-con'), /background:\s*conic-gradient\(var\(--ring-from\) calc\(360deg - max\(var\(--rg-a\), 100deg\)\), var\(--ring-to\)\)/);
+  assert.match(rule('.rg-cap > i'), /position:\s*absolute;\s*inset:\s*0;\s*border-radius:\s*50%;\s*background:\s*var\(--ring-to\);\s*opacity:\s*var\(--rg-k, 0\);/, '起点那颗圆头跟着变色');
   assert.match(rule('.rg-over'), /background:\s*conic-gradient\(var\(--over-from\), var\(--over-to\)\)/);
 });
 
@@ -319,6 +321,42 @@ test('mountRing set none：直接画最终角度（ringAngles）、--rg-a 固定
   });
 });
 
+// v4.9：不到 100 度的，渐变固定铺 100 度，尾巴那端已经走到一半的颜色；起点那颗圆头要跟那里同色（--rg-k＝盖多少 --ring-to）
+test('mountRing set：--rg-k＝1 − 角度／100；100 度以上、满了、超支都是 0，不会是负数', async () => {
+  await withRing((ring) => {
+    for (const [fill, a, k] of [[0.05, '18deg', 0.82], [0.2, '72deg', 0.28], [100 / 360, '100deg', 0], [0.5, '180deg', 0], [1, '360deg', 0]]) {
+      for (const anim of ['none', 'from0']) {
+        ring.set({ ...V.r33, fill, big: String(fill) + anim }, { anim });
+        assert.equal(ring.el.style['--rg-a'], a);
+        assert.ok(Math.abs(Number(ring.el.style['--rg-k']) - k) < 1e-9, `fill ${fill}：${ring.el.style['--rg-k']}`);
+        assert.ok(Number(ring.el.style['--rg-k']) >= 0);
+      }
+    }
+    ring.set(V.over, { anim: 'none' });
+    assert.equal(Number(ring.el.style['--rg-k']), 0);
+  });
+});
+
+test('mountRing：转的每一格，起点圆头盖多少 --ring-to 都照当下的角度算（50% → 5% 时不会一开始就变深）', async () => {
+  const at = (f) => ({ ...V.r33, fill: f, big: String(f) });
+  // [从, 到, 渐变铺几度, 第一格, 最后一格]
+  for (const [a, b, span, k0, k40] of [[0.5, 0.05, 100, 0, 0.82], [0.05, 0.5, 180, 0.9, 0], [0, 0.05, 100, 1, 0.82]]) {
+    await withRing((ring, dom) => {
+      ring.set(at(a), { anim: 'none' });
+      ring.set(at(b), { anim: 'fromOld', dur: 500, delay: 40 });
+      const [shade, ...more] = animsOf(dom, find(ring.el, 'rg-cap').children[0]);
+      assert.ok(shade && more.length === 0, `${a} → ${b}：刚好一个`);
+      const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-9, `${a} → ${b}：${x}，应该是 ${y}`);
+      near(shade.keyframes[0].opacity, k0);
+      near(shade.keyframes[40].opacity, k40);
+      animsOf(dom, spinParts(ring.el).head)[0].keyframes.forEach((f, i) => near(shade.keyframes[i].opacity, Math.max(0, 1 - Number(f.transform.slice(7, -4)) / span)));
+      assert.deepEqual([shade.options.duration, shade.options.delay, shade.options.easing, shade.id], [500, 40, 'linear', 'ring']);
+      ring.set(at(b + 0.1), { anim: 'none' });
+      assert.equal(shade.cancelled, true, '换画面时一起取消');
+    });
+  }
+});
+
 // 审核 Important 1：卡片会连画两次（先卡片、再列表，设计 §5.4），第二次 ringAnimMode 回 'none'；
 // 同一个画面（mode、fill、big、small、label 都一样）再 set none 不能把正在播的动画取消。
 test('mountRing：from0 之后同一个 view 再 set none，动画还在；换了 view（眼睛切换）才取消并定格', async () => {
@@ -345,7 +383,7 @@ test('mountRing：from0 之后同一个 view 再 set none，动画还在；换�
 
 // 隐藏不露超支（计划审核重点 1，Task 7）：首页实际用的 cardView(…, true).ring 交给 mountRing 画，
 // 不管隐藏前是一般、超支还是收入 0（也不管隐藏前在不在播动画），画出来的每一样都一样。
-test('隐藏不露超支（mountRing 实际画）：一般／超支／收入 0 隐藏后，五层角度、--rg-a、读屏、中间字、class 完全一样', async () => {
+test('隐藏不露超支（mountRing 实际画）：一般／超支／收入 0 隐藏后，五层角度、--rg-a、--rg-k、读屏、中间字、class 完全一样', async () => {
   const sums = {
     ratio: { balance: 3200, income: 10000, expense: 6800 },
     over: { balance: -500, income: 100, expense: 600 },
@@ -355,6 +393,7 @@ test('隐藏不露超支（mountRing 实际画）：一般／超支／收入 0 �
     cls: tree(ring.el).map((e) => e.className),
     spin: Object.fromEntries(Object.entries(spinParts(ring.el)).map(([k, e]) => [k, e.style.transform])),
     a: ring.el.style['--rg-a'],
+    k: ring.el.style['--rg-k'],
     label: ring.el.attrs['aria-label'],
     mid: find(ring.el, 'rg-mid').children.map((c) => c.textContent),
   });

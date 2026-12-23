@@ -164,6 +164,40 @@ test('整批 400 + 资料错（23514）→ 逐笔；只有坏那笔标 sync_erro
   assert.deepEqual([sync.status().txErrors, sync.status().state], [1, 'idle']);
 });
 
+// 退出 Pocket 前「再试一次」（app.js 的 retry）：先清记号、再 syncNow
+test('被拒绝过的账：只叫 syncNow 不会再送；清掉记号再叫就会；同步正在跑的时候叫，跑完会接着再送', async () => {
+  let refuse = true;
+  let hold = null;
+  const server = fakeServer(async (table, rows) => {
+    if (hold) await hold.promise;
+    return refuse ? jsonRes(400, { code: '22000' }) : jsonRes(201, rows.map((r) => ({ id: r.id, updated_at: r.updated_at })));
+  });
+  const { sync, store } = await setup({ txCount: 1, server });
+  const retry = async () => { await store.clearSyncErrors({ owner: ME }); await sync.syncNow(); };
+  await sync.syncNow();
+  assert.deepEqual([server.calls.length, store.syncCounts().txErrors], [1, 1]);
+  await sync.syncNow();
+  assert.equal(server.calls.length, 1, '有记号的不会自己再送');
+  await retry();
+  assert.deepEqual([server.calls.length, store.syncCounts().txErrors], [2, 1], '再送了一次，还是被拒 → 标回去');
+  // 另一笔正在上传时按：这一轮的清单里没有它，靠跑完接着再跑一轮
+  const stuck = store.transactions()[0].id;
+  refuse = false;
+  await store.saveTransaction({ kind: 'expense', amountMinor: 900, categoryId: 'food', occurredOn: '2026-11-20', note: '' });
+  hold = {};
+  hold.promise = new Promise((r) => { hold.go = r; });
+  const first = sync.syncNow();
+  await settle();
+  assert.deepEqual(server.calls.at(-1).rows.map((r) => r.id === stuck), [false], '正在传的是另一笔');
+  const again = retry();
+  await settle();
+  hold.go();
+  hold = null;
+  await Promise.all([first, again]);
+  assert.deepEqual(server.calls.at(-1).rows.map((r) => r.id), [stuck]);
+  assert.deepEqual([store.syncCounts().txErrors, pendingTx(store)], [0, 0]);
+});
+
 test('非资料类 4xx（403、404、400+PGRST、没有 code）→ 不标任何列、状态 error、进退避', async () => {
   for (const res of [() => jsonRes(403, { code: '42501' }), () => jsonRes(404, { code: 'PGRST205' }), () => jsonRes(400, { code: 'PGRST102' }), () => new Response('x', { status: 413 })]) {
     const server = fakeServer(res);

@@ -33,11 +33,11 @@ const srOnly = (text) => h('span', { class: 'sr-only' }, text);
 const midSize = (int) => (int.length <= 3 ? 38 : int.length <= 5 ? 32 : int.length <= 7 ? 25 : 18);
 
 /**
- * openPocketDetail(store, id, { api, refresh, sync, hidden, onAddCategory, onClosed, now }) → { close }
- * api＝createPockets 的 { rows, act }；refresh()＝清单页的重新拿清单；sync.syncNow()；hidden＝打开时眼睛是不是关着（之后听通知）；
+ * openPocketDetail(store, id, { api, refresh, sync, retry, hidden, onAddCategory, onClosed, now }) → { close }
+ * api＝createPockets 的 { rows, act }；refresh()＝清单页的重新拿清单；sync.syncNow()；retry()＝传不上去的清掉记号、再同步一轮；hidden＝打开时眼睛是不是关着（之后听通知）；
  * onAddCategory＝记一笔里的「＋ 新增」；onClosed()＝关掉后叫一次（清单重画）。
  */
-export function openPocketDetail(store, id, { api, refresh, sync, hidden, onAddCategory, onClosed, now = () => new Date() }) {
+export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden, onAddCategory, onClosed, now = () => new Date() }) {
   const opener = document.activeElement;
   const uid = `pk-detail-${++seq}`;
   let shown = PAGE;     // 明细最多列几笔；拿到更早的才加大
@@ -274,20 +274,27 @@ export function openPocketDetail(store, id, { api, refresh, sync, hidden, onAddC
     handle.close();
     showToastLater(said);
   }
-  async function unsent() { // 退出之后才传上去的账进不了 Pocket：先传完
+  async function unsent(again) { // 退出之后才传上去的账进不了 Pocket：先传完。again：传不上去的也再试一次
     const left = () => store.syncCounts().txPending > 0;
-    if (left()) await Promise.race([sync.syncNow(), new Promise((r) => { setTimeout(r, 25_000); })]); // 同登出：一轮最多 120 秒，不能挡那么久
+    if (again || left()) await Promise.race([again ? retry() : sync.syncNow(), new Promise((r) => { setTimeout(r, 25_000); })]); // 同登出：一轮最多 120 秒，不能挡那么久
     return left() ? 'unsent' : null;
   }
-  /** 退出。放进来却传不上去的（有错误记号）不挡，但要说有几笔不会在里面；早就在里面、后来改了才传不上去的不算（里面有改之前的）。 */
+  /**
+   * 退出。放进来、拿出来却传不上去的（有错误记号）再试一次，还是不行也不挡，但要先说有几笔会怎样；
+   * 早就在里面、后来改了才传不上去的不算（里面有改之前的）。拿出来、换到别的 Pocket 的只知道动过、不知道原本在哪一个，一律算（宁可多说）。
+   */
   function leave(p) {
-    const stuck = () => myPocketTxs(store.transactions(), id).filter((t) => t.sync_error && t.pocket_set).length;
-    const n = stuck();
+    const stuck = () => {
+      const bad = store.transactions().filter((t) => t.sync_error && t.pocket_set);
+      return [myPocketTxs(bad, id).length, bad.filter((t) => t.pocket_id !== id).length];
+    };
+    const [put, taken] = stuck();
+    const more = () => { const [a, b] = stuck(); return a > put || b > taken; };
     quit({
       action: 'leave', title: `退出「${p.name}」？`, label: '退出',
-      message: `你放进来的账会留在里面，自己的账也都还在。${n ? `有 ${n} 笔还没传上去，退出后不会出现在这个 Pocket 里。` : ''}`,
+      message: `你放进来的账会留在里面，自己的账也都还在。${put ? `有 ${put} 笔还没传上去，退出前会再试一次，还是不行就不会出现在这个 Pocket 里。` : ''}${taken ? `有 ${taken} 笔拿出来的还没传上去，退出前会再试一次，还是不行就会留在里面。` : ''}`,
       busyText: '正在退出…', failTitle: '没退出', said: `退出了「${p.name}」`,
-      before: async () => await unsent() || (stuck() > n ? 'stuck' : null), // 刚刚那一下才传不上去的，还没跟他说过
+      before: async () => await unsent(put + taken > 0) || (more() ? 'stuck' : null), // 刚刚那一下才传不上去的，还没跟他说过
     });
   }
 

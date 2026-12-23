@@ -53,9 +53,9 @@ test('建：三格、每格的名字和说明都接得上；名字那格先有�
     assert.equal(p.dom.doc.activeElement, p.inputs()[0]);
     const by = (e, k) => (e.getAttribute(k) ?? '').split(' ').filter(Boolean).map((id) => { const x = p.dom.doc.querySelector(`#${id}`); assert.ok(x, `${k} 指到不存在的 ${id}`); return p.dom.textOf(x); }).join('');
     assert.deepEqual(p.inputs().map((e) => [by(e, 'aria-labelledby'), e.getAttribute('placeholder'), by(e, 'aria-describedby'), e.getAttribute('inputmode')]), [
-      ['名字', '例如 出去玩、家用', '', null],
+      ['名字', '例如出去玩、家用', '', null],
       ['额度RM', '例如 1000', '大家加起来最多花多少', 'decimal'],
-      ['你在这里叫什么', '例如 小明', '一起记的人看得到这个名字，和你放进这个 Pocket 的账', null],
+      ['你在这里叫什么', '例如小明', '一起记的人看得到这个名字，和你放进这个 Pocket 的账', null],
     ]);
   });
 });
@@ -444,6 +444,16 @@ test('存好之后、按 Enter：Enter 只收键盘、不送出', async (t) => {
     assert.notEqual(p.dom.doc.activeElement, i);
     assert.deepEqual(p.sent, []);
   });
+});
+
+test('面板里每一段隔开 24：说明那行才不会贴着下一个标题，看起来像同一段（v4.9）', () => {
+  assert.match(blockAfter(css, '\n.entry.pk-form {'), /gap: 24px;/);
+});
+
+// ---------- 面板开着时，后面卡包页的两颗圆钮 ----------
+test('面板开着时，卡包页右上角两颗（眼睛、「＋」）淡掉：它们比面板高（17px 高 1、最小的字高 8），不然会露出一截；自己一条规则，不认得 :has 的旧手机不会连别的一起失效', () => {
+  assert.match(css, /\nbody:has\(> \.overlay-modal\.is-visible\) \.cards-actions \{ opacity: 0; \}/);
+  assert.match(blockAfter(css, '\n.cards-actions {'), /transition: opacity 0\.2s ease;/);
 });
 
 // ---------- 底部选单 ----------
