@@ -52,7 +52,6 @@ export const NOT_SCREEN = {
   'js/ui/ring.js#mountRing': '圆环：在 home、stats 量',
   'js/ui/pocket-sheets.js#openForm': '新增、加入共用的小表单：在 pocket-new 量',
   'js/ui/pocket-sheets.js#openPocketJoin': '跟 pocket-new 同一个小表单，只是两格',
-  'js/ui/pocket-sheets.js#openPocketEdit': '改名字、额度：跟 pocket-new 同一个小表单，只是两格',
   'js/ui/pocket-sheets.js#openPocketRename': '改我在这里的名字：跟 pocket-new 同一个小表单，只有一格',
   'js/ui/pocket-page.js#openDetail': '只是转去 openPocketDetail：在 pocket-detail 量',
   'js/ui/month-switch.js#mountMonthSwitch': '月份切换：在 home、stats 量',
@@ -79,6 +78,8 @@ const tab = (id) => async (S) => { await S.click(`#tab-${id}`); };
 const openPocketTab = async (S) => { await S.click('#tab-cards'); await S.click('.pk-seg .segment', 'Pocket', 1200); };
 const openPocketDetail = async (S) => { await openPocketTab(S); await S.click('.pk-gmain', undefined, 1200); };
 const pocketMenu = (label) => async (S) => { await openPocketDetail(S); await S.click('.pk-more-btn', undefined, 900); await S.click('.action-sheet .sheet-button', label, 1200); };
+const openPocketNext = async (S) => { await openPocketDetail(S); await S.click('.pk-invite .info-action', '开始新的一期', 1200); };
+const sheetRight = async (S) => { await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); };
 const settingsRow = (label) => async (S) => { await S.click('#tab-settings'); await S.click('#screen-settings .inset-row', label, 900); };
 const meRow = (label) => async (S) => { await S.click('#tab-me'); await S.click('#screen-me .inset-row', label, 900); };
 const dlg = (expr) => async (S) => { await S.run(`(() => { ${expr}; return 1; })()`); await S.sleep(900); };
@@ -123,11 +124,15 @@ export const SCENARIOS = [
   { id: 'pocket-new', covers: ['js/ui/pocket-sheets.js#openPocketCreate'],
     open: async (S) => { await openPocketTab(S); await S.click('.pk-add', undefined, 700); await S.click('.action-sheet .sheet-button', '建一个', 1000); },
     states: [
-      { id: 'error', apply: async (S) => { await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
+      { id: 'error', apply: sheetRight },
+      { id: 'custom', apply: async (S) => { await S.click('.pk-form .segment', '自定义'); } },
     ] },
   // Pocket 里面、「···」选单里的邀请和成员（假后端 pocket 的 rows、invite 在 env.mjs）
   { id: 'pocket-detail', covers: ['js/ui/pocket-detail.js#openPocketDetail', 'js/ui/pocket-detail.js#openPocketDetail（dialog）'], open: openPocketDetail, ready: '.pk-page .home-row',
     states: [{ id: 'menu', apply: async (S) => { await S.click('.pk-more-btn', undefined, 900); } }] },
+  { id: 'pocket-set', covers: ['js/ui/pocket-sheets.js#openPocketEdit'], open: pocketMenu('Pocket 设置'), ready: '.pk-dates' },
+  { id: 'pocket-next', covers: ['js/ui/pocket-sheets.js#openPocketNext'], open: openPocketNext, ready: '.pk-dates',
+    states: [{ id: 'error', apply: async (S) => { await S.run("(() => { const e = document.querySelector('.pk-dates input'); e.value = '2026-12-12'; e.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()"); await sheetRight(S); } }] },
   { id: 'pocket-invite', covers: ['js/ui/pocket-sheets.js#openPocketInvite'], open: pocketMenu('邀请朋友'), ready: '.pk-invite-sheet' },
   { id: 'pocket-members', covers: ['js/ui/pocket-sheets.js#openPocketMembers'], open: pocketMenu('成员'), ready: '.pk-member' },
   { id: 'settings', covers: ['js/ui/settings.js#mountSettings'], open: tab('settings') },

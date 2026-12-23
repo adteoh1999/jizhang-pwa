@@ -99,10 +99,14 @@ const INVITES = [
   { code: 'ABCD2345', status: 'active', used_count: 1, max_uses: 5, expires_at: '2026-12-25T00:00:00Z', active: true, note: '给朋友' },
   { code: 'WXYZ6789', status: 'disabled', used_count: 0, max_uses: 1, expires_at: null, active: false, note: '' },
 ];
-// 假 Pocket：一个平常的、一个超出额度而且 8 个人的
-const person = (no, name, spent) => ({ no, slot: no - 1, name, me: no === 1, owner: no === 1, left: false, spent: no === 1 ? null : spent });
+// 假 Pocket：一个分期的（先每个月、再自定义，自定义昨天结束 →「‹ ›」和「开始新的一期」都画得到）、一个超出额度而且 8 个人的（不重新算）
+const person = (no, name, spent, by = {}) => ({ no, slot: no - 1, name, me: no === 1, owner: no === 1, left: false, spent: no === 1 ? null : spent, by: no === 1 ? null : by });
+const PERIODS = [
+  { from: null, mode: 'month', starts: null, ends: null, limit_minor: 100000 },
+  { from: '2026-12-10', mode: 'custom', starts: '2026-12-10', ends: '2026-12-17', limit_minor: 100000 },
+];
 const POCKETS = [
-  { id: 'aaaaaaaa-0000-4000-8000-000000000001', name: '示例旅行', limit_minor: 100000, owner: true, invite: null, members: [person(1, '甲'), person(2, '乙', 4500)] },
+  { id: 'aaaaaaaa-0000-4000-8000-000000000001', name: '示例旅行', limit_minor: 100000, owner: true, invite: null, rules: PERIODS, members: [person(1, '甲'), person(2, '乙', 4500, { '2026-11': 2000, '2026-12-10': 1500, next: 3000 })] },
   { id: 'aaaaaaaa-0000-4000-8000-000000000002', name: '示例聚餐', limit_minor: 10000, owner: true, invite: null, members: ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'].map((n, i) => person(i + 1, n, 2000)) },
 ];
 // 第一个 Pocket 里别人记的两笔（一笔自动记的）；more：true → 画得到「看更早的」
