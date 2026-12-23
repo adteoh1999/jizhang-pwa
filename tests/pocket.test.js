@@ -3,7 +3,7 @@
 // 测试资料一律假店名、假名字、假 uuid。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byline, myPocketTxs, pocketTotals, pocketDays, pocketMore, memberColor, pocketRing } from '../js/pocket.js';
+import { byline, myPocketTxs, pocketTotals, pocketDays, pocketKeys, pocketMore, memberColor, periodTxs, pocketRing } from '../js/pocket.js';
 import { createStore } from '../js/store.js';
 import { summarizeMonth } from '../js/stats.js';
 import { MAX_MINOR } from '../js/money.js';
@@ -48,10 +48,50 @@ test('myPocketTxs：同一个 Pocket、支出、没删的才算', () => {
 // ---------- 合计 ----------
 test('pocketTotals：我的从本机算、别人的从清单拿（含已退出）；还剩可以是负的；刚好花完不算超出', () => {
   const p = pocket(P1, { limit_minor: 10000, members: [member(1, { me: true, spent: null }), member(2, { spent: 2500 }), member(3, { left: true, spent: 700 })] });
-  assert.deepEqual(pocketTotals(p, [own(1), own(2, { amount_minor: 900 })]), { mine: 1000, others: 3200, spent: 4200, left: 5800, over: false });
-  assert.deepEqual(pocketTotals(p, [own(1, { amount_minor: 6800 })]), { mine: 6800, others: 3200, spent: 10000, left: 0, over: false });
-  assert.deepEqual(pocketTotals(p, [own(1, { amount_minor: 6801 })]), { mine: 6801, others: 3200, spent: 10001, left: -1, over: true });
-  assert.deepEqual(pocketTotals(p, []), { mine: 0, others: 3200, spent: 3200, left: 6800, over: false });
+  assert.deepEqual(pocketTotals(p, [own(1), own(2, { amount_minor: 900 })]), { mine: 1000, others: 3200, spent: 4200, limit: 10000, left: 5800, over: false });
+  assert.deepEqual(pocketTotals(p, [own(1, { amount_minor: 6800 })]), { mine: 6800, others: 3200, spent: 10000, limit: 10000, left: 0, over: false });
+  assert.deepEqual(pocketTotals(p, [own(1, { amount_minor: 6801 })]), { mine: 6801, others: 3200, spent: 10001, limit: 10000, left: -1, over: true });
+  assert.deepEqual(pocketTotals(p, []), { mine: 0, others: 3200, spent: 3200, limit: 10000, left: 6800, over: false });
+});
+
+// ---------- 分期（v4.9） ----------
+const MONTH = [{ from: null, mode: 'month', starts: null, ends: null, limit_minor: 5000 }, { from: '2026-12-01', mode: 'month', starts: null, ends: null, limit_minor: 8000 }];
+const TRIP = (ends = '2026-12-28') => [{ from: null, mode: 'custom', starts: '2026-12-24', ends, limit_minor: 5000 }];
+const on = (n, occurred_on, o = {}) => own(n, { occurred_on, ...o });
+
+test('pocketTotals：只算那一期——我的照日期、别人的照服务器加好的（含已退出）、额度也是那一期的', () => {
+  const p = pocket(P1, { limit_minor: 8000, rules: MONTH, members: [
+    member(1, { me: true, spent: null, by: null }), member(2, { spent: 2500, by: { '2026-11': 2000, '2026-12': 500 } }), member(3, { left: true, spent: 700, by: { '2026-11': 700 } }), member(4, { by: {} }),
+  ] });
+  const mine = [on(1, '2026-11-30'), on(2, '2026-12-01', { amount_minor: 300 }), on(3, '2027-01-01', { amount_minor: 9000 })];
+  assert.deepEqual(pocketTotals(p, mine, '2026-11'), { mine: 100, others: 2700, spent: 2800, limit: 5000, left: 2200, over: false });
+  assert.deepEqual(pocketTotals(p, mine, '2026-12'), { mine: 300, others: 500, spent: 800, limit: 8000, left: 7200, over: false });
+  assert.deepEqual(pocketTotals(p, mine, '2026-10'), { mine: 0, others: 0, spent: 0, limit: 5000, left: 5000, over: false });
+  assert.deepEqual(pocketTotals(p, mine), { mine: 9400, others: 3200, spent: 12600, limit: 8000, left: -4600, over: true }, '没说哪一期＝从头加到现在');
+});
+
+test('v4.8 存下来的旧资料（没有 rules、by）照旧当「不重新算」', () => {
+  const p = pocket(P1);
+  assert.deepEqual([pocketKeys(p, [on(1, '2026-11-30')]), pocketTotals(p, [on(1, '2026-11-30')], 'all').spent], [['all'], 2600]);
+  assert.deepEqual(periodTxs([on(1, '2026-11-30')], [], 'all', true).length, 1);
+});
+
+test('pocketKeys：有账的期名——我的从本机算、别人的（含已退出）看服务器的；收入、删掉的不算，开始以前先买的算在那一期', () => {
+  const p = (by) => pocket(P1, { rules: TRIP(), members: [member(1, { me: true, spent: null, by: null }), member(2, { by: {} }), member(3, { left: true, by })] });
+  const keys = (txs, by = {}) => pocketKeys(p(by), myPocketTxs(txs, P1));
+  assert.deepEqual(keys([on(1, '2026-12-25', { kind: 'income' }), on(2, '2026-12-25', { deleted: true }), on(3, '2026-12-25', { pocket_id: P2 })]), [], '里面没有账');
+  assert.deepEqual(keys([on(1, '2026-10-01')]), ['2026-12-24'], '先买好的机票');
+  assert.deepEqual(keys([], { '2026-12-24': 700 }), ['2026-12-24'], '只有已经退出的人记过');
+  assert.deepEqual(keys([on(1, '2026-12-25'), on(2, '2026-12-30')], { '2026-12-24': 700 }), ['2026-12-24', 'next'], '不重复');
+});
+
+test('periodTxs：这一期的；要「以后的账」时才加上日期晚过这一期的，更早的永远不加', () => {
+  const txs = [on(1, '2026-11-30'), on(2, '2026-12-31'), on(3, '2027-01-01'), on(4, '2027-02-01')];
+  const ids = (...a) => periodTxs(...a).map((t) => Number(t.id.slice(-2)));
+  assert.deepEqual([ids(txs, MONTH, '2026-12', false), ids(txs, MONTH, '2026-12', true), ids(txs, MONTH, '2026-11', false)], [[2], [2, 3, 4], [1]]);
+  // 只把结束往后延：期名一样。拿现在这一期时一定连以后的一起拿，所以手机存的那份不用重拿就是对的
+  const kept = [on(1, '2026-12-25'), on(2, '2026-12-30')];
+  assert.deepEqual([ids(kept, TRIP(), '2026-12-24', false), ids(kept, TRIP('2026-12-31'), '2026-12-24', false)], [[1], [1, 2]]);
 });
 
 test('pocketTotals：清单里自己那格就算有数字也不算（不会算两次）', () => {
@@ -179,6 +219,24 @@ test('store.savePockets：别人的账的时间先整理成标准写法（iOS Sa
   const { store } = await setup();
   await store.savePockets({ list: [pocket(P1)], rows: { [P1]: { ...got(P1), rows: [theirs(9), theirs(8, { created_at: '看不懂' })] } } }, { owner: A });
   assert.deepEqual(store.pocketRows(P1).rows.map((r) => r.created_at), ['2026-12-20T02:00:00.123Z', '看不懂']);
+});
+
+test('store.savePockets：记住这份账是哪一期的（没写的、v4.8 存的旧资料＝all，重开 App 也记得）；没给 rows＝只更新那个 Pocket，存的账不动', async () => {
+  const { db, store } = await setup();
+  await store.savePockets({ list: [pocket(P1), pocket(P2)], rows: { [P1]: got(P1), [P2]: { ...got(P2), key: '2026-12' } } }, { owner: A });
+  assert.deepEqual([store.pocketRows(P1).key, store.pocketRows(P2).key], ['all', '2026-12']);
+  const before = store.pocketRows(P2);
+  await store.savePockets({ rows: { [P2]: { pocket: pocket(P2, { limit_minor: 5 }) } } }, { owner: A });
+  assert.deepEqual([store.pocketRows(P2), store.pocketById(P2).limit_minor], [before, 5]);
+  await store.savePockets({ list: [pocket(P1), pocket(P2)] }, { owner: A }); // 换一份清单也不会忘记
+  const again = createStore({ db });
+  await again.init();
+  assert.deepEqual([again.pocketRows(P1).key, again.pocketRows(P2).key], ['all', '2026-12']);
+  const old = await db.getMeta('pocketCache'); // v4.8 存的：没有 key 这一栏
+  delete old.rows[P1].key;
+  await db.write({ meta: { pocketCache: old } });
+  await again.reloadFromDb();
+  assert.equal(again.pocketRows(P1).key, 'all');
 });
 
 test('store.savePockets：连着叫两次（没等前一个写完）→ 后面那个接着前面的结果', async () => {

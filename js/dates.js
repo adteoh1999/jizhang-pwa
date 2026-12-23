@@ -35,8 +35,11 @@ export function isValidDateString(s) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
+/** 记账日期最多可以比今天晚几天。 */
+export const MAX_DAYS_AHEAD = 365;
+
 // 与时区无关：用 UTC 纯算术得到天数序号与星期
-function dayNumber(s) {
+export function dayNumber(s) {
   const [y, m, d] = s.split('-').map(Number);
   return Date.UTC(y, m - 1, d) / 86400000;
 }

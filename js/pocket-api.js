@@ -2,6 +2,7 @@
 import { post } from './admin-api.js';
 import { getValidSession } from './auth.js';
 import { claimState } from './sync.js';
+import { tidyRows } from './timefmt.js';
 
 export const POCKET_TIMEOUT_MS = 15_000; // 服务器最坏约 7 秒（查身份 3＋资料库 4）
 
@@ -15,11 +16,12 @@ export async function callPocket(fetchFn, accessToken, action, args = {}) {
   return { status, body: body && typeof body === 'object' && !Array.isArray(body) ? body : null };
 }
 
-const CODES = ['many', 'bad', 'full', 'already', 'limited', 'gone']; // 服务器回的 code，画面各有一句话
+const CODES = ['many', 'bad', 'full', 'already', 'limited', 'gone', 'overlap', 'changed']; // 服务器回的 code，画面各有一句话
 const no = (reason) => ({ ok: false, reason });
 
 /**
- * 画面用的那一层：load() 拿清单存进本机；rows(id, n) 拿某个 Pocket 里别人的账（新到旧前 n 笔）存进本机；
+ * 画面用的那一层：load() 拿清单存进本机；rows(id, n, { key, after, save }) 拿某个 Pocket 里别人的账（新到旧前 n 笔）存进本机：
+ * key＝只要那一期的（没给＝全部），after＝再加上日期晚过这天的；save: false（翻以前的期）账不存、放在回传的 data 里，只更新那个 Pocket；
  * act(动作, 内容) 做一件事，回 ok 或 net 之后要再叫一次 load() 或 rows()。都不会 reject：
  * { ok: true[, data] }，或 { ok: false, reason }。没送出：offline、unclaimed（还没开始同步）、switched（换了账号）、relogin；
  * net＝不知道服务器做了没有（断线、逾时、5xx、看不懂的回应）；CODES（already 多带 id＝是哪一个）；其他一律 error。
@@ -76,15 +78,16 @@ export function createPockets({
     return p;
   }
 
-  async function fetchRows(id, n) {
+  async function fetchRows(id, n, { key = 'all', after = null, save = true } = {}) {
     for (;;) {
       const mine = gen;
-      const r = await call('rows', { pocket: id, n });
+      const r = await call('rows', { pocket: id, n, ...(key !== 'all' && { key, ...(after && { after }) }) });
       if (mine !== gen) continue;
       if (!r.ok) return r;
       const { pocket, rows, more } = r.data;
       if (!pocket || !Array.isArray(rows)) return no('net');
-      return (await store.savePockets({ rows: { [id]: { pocket, rows, more } } }, { owner: userId })) === null ? no('switched') : { ok: true };
+      if ((await store.savePockets({ rows: { [id]: save ? { pocket, rows, more, key } : { pocket } } }, { owner: userId })) === null) return no('switched');
+      return save ? { ok: true } : { ok: true, data: { rows: tidyRows(rows), more } };
     }
   }
 
@@ -96,5 +99,5 @@ export function createPockets({
     return r;
   }
 
-  return { load, rows: (id, n) => guarded(() => fetchRows(id, n)), act };
+  return { load, rows: (id, n, opts) => guarded(() => fetchRows(id, n, opts)), act };
 }

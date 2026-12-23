@@ -9,6 +9,7 @@ const ASSETS = [
   './css/app.css',
   './js/admin-api.js',
   './js/pocket.js',
+  './js/pocket-period.js',
   './js/pocket-api.js',
   './js/owner-check.js',
   './js/invite-format.js',

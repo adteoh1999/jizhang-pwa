@@ -2,6 +2,7 @@
 // pocket＝服务器回的那个（supabase/sql/11-pocket.sql 的 pocket_json）；rows＝别人的账（svc_pocket_rows）；我自己的账永远从本机算。
 import { compareTx, groupByDate } from './stats.js';
 import { ringView } from './ui/ring.js';
+import { periodKey, periodLimit, periodSpan, rulesOf } from './pocket-period.js';
 
 const FULL_WIDTH = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\uff00-\uffef]/u;
 /** 「小明记的」「Daniel 记的」：最后一个字是中日韩文字或全角标点才不空格。自己传「我」。
@@ -11,12 +12,29 @@ export const byline = (name) => `${name}${FULL_WIDTH.test([...name].pop()) ? '' 
 /** 我自己在这个 Pocket 的账。跟服务器同一条规则：收入不算（bot 把一笔改成收入时 pocket_id 会留着）。 */
 export const myPocketTxs = (txs, id) => txs.filter((t) => t.pocket_id === id && t.kind === 'expense' && !t.deleted);
 
-/** 合计：我的从本机算（刚记的马上算进去），别人的用服务器算好的（含已退出的）。left 可以是负的。 */
-export function pocketTotals(pocket, myTxs) {
-  const mine = myTxs.reduce((n, t) => n + t.amount_minor, 0);
-  const others = pocket.members.reduce((n, m) => (m.me ? n : n + m.spent), 0);
+/** 别人在这一期花的：服务器加好的（by＝{ 期名: 合计 }，v4.9 才有）；'all'＝从头加到现在。 */
+export const memberSpent = (m, key) => (key === 'all' ? m.spent : m.by?.[key] ?? 0);
+
+/** 这一期的账；withLater 连日期晚过这一期的也要（看现在这一期时列在最上面）。 */
+export function periodTxs(txs, rules, key, withLater) {
+  if (key === 'all') return txs;
+  const { to } = periodSpan(rules, key);
+  return txs.filter((t) => periodKey(rules, t.occurred_on) === key || (withLater && t.occurred_on > to));
+}
+
+/** 有账的期名（不重复）：myTxs＝myPocketTxs，我的从本机算；别人的（含已退出的）看服务器加好的。 */
+export const pocketKeys = (pocket, myTxs) => [...new Set([
+  ...myTxs.map((t) => periodKey(rulesOf(pocket), t.occurred_on)),
+  ...pocket.members.flatMap((m) => Object.keys(m.by ?? {})),
+])];
+
+/** 那一期的合计和额度：我的从本机算（刚记的马上算进去），别人的用服务器算好的（含已退出的）。left 可以是负的。 */
+export function pocketTotals(pocket, myTxs, key = 'all') {
+  const mine = periodTxs(myTxs, rulesOf(pocket), key, false).reduce((n, t) => n + t.amount_minor, 0);
+  const others = pocket.members.reduce((n, m) => (m.me ? n : n + memberSpent(m, key)), 0);
   const spent = mine + others;
-  return { mine, others, spent, left: pocket.limit_minor - spent, over: spent > pocket.limit_minor };
+  const limit = periodLimit(pocket, key);
+  return { mine, others, spent, limit, left: limit - spent, over: spent > limit };
 }
 
 /**

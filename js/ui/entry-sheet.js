@@ -11,22 +11,14 @@ import { announce } from './announce.js';
 import { depth, whenIdle } from './nav.js';
 import { haptic } from '../tg-chrome.js';
 import { parseAmount, minorToDecimalString } from '../money.js';
-import { todayLocal, isValidDateString, formatDay } from '../dates.js';
+import { MAX_DAYS_AHEAD, dayNumber, todayLocal, isValidDateString, formatDay } from '../dates.js';
 import { ValidationError, NOTE_MAX } from '../model.js';
 import { uuid } from '../uuid.js';
 import {
   markSaved, unmarkSaved, markUndo, clearUndo, animate, reducedMotion, DUR,
 } from './motion.js';
 
-const MAX_DAYS_AHEAD = 365;
-
 let seq = 0;
-
-// 'YYYY-MM-DD' → 天数序号（与时区无关）
-const dayNumber = (s) => {
-  const [y, m, d] = s.split('-').map(Number);
-  return Date.UTC(y, m - 1, d) / 86400000;
-};
 
 /** 储存前的栏位检查（store 也会再验证一次）；回传 { field, message } 或 null。 */
 function checkFields({ amountText, date }) {

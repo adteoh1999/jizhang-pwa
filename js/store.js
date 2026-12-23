@@ -6,7 +6,7 @@ import {
 } from './model.js';
 import { compareTx } from './stats.js';
 import { toCSV, parseCSV, planImport } from './csv.js';
-import { normalizeTs, isUuid, isLowerUuid } from './timefmt.js';
+import { normalizeTs, isUuid, isLowerUuid, tidyRows } from './timefmt.js';
 import { shouldTakeRemote } from './merge.js';
 import { UPLOAD_COLUMNS } from './rest.js';
 import { buildCard, paymentTxId, ruleOf, sameRule } from './cards.js';
@@ -496,10 +496,11 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       const p = pocketCache.list.find((x) => x.id === id);
       return p && copy(p);
     },
-    /** 别人的账：{ at（拿到的时间，毫秒）, rows, more }；还没拿过 → null。 */
-    pocketRows(id) { return hasOwn(pocketCache.rows, id) ? copy(pocketCache.rows[id]) : null; },
+    /** 别人的账：{ at（拿到的时间，毫秒）, rows, more, key（哪一期的，js/pocket-period.js）}；还没拿过 → null。 */
+    pocketRows(id) { return hasOwn(pocketCache.rows, id) ? { key: 'all', ...copy(pocketCache.rows[id]) } : null; },
     /**
-     * 存服务器回的东西。list：整份清单；rows：{ [id]: { pocket, rows, more } }，里面的 pocket 顺便盖掉清单里那一个。
+     * 存服务器回的东西。list：整份清单；rows：{ [id]: { pocket, rows, more, key } }，里面的 pocket 顺便盖掉清单里那一个；
+     * 只有 pocket、没有 rows＝翻以前的期，那份账不存。
      * drop：从本机的清单拿掉这一个（编号）。清单里没有的 Pocket（被删、被移出、自己退出）明细一起丢掉，晚到的回应也带不回来。
      * owner 不符（换了账号）→ 回 null、什么都不写。清单的 id 或名字变了才通知画面（免得首页、统计白重画）。
      */
@@ -508,9 +509,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         if (owner === undefined || !(await ownerOk(owner))) return null;
         const next = { list: (list || pocketCache.list).filter((p) => p.id !== drop).map((p) => (hasOwn(rows, p.id) ? rows[p.id].pocket : p)), rows: {}, at: list ? now().getTime() : pocketCache.at };
         for (const { id } of next.list) {
-          if (hasOwn(rows, id)) { // 时间先整理成标准写法：服务器给微秒，iOS Safari 的 Date.parse 看不懂
-            const tidy = rows[id].rows.map((r) => ({ ...r, created_at: normalizeTs(r.created_at) ?? r.created_at }));
-            next.rows[id] = { at: now().getTime(), rows: tidy, more: rows[id].more };
+          if (hasOwn(rows, id) && rows[id].rows) { // 时间先整理成标准写法：服务器给微秒，iOS Safari 的 Date.parse 看不懂
+            next.rows[id] = { at: now().getTime(), rows: tidyRows(rows[id].rows), more: rows[id].more, key: rows[id].key ?? 'all' };
           } else if (hasOwn(pocketCache.rows, id)) next.rows[id] = pocketCache.rows[id];
         }
         const names = ({ list: l }) => JSON.stringify(l.map((p) => [p.id, p.name]));

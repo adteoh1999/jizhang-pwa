@@ -27,6 +27,9 @@ export function normalizeTs(s) {
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
 
+/** 服务器给的列：created_at 整理成标准写法，看不懂的留原样。 */
+export const tidyRows = (rows) => rows.map((r) => ({ ...r, created_at: normalizeTs(r.created_at) ?? r.created_at }));
+
 export function isUuid(s) {
   return typeof s === 'string' && UUID_RE.test(s);
 }

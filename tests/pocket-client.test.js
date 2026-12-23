@@ -150,6 +150,8 @@ test('服务器的错误码照样交出去；断线、5xx、看不懂的 2xx →
     [res(409, { code: 'already', id: P1 }), { ok: false, reason: 'already', id: P1 }],
     [res(429, { code: 'limited' }), { ok: false, reason: 'limited' }],
     [res(404, { code: 'gone' }), { ok: false, reason: 'gone' }],
+    [res(409, { code: 'overlap' }), { ok: false, reason: 'overlap' }],
+    [res(409, { code: 'changed' }), { ok: false, reason: 'changed' }],
     [res(404, { code: 'NOT_FOUND', message: 'x' }), { ok: false, reason: 'error' }],
     [res(400, { error: '看不懂这个请求' }), { ok: false, reason: 'error' }],
     [res(503, { error: 'x' }), { ok: false, reason: 'net' }],
@@ -240,6 +242,45 @@ test('rows：带编号和笔数去拿，存起来；清单里那一个也换成�
   assert.deepEqual(calls[1], { action: 'rows', pocket: P1, n: 30, auth: 'Bearer tok-1' });
   const got = store.pocketRows(P1);
   assert.deepEqual([got.rows.length, got.more, store.pocketById(P1).limit_minor], [1, true, 777]);
+});
+
+test('rows 带某一期：key、after 一起送，存的时候记住是哪一期的；没带 key 送出去的跟 v4.8 一字不差', async () => {
+  const ok = () => res(200, { pocket: pocket(P1), rows: [row(1)], more: false });
+  const { store, api, calls } = await setup([res(200, { pockets: [pocket(P1)] }), ok(), ok(), ok()]);
+  await api.load();
+  await api.rows(P1, 30, { key: '2026-12', after: '2026-12-31' });
+  assert.equal(store.pocketRows(P1).key, '2026-12');
+  await api.rows(P1, 30, { key: '2026-11' });
+  await api.rows(P1, 30, { key: 'all', after: '2026-12-31' }); // 不重新算的
+  assert.equal(store.pocketRows(P1).key, 'all');
+  assert.deepEqual(calls.slice(1), [
+    { action: 'rows', pocket: P1, n: 30, key: '2026-12', after: '2026-12-31', auth: 'Bearer tok-1' },
+    { action: 'rows', pocket: P1, n: 30, key: '2026-11', auth: 'Bearer tok-1' },
+    { action: 'rows', pocket: P1, n: 30, auth: 'Bearer tok-1' },
+  ]);
+});
+
+test('rows save: false（翻以前的）：账只交给画面、不存进手机，时间照样整理；Pocket 自己有更新；失败、换了账号照旧', async () => {
+  const { db, store, api } = await setup([
+    res(200, { pockets: [pocket(P1)] }), res(200, { pocket: pocket(P1), rows: [row(1)], more: false }),
+    res(200, { pocket: pocket(P1, { limit_minor: 777 }), rows: [{ ...row(2), created_at: '2026-12-20T01:00:00.123456+00:00' }], more: true }), res(404, { code: 'gone' }),
+  ]);
+  await api.load();
+  await api.rows(P1, 30, { key: '2026-12' });
+  const kept = store.pocketRows(P1);
+  const old = { key: '2026-11', save: false };
+  assert.deepEqual(await api.rows(P1, 30, old), { ok: true, data: { rows: [{ ...row(2), created_at: '2026-12-20T01:00:00.123Z' }], more: true } });
+  assert.deepEqual([store.pocketRows(P1), store.pocketById(P1).limit_minor], [kept, 777]);
+  assert.ok(!JSON.stringify(await db.getMeta('pocketCache')).includes(row(2).id), '资料库里也没有');
+  assert.deepEqual((await quiet(() => api.rows(P1, 30, old))).r, { ok: false, reason: 'gone' });
+  const g = gate();
+  const other = await setup([res(200, { pockets: [pocket(P1)] }), () => g.wait()]);
+  await other.api.load();
+  const p = other.api.rows(P1, 30, old);
+  await flush();
+  await other.store.setMeta('owner_user_id', 'u-B');
+  g.open(res(200, { pocket: pocket(P1), rows: [row(1)], more: false }));
+  assert.deepEqual(await p, { ok: false, reason: 'switched' }, '别人的账号：连画面也不给');
 });
 
 test('退出、删掉成功：接下来的清单拿不拿得到都好，本机先拿掉它和别人的账；其他动作、没成功的都不动', async () => {
