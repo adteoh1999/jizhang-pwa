@@ -7,7 +7,7 @@ import { createBot } from './bot.js';
 import { rowParts, rowAmountView } from './home.js';
 import { announce } from './announce.js';
 import { whenIdle } from './nav.js';
-import { markSaved, unmarkSaved } from './motion.js';
+import { markSaved, reducedMotion, unmarkSaved } from './motion.js';
 import { haptic } from '../tg-chrome.js';
 import { formatRM, minorToDecimalString } from '../money.js';
 import { formatDay, formatDayHeader, todayLocal } from '../dates.js';
@@ -27,6 +27,37 @@ const THINK_MS = 600; // 自己认得出的也想这么久，不然像没反应
 
 let draft = ''; // 关掉时还没送出的字（重新开 App 就没了）
 let seq = 0;
+
+// ---------- 飞来飞去的那颗：首页和面板里的圆扣看起来是同一颗，飞的时候两边都藏起来 ----------
+let fly = null; // 同一时间最多一颗：{ el, goal, land, timer }
+
+/** 从 from 飞到 to（画面上的位置），到了叫 land。已经在飞 → 同一颗从现在的位置掉头，上一个 land 不叫了。 */
+function flyTo(from, to, land) {
+  const at = (r) => `translate(${r.left.toFixed(1)}px, ${r.top.toFixed(1)}px) scale(${(r.width / 104).toFixed(4)})`; // 取整：差一点点小数会当成换了地方、重新飞
+  if (!fly) {
+    const el = h('div', { class: 'bot bot-fly', 'aria-hidden': 'true' });
+    fly = { el };
+    el.style.transform = at(from);
+    el.addEventListener('transitionend', (e) => { if (e.target === el) landFly(); });
+    document.body.append(el);
+    createBot(el).tap();
+    void el.offsetWidth; // 先画在起点，才飞得起来
+  }
+  const goal = at(to);
+  if (fly.goal === goal && fly.land === land) return; // 去的地方没变
+  clearTimeout(fly.timer);
+  fly.goal = goal;
+  fly.land = land;
+  fly.timer = setTimeout(landFly, 900); // 后备：没收到「飞完了」（分页在背景）
+  fly.el.style.transform = goal;
+}
+function landFly() {
+  const { el, land, timer } = fly;
+  fly = null;
+  clearTimeout(timer);
+  el.remove();
+  land();
+}
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const rm = (tx) => formatRM(tx.amount_minor, { sign: 'none' });
@@ -95,6 +126,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     closePick();
     input.focus({ preventScroll: true });
     content.classList.add('is-small');
+    resettle();
     hello.classList.add('is-off');
     hello.inert = true;
     const turn = h('div', { class: 'ai-turn' }, h('p', { class: 'ai-me' }, h('span', { class: 'ai-me-text' }, text)));
@@ -284,6 +316,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
 
   bot.start();
   setInput(draft);
+  const from = homeBot.rect();
   homeBot.hide();
   const sheet = openSheet({
     title: 'AI 记账',
@@ -293,13 +326,54 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       closed = true;
       draft = input.value;
       bot.stop();
-      whenIdle(() => homeBot.show());
+      window.visualViewport?.removeEventListener('resize', onKeyboard);
+      window.visualViewport?.removeEventListener('scroll', onKeyboard);
+      const back = () => homeBot.show();
+      if (reducedMotion()) { whenIdle(back); return; }
+      const here = face.getBoundingClientRect();
+      face.classList.add('is-away');
+      flyTo(here, homeBot.rect(), back);
+      whenIdle(() => { if (fly?.land === back) flyTo(null, homeBot.rect(), back); }); // 首页退场播完才重画，位置可能变了
     },
   });
   sheet.panel.classList.add('is-ai');
   if (dayLine) sheet.panel.setAttribute('aria-describedby', dayLine.id);
   sheet.overlay.addEventListener('pointerdown', (e) => { if (!face.contains(e.target)) bot.lookAt(e.clientX, e.clientY); });
   input.focus({ preventScroll: true }); // 必须同步
+
+  // 面板里那颗停好以后在画面上哪里。面板还在往上滑，所以只量它在面板里的位置
+  const seat = () => {
+    const p = sheet.panel.getBoundingClientRect();
+    const b = face.getBoundingClientRect();
+    return { left: b.left, top: sheet.overlay.clientHeight - sheet.panel.offsetHeight + b.top - p.top, width: b.width };
+  };
+  const arrive = () => face.classList.remove('is-away');
+  function resettle() { if (fly) flyTo(null, seat(), arrive); } // 飞到一半换了大小：改去新的位置
+
+  // 键盘出来：圆扣、空面板换小的排法（高度是 sheet.js 量的，它的监听先跑）。
+  // 触控手机一打开先垫一个估计的高度：光标落在键盘会盖住的地方，iPhone 会把整页往上推。量到真的、或 0.7 秒都没有就拿掉
+  let guess = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  function onKeyboard() {
+    const up = parseInt(sheet.panel.style.getPropertyValue('--keyboard'), 10) > 0;
+    if (up) guess = false;
+    if (!guess) sheet.panel.style.removeProperty('--keyboard-guess');
+    content.classList.toggle('is-keys', up || guess);
+    resettle();
+    const last = log.children[log.children.length - 1];
+    if (last) reveal(last);
+  }
+  if (guess) {
+    sheet.panel.style.setProperty('--keyboard-guess', `${Math.round(window.innerHeight * 0.42)}px`);
+    setTimeout(() => { guess = false; if (!closed) onKeyboard(); }, 700);
+  }
+  window.visualViewport?.addEventListener('resize', onKeyboard);
+  window.visualViewport?.addEventListener('scroll', onKeyboard);
+  onKeyboard();
+
+  if (!reducedMotion()) {
+    face.classList.add('is-away');
+    flyTo(from, seat(), arrive);
+  }
 
   return { close: sheet.close };
 }

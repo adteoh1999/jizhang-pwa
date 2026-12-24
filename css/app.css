@@ -1633,7 +1633,6 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .home-add-row { display: flex; align-items: center; gap: 12px; }
 .home-ai { flex: none; border-radius: 50%; }
 .home-ai:focus-visible { outline-offset: 3px; }
-.home-ai.is-away { opacity: 0; }   /* 圆扣搬进面板了：位置还占着 */
 .bot {
   --s: 54px;
   --eye: var(--tag-ai);
@@ -1642,6 +1641,18 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   width: var(--s);
   height: var(--s);
   touch-action: manipulation;
+}
+.bot.is-away { opacity: 0; }   /* 圆扣搬到别处了：位置还占着 */
+/* 飞的那颗：以 104 为底缩放（缩小不会糊），在面板（100）上面、提醒画面（300）下面 */
+.bot-fly {
+  --s: 104px;
+  position: fixed;
+  z-index: 101;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  transition: transform 0.56s cubic-bezier(0.3, 1.2, 0.4, 1);
+  pointer-events: none;
 }
 .bot span { display: block; }
 .bot-shadow {
@@ -1737,7 +1748,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   display: flex;
   flex-direction: column;
   overflow: visible;
-  padding-bottom: max(calc(var(--keyboard, 0px) + 10px), var(--safe-bottom), 16px);
+  padding-bottom: max(calc(max(var(--keyboard, 0px), var(--keyboard-guess, 0px)) + 10px), var(--safe-bottom), 16px);
 }
 .modal-sheet.is-ai .entry-day { margin-bottom: 8px; }
 .ai { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
@@ -1751,16 +1762,20 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   pointer-events: auto;
   transition: transform 0.56s cubic-bezier(0.3, 1.2, 0.4, 1);
 }
-.ai.is-small .ai-bot { transform: translateY(-48px) scale(0.6346); }
+.ai.is-small .ai-bot, .ai.is-keys .ai-bot { transform: translateY(-48px) scale(0.6346); }
+
+.ai-bot.is-away { transition: none; }   /* 看不见时直接到位：飞的那颗要量它停在哪 */
 
 .ai-hello {
   position: absolute;
-  inset: 143px 0 0;
+  inset: 77px 0 0;
   overflow-y: auto;
   scrollbar-width: none;
   text-align: center;
   transition: opacity 0.22s, transform 0.36s cubic-bezier(0.23, 1, 0.32, 1);
 }
+.ai-hello > * { transform: translateY(66px); transition: transform 0.36s cubic-bezier(0.23, 1, 0.32, 1); }   /* 让开大的圆扣；字放不下照样捲得到 */
+.ai.is-keys .ai-hello > * { transform: none; }
 .ai-hello.is-off { opacity: 0; transform: translateY(-14px); pointer-events: none; }
 .ai-hello-title { font: 600 1.2941rem/1.364 var(--font-family); }   /* 22/30 */
 .ai-hello-sub { margin-top: 4px; font: var(--font-subhead); line-height: 1.4; color: var(--ink-2); }
@@ -1898,7 +1913,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .ai-send:active:not(:disabled) { transform: scale(0.88); }
 @keyframes ai-pop { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .ai-bot, .ai-hello, .ai-send { transition: none; }
+  .ai-bot, .ai-hello, .ai-hello > *, .ai-send { transition: none; }
   .ai-me, .ai-card, .ai-ask, .ai-undone, .ai-say, .ai-cat { animation: none; }
 }
 

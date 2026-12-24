@@ -203,7 +203,7 @@ test('点一下：压扁 0.13 秒', () => stage(({ bot, clock, is }) => {
 }));
 
 test('停：每一种动作做到一半停，都一个计时器不剩、回平常，也不再听画面切换', async () => {
-  for (const act of ['blink', 'tap', 'think', 'huh', 'happy', 'lookAt']) {
+  for (const act of ['tap', 'think', 'huh', 'happy', 'lookAt']) {
     await stage(({ bot, clock, mood, is, eyes, dom }) => {
       bot.start();
       bot[act](400, 400);

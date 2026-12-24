@@ -98,7 +98,7 @@ export function fakeDom() {
     let cls = [];
     Object.assign(el, {
       tagName: T, attrs: {}, children: [], parent: null, listeners: [], inert: false, disabled: false,
-      style: { setProperty(k, v) { this[k] = String(v); }, removeProperty(k) { delete this[k]; } },
+      style: { setProperty(k, v) { this[k] = String(v); }, getPropertyValue(k) { return this[k] ?? ''; }, removeProperty(k) { delete this[k]; } },
       offsetWidth: 0, offsetHeight: 0, clientWidth: 0,
       setAttribute(k, v) { el.attrs[k] = String(v); },
       getAttribute(k) { return has(el.attrs, k) ? el.attrs[k] : null; },

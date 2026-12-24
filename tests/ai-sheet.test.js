@@ -35,15 +35,34 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
   said();
   const make = document.createElement;
   const nodes = [];
-  document.createElement = (tag) => { const el = make(tag); el.scrollTop = 0; nodes.push(el); return el; };
+  // 画面上的位置（照 440×956 的样稿）：面板从最下面滑上来，圆扣空的 104、有东西或键盘出来 66
+  const geo = { panelTop: 956, home: { left: 370, top: 467, width: 54, height: 54 }, fly: null };
+  const box = (left, top, width) => ({ left, top, width, height: width, right: left + width, bottom: top + width });
+  document.createElement = (tag) => {
+    const el = make(tag);
+    const is = (c) => el.classList.contains(c);
+    el.scrollTop = 0;
+    el.getBoundingClientRect = () => {
+      if (is('modal-sheet')) return box(0, geo.panelTop, 440);
+      if (is('bot-fly')) return geo.fly ?? box(0, 0, 0);
+      if (!is('ai-bot')) return box(0, 0, 0);
+      return el.closest('.is-small, .is-keys') ? box(187, geo.panelTop + 63, 66) : box(168, geo.panelTop + 92, 104);
+    };
+    Object.defineProperty(el, 'offsetHeight', { get: () => (is('modal-sheet') ? 884 : 0) });
+    Object.defineProperty(el, 'clientHeight', { get: () => (is('overlay') ? 956 : 0) });
+    Object.defineProperty(el, 'offsetWidth', { get: () => { el.drawn = el.style.transform; return 0; } }); // 量一下＝先画在这里
+    nodes.push(el);
+    return el;
+  };
   const { store } = await makeStore({ clock: { t: NOW }, txs });
   if (before) await before(store);
   const calls = [];
-  const homeBot = { rect: () => ({ left: 370, top: 467, width: 54, height: 54 }), hide: () => calls.push('hide'), show: () => calls.push('show') };
+  const homeBot = { rect: () => geo.home, hide: () => calls.push('hide'), show: () => calls.push('show') };
   const open = (o = {}) => openAiSheet(store, { ai, day, homeBot, ...o });
   const q = (sel) => document.querySelectorAll(sel);
   const s = {
-    ...x, store, calls, open, q, nodes, ai,
+    ...x, store, calls, open, q, nodes, ai, geo, box,
+    away: () => q('.ai-bot').map((e) => e.classList.contains('is-away')),
     input: () => x.one('.ai-input'),
     mine: () => store.transactions().filter((r) => r.source === 'bot'),
     text: (sel) => q(sel).map(x.dom.textOf),
@@ -379,7 +398,7 @@ test('打字时圆扣往下看，清空了看回正面；点画面别的地方�
   assert.equal(eyes.style.transform, 'translate(0%, 18%)');
   s.type(s.input(), '');
   assert.equal(eyes.style.transform, 'translate(0%, 0%)');
-  fire(s.q('.ai-log')[0], 'pointerdown', { clientX: 100, clientY: 0 });
+  fire(s.q('.ai-log')[0], 'pointerdown', { clientX: 500, clientY: 1100 });
   assert.equal(eyes.style.transform, 'translate(14%, 0%)');
 }));
 
@@ -623,6 +642,171 @@ test('很长的名字：送出去的字不超过服务器收的 200，金额还�
   assert.match(text, / 5\.00$/);
 }, { ai: fakeAi(true) }));
 
+// ---------------- 圆扣飞过去、飞回来 ----------------
+/** 飞的那颗要去哪：[左, 上, 大小]。 */
+const spot = (t) => { const m = /^translate\((.+)px, (.+)px\) scale\((.+)\)$/.exec(t); assert.ok(m, t); return [Number(m[1]), Number(m[2]), Math.round(m[3] * 104)]; };
+const landed = (s) => fire(s.q('.bot-fly')[0], 'transitionend');
+const HOME = [370, 467, 54];
+const BIG = [168, 164, 104];
+const SMALL = [187, 135, 66];
+
+test('打开：圆扣从首页那颗的位置飞到面板里停好的位置（面板还在往上滑也算得对）；飞的时候首页、面板里的都看不见；到了才换', (t) => sheet(t, async (s) => {
+  const [fly] = s.q('.bot-fly');
+  assert.equal(document.body.children.at(-1), fly, '在面板上面');
+  assert.equal(fly.getAttribute('aria-hidden'), 'true');
+  assert.deepEqual([spot(fly.drawn), spot(fly.style.transform)], [HOME, BIG]);
+  assert.deepEqual([s.away(), s.calls], [[true], ['hide']]);
+  assert.equal(fly.classList.contains('is-press'), true, '先弹一下');
+  s.tick(130);
+  assert.equal(fly.classList.contains('is-press'), false);
+  fire(fly.children.at(-1), 'transitionend');
+  assert.equal(s.q('.bot-fly').length, 1, '里面的眼睛动完不算到了');
+  landed(s);
+  assert.deepEqual([s.q('.bot-fly').length, s.away(), s.calls], [0, [false], ['hide']]);
+}));
+
+test('没收到「飞完了」（分页在背景）：一下子也会换过来', (t) => sheet(t, async (s) => {
+  s.tick(1000);
+  assert.deepEqual([s.q('.bot-fly').length, s.away()], [0, [false]]);
+}));
+
+test('还在飞就送出：改飞去变小以后的位置，不会先到大的再跳一下', (t) => sheet(t, async (s) => {
+  s.click('.ai-eg', 'grab 12');
+  assert.deepEqual(spot(s.q('.bot-fly')[0].style.transform), SMALL);
+  landed(s);
+  await s.wait();
+  assert.deepEqual(s.away(), [false]);
+}));
+
+test('关面板：从面板里那颗现在的位置（下拉到一半也对）飞回首页；首页重画后再对准一次；到了首页那颗才出来', (t) => sheet(t, async (s) => {
+  landed(s);
+  s.geo.panelTop = 300;
+  s.geo.home = { left: 370, top: 480, width: 54, height: 54 }; // 开着的时候首页动过了
+  s.view.close();
+  const [fly] = s.q('.bot-fly');
+  assert.deepEqual([spot(fly.drawn), spot(fly.style.transform)], [[168, 392, 104], [370, 480, 54]]);
+  assert.deepEqual([s.away(), s.calls], [[true], ['hide']]);
+  s.geo.home = { left: 370, top: 502, width: 54, height: 54 };
+  s.tick(400);
+  assert.deepEqual(spot(fly.style.transform), [370, 502, 54], '退场播完首页才重画');
+  assert.deepEqual(s.calls, ['hide']);
+  landed(s);
+  assert.deepEqual([s.q('.bot-fly').length, s.calls], [0, ['hide', 'show']]);
+  s.tick(5000);
+  assert.deepEqual(s.calls, ['hide', 'show'], '只放回来一次');
+}));
+
+test('飞进去的途中就关：同一颗直接掉头飞回去', (t) => sheet(t, async (s) => {
+  const [fly] = s.q('.bot-fly');
+  s.view.close();
+  assert.deepEqual(s.q('.bot-fly'), [fly]);
+  assert.deepEqual(spot(fly.style.transform), HOME);
+  landed(s);
+  s.tick(5000);
+  assert.deepEqual([s.q('.bot-fly').length, s.calls], [0, ['hide', 'show']]);
+}));
+
+test('飞回去的途中又点首页：同一颗掉头飞进新的面板；首页那颗等到真的回来才出来', (t) => sheet(t, async (s) => {
+  landed(s);
+  s.view.close();
+  const [fly] = s.q('.bot-fly');
+  s.tick(100);
+  const again = s.open();
+  assert.deepEqual(s.q('.bot-fly'), [fly]);
+  assert.deepEqual(spot(fly.style.transform), BIG);
+  s.tick(400);
+  assert.deepEqual(spot(fly.style.transform), BIG, '上一次的「再对准」不会把它拉回首页');
+  landed(s);
+  assert.deepEqual([s.away().at(-1), s.calls.includes('show')], [false, false]);
+  again.close();
+  s.tick(5000);
+  assert.deepEqual([s.q('.bot-fly').length, s.calls.filter((c) => c === 'show').length], [0, 1]);
+}));
+
+test('很快开关十次：画面上没有多出来的圆扣，首页那颗在', (t) => sheet(t, async (s) => {
+  s.view.close();
+  for (let i = 0; i < 10; i += 1) { s.tick(i * 30); s.open().close(); }
+  assert.ok(s.q('.bot-fly').length <= 1);
+  s.tick(5000);
+  assert.deepEqual([s.q('.bot-fly').length, s.calls.at(-1), s.logs], [0, 'show', []]);
+}));
+
+test('减少动态：不飞，直接换', async (t) => {
+  globalThis.matchMedia = (q) => ({ matches: q === '(prefers-reduced-motion: reduce)' });
+  try {
+    await sheet(t, async (s) => {
+      assert.deepEqual([s.q('.bot-fly').length, s.away(), s.calls], [0, [false], ['hide']]);
+      s.view.close();
+      assert.equal(s.q('.bot-fly').length, 0);
+      s.tick(400);
+      assert.deepEqual(s.calls, ['hide', 'show']);
+    });
+  } finally { delete globalThis.matchMedia; }
+});
+
+// ---------------- 键盘 ----------------
+const phone = (coarse) => {
+  const on = [];
+  window.visualViewport = {
+    height: 844, offsetTop: 0,
+    addEventListener: (type, f) => on.push([type, f]),
+    removeEventListener: (type, f) => { const i = on.findIndex((l) => l[0] === type && l[1] === f); if (i >= 0) on.splice(i, 1); },
+  };
+  globalThis.matchMedia = (q) => ({ matches: coarse && q === '(pointer: coarse)' });
+  return { on, keyboard(h) { window.visualViewport.height = 844 - h; for (const [type, f] of [...on]) if (type === 'resize') f(); } };
+};
+const keys = (s) => [s.q('.ai')[0].classList.contains('is-keys'), s.q('.modal-sheet')[0].style.getPropertyValue('--keyboard-guess')];
+
+test('触控手机：一打开就先垫一个估计的键盘高（画面的 42%），圆扣直接用小的排法；量到真的键盘就拿掉、收起来就换回', async (t) => {
+  let vv = null;
+  try {
+    await sheet(t, async (s) => {
+      assert.deepEqual(keys(s), [true, '354px']);
+      const [fly] = s.q('.bot-fly');
+      assert.deepEqual(spot(fly.style.transform), SMALL);
+      const goal = fly.style.transform;
+      s.geo.panelTop = 901.013; // 滑到一半：量出来会差一点点小数
+      vv.keyboard(336);
+      assert.equal(fly.style.transform, goal, '去的地方没变就不重新飞');
+      assert.deepEqual(keys(s), [true, '']);
+      s.tick(700);
+      assert.deepEqual(keys(s), [true, '']);
+      vv.keyboard(0);
+      assert.deepEqual(keys(s), [false, '']);
+      assert.deepEqual(spot(s.q('.bot-fly')[0].style.transform), BIG, '还在飞就改去大的位置');
+      s.view.close();
+      assert.deepEqual(vv.on, [], '关了就不听了');
+    }, { before: () => { vv = phone(true); } });
+  } finally { delete globalThis.matchMedia; }
+});
+
+test('等 0.7 秒键盘都没出来（外接键盘）：估计的高度拿掉、换回大的；不是触控的从来不垫', async (t) => {
+  try {
+    await sheet(t, async (s) => {
+      s.tick(699);
+      assert.deepEqual(keys(s), [true, '354px']);
+      s.tick(1);
+      assert.deepEqual(keys(s), [false, '']);
+    }, { before: () => phone(true) });
+    await sheet(t, async (s) => { assert.deepEqual(keys(s), [false, '']); }, { before: () => phone(false) });
+  } finally { delete globalThis.matchMedia; }
+});
+
+test('键盘出来、收起：最后那句还看得到', async (t) => {
+  let vv = null;
+  try {
+    await sheet(t, async (s) => {
+      await s.send('zus 6.9');
+      const [log] = s.q('.ai-log');
+      log.scrollTop = 0;
+      log.getBoundingClientRect = () => ({ top: 200, bottom: 400 });
+      s.q('.ai-turn')[0].getBoundingClientRect = () => ({ top: 300, bottom: 450 });
+      vv.keyboard(336);
+      assert.equal(log.scrollTop, 68);
+    }, { before: () => { vv = phone(false); } });
+  } finally { delete globalThis.matchMedia; }
+});
+
 // ---------------- 接线、样式 ----------------
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -652,8 +836,6 @@ test('样式：面板自己不捲、讯息区捲、输入条固定在下面、�
 
 test('样式：圆扣 104，缩成 66 用 scale（不改 --s）；按得到的至少 44；分类最多 4 栏、字大了自己变少', () => {
   assert.match(rule('.ai-bot'), /--s:\s*104px;/);
-  assert.match(rule('.ai.is-small .ai-bot'), /transform:\s*translateY\(-48px\) scale\(0\.6346\);/);
-  assert.doesNotMatch(rule('.ai.is-small .ai-bot'), /--s/);
   for (const sel of ['.ai-eg', '.ai-btn', '.ai-back']) assert.match(rule(sel), /min-height:\s*var\(--hit\);/, sel);
   assert.match(rule('.ai-send'), /width:\s*var\(--hit\);\s*height:\s*var\(--hit\);/);
   assert.match(rule('.ai-cats'), /grid-template-columns:\s*repeat\(auto-fill, minmax\(min\(100%, max\(3\.6rem, \(100% - 25px\) \/ 4\)\), 1fr\)\);/);
@@ -667,8 +849,19 @@ test('样式：动画只动 transform、opacity；减少动态全部不动', () 
   assert.match(css.slice(calm, calm + 400), /\.ai-say, \.ai-cat \{ animation: none; \}/);
 });
 
+test('样式：飞的那颗以 104 为底缩放、盖在面板上面、按不到；看不见时不做变大变小的动画，量得到停好的位置；键盘的估计高度也垫', () => {
+  const fly = rule('.bot-fly');
+  for (const re of [/--s:\s*104px;/, /position:\s*fixed;/, /z-index:\s*101;/, /pointer-events:\s*none;/, /transform-origin:\s*0 0;/, /transition:\s*transform 0\.56s cubic-bezier\(0\.3, 1\.2, 0\.4, 1\);/]) assert.match(fly, re);
+  assert.match(css, /\n\.bot\.is-away \{ opacity: 0; \}/);
+  assert.match(rule('.ai-bot.is-away'), /transition:\s*none;/);
+  assert.match(css, /\n\.ai\.is-small \.ai-bot, \.ai\.is-keys \.ai-bot \{ transform: translateY\(-48px\) scale\(0\.6346\); \}/);
+  assert.match(css, /\n\.ai\.is-keys \.ai-hello > \* \{ transform: none; \}/);
+  assert.match(rule('.modal-sheet.is-ai .modal-sheet-body'), /padding-bottom:\s*max\(calc\(max\(var\(--keyboard, 0px\), var\(--keyboard-guess, 0px\)\) \+ 10px\), var\(--safe-bottom\), 16px\);/);
+});
+
 test('样式：空面板的字放不下就自己捲，框底停在输入条上面（不能用 transform 往下推，会连框底一起推过去）；胶囊跟圆扣之间有空', () => {
-  assert.match(rule('.ai-hello'), /inset:\s*143px 0 0;/);
+  assert.match(rule('.ai-hello'), /inset:\s*77px 0 0;/);
+  assert.match(rule('.ai-hello > *'), /transform:\s*translateY\(66px\);/);
   assert.match(rule('.ai-hello'), /overflow-y:\s*auto;/);
   assert.doesNotMatch(rule('.ai-hello'), /transform:/);
   assert.match(css, /\n\.modal-sheet\.is-ai \.entry-day \{ margin-bottom: 8px; \}/);

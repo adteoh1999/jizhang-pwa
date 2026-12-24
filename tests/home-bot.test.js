@@ -155,7 +155,7 @@ test('那一排：直排改成横排、隔 12；圆扣 54 不缩；让出来时�
   const ai = blockAfter(css, '\n.home-ai {');
   assert.match(ai, /flex:\s*none/);
   assert.match(blockAfter(css, '\n.bot {'), /--s:\s*54px/);
-  assert.match(blockAfter(css, '\n.home-ai.is-away {'), /^\s*opacity:\s*0;\s*$/);
+  assert.match(blockAfter(css, '\n.bot.is-away {'), /^\s*opacity:\s*0;\s*$/);
 });
 
 test('圆扣会动的只有 transform、opacity', () => {

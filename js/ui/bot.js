@@ -90,7 +90,7 @@ export function createBot(el) {
       document.addEventListener('visibilitychange', next);
       next();
     },
-    stop, idle, look, blink,
+    stop, idle, look,
     lookAt(clientX, clientY) {
       if (!on || !seen || busy() || reducedMotion()) return;
       const b = el.getBoundingClientRect();
