@@ -8,6 +8,7 @@ const ASSETS = [
   './manifest.webmanifest',
   './css/app.css',
   './js/admin-api.js',
+  './js/ai-note.js',
   './js/pocket.js',
   './js/pocket-period.js',
   './js/ui/pocket-period-ui.js',
