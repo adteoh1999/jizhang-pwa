@@ -1798,14 +1798,16 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   -webkit-user-select: text;
   user-select: text;
 }
-.ai-card { margin-top: 8px; padding: 10px; border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); animation: ai-pop 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
+.ai-card, .ai-ask { margin-top: 8px; padding: 10px; border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); animation: ai-pop 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
 .ai-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: calc(4rem / 17) calc(12rem / 17); padding: 3px 8px 12px 4px; }
 .ai-card .home-row-mark > :first-child { width: 40px; height: 40px; border-radius: 50%; background: var(--icon-bg); color: var(--ink); box-shadow: none; }   /* 同账单列的分类圆标 */
 .ai-card-sub .nb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-hint { margin: 0 8px 10px 4px; font: var(--font-footnote); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .ai-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ai-ask-text { padding: 4px 8px 12px; font: var(--font-subhead); line-height: 1.467; }
+.ai-ask .ai-two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.6rem), 1fr)); }
 .ai-btn { min-height: var(--hit); border-radius: 12px; background: var(--seg-track); font: var(--font-subhead); font-weight: 600; }
-.ai-btn[aria-expanded="true"] { background: var(--sel-bg); color: var(--sel-ink); }
+.ai-btn[aria-expanded="true"], .ai-btn.is-main { background: var(--sel-bg); color: var(--sel-ink); }
 /* 最多 4 栏；字大了放不下就 3 栏、2 栏 */
 .ai-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(3.6rem, (100% - 25px) / 4)), 1fr)); gap: 8px; margin-top: 8px; }
 .ai-cat {
@@ -1897,7 +1899,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 @keyframes ai-pop { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .ai-bot, .ai-hello, .ai-send { transition: none; }
-  .ai-me, .ai-card, .ai-undone, .ai-say, .ai-cat { animation: none; }
+  .ai-me, .ai-card, .ai-ask, .ai-undone, .ai-say, .ai-cat { animation: none; }
 }
 
 /* ---------- 标题行（首页「账单」、统计页「分类」共用）：首页的另外调，见下方 .home-drawer .home-drawer-head；
@@ -3696,7 +3698,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
   .home-add, .trend-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
   .bot-edge { stroke: var(--ink-2); }
-  .ai-bar, .ai-eg, .ai-card, .ai-say { box-shadow: 0 0 0 1px var(--ink-2); }
+  .ai-bar, .ai-eg, .ai-card, .ai-ask, .ai-say { box-shadow: 0 0 0 1px var(--ink-2); }
   .ai-bar:focus-within { box-shadow: 0 0 0 2px var(--ink); }
   .ai-card .home-row-mark > :first-child, .ai-btn, .ai-cat { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .ai-undone, .ai-me-text { box-shadow: inset 0 0 0 1px var(--ink-2); }

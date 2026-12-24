@@ -9,7 +9,7 @@ import { announce } from './announce.js';
 import { whenIdle } from './nav.js';
 import { markSaved, unmarkSaved } from './motion.js';
 import { haptic } from '../tg-chrome.js';
-import { formatRM } from '../money.js';
+import { formatRM, minorToDecimalString } from '../money.js';
 import { formatDay, formatDayHeader, todayLocal } from '../dates.js';
 import { parseNote, localCategory, fallbackCategory, sameDayTwin, NOTE_TEXT_MAX } from '../note-parse.js';
 import { uuid } from '../uuid.js';
@@ -21,6 +21,8 @@ const FAILS = {
   big: '金额太大了，看一下有没有写错。',
 };
 const NOT_SAVED = '没存成功，再试一次';
+const ASK = '这句我认不出，想问 AI。你写的字和分类名称会交给 AI 服务商，一般最多留 30 天。';
+const NO_ANSWER = { none: 'AI 也认不出', limit: 'AI 次数用完了', net: '没连上 AI' };
 const THINK_MS = 600; // 自己认得出的也想这么久，不然像没反应
 
 let draft = ''; // 关掉时还没送出的字（重新开 App 就没了）
@@ -30,10 +32,11 @@ const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const rm = (tx) => formatRM(tx.amount_minor, { sign: 'none' });
 const warn = (e) => console.warn(`[ai-sheet] 没存成：${e?.name || 'Error'}`); // 只记种类，不记写了什么
 
-/** day：首页亮着的那天（今天＝null）。homeBot：首页那颗圆扣（home.js），面板开着时让出来。 */
-export function openAiSheet(store, { day = null, homeBot }) {
+/** ai：js/ai-note.js。day：首页亮着的那天（今天＝null）。homeBot：首页那颗圆扣（home.js），面板开着时让出来。 */
+export function openAiSheet(store, { ai, day = null, homeBot }) {
   let closed = false;
   let closePick = () => {}; // 收起正展开的那张「改分类」
+  let asking = null;        // 正在等他选要不要问 AI：{ el, yes }，好几句等同一个答案
 
   const face = h('div', { class: 'bot ai-bot', 'aria-hidden': 'true' });
   const bot = createBot(face);
@@ -115,13 +118,13 @@ export function openAiSheet(store, { day = null, homeBot }) {
     if (r.rest) setInput(r.rest);
 
     const cats = [...store.categories('expense'), ...store.categories('income')];
-    const categoryId = localCategory(r, { keywords: store.keywords(), cats, txs: store.transactions() }) ?? fallbackCategory(cats, r.kind);
+    const known = localCategory(r, { keywords: store.keywords(), cats, txs: store.transactions() });
     const id = uuid();
     let tx;
     markSaved(id, true); // 存之前就标，首页才认得是刚记的（同「记一笔」）
     try {
       tx = await store.saveTransaction({
-        id, kind: r.kind, amountMinor: r.amountMinor, categoryId, occurredOn: r.occurredOn, note: r.note, byAi: true,
+        id, kind: r.kind, amountMinor: r.amountMinor, categoryId: known ?? fallbackCategory(cats, r.kind), occurredOn: r.occurredOn, note: r.note, byAi: true,
       });
     } catch (e) {
       warn(e);
@@ -134,16 +137,61 @@ export function openAiSheet(store, { day = null, homeBot }) {
     const hints = [
       sameDayTwin(tx, store.transactions()) && `${formatDayHeader(tx.occurred_on, today)}已经有一笔 ${rm(tx)}，同一笔就按撤销`,
       r.rest && '一次写一笔，剩下的按一下就记',
-    ].filter(Boolean);
+    ].filter(Boolean); // 问 AI 之前就看：等的时候又写一样的，不算
+    const miss = known === null && r.note !== '' ? await askCategory(turn, tx, cats) : null; // 已经存好：等多久、关掉都不会丢
     await thought;
     if (closed) return;
-    addCard(turn, tx, hints);
+    addCard(turn, tx, miss && `${NO_ANSWER[miss]}，先放「${store.categoryById(tx.category_id).name}」`, hints);
     haptic('success');
   }
 
-  /** 记好的那张卡，和撤销以后的那一格。画的都是账现在的样子。 */
-  function addCard(turn, first, hints) {
+  /** 能不能问 AI。没问过就先说清楚：好几句一起等，说明只有一个、跟着最新那句。关了面板就一直不回（账已经存好）。 */
+  async function allowed(turn) {
+    const on = await ai.consent();
+    if (on !== null) return on;
+    if (closed) return false;
+    if (!asking) {
+      const el = h('div', { class: 'ai-ask', role: 'group' }, h('p', { class: 'ai-ask-text' }, ASK));
+      const yes = new Promise((done) => {
+        const answer = (ok) => {
+          if (el.contains(document.activeElement)) input.focus({ preventScroll: true });
+          el.remove();
+          asking = null;
+          if (ok) bot.think();
+          done(ok);
+        };
+        const button = (label, cls, click) => h('button', { type: 'button', class: `ai-btn pressable${cls}`, on: { mousedown: keepFocus, click } }, label);
+        el.append(h('div', { class: 'ai-two' },
+          button('可以', ' is-main', async () => { await ai.setConsent(true).catch(warn); answer(true); }),
+          button('不用，放「其他」', '', () => answer(false))));
+      });
+      asking = { el, yes };
+      announce(ASK);
+    }
+    turn.append(asking.el);
+    reveal(turn);
+    bot.idle();
+    return asking.yes;
+  }
+
+  /** 问 AI 这笔是什么分类，换上去。回没换成的原因（NO_ANSWER 的键），换好了、不用说的回 null。 */
+  async function askCategory(turn, tx, cats) {
+    if (!await allowed(turn)) return null;
+    // 只送名字和认出的金额；函数一次最多收 200 字
+    const text = `${[...tx.note].slice(0, 180).join('')} ${minorToDecimalString(tx.amount_minor)}`;
+    const r = await ai.ask({ text, cats }).catch(() => ({ ok: false, reason: 'net' }));
+    if (!r.ok) return r.reason === 'off' ? null : r.reason;
+    const cat = store.categoryById(r.categoryId);
+    if (!cat || cat.deleted || cat.kind !== r.kind || ['other', 'other_income'].includes(cat.id)) return 'none';
+    if (closed && r.kind !== tx.kind) return null; // 看不到卡：收支不偷偷换
+    await store.recategorize(tx.id, { kind: r.kind, categoryId: cat.id, ifUpdatedAt: tx.updated_at }).catch(warn);
+    return null;
+  }
+
+  /** 记好的那张卡，和撤销以后的那一格。画的都是账现在的样子。miss：AI 没认出来的那句，改了分类就收起来。 */
+  function addCard(turn, first, miss, hints) {
     let tx = first;
+    const missed = miss && h('p', { class: 'ai-hint' }, miss);
     let shown = null;
     const now = () => store.transactions().find((t) => t.id === tx.id);
     const button = (label, onClick, attrs) => h('button', { type: 'button', class: 'ai-btn pressable', ...attrs, on: { click: onClick } }, label);
@@ -157,7 +205,7 @@ export function openAiSheet(store, { day = null, homeBot }) {
     const undoBtn = button('撤销', () => change(() => store.deleteTransaction(tx.id)));
     const grid = h('div', { class: 'ai-cats', role: 'group', 'aria-label': '分类', hidden: true });
     const card = h('div', { class: 'ai-card', role: 'group' }, head,
-      hints.map((t) => h('p', { class: 'ai-hint' }, t)),
+      [missed, ...hints.map((t) => h('p', { class: 'ai-hint' }, t))].filter(Boolean).slice(0, 2),
       h('div', { class: 'ai-two' }, editBtn, undoBtn), grid);
     const backBtn = h('button', { type: 'button', class: 'ai-back', on: { click: () => change(() => store.restoreTransaction(tx.id)) } }, '放回去');
     const undoneText = `撤销了，${rm(tx)} 没有记`;
@@ -207,6 +255,7 @@ export function openAiSheet(store, { day = null, homeBot }) {
       let line = undoneText;
       if (live) {
         tx = live;
+        if (missed && tx.category_id !== first.category_id) missed.remove();
         const cat = store.categoryById(tx.category_id);
         const row = rowParts(tx, cat);
         const amount = rowAmountView(tx, false); // 刚刚自己写的：不管眼睛有没有关

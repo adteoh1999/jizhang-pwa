@@ -10,6 +10,7 @@ import { onDepthChange, depth, canPop, popLayer } from './ui/nav.js';
 import { maybeShowInstallHint } from './ui/install-hint.js';
 import { mountHome, playStackIn } from './ui/home.js';
 import { openAiSheet } from './ui/ai-sheet.js';
+import { createAiNote } from './ai-note.js';
 import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
@@ -192,7 +193,8 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   const viewMonth = createViewMonth();   // 首页与统计页共用的「正在看的月份」（v3.8）
   // 月份变了：不在画面上的那页下次切回来从顶端开始（审核 Minor 8）
   viewMonth.subscribe(() => { for (const id of ['home', 'stats']) if (id !== active) scrollPos.delete(id); });
-  const openAi = (o) => openAiSheet(store, o);   // AI 记账（v5.0）：首页的圆扣在点击里同步呼叫
+  const aiNote = createAiNote({ store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id });
+  const openAi = (o) => openAiSheet(store, { ai: aiNote, ...o });   // AI 记账（v5.0）：首页的圆扣在点击里同步呼叫
   const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth, openAi });
   const stats = mountStats(screens.get('stats').querySelector('.screen-content'), store, { viewMonth });
   // Realtime 门铃（2e-3）：服务器上自己的资料有改动 → 跑一轮同步。同步引擎在这些状态时不连
@@ -208,7 +210,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   if (blockingShown) { realtime.stop(); sync.stop(); }
   // 设置页与个人页（第 6 件 Task 5）由同一个 mountSettings 画：设置页画进 settings 分页，身份卡、账号等画进 meRoot
   const settings = mountSettings(screens.get('settings').querySelector('.screen-content'), store, {
-    session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), telegram,
+    session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), telegram, aiNote,
     meRoot: screens.get('me').querySelector('.screen-content'),
   });
 

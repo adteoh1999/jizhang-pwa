@@ -1,6 +1,6 @@
-// 关键词管理子画面（3e）：设置 › 关键词。Telegram bot 记账时，文字、截图说明或店名含关键词，就一定记成那个分类。
+// 关键词管理子画面（3e）：设置 › 关键词。AI 记账（v5.0）、Telegram bot 记账时，文字、截图说明或店名含关键词，就一定记成那个分类。
 // 版面沿用分类管理页（nav-page、inset-group 列）；编辑 sheet 沿用记一笔的分类格（只用 CSS 类，DOM 自己建）。
-// 用户 2026-11-27 决定：清单 L1（一张清单、按关键词排序）；只用在 Telegram bot；收支相同才套用；英文／数字要整个词。
+// 用户 2026-11-27 决定：清单 L1（一张清单、按关键词排序）；只用在 Telegram bot（v5.0 起 AI 记账也用）；收支相同才套用；英文／数字要整个词。
 import { h } from './dom.js';
 import { icon, iconKey } from './icons.js';
 import { pushLayer } from './nav.js';
@@ -62,10 +62,8 @@ export function keywordSaveEnabled(cur, start) {
 /** 设置页「关键词」列右边：0 个不显示数字。 */
 export const keywordCountDetail = (n) => (n > 0 ? `${n} 个` : '');
 
-/** 设置页「分类」组尾说明：Telegram 里已经连接，不再写「需要先连接 Telegram」（审核 M-15）。 */
-export const keywordsFooter = (isTelegram) => (isTelegram
-  ? '在 Telegram 记账时，备注或店名有你的关键词，就一定记成对应的分类。'
-  : '在 Telegram 记账时，备注或店名有你的关键词，就一定记成对应的分类（需要先连接 Telegram）。');
+/** 设置页「分类」组尾说明。 */
+export const KEYWORDS_FOOTER = '用 AI 记账或在 Telegram 记账时，备注或店名有你的关键词，就一定记成对应的分类。';
 
 /** 错误显示在哪（审核 M-10）：没选分类 → 分类区；其他 → 关键词框下。 */
 export const keywordErrorTarget = (code) => (code === 'category' ? 'category' : 'keyword');
@@ -234,7 +232,7 @@ export function openKeywordEditor(store, { keyword: rec = null, onSaved, onClose
     try {
       const choice = await actionSheet({
         title: '删除关键词？',
-        message: `之后 Telegram 记账不会再用「${rec.keyword}」决定分类，旧的记录不会改`,
+        message: `之后记账不会再用「${rec.keyword}」决定分类，旧的记录不会改`,
         actions: [{ label: '删除', style: 'destructive' }, { label: '取消', style: 'cancel' }],
       });
       if (choice === '删除') {
@@ -288,9 +286,9 @@ export function openKeywordsPage(store) {
   const list = h('ul', { class: 'inset-group cat-list kw-list', role: 'list', 'aria-label': '关键词' });
   const empty = h('div', { class: 'kw-empty', hidden: true },
     h('p', { class: 'kw-empty-title' }, '还没有关键词'),
-    h('p', { class: 'kw-empty-text' }, '例如加「grab → 交通」，之后在 Telegram 传「Grab 12.50」或 Grab 的付款截图，就一定记成交通。'));
+    h('p', { class: 'kw-empty-text' }, '例如加「grab → 交通」，之后写「Grab 12.50」或在 Telegram 传 Grab 的付款截图，就一定记成交通。'));
   const footer = h('p', { class: 'settings-footer' },
-    '备注或店名含关键词（不分大小写），bot 就一定记成那个分类，不管 AI 怎么认。两个都对上时，用比较长的那个。');
+    '备注或店名含关键词（不分大小写），就一定记成那个分类，不管 AI 怎么认。两个都对上时，用比较长的那个。');
   const rows = new Map(); // keyword → { li, main, sig }
 
   // 编辑 sheet 关闭后：焦点不在页里（开启者那列被删掉或改名换掉）→ 存了就放到新的那一列；

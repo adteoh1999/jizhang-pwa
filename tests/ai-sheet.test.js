@@ -17,8 +17,20 @@ const old = (n, o = {}) => ({
   created_at: '2026-12-20T01:00:00.000Z', updated_at: '2026-12-20T01:00:00.000Z', deleted: false, dirty: 0, ...o,
 });
 
+/** 假的 js/ai-note.js。on：同意了没（null＝还没问过）；answers：依序回什么（函数＝自己决定什么时候回）。 */
+const fakeAi = (on, answers = []) => {
+  const ai = {
+    on, asked: [], saved: [],
+    consent: async () => ai.on,
+    setConsent: async (v) => { ai.saved.push(v); ai.on = v; },
+    ask: async (q) => { ai.asked.push(q); const a = answers.shift() ?? { ok: true, categoryId: null, kind: null }; return typeof a === 'function' ? a() : a; },
+  };
+  return ai;
+};
+const said1 = (categoryId, kind = 'expense') => ({ ok: true, categoryId, kind });
+
 /** 开面板。x.send(字)＝打字、按 Enter、等到有结果。 */
-const sheet = (t, fn, { day = null, txs = [], ai = null, before } = {}) => withDom(t, async (x) => {
+const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {}) => withDom(t, async (x) => {
   takeSavedForList();
   said();
   const make = document.createElement;
@@ -31,7 +43,7 @@ const sheet = (t, fn, { day = null, txs = [], ai = null, before } = {}) => withD
   const open = (o = {}) => openAiSheet(store, { ai, day, homeBot, ...o });
   const q = (sel) => document.querySelectorAll(sel);
   const s = {
-    ...x, store, calls, open, q, nodes,
+    ...x, store, calls, open, q, nodes, ai,
     input: () => x.one('.ai-input'),
     mine: () => store.transactions().filter((r) => r.source === 'bot'),
     text: (sel) => q(sel).map(x.dom.textOf),
@@ -399,12 +411,224 @@ test('讯息区加了东西就捲到看得到；比整个讯息区还高时，�
   assert.equal(log.scrollTop, 0, '本来就看得到就不动');
 }));
 
+// ---------------- 问 AI ----------------
+const ASK = '这句我认不出，想问 AI。你写的字和分类名称会交给 AI 服务商，一般最多留 30 天。';
+const NO = '不用，放「其他」';
+
+test('自己认得出（以前记过、关键词）、只写了金额：不问 AI，也不出现说明', async (t) => {
+  for (const on of [null, true]) {
+    await sheet(t, async (s) => {
+      for (const v of ['zus 6.9', 'grab 12', '7']) await s.send(v);
+      assert.deepEqual([s.ai.asked, s.q('.ai-ask').length, s.q('.ai-hint').length], [[], 0, 0]);
+      assert.equal(s.mine().length, 3);
+    }, { ai: fakeAi(on), txs: [old(1, { note: 'Zus' })], before: (store) => store.saveKeyword({ keyword: 'grab', categoryId: 'transport' }) });
+  }
+});
+
+test('第一次认不出：账先存在「其他」、一个字都没送出；说明逐字、读屏念；按［可以］才记住同意、才问，下次直接问', (t) => sheet(t, async (s) => {
+  said();
+  await s.send('昨天 kopi 6 块 9');
+  assert.deepEqual(s.mine().map((r) => [r.category_id, r.amount_minor]), [['other', 690]]);
+  assert.deepEqual([s.ai.asked, s.ai.saved, s.q('.ai-card').length], [[], [], 0]);
+  assert.deepEqual([s.text('.ai-ask-text'), s.q('.ai-ask')[0].querySelectorAll('.ai-btn').map(s.dom.textOf)], [[ASK], ['可以', NO]]);
+  assert.equal(said(), ASK);
+  assert.equal(s.q('.ai-bot')[0].hasAttribute('data-mood'), false, '等他选，不是在想');
+  s.click('.ai-btn', '可以');
+  await flush();
+  assert.equal(s.q('.ai-bot')[0].getAttribute('data-mood'), 'think');
+  assert.equal(s.q('.ai-card').length, 0, '还在等 AI');
+  await s.wait(2000);
+  assert.deepEqual([s.ai.saved, s.q('.ai-ask').length, s.text('.home-row-name')], [[true], 0, ['餐饮']], '2 秒后 AI 才回');
+  const cats = [...s.store.categories('expense'), ...s.store.categories('income')];
+  assert.equal(s.ai.asked[0].text, 'Kopi 6.90', '备注＋认出的金额：日期不用送');
+  assert.deepEqual(s.ai.asked[0].cats, cats);
+  await s.send('roti 3');
+  assert.deepEqual([s.ai.asked.length, s.q('.ai-ask').length], [2, 0]);
+}, { ai: fakeAi(null, [() => new Promise((r) => { setTimeout(() => r(said1('food')), 2000); })]) }));
+
+test('按［不用］：没问、没记住、出卡、没有小字；下一句认不出再问一次要不要', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  s.click('.ai-btn', NO);
+  await s.wait();
+  assert.deepEqual([s.ai.asked, s.ai.saved, s.text('.home-row-name'), s.q('.ai-hint').length], [[], [], ['其他'], 0]);
+  await s.send('roti 3');
+  assert.deepEqual([s.q('.ai-ask').length, s.q('.ai-card').length], [1, 1], '真的在等他选，还没出第二张卡');
+}, { ai: fakeAi(null) }));
+
+test('说明还没按就又写一句认不出的：说明只有一个、跟着最新那句；按一次两句都照办', async (t) => {
+  for (const [label, n] of [['可以', 2], [NO, 0]]) {
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      await s.send('roti 3');
+      assert.equal(s.q('.ai-ask').length, 1);
+      assert.ok(s.q('.ai-turn')[1].contains(s.q('.ai-ask')[0]));
+      s.click('.ai-btn', label);
+      await s.wait();
+      assert.deepEqual([s.ai.asked.length, s.ai.saved, s.q('.ai-card').length, s.q('.ai-ask').length], [n, n ? [true] : [], 2, 0]);
+    }, { ai: fakeAi(null) });
+  }
+});
+
+test('按说明的钮不抢走光标；用键盘按的，钮不见了焦点回输入条', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  for (const b of s.q('.ai-ask')[0].querySelectorAll('.ai-btn')) assert.equal(fire(b, 'mousedown').defaultPrevented, true);
+  s.one('.ai-btn', NO).focus();
+  s.click('.ai-btn', NO);
+  assert.equal(document.activeElement, s.input());
+}, { ai: fakeAi(null) }));
+
+test('设置里关掉了：不问、不出现说明、没有小字', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  assert.deepEqual([s.ai.asked, s.q('.ai-ask').length, s.q('.ai-hint').length, s.text('.home-row-name')], [[], 0, 0, ['其他']]);
+}, { ai: fakeAi(false) }));
+
+test('AI 说是收入：面板开着就收支一起换，卡变 +RM；金额、日子、AI 标都没变', (t) => sheet(t, async (s) => {
+  await s.send('昨天 ang pow 50');
+  assert.deepEqual(s.mine().map((r) => [r.kind, r.category_id, r.amount_minor, r.occurred_on, r.note, r.source]),
+    [['income', 'bonus', 5000, '2026-12-23', 'Ang pow', 'bot']]);
+  assert.deepEqual([s.text('.home-row-name'), s.text('.home-row-amount')], [['奖金'], ['+RM 50.00']]);
+}, { ai: fakeAi(true, [said1('bonus', 'income')]) }));
+
+test('AI 也认不出（没有答案、说「其他」、这台没有那个分类、已删掉、收支对不上）→ 留在原来的，小字说一声', async (t) => {
+  const none = { ok: true, categoryId: null, kind: null };
+  for (const a of [none, said1('other'), said1('other_income', 'income'), said1('nope'), said1('fun'), said1('food', 'income')]) {
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      assert.deepEqual([s.mine()[0].category_id, s.mine()[0].kind, s.text('.ai-hint')], ['other', 'expense', ['AI 也认不出，先放「其他」']], JSON.stringify(a));
+    }, { ai: fakeAi(true, [a]), before: (store) => store.deleteCategory('fun') });
+  }
+});
+
+test('次数用完、没连上、问的时候出错：各自的小字；收入写「其他收入」；「其他」删掉了就写真的放在哪', async (t) => {
+  const boom = async () => { throw new Error('x'); };
+  for (const [a, v, line] of [
+    [{ ok: false, reason: 'limit' }, 'kopi 6.9', 'AI 次数用完了，先放「餐饮」'],
+    [{ ok: false, reason: 'net' }, 'salary 3000', '没连上 AI，先放「其他收入」'],
+    [boom, 'kopi 6.9', '没连上 AI，先放「餐饮」'],
+  ]) {
+    await sheet(t, async (s) => {
+      await s.send(v);
+      assert.deepEqual(s.text('.ai-hint'), [line]);
+    }, { ai: fakeAi(true, [a]), before: (store) => store.deleteCategory('other') });
+  }
+});
+
+test('没同意（问的那一下才发现设置里关了）：没有小字', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  assert.deepEqual([s.text('.home-row-name'), s.q('.ai-hint').length], [['其他'], 0]);
+}, { ai: fakeAi(true, [{ ok: false, reason: 'off' }]) }));
+
+test('改了分类以后，「先放「其他」」那句就收起来；其他小字留着', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9 grab 12');
+  assert.deepEqual(s.text('.ai-hint'), ['AI 也认不出，先放「其他」', '一次写一笔，剩下的按一下就记']);
+  s.click('.ai-btn', '改分类');
+  s.click('.ai-cat', '餐饮');
+  await flush();
+  assert.deepEqual(s.text('.ai-hint'), ['一次写一笔，剩下的按一下就记']);
+}, { ai: fakeAi(true) }));
+
+test('小字最多两行：AI 那句、已经有一笔的先说', (t) => sheet(t, async (s) => {
+  await s.send('kopi 10 grab 12');
+  assert.deepEqual(s.text('.ai-hint'), ['AI 也认不出，先放「其他」', '今天已经有一笔 RM 10.00，同一笔就按撤销']);
+}, { ai: fakeAi(true), txs: [old(1, { occurred_on: TODAY })] }));
+
+test('等 AI 的时候又写了一样的一句：只有后面那张说「已经有一笔」', async (t) => {
+  const answers = [];
+  const slow = () => new Promise((r) => { answers.push(r); });
+  await sheet(t, async (s) => {
+    await s.send('kopi 6.9');
+    await s.send('kopi 6.9');
+    for (const r of answers) r(said1('food'));
+    await s.wait();
+    assert.deepEqual(s.q('.ai-card').map((c) => c.querySelectorAll('.ai-hint').length), [0, 1]);
+  }, { ai: fakeAi(true, [slow, slow]) });
+});
+
+test('等 AI 的时候那笔被改了、被删了：答案不盖上去，卡照账现在的样子写、没有小字', async (t) => {
+  let answer = null;
+  const slow = () => new Promise((r) => { answer = r; });
+  const opts = () => ({ ai: fakeAi(true, [slow]) });
+  await sheet(t, async (s) => {
+    await s.send('kopi 6.9');
+    assert.equal(s.q('.ai-card').length, 0, '还在等');
+    const r = s.mine()[0];
+    s.tick(1000);
+    await s.store.saveTransaction({ id: r.id, kind: 'expense', amountMinor: 800, categoryId: 'shopping', occurredOn: TODAY, note: 'Kopi O' });
+    answer(said1('food'));
+    await s.wait();
+    assert.deepEqual([s.text('.home-row-name'), s.text('.home-row-amount'), s.subs(), s.q('.ai-hint').length], [['购物'], ['−RM 8.00'], ['Kopi O · 今天'], 0]);
+  }, opts());
+  await sheet(t, async (s) => {
+    await s.send('kopi 6.9');
+    await s.store.deleteTransaction(s.mine()[0].id);
+    answer(said1('food'));
+    await s.wait();
+    assert.deepEqual([s.text('.ai-undone-text'), s.mine().length], [['撤销了，RM 6.90 没有记'], 0]);
+  }, opts());
+});
+
+test('等 AI 的时候关了面板：答案照样写进那笔；收支不同就不动（看不到卡，不能偷偷换）', async (t) => {
+  for (const [a, want] of [[said1('food'), ['expense', 'food']], [said1('bonus', 'income'), ['expense', 'other']]]) {
+    let answer = null;
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      s.view.close();
+      await s.wait(1000);
+      said();
+      answer(a);
+      await s.wait(1000);
+      assert.deepEqual(s.mine().map((r) => [r.kind, r.category_id]), [want]);
+      assert.deepEqual([said(), s.logs], ['', []]);
+    }, { ai: fakeAi(true, [() => new Promise((r) => { answer = r; })]) });
+  }
+});
+
+test('说明出现时关面板：账在、没问、没记住同意；下次认不出再问', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  s.view.close();
+  await s.wait(1000);
+  assert.deepEqual([s.mine().map((r) => r.category_id), s.ai.asked, s.ai.saved], [['other'], [], []]);
+  s.open();
+  await s.send('roti 3');
+  assert.equal(s.q('.ai-ask').length, 1);
+}, { ai: fakeAi(null) }));
+
+test('一送出就关面板：不念说明，也没问', (t) => sheet(t, async (s) => {
+  s.type(s.input(), 'kopi 6.9');
+  s.enter();
+  s.view.close();
+  await s.wait(1000);
+  assert.deepEqual([said(), s.mine().length, s.ai.asked], ['', 1, []]);
+}, { ai: fakeAi(null) }));
+
+test('答案写不进这台：账还在「其他」，出卡、不丢错；同意记不住也一样出卡', async (t) => {
+  await sheet(t, async (s) => {
+    s.store.recategorize = async () => { throw new Error('QuotaExceededError'); };
+    await s.send('kopi 6.9');
+    assert.deepEqual(s.text('.home-row-name'), ['其他']);
+  }, { ai: fakeAi(true, [said1('food')]) });
+  await sheet(t, async (s) => {
+    s.ai.setConsent = async () => { throw new Error('QuotaExceededError'); };
+    await s.send('kopi 6.9');
+    s.click('.ai-btn', '可以');
+    await s.wait();
+    assert.equal(s.q('.ai-card').length, 1);
+  }, { ai: fakeAi(null, [{ ok: false, reason: 'off' }]) });
+});
+
+test('很长的名字：送出去的字不超过服务器收的 200，金额还在', (t) => sheet(t, async (s) => {
+  await s.send(`${'很长'.repeat(98)} 5`);
+  const { text } = s.ai.asked[0];
+  assert.ok([...text].length <= 200, String([...text].length));
+  assert.match(text, / 5\.00$/);
+}, { ai: fakeAi(true) }));
+
 // ---------------- 接线、样式 ----------------
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('接线：app.js 把首页的圆扣接到面板；新档在离线清单；离开 10 分钟回来，面板开着就不跳回今天', () => {
   assert.match(src('js/app.js'), /import \{ openAiSheet \} from '\.\/ui\/ai-sheet\.js';/);
-  assert.match(src('js/app.js'), /const openAi = \(o\) => openAiSheet\(store, o\);/);
+  assert.match(src('js/app.js'), /const openAi = \(o\) => openAiSheet\(store, \{ ai: aiNote, \.\.\.o \}\);/);
   assert.match(src('sw.js'), /'\.\/js\/ui\/ai-sheet\.js',/);
   assert.match(src('js/ui/home.js'), /document\.querySelector\('\.modal-sheet \.entry, \.modal-sheet\.is-ai'\)/);
   assert.doesNotMatch(src('js/ui/ai-sheet.js'), /innerHTML/);
@@ -440,7 +664,7 @@ test('样式：动画只动 transform、opacity；减少动态全部不动', () 
   assert.deepEqual([...new Set([...pop.matchAll(/([\w-]+):/g)].map((m) => m[1]))].sort(), ['opacity', 'transform']);
   const at = css.indexOf('\n.ai-bot {');
   const calm = css.indexOf('@media (prefers-reduced-motion: reduce)', at);
-  assert.match(css.slice(calm, calm + 400), /\.ai-me, \.ai-card, \.ai-undone, \.ai-say, \.ai-cat \{ animation: none; \}/);
+  assert.match(css.slice(calm, calm + 400), /\.ai-say, \.ai-cat \{ animation: none; \}/);
 });
 
 test('样式：空面板的字放不下就自己捲，框底停在输入条上面（不能用 transform 往下推，会连框底一起推过去）；胶囊跟圆扣之间有空', () => {
@@ -449,4 +673,12 @@ test('样式：空面板的字放不下就自己捲，框底停在输入条上�
   assert.doesNotMatch(rule('.ai-hello'), /transform:/);
   assert.match(css, /\n\.modal-sheet\.is-ai \.entry-day \{ margin-bottom: 8px; \}/);
   assert.match(css, /\n\.ai-bar:focus-within \{ box-shadow: 0 0 0 2px var\(--ink\), var\(--row-shadow\); \}/);
+});
+
+test('样式：问要不要给 AI 那张跟账卡同样子；两颗钮放不下就上下排；减少动态、增加对比度都有它', () => {
+  assert.match(css, /\n\.ai-card, \.ai-ask \{ margin-top: 8px;/);
+  assert.match(rule('.ai-ask .ai-two'), /grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 7\.6rem\), 1fr\)\);/);
+  assert.match(css, /\n\.ai-btn\[aria-expanded="true"\], \.ai-btn\.is-main \{ background: var\(--sel-bg\); color: var\(--sel-ink\); \}/);
+  assert.match(css, /\.ai-me, \.ai-card, \.ai-ask, \.ai-undone, \.ai-say, \.ai-cat \{ animation: none; \}/);
+  assert.match(css, /\n  \.ai-bar, \.ai-eg, \.ai-card, \.ai-ask, \.ai-say \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/);
 });

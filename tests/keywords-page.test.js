@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   keywordRows, keywordErrorText, keywordEditorStart, keywordSaveEnabled, keywordCountDetail, KEYWORD_HELP,
-  keywordsFooter, keywordErrorTarget, categoryAfterKindSwitch, focusAfterEdit,
+  KEYWORDS_FOOTER, keywordErrorTarget, categoryAfterKindSwitch, focusAfterEdit,
 } from '../js/ui/keywords-page.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
 import { deleteCategoryMessage } from '../js/ui/categories-page.js';
@@ -78,9 +78,8 @@ test('删除分类的确认文字：有关键词指向它 → 说会失效', () 
   assert.equal(deleteCategoryMessage(2), '删除后，旧的记录仍保留这个分类名称。有 2 个关键词指向这个分类，会失效');
 });
 
-test('审核 M-15：组尾说明——Telegram 里不写「需要先连接 Telegram」（已经连了）', () => {
-  assert.equal(keywordsFooter(false), '在 Telegram 记账时，备注或店名有你的关键词，就一定记成对应的分类（需要先连接 Telegram）。');
-  assert.equal(keywordsFooter(true), '在 Telegram 记账时，备注或店名有你的关键词，就一定记成对应的分类。');
+test('组尾说明：AI 记账也会用关键词，网页和 Telegram 写一样的（v5.0）', () => {
+  assert.equal(KEYWORDS_FOOTER, '用 AI 记账或在 Telegram 记账时，备注或店名有你的关键词，就一定记成对应的分类。');
 });
 
 test('审核 M-10：「请选一个分类」显示在分类区，不放在关键词框下（读屏不会以为是关键词写错）', () => {
@@ -117,7 +116,7 @@ test('接线：设置页「分类」组有「关键词」列与组尾说明；sw
   const s = src('js/ui/settings.js');
   assert.match(s, /openKeywordsPage\(store\)/);
   assert.match(s, /'关键词'/);
-  assert.match(s, /keywordsFooter\(!!telegram\)/);
+  assert.match(s, /\], KEYWORDS_FOOTER\)/);
   assert.match(src('sw.js'), /'\.\/js\/ui\/keywords-page\.js'/);
 });
 

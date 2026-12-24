@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 import { confirmDialog, messageDialog } from './dialogs.js';
 import { showToast, showToastLater } from './toast.js';
 import { openCategoriesPage } from './categories-page.js';
-import { openKeywordsPage, keywordCountDetail, keywordsFooter } from './keywords-page.js';
+import { openKeywordsPage, keywordCountDetail, KEYWORDS_FOOTER } from './keywords-page.js';
 import { APP_VERSION } from '../version.js';
 import { onUpdateAvailable, applyUpdate } from '../update.js';
 import { forgetSession, getValidSession } from '../auth.js';
@@ -17,6 +17,7 @@ import { readTgStatus, refreshTgStatus } from '../tg-status.js';
 import { tgAdminSetup, tgAdminStatus, tgAdminPause } from '../tg-api.js';
 import { createTgAdminActions, tgStatusText, TG_ADMIN_TEXT } from './tg-admin-actions.js';
 import { closeMiniApp } from '../telegram.js';
+import { haptic } from '../tg-chrome.js';
 import { runTgUnlinkPwa, runTgUnlinkMiniApp, TG_UNLINK_TEXT } from './tg-unlink.js';
 import { formatRM } from '../money.js';
 import { createExporter } from './export-csv.js';
@@ -253,7 +254,7 @@ export function envText({ telegram = null, standalone = false } = {}) {
  * opts.session：目前登录的 session（没有就不显示身份卡、账号区）。
  * opts.sync：同步引擎（status / subscribe / stop）；opts.onStartSync()：同步列按「开始」（认领，回 promise）。
  */
-export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot } = {}) {
+export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot, aiNote = null } = {}) {
   if (!meRoot) throw new Error('mountSettings：缺 meRoot（个人页的内容区）');
   const fetchFn = (url, init) => fetch(url, init);
   const platform = telegram ? 'telegram' : 'pwa';
@@ -712,6 +713,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
         .then(renderAdmin)
         .catch((e) => console.warn(`[settings] 站主判断出错：${e && e.name ? e.name : '未知'}`)),
       refreshTg(),
+      aiNote && readAi(),
     ]);
   };
   renderAdmin().catch((e) => console.warn(`[settings] 读站主快取出错：${e && e.name ? e.name : '未知'}`));
@@ -765,7 +767,29 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     buttonRow(REMIND_TEXT.row, () => openRemindPage(store, session, { telegram: !!telegram, fetchFn }), { chevron: true }),
   ]) : null;
 
-  // 设置页（设计 §4.3）：外观、自动记账（只有管理的人）、提醒（有登录才有）、分类、数据、关于
+  // ---------- AI 记账（v5.0）：有登录才有。开关＝「可以问 AI」，跟面板里的［可以］是同一个；面板可能改过，每次进设置都重读 ----------
+  const aiSwitch = h('button', {
+    type: 'button', class: 'inset-row tng-switch-row', role: 'switch', 'aria-checked': 'false', 'aria-describedby': 'settings-ai-note',
+    on: {
+      click: async () => {
+        const on = aiSwitch.getAttribute('aria-checked') !== 'true';
+        aiSwitch.setAttribute('aria-checked', String(on));
+        haptic('selection');
+        try { await aiNote.setConsent(on); } catch (e) {
+          console.warn(`[settings] AI 记账的开关没存成：${e?.name || 'Error'}`);
+          readAi();
+        }
+      },
+    },
+  }, h('span', { class: 'inset-row-label' }, '认不出时问 AI'), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
+  async function readAi() { aiSwitch.setAttribute('aria-checked', String(await aiNote.consent() === true)); }
+  const aiSection = session && aiNote ? section('AI 记账', [aiSwitch]) : null;
+  if (aiSection) {
+    aiSection.append(h('p', { class: 'settings-footer', id: 'settings-ai-note' }, 'AI 记账认不出分类时，把你写的字和分类名称交给 AI 服务商，一般最多留 30 天。关掉就先放「其他」。'));
+    readAi();
+  }
+
+  // 设置页（设计 §4.3）：外观、自动记账（只有管理的人）、提醒（有登录才有）、分类、AI 记账（有登录才有）、数据、关于
   root.replaceChildren(
     section('', [appearanceRow]),
     autoSection,
@@ -773,7 +797,8 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     section('分类', [
       buttonRow('管理分类', () => openCategoriesPage(store, { from: 'settings' }), { chevron: true }),
       keywordsRow,
-    ], keywordsFooter(!!telegram)),
+    ], KEYWORDS_FOOTER),
+    ...[aiSection].filter(Boolean),
     section('数据', [
       buttonRow('导出 CSV', onExport, { action: true, chevron: true }),
       buttonRow('导入 CSV', () => fileInput.click(), { action: true, chevron: true }),
