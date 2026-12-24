@@ -516,7 +516,7 @@ test('讯息区加了东西就捲到看得到；比整个讯息区还高时，�
   log.scrollTop = 0;
   rect(turn, 260, 545);
   s.click('.ai-btn', '改分类');
-  assert.equal(log.scrollTop, 60, '刚好放得下、两头的空不够：先让下面那张卡整张清楚');
+  assert.equal(log.scrollTop, 45 + 18, '刚好放得下、两头的空不够：先让下面那张卡整张清楚');
   log.scrollTop = 0;
   rect(turn, 210, 400);
   s.click('.ai-btn', '改分类');

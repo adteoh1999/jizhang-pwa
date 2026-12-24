@@ -131,7 +131,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
   function reveal(el) {
     const a = el.getBoundingClientRect();
     const b = log.getBoundingClientRect();
-    const down = Math.min(a.bottom - b.bottom + 18, a.top - b.top - (a.bottom - a.top > b.bottom - b.top ? 16 : 0));
+    const down = a.bottom - a.top > b.bottom - b.top ? a.top - b.top - 16 : a.bottom - b.bottom + 18;
     if (down > 0) log.scrollTop += down;
   }
   const bubble = (text) => h('p', { class: 'ai-say' }, text);

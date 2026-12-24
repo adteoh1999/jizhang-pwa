@@ -147,6 +147,13 @@ const rows = [
   ['usatoday 12', 1200, 'Usatoday', '2026-12-24', ''],
   ['todays 12', 1200, 'Todays', '2026-12-24', ''],
   ['之前日用品 20', 2000, '之前日用品', '2026-12-24', ''],
+  // 「日本」「日用品」是一个词，不是「前日」；「昨日用 grab」「昨日本地菜」还是昨天
+  ['出发前日本签证 200', 20000, '出发前日本签证', '2026-12-24', ''],
+  ['开学前日用品 30', 3000, '开学前日用品', '2026-12-24', ''],
+  ['昨日用 grab 12', 1200, '用 grab', '2026-12-23', ''],
+  ['昨日本地菜 20', 2000, '本地菜', '2026-12-23', ''],
+  ['昨夜店 200', 20000, '夜店', '2026-12-23', ''],
+  ['昨夜班 grab 15', 1500, '夜班 grab', '2026-12-23', ''],
   // 后面跟着的早上、中午、下午、晚上、半夜都不放进备注；下午茶、中午饭、早餐、晚餐是一个词
   ['昨天晚上 宵夜 20', 2000, '宵夜', '2026-12-23', ''],
   ['昨天 晚上 宵夜 20', 2000, '宵夜', '2026-12-23', ''],
@@ -174,7 +181,7 @@ const shape = (r) => (r.fail ? { fail: r.fail }
   : { amountMinor: r.amountMinor, note: r.note, occurredOn: r.occurredOn, rest: r.rest, kind: r.kind });
 
 test('parseNote：例子表', () => {
-  assert.equal(rows.length, 154);
+  assert.equal(rows.length, 160);
   const shapes = rows.map(([text]) => [text, shape(parseNote(text, T))]);
   assert.deepEqual(shapes, rows.map(([text, a, note, occurredOn, rest, kind = 'expense']) => [text,
     typeof a === 'string' ? { fail: a } : { amountMinor: a, note, occurredOn, rest, kind }]));
