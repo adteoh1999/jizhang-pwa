@@ -36,7 +36,7 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
   said();
   const make = document.createElement;
   // 画面上的位置（照 440×956）：面板从最下面滑上来；中间那块＝面板 884 扣掉标题 63、输入条 70、下面留的（34，键盘出来就是键盘＋10）
-  const geo = { panelTop: 956, panel: 884, title: 30, home: { left: 370, top: 467, width: 54, height: 54 } };
+  const geo = { panelTop: 956, panel: 884, title: 30, hint: 0, input: 0, home: { left: 370, top: 467, width: 54, height: 54 } };
   const px = (el, k) => parseFloat(el.style.getPropertyValue(k)) || 0;
   const stage = (el) => { const p = el.closest('.modal-sheet'); return geo.panel - 63 - 70 - Math.max(px(p, '--keyboard') + 10, px(p, '--keyboard-guess') + 10, 34); };
   const box = (left, top, width) => ({ left, top, width, height: width, right: left + width, bottom: top + width });
@@ -52,6 +52,8 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
     };
     Object.defineProperty(el, 'offsetHeight', { get: () => (is('modal-sheet') ? geo.panel : is('ai-hello-title') ? geo.title : 0) });
     Object.defineProperty(el, 'clientHeight', { get: () => (is('overlay') ? 956 : is('ai-stage') ? stage(el) : 0) });
+    Object.defineProperty(el, 'clientWidth', { get: () => (is('ai-input') ? geo.input : 0) });
+    Object.defineProperty(el, 'scrollWidth', { get: () => (is('ai-hint-width') ? geo.hint : 0) });
     Object.defineProperty(el, 'offsetWidth', { get: () => { el.drawn = el.style.transform; return 0; } }); // 量一下＝先画在这里
     return el;
   };
@@ -333,7 +335,7 @@ test('同一天、同收支、同金额已经有一笔：照记，多一行小�
 test('小字跟「记好了…」一起念一次；之后改分类只念「记好了…」', (t) => sheet(t, async (s) => {
   said();
   await s.send('kopi 10 grab 12');
-  assert.equal(said(), '记好了，其他，Kopi，RM 10.00，今天，今天已经有一笔 RM 10.00，同一笔就按撤销，一次写一笔，剩下的按一下就记');
+  assert.equal(said(), '记好了，其他，Kopi，RM 10.00，今天，一次写一笔，剩下的按一下就记，今天已经有一笔 RM 10.00，同一笔就按撤销');
   s.click('.ai-btn', '改分类');
   s.click('.ai-cat', '餐饮');
   await flush();
@@ -509,7 +511,12 @@ test('讯息区加了东西就捲到看得到；比整个讯息区还高时，�
   log.scrollTop = 0;
   rect(turn, 260, 900);
   s.click('.ai-btn', '改分类');
-  assert.equal(log.scrollTop, 60, '最多捲到那一格的上面');
+  assert.equal(log.scrollTop, 44, '最多捲到那一格的上面，还留 16 给淡掉那截');
+  s.click('.ai-btn', '改分类');
+  log.scrollTop = 0;
+  rect(turn, 260, 545);
+  s.click('.ai-btn', '改分类');
+  assert.equal(log.scrollTop, 60, '刚好放得下、两头的空不够：先让下面那张卡整张清楚');
   log.scrollTop = 0;
   rect(turn, 210, 400);
   s.click('.ai-btn', '改分类');
@@ -838,17 +845,47 @@ test('改了分类以后，「先放「其他」」那句就收起来；其他�
   await s.send('kopi 6.9 grab 12');
   s.click('.ai-btn', '改分类');
   s.click('.ai-btn', '改分类');
-  assert.deepEqual(s.text('.ai-hint'), ['AI 也认不出，先放「其他」', '一次写一笔，剩下的按一下就记'], '打开又收起、没有选：还在');
+  assert.deepEqual(s.text('.ai-hint'), ['一次写一笔，剩下的按一下就记', 'AI 也认不出，先放「其他」'], '打开又收起、没有选：还在');
   s.click('.ai-btn', '改分类');
   s.click('.ai-cat', '餐饮');
   await flush();
   assert.deepEqual(s.text('.ai-hint'), ['一次写一笔，剩下的按一下就记']);
 }, { ai: fakeAi(true) }));
 
-test('小字最多两行：AI 那句、已经有一笔的先说', (t) => sheet(t, async (s) => {
-  await s.send('kopi 10 grab 12');
-  assert.deepEqual(s.text('.ai-hint'), ['AI 也认不出，先放「其他」', '今天已经有一笔 RM 10.00，同一笔就按撤销']);
-}, { ai: fakeAi(true), txs: [old(1, { occurred_on: TODAY })] }));
+const REST = '一次写一笔，剩下的按一下就记';
+const TWIN = '今天已经有一笔 RM 10.00，同一笔就按撤销';
+test('小字最多两行，先后：剩下的、同样金额、认不出分类（次数用完、没网络也算）', async (t) => {
+  for (const [text, a, want] of [
+    ['kopi 10 grab 12', { ok: true, categoryId: null, kind: null }, [REST, TWIN]],
+    ['kopi 10 grab 12', { ok: false, reason: 'offline' }, [REST, TWIN]],
+    ['kopi 11 grab 12', { ok: false, reason: 'limit' }, [REST, 'AI 次数用完了，先放「其他」']],
+    ['kopi 10', { ok: false, reason: 'offline' }, [TWIN, '现在没网络，先放「其他」']],
+  ]) {
+    await sheet(t, async (s) => {
+      await s.send(text);
+      assert.deepEqual(s.text('.ai-hint'), want, text);
+    }, { ai: fakeAi(true, [a]), txs: [old(1, { occurred_on: TODAY })] });
+  }
+});
+
+test('「还在问 AI」也排最后：只有一句在前面就看得到、AI 回来只动它；前面两句占满就不写，AI 回来照样换，不念没写出来的', async (t) => {
+  for (const [text, a, before, after, cat, speaks] of [
+    ['kopi 11 grab 12', { ok: false, reason: 'net' }, [REST, '还在问 AI，先放「其他」'], [REST, '这次没认出来，先放「其他」'], '其他', '这次没认出来，先放「其他」'],
+    ['kopi 11 grab 12', said1('food'), [REST, '还在问 AI，先放「其他」'], [REST], '餐饮', '记好了，餐饮，Kopi，RM 11.00，今天'],
+    ['kopi 10 grab 12', { ok: false, reason: 'net' }, [REST, TWIN], [REST, TWIN], '其他', ''],
+    ['kopi 10 grab 12', said1('food'), [REST, TWIN], [REST, TWIN], '餐饮', '记好了，餐饮，Kopi，RM 10.00，今天'],
+  ]) {
+    await sheet(t, async (s) => {
+      await s.send(text);
+      await s.wait(2000);
+      assert.deepEqual(s.text('.ai-hint'), before);
+      said();
+      s.ai.answer(a);
+      await flush();
+      assert.deepEqual([s.text('.ai-hint'), s.text('.home-row-name'), said(), s.logs], [after, [cat], speaks, []]);
+    }, { ai: slowAi(), txs: [old(1, { occurred_on: TODAY })] });
+  }
+});
 
 test('等 AI 的时候又写了一样的一句：只有后面那张说「已经有一笔」', async (t) => {
   const answers = [];
@@ -1179,6 +1216,26 @@ test('矮的手机键盘出来：大的刚好放得下就不变小；差 1px 才
   } finally { delete globalThis.matchMedia; }
 });
 
+test('输入条的灰字：放不下「例如 zus 6.9」就只写「zus 6.9」；变宽了写回去', async (t) => {
+  let vv = null;
+  try {
+    await sheet(t, async (s) => {
+      const ph = () => s.input().getAttribute('placeholder');
+      const [ruler] = s.q('.ai-hint-width');
+      assert.deepEqual([ph(), s.dom.textOf(ruler), ruler.getAttribute('aria-hidden')], ['例如 zus 6.9', '例如 zus 6.9', 'true']);
+      s.view.close();
+      await s.wait(1000);
+      s.geo.hint = 211;
+      s.geo.input = 210;
+      s.view = s.open();
+      assert.equal(ph(), 'zus 6.9', '一打开就是短的');
+      s.geo.input = 211;
+      vv.keyboard(300);
+      assert.equal(ph(), '例如 zus 6.9', '刚好放得下');
+    }, { before: () => { vv = phone(false); } });
+  } finally { delete globalThis.matchMedia; }
+});
+
 test('送出第一句：圆扣上去，那句话留在原地淡掉（不会跟着飞上去）', (t) => sheet(t, async (s) => {
   const { style } = s.q('.ai')[0];
   await s.send('zus 6.9');
@@ -1225,6 +1282,15 @@ test('样式：面板自己不捲、讯息区捲、输入条固定在下面、�
   assert.match(log, /overflow-y:\s*auto;/);
   assert.match(rule('.ai-bar'), /flex:\s*none;/);
   assert.match(rule('.ai-input'), /font-size:\s*max\(16px, 1rem\);/, '小于 16 iPhone 会放大整页');
+});
+
+test('样式：讯息区上下各 16 慢慢淡掉；没滑动时第一句在 16 下面、最后一张卡停在淡掉那截上面；量灰字的跟输入条同一种字', () => {
+  const log = rule('.ai-log');
+  for (const p of ['-webkit-mask-image', 'mask-image']) assert.match(log, new RegExp(`\\n\\s*${p}: linear-gradient\\(transparent, #000 16px, #000 calc\\(100% - 16px\\), transparent\\);`));
+  assert.match(log, /padding:\s*0 var\(--margin\) 18px;/);
+  assert.match(log, /scroll-padding:\s*16px 0;/, '用键盘跳到的钮不停在淡掉那截');
+  assert.match(rule('.ai-me'), /margin-top:\s*16px;/);
+  assert.match(rule('.ai-hint-width'), /font-size:\s*max\(16px, 1rem\);/);
 });
 
 test('样式：圆扣 104，缩成 66 用 scale（不改 --s）；按得到的至少 44；分类最多 4 栏、字大了自己变少', () => {

@@ -27,6 +27,7 @@ const THINK_MS = 600; // 自己认得出的也想这么久，不然像没反应
 const SLOW_MS = 2000; // AI 这么久还没回就先出卡
 const LEAD = 132;     // 空面板：圆扣 104＋隔 28（影子跟字才不挤）。变小时照比例
 const SMALL = 66 / 104;
+const EXAMPLE = '例如 zus 6.9'; // 输入条的灰字
 
 let draft = ''; // 关掉时还没送出的字（重新开 App 就没了）
 let seq = 0;
@@ -80,7 +81,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
   const hello = h('div', { class: 'ai-hello' }, title);
   const log = h('div', { class: 'ai-log' });
   const input = h('input', {
-    class: 'ai-input', type: 'text', maxlength: NOTE_TEXT_MAX, enterkeyhint: 'send', placeholder: '例如 zus 6.9', 'aria-label': '写一句记账',
+    class: 'ai-input', type: 'text', maxlength: NOTE_TEXT_MAX, enterkeyhint: 'send', placeholder: EXAMPLE, 'aria-label': '写一句记账',
     autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', // 店名不要被改成别的字
     on: {
       input: () => typed(),
@@ -91,13 +92,14 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       },
     },
   });
+  const ruler = h('span', { class: 'sr-only ai-hint-width', 'aria-hidden': 'true' }, EXAMPLE); // 量灰字多宽
   const sendBtn = h('button', {
     type: 'button', class: 'ai-send', 'aria-label': '记下来', on: { mousedown: keepFocus, click: () => send() },
   }, icon('arrow-up', 22));
   const dayLine = day ? h('p', { class: 'entry-day', id: `ai-day-${++seq}` }, `记在 ${formatDay(day, todayLocal())}`) : null;
   const stage = h('div', { class: 'ai-stage' }, h('div', { class: 'ai-face' }, face), log, hello);
   const content = h('div', { class: 'ai' }, dayLine, stage,
-    h('div', { class: 'ai-bar' }, input, sendBtn));
+    h('div', { class: 'ai-bar' }, input, ruler, sendBtn));
 
   function typed() {
     const has = input.value.trim() !== '';
@@ -122,13 +124,14 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     content.classList.toggle('is-small', small);
     content.style.setProperty('--bot-y', `${y}px`);
     if (!talking) content.style.setProperty('--text-y', `${Math.round(y + lead)}px`);
+    input.setAttribute('placeholder', ruler.scrollWidth > input.clientWidth ? EXAMPLE.slice(3) : EXAMPLE); // 字开很大、放不下：只写「zus 6.9」
   }
 
-  /** 捲到整个看得到；比讯息区还高就先看到上面。 */
+  /** 捲到整个看得到；比讯息区还高就先看到上面。上下各 16 会淡掉（app.css），停的地方要让开。 */
   function reveal(el) {
     const a = el.getBoundingClientRect();
     const b = log.getBoundingClientRect();
-    const down = Math.min(a.bottom - b.bottom + 18, a.top - b.top);
+    const down = Math.min(a.bottom - b.bottom + 18, a.top - b.top - (a.bottom - a.top > b.bottom - b.top ? 16 : 0));
     if (down > 0) log.scrollTop += down;
   }
   const bubble = (text) => h('p', { class: 'ai-say' }, text);
@@ -181,9 +184,9 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       await say(NOT_SAVED);
       return;
     }
-    const hints = [
-      sameDayTwin(tx, store.transactions()) && `${formatDayHeader(tx.occurred_on, today)}已经有一笔 ${rm(tx)}，同一笔就按撤销`,
+    const hints = [ // 照先后；一张卡最多两行，认不出分类那种排最后（addCard）
       r.rest && '一次写一笔，剩下的按一下就记',
+      sameDayTwin(tx, store.transactions()) && `${formatDayHeader(tx.occurred_on, today)}已经有一笔 ${rm(tx)}，同一笔就按撤销`,
     ].filter(Boolean); // 问 AI 之前就看：等的时候又写一样的，不算
     const why = (k) => k && `${NO_ANSWER[k]}，先放「${store.categoryById(tx.category_id).name}」`;
     const asked = known === null && r.note !== '' && await allowed(turn) && askCategory(tx, cats).catch((e) => { warn(e); return 'net'; }); // 已经存好：等多久、关掉都不会丢
@@ -248,9 +251,9 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
    */
   function addCard(turn, first, miss, hints) {
     let tx = first;
-    const hintText = [miss, ...hints].filter(Boolean).slice(0, 2);
+    const hintText = [...hints, miss].filter(Boolean).slice(0, 2);
     const hintEls = hintText.map((t) => h('p', { class: 'ai-hint' }, t));
-    const missed = miss && hintEls[0];
+    const missed = hintEls[hints.length]; // 前面两句占满了就没有
     let shown = null;
     const now = () => store.transactions().find((t) => t.id === tx.id);
     const button = (label, onClick, attrs) => h('button', { type: 'button', class: 'ai-btn pressable', ...attrs, on: { click: onClick } }, label);
@@ -270,7 +273,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     const undoneText = `撤销了，${rm(tx)} 没有记`;
     const undone = h('div', { class: 'ai-undone' }, h('span', { class: 'ai-undone-text' }, undoneText), backBtn);
     const oops = bubble(NOT_SAVED);
-    const dropMiss = () => { if (grid.hidden) missed.remove(); else missed.style.visibility = 'hidden'; }; // 格子开着：先留着位置，不然格子往上跳、会按错
+    const dropMiss = () => { if (grid.hidden) missed?.remove(); else if (missed) missed.style.visibility = 'hidden'; }; // 格子开着：先留着位置，不然格子往上跳、会按错
 
     function openPick() {
       closePick = () => {
@@ -323,7 +326,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
           if (tx.kind !== kind) openPick();
           else for (const b of grid.children) b.setAttribute('aria-pressed', String(b.getAttribute('data-cat') === tx.category_id));
         }
-        if (missed && tx.category_id !== first.category_id) dropMiss();
+        if (tx.category_id !== first.category_id) dropMiss();
         const cat = store.categoryById(tx.category_id);
         const row = rowParts(tx, cat);
         const amount = rowAmountView(tx, false); // 刚刚自己写的：不管眼睛有没有关
@@ -350,10 +353,10 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     }
     show();
     return (late) => {
-      if (late) missed.textContent = late; else dropMiss();
+      if (!late) dropMiss(); else if (missed) missed.textContent = late;
       const live = now();
       if (live && live.category_id !== tx.category_id) show(); // 他自己改过、撤销了：账没变，卡不动
-      else if (late && missed.isConnected) announce(late);
+      else if (late && missed?.isConnected) announce(late);
     };
   }
 

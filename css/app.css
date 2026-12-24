@@ -1788,6 +1788,10 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   scrollbar-width: none;
   margin: 0 calc(-1 * var(--margin));   /* 卡片的影子不要被裁 */
   padding: 0 var(--margin) 18px;
+  scroll-padding: 16px 0;
+  /* 上下各 16 慢慢淡掉（同 Pocket 明细）。没滑动时那两截是空的：第一句上面留 16、最后一张卡下面留 18 */
+  -webkit-mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
 }
 .ai-log::-webkit-scrollbar, .ai-hello::-webkit-scrollbar { display: none; }
 .ai-me { display: flex; justify-content: flex-end; margin-top: 16px; animation: ai-pop 0.34s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
@@ -1887,6 +1891,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   font-size: max(16px, 1rem);
 }
 .ai-input::placeholder { color: var(--ink-2); opacity: 1; }
+.ai-hint-width { font-size: max(16px, 1rem); }   /* 同 .ai-input */
 .ai-send {
   flex: none;
   width: var(--hit); height: var(--hit);
