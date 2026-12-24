@@ -1,6 +1,7 @@
 // AI 记账（v5.0）：App 怎么叫 ai-note 函数、同意存哪（js/ai-note.js）。假 fetch，绝不连网；资料一律假的。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createAiNote, AI_NOTE_TIMEOUT_MS } from '../js/ai-note.js';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
@@ -134,8 +135,14 @@ test('ask：429 → limit；其他错、断线、看不懂的回应 → net；�
     assert.deepEqual(r, { ok: false, reason }, String(answer));
     for (const l of lines) for (const x of ['假店', '6.90', 'tok-', '假餐饮']) assert.ok(!l.includes(x), l);
   }
-  const { ai } = await setup();
   const broken = createAiNote({ store: { getMeta: async () => ({ user: A, on: true }) }, userId: A, isOnline: () => true, fetchFn: null, getSession: async () => { throw new Error('本机坏了'); } });
   assert.deepEqual((await quiet(() => broken.ask(ASK))).r, { ok: false, reason: 'net' });
-  assert.ok(ai && AI_NOTE_TIMEOUT_MS === 16_000, '服务器最坏约 15 秒：App 先放弃的话，次数会白扣');
+});
+
+test('App 等得比服务器最坏的情形久（先放弃的话，次数会白扣）', () => {
+  const read = (p) => readFileSync(new URL(`../supabase/functions/${p}`, import.meta.url), 'utf8');
+  const fn = read('ai-note/index.ts');
+  const worst = [read('_shared/user.ts').match(/function getUser\([^)]*timeoutMs = (\d+)/), fn.match(/NOTE_RPC_MS = (\d+)/), fn.match(/NOTE_AI_MS = (\d+)/)].map((m) => Number(m[1]));
+  assert.deepEqual(worst, [3000, 4000, 8000]);
+  assert.ok(worst[0] + worst[1] + worst[2] < AI_NOTE_TIMEOUT_MS);
 });

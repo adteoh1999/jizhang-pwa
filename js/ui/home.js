@@ -65,7 +65,7 @@ export function rowIconKind(tx, cat) {
 }
 
 // ---------- 图标左上角的小标签（小轮 B，用户 2026-12-21 选「样子 2」） ----------
-/** 这一笔是怎么记进来的：TNG／Apple Pay 自动记的（via）→ 'auto'；bot 打字、截图记的 → 'ai'；
+/** 这一笔是怎么记进来的：TNG／Apple Pay 自动记的（via）→ 'auto'；bot 打字、截图记的，和 App 的 AI 记账 → 'ai'；
  *  自己在 App 记的、不认得的 → null（不标，不要猜）。只看 via、source，改了分类、金额也不变。 */
 export function rowTag(tx) {
   if (!tx) return null;
