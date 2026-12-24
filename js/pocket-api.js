@@ -10,9 +10,13 @@ export const POCKET_TIMEOUT_MS = 15_000; // 服务器最坏约 7 秒（查身份
  * 回 { status, body }：body 是物件或 null（不是 JSON、是阵列都当 null）；断网、逾时 → { status: 0, body: null }。
  * 逾时的时候服务器可能已经做完，呼叫的人要再拿一次清单。内容是 { ...args, action }：args 盖不掉 action。
  */
-export async function callPocket(fetchFn, accessToken, action, args = {}) {
-  const { status, body } = await post(fetchFn, 'pocket', accessToken, { ...args, action }, POCKET_TIMEOUT_MS);
-  if (status < 200 || status >= 300) console.warn(`[pocket] ${action} 失败：HTTP ${status}`);
+export function callPocket(fetchFn, accessToken, action, args) {
+  return callFn('pocket', fetchFn, accessToken, action, args);
+}
+
+async function callFn(name, fetchFn, accessToken, action, args = {}) {
+  const { status, body } = await post(fetchFn, name, accessToken, { ...args, action }, POCKET_TIMEOUT_MS);
+  if (status < 200 || status >= 300) console.warn(`[${name}] ${action} 失败：HTTP ${status}`);
   return { status, body: body && typeof body === 'object' && !Array.isArray(body) ? body : null };
 }
 
@@ -20,21 +24,15 @@ const CODES = ['many', 'bad', 'full', 'already', 'limited', 'gone', 'overlap', '
 const no = (reason) => ({ ok: false, reason });
 
 /**
- * 画面用的那一层：load() 拿清单存进本机；rows(id, n, { key, after, save }) 拿某个 Pocket 里别人的账（新到旧前 n 笔）存进本机：
- * key＝只要那一期的（没给＝全部），after＝再加上日期晚过这天的；save: false（翻以前的期）账不存、放在回传的 data 里，只更新那个 Pocket；
- * act(动作, 内容) 做一件事，回 ok 或 net 之后要再叫一次 load() 或 rows()。都不会 reject：
- * { ok: true[, data] }，或 { ok: false, reason }。没送出：offline、unclaimed（还没开始同步）、switched（换了账号）、relogin；
- * net＝不知道服务器做了没有（断线、逾时、5xx、看不懂的回应）；CODES（already 多带 id＝是哪一个）；其他一律 error。
+ * 送一个动作到 Edge Function name（Pocket、自动记账的问句 js/auto-asks.js 共用）：先核对账本是不是这个账号的、有没有网、登录（401 换新凭证再送一次）。
+ * 回 { ok: true, data } 或 { ok: false, reason }，reason 的意思看下面；本机资料库读不到会丢错，外面包 guarded。
  */
-export function createPockets({
+export function createCaller(name, {
   store, fetchFn, userId,
   isOnline = () => globalThis.navigator?.onLine !== false,
   getSession = (failedToken) => getValidSession(store, fetchFn, { failedToken, waitMs: 3000 }),
 }) {
-  let gen = 0; // 做完一件事加 1：之前送出、之后才到的清单可能是旧的，不收
-  let loading = null; // { gen, p }
-
-  async function call(action, args) {
+  return async (action, args) => {
     const claim = await claimState(store, { user_id: userId });
     if (claim !== 'mine') return no(claim === 'unclaimed' ? 'unclaimed' : 'switched');
     if (!isOnline()) return no('offline');
@@ -45,13 +43,26 @@ export function createPockets({
       if (!got.session) return no('net');
       if (got.session.user_id !== userId) return no('switched');
       token = got.session.access_token;
-      const { status, body } = await callPocket(fetchFn, token, action, args);
+      const { status, body } = await callFn(name, fetchFn, token, action, args);
       if (status >= 200 && status < 300) return body ? { ok: true, data: body } : no('net');
       if (status === 0 || status >= 500) return no('net');
       if (status !== 401) return { ...no(CODES.includes(body?.code) ? body.code : 'error'), ...(body?.code === 'already' && { id: body.id }) };
     }
     return no('relogin');
-  }
+  };
+}
+
+/**
+ * 画面用的那一层：load() 拿清单存进本机；rows(id, n, { key, after, save }) 拿某个 Pocket 里别人的账（新到旧前 n 笔）存进本机：
+ * key＝只要那一期的（没给＝全部），after＝再加上日期晚过这天的；save: false（翻以前的期）账不存、放在回传的 data 里，只更新那个 Pocket；
+ * act(动作, 内容) 做一件事，回 ok 或 net 之后要再叫一次 load() 或 rows()。都不会 reject：
+ * { ok: true[, data] }，或 { ok: false, reason }。没送出：offline、unclaimed（还没开始同步）、switched（换了账号）、relogin；
+ * net＝不知道服务器做了没有（断线、逾时、5xx、看不懂的回应）；CODES（already 多带 id＝是哪一个）；其他一律 error。
+ */
+export function createPockets({ store, fetchFn, userId, isOnline, getSession }) {
+  const call = createCaller('pocket', { store, fetchFn, userId, isOnline, getSession });
+  let gen = 0; // 做完一件事加 1：之前送出、之后才到的清单可能是旧的，不收
+  let loading = null; // { gen, p }
 
   async function guarded(fn) {
     try {

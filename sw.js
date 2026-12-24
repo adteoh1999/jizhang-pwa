@@ -23,6 +23,7 @@ const ASSETS = [
   './js/app.js',
   './js/appearance.js',
   './js/auth.js',
+  './js/auto-asks.js',
   './js/card-periods.js',
   './js/cards.js',
   './js/chart.js',
