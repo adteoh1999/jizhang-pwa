@@ -9,7 +9,7 @@
 //   测试：太多次 → 429；暂时连不上（begin 出错，包括 55P03 锁超时）→ 503；其他 → 200（快捷指令直接显示这句话）
 //   以上讯息回应一律纯文字（text/plain，body 就是那句话本身）：iOS 快捷指令不好拆 JSON（Task 13）
 //   通知：一律 200 JSON { ok: true }（不透露结果：记了、问了、重复、丢掉、暂停、出错都一样）
-// 同步做完（认人、限流、比对、记账或建问句、样本）才回；AI 与 bot 讯息交给背景（waitUntil，不等它做完）。
+// 同步做完（认人、限流、比对、记账或建问句、样本）才回；AI、bot 讯息、App 推送交给背景（waitUntil，不等它做完）。
 // 日志只记「步骤＋rpc 固定文字」，绝不记原文、商家、名字、密钥（明文与 hash）、user id、telegram id。
 // 不回 CORS 头（只给快捷指令叫，不给网页叫）。
 // 打包规则：这个档自己的顶层名字一律 an／An／AN_ 开头；提到共用档的行只能是下面的单行 import。
@@ -20,8 +20,9 @@ import { wpParse, wpLines, wpDedupeText, wpSampleText, wpSplitPlace, wpFuelHold,
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botFallbackCategory, botToday, botCheckExtraction } from '../_shared/bot-extract.ts';
 import { aiKeyOk, aiBuildRequest, aiExtract } from '../_shared/ai-extract.ts';
-import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botTopupFailKeyboard, botFormatRM, type BotMarkup } from '../_shared/bot-reply.ts';
+import { botRecordedText, botRecordedKeyboard, botAskKeyboard, botTopupFailKeyboard, botFormatRM, BOT_SKIPPED, BOT_ANS_DELETED, type BotMarkup } from '../_shared/bot-reply.ts';
 import { tgBotTokenOk, tgBotCallResult } from '../_shared/telegram.ts';
+import { PUSH_VAPID_PUBLIC, pushVapidLoad, pushSend, pushResult, pushDeclarative, type PushTarget } from '../_shared/push.ts';
 
 export type AnDeps = {
   env: (k: string) => string | undefined;
@@ -30,6 +31,7 @@ export type AnDeps = {
   waitUntil?: (p: Promise<unknown>) => void;                 // 预设 EdgeRuntime.waitUntil（不 await）
   background?: (job: AnJob, ctx: AnCtx) => Promise<void>;    // 预设 anBackground；测试注入假的收 job
   sleep?: (ms: number) => Promise<void>;                     // 预设真的等（setTimeout）；测试注入假的（不真的等）
+  pushPublic?: string;                                       // 只给测试注入；预设 PUSH_VAPID_PUBLIC
 };
 
 export type AnTx = { id: string; kind: string; amount_minor: number; category_id: string; occurred_on: string; note: string; deleted?: boolean };
@@ -72,7 +74,12 @@ export type AnJob =
 export type AnCtx = {
   fetch: typeof fetch; base: string; key: string; bot: string | undefined; aiKey: string | undefined;
   cats: BotCat[]; today: string; nowSec: () => number; user: string; tg: number; src: string; sleep: (ms: number) => Promise<void>;
+  push?: AnPush;   // 服务器有推送金钥才有；没有＝跟 v5.0 一样，只发 Telegram
 };
+// after＝回应快捷指令之后才放行；going＝正在送的推送（永不 reject），anBackground 最后才等它们
+type AnPush = { key: string; pub: string; after: Promise<void>; going: Promise<void>[] };
+// 要在 App 里也能按的问句：为什么问（只给 App 写问句用）、像哪一笔
+type AnAsk = { id: string; reason: string; similar: string | null };
 
 // begin 回传（已检查过格式）
 type AnWho = { user: string; tg: number | null; paused: string | null; limited: boolean; warn: boolean; keep_samples: boolean; ai_ok: boolean };
@@ -96,6 +103,7 @@ type AnState = {
   srcRaw: string | null;        // event 的 src_raw：没带来源 ''、来源不认得＝原字串（截 40 字）、TNG null
   sampleSrcRaw: string;         // 样本的 src_raw：原字串（截 40 字）；没带来源 ''
   nowSec: () => number;
+  after: Promise<void>;         // 回应交出去之后才 resolve（只给推送用）
 };
 
 const AN_BODY_MAX = 2048;
@@ -105,7 +113,7 @@ const AN_WINDOW_AT = 172800;
 const AN_WINDOW_NO_AT = 30;
 const AN_SRC_RAW_MAX = 40;
 const AN_RPC_MS = 4000;          // svc_auto_*（含 svc_auto_category；待商家接收的记号 K 登记例外，见 anPendingClaim；svc_auto_pending_tx 也例外，用 AN_READ_MS）：比 SQL 的 lock_timeout 3 秒长
-const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）；待商家接收的记号 K 登记（整段审核 M-1）；anPendingTx（svc_auto_pending_tx，Task 16b）也用它
+const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）；待商家接收的记号 K 登记（整段审核 M-1）；anPendingTx（svc_auto_pending_tx，Task 16b）、推送那几个（查订阅、存问句、交结果）也用它
 const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
 const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
 const AN_PENDING_CLAIM_SEC = 30; // 待商家接收那笔的记号 K 用的去重窗口（svc_auto_claim 只收 30／172800；30 秒＝同一则重送才算重复）
@@ -153,6 +161,10 @@ const AN_AI_USER_MAX = 30;       // 每人 24 小时 AI 记账次数（跟 bot �
 const AN_AI_SITE_MAX = 200;      // 全站 24 小时：同 telegram-bot 的 TB_AI_SITE_MAX（测试比对）
 const AN_NOTICE_MAX = 3;         // 「认不出」这类提醒每人 24 小时最多几则（第 3 则加一句，之后不发；AN_NOTICE_SURE 的两种不算，Task 16e）
 const AN_TAIL = ' · TNG 自动';
+const AN_PUSH_MS = 5000;         // 每一台的推送（同卡包提醒）
+const AN_PUSH_TTL = 86400;       // 手机没开机：推送服务替我们留 24 小时（问句也只开 24 小时）
+const AN_PUSH_TITLE = '自动记账';
+const AN_APP_URL = 'https://jizhang.adteoh.com/';
 const AN_NAME_SHOW = 30;         // 问句里的商家／名字最多显示几个字（同 bot 显示备注）
 const AN_CANCEL_WAIT_MS = 10000; // 商家取消（第二批 Task 16）：第一次找之前等（付款那则可能晚 1 秒才到、才记好）
 const AN_CANCEL_WAIT2_MS = 20000;// 第一次找不到 → 再等这么久，放宽到 48 小时（AN_WINDOW_AT）找第二次
@@ -225,15 +237,19 @@ const anOtpish = (f: WpFields) => tngParse(wpDedupeText(f)).type === 'otp' || tn
 
 export async function handleAutoNotify(req: Request, deps: AnDeps): Promise<Response> {
   const mode = { test: false };
+  let release = () => {};
+  const after = new Promise<void>((resolve) => { release = resolve; });
   try {
-    return await anFlow(req, deps, mode);
+    return await anFlow(req, deps, mode, after);
   } catch {
     anLog('意外错误', '失败');
     return anDown(mode.test);
+  } finally {
+    setTimeout(release, 0);   // 让出一轮：先把回应交给平台，推送才开始；中途出错也一定放行
   }
 }
 
-async function anFlow(req: Request, deps: AnDeps, mode: { test: boolean }): Promise<Response> {
+async function anFlow(req: Request, deps: AnDeps, mode: { test: boolean }, after: Promise<void>): Promise<Response> {
   // ---- 入口检查（不查资料库）----
   if (req.method !== 'POST') return anMsg(405, AN_MSG_METHOD);
   if (!anIsJson(req.headers.get('Content-Type'))) return anMsg(400, AN_MSG_BAD);
@@ -285,7 +301,7 @@ async function anFlow(req: Request, deps: AnDeps, mode: { test: boolean }): Prom
     deps, base, key, bot, aiKey, call, who, src,
     srcRaw: isTest ? null : srcKind === 'missing' ? '' : srcKind === 'other' ? rawSrc : null,
     sampleSrcRaw: srcKind === 'missing' ? '' : rawSrc,
-    nowSec: deps.nowSec ?? anNowSec,
+    nowSec: deps.nowSec ?? anNowSec, after,
   };
 
   // ---- 测试 ----
@@ -853,10 +869,12 @@ async function anSample(s: AnState, t: string, atSec: number | null, result: str
 }
 
 function anCtxOf(s: AnState, tg: number, cats: BotCat[], today: string): AnCtx {
+  const vapid = s.deps.env('VAPID_PRIVATE_KEY');
   return {
     fetch: s.deps.fetch, base: s.base, key: s.key, bot: s.bot, aiKey: s.aiKey,
     // 来源照通知（'tng'／'applepay'）；来源不认得（只有超限提醒会走到这里）→ 照旧 'tng'
     cats, today, nowSec: s.nowSec, user: s.who.user, tg, src: s.src ?? AN_SRC, sleep: s.deps.sleep ?? anSleep,
+    ...(vapid ? { push: { key: vapid, pub: s.deps.pushPublic ?? PUSH_VAPID_PUBLIC, after: s.after, going: [] } } : {}),
   };
 }
 
@@ -894,7 +912,7 @@ export async function anBackground(job: AnJob, ctx: AnCtx): Promise<void> {
     else if (job.kind === 'ai_unknown') await anBgUnknown(job, ctx);
     else if (job.kind === 'notice') await anBgNotice(ctx, job);
     // 充值失败（第二批 Task 13）：只发问句＋［撤销］［不用］，不写 notified（没有 event id）、不写 event、不叫 AI；送不出去照 anSend
-    else if (job.kind === 'topup_fail') await anSend(ctx, anMsgTopupFail(botFormatRM(job.tx.amount_minor)), botTopupFailKeyboard(job.tx.id));
+    else if (job.kind === 'topup_fail') await anSend(ctx, anMsgTopupFail(botFormatRM(job.tx.amount_minor)), botTopupFailKeyboard(job.tx.id), { to: `?tx=${job.tx.id}`, tag: `undo-${job.tx.id}` });
     // 商家取消（第二批 Task 16）：等一下再找刚自动记的同金额付款，找得到才问要不要撤销
     else if (job.kind === 'pay_cancel') await anBgPayCancel(job, ctx);
     // 只发讯息、不写 event；句子照来源（Apple Pay 那句是第一批 Task 4 加的，其他来源照旧 TNG 那句）
@@ -902,6 +920,7 @@ export async function anBackground(job: AnJob, ctx: AnCtx): Promise<void> {
   } catch {
     anLog('背景', '失败');
   }
+  await Promise.all(ctx?.push?.going ?? []);   // Telegram 那条全部走完才等推送
 }
 
 // 背景叫 rpc：逾时一律 4 秒；回传 void 的函数（notified、tg_blocked、refund）传 emptyOk true
@@ -990,7 +1009,7 @@ async function anSendRecorded(ctx: AnCtx, tx: AnTx, eventId: number, hold = fals
     kind: tx.kind, amountMinor: tx.amount_minor, categoryName, note: tx.note,
     occurredOn: tx.occurred_on, today: ctx.today,
   }) + tail + (hold ? `\n${anMsgFuelHold(botFormatRM(tx.amount_minor))}` : '');
-  await anNotified(ctx, eventId, await anSend(ctx, text, botRecordedKeyboard(tx.id)));
+  await anNotified(ctx, eventId, (await anSend(ctx, text, botRecordedKeyboard(tx.id), { to: `?tx=${tx.id}`, tag: tx.id })).ok);
 }
 
 // ---- 先问（大额、相似、转账；Apple Pay 的排法对不上、TNG 分不出的充值、待商家接收那笔已经记过）----
@@ -1034,7 +1053,7 @@ async function anBgAsked(job: Extract<AnJob, { kind: 'asked' }>, ctx: AnCtx): Pr
     text = `${day} ${srcName} 付款 ${amt}${who}，金额比较大，要记吗？`;
     markup = botAskKeyboard(p.id, 'big');
   }
-  await anNotified(ctx, job.eventId, await anSend(ctx, text, markup));
+  await anSendAsk(ctx, job.eventId, text, markup, { id: p.id, reason: job.reason, similar: job.similar?.id ?? null });
 }
 
 // ---- 认不出、像付款：AI 认 → 一律先问；认不出、用不了、记不进去 → 提醒 ----
@@ -1084,7 +1103,7 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
   const text = p.kind === 'income'
     ? `${day}有一则 TNG 通知，看起来是收到钱 +${amt}${who}，要记成收入吗？`
     : `${day}有一则 TNG 通知，看起来是付款 ${amt}${who}，要记吗？`;
-  await anNotified(ctx, out.eventId, await anSend(ctx, text, botAskKeyboard(p.id, 'big')));
+  await anSendAsk(ctx, out.eventId, text, botAskKeyboard(p.id, 'big'), { id: p.id, reason: 'ai', similar: null });
 }
 
 // ---- TNG 商家取消（第二批 Task 16，用户 12-15 答 P3）----
@@ -1114,7 +1133,8 @@ async function anBgPayCancel(job: Extract<AnJob, { kind: 'pay_cancel' }>, ctx: A
   }
   if (tx === null) return await anBgNotice(ctx, { rmMinor: job.amountMinor, msg: 'tng_cancel' });
   await anBgEvent(ctx, 'drop');
-  await anSend(ctx, anMsgPayCancel(botFormatRM(tx.amount_minor), anParen(anShowName(tx.note))), botTopupFailKeyboard(tx.id));
+  await anSend(ctx, anMsgPayCancel(botFormatRM(tx.amount_minor), anParen(anShowName(tx.note))), botTopupFailKeyboard(tx.id),
+    { to: `?tx=${tx.id}`, tag: `undo-${tx.id}` });
 }
 
 // svc_auto_cancel_tx（只读，逾时 4 秒）：回没删的那笔；null 或已删 → null；回传格式不对 → throw（rpc 出错也 throw）
@@ -1253,26 +1273,99 @@ async function anRecognize(ctx: AnCtx, text: string): Promise<{ kind: 'expense' 
 
 // ---- 送 Telegram ----
 // 纯文字、关预览、不引用讯息。暂时失败（连不上／逾时 status 0、429、5xx）最多试 AN_SEND_TRIES 次（第 2 次前等 1 秒、第 3 次前等 2 秒）；
-// 403（bot 被封锁）→ 钥匙暂停 'tg_blocked'、不重试；其他（400 等）不重试。回传有没有送到。
-async function anSend(ctx: AnCtx, text: string, markup?: BotMarkup): Promise<boolean> {
-  if (!tgBotTokenOk(ctx.bot)) {
-    anLog('设定', 'bot token 不合格');
-    return false;
-  }
+// 403（bot 被封锁）→ 钥匙暂停 'tg_blocked'、不重试；其他（400 等）不重试。回传有没有送到、那则讯息的编号（没有就 null）。
+// 同一句也推送到 App（app：点了去哪、标签），不等它。
+async function anSend(ctx: AnCtx, text: string, markup?: BotMarkup, app: AnApp = {}): Promise<{ ok: boolean; mid: number | null }> {
+  anPush(ctx, text, app);
   const payload: Record<string, unknown> = { chat_id: ctx.tg, text, link_preview_options: { is_disabled: true } };
   if (markup) payload.reply_markup = markup;
+  const r = await anTg(ctx, 'sendMessage', payload);
+  const mid = (r?.result as { message_id?: unknown } | null | undefined)?.message_id;
+  return { ok: r !== null, mid: Number.isSafeInteger(mid) ? (mid as number) : null };
+}
+
+// 叫一次 Telegram（送、改讯息共用，重试规则见上面）：成功回 { result }，没成功回 null
+async function anTg(ctx: AnCtx, method: 'sendMessage' | 'editMessageText', payload: unknown): Promise<{ result: unknown } | null> {
+  if (!tgBotTokenOk(ctx.bot)) {
+    anLog('设定', 'bot token 不合格');
+    return null;
+  }
   for (let i = 0; i < AN_SEND_TRIES; i++) {
     if (i > 0) await ctx.sleep(AN_SEND_GAP_MS * i);
-    const r = await tgBotCallResult(ctx.fetch, ctx.bot, 'sendMessage', payload, AN_SEND_MS);
-    if (r.ok) return true;
-    anLog('sendMessage', `HTTP ${r.status}`);
-    if (r.status === 403) {
-      await anTgBlocked(ctx);
-      return false;
-    }
-    if (!(r.status === 0 || r.status === 429 || r.status >= 500)) return false;
+    const r = await tgBotCallResult(ctx.fetch, ctx.bot, method, payload, AN_SEND_MS);
+    if (r.ok) return r;
+    anLog(method, `HTTP ${r.status}`);
+    if (r.status === 403 && method === 'sendMessage') await anTgBlocked(ctx); // 改讯息的 403 不算被封锁：真的被封锁，下一次送讯息就会知道
+    if (!(r.status === 0 || r.status === 429 || r.status >= 500)) return null;
   }
-  return false;
+  return null;
+}
+
+// 先问的：送 Telegram → 标记送到 → 存讯息编号。存的时候才发现 App 已经按了（推送比 Telegram 先到）→ 把那则改成按过的样子，
+// 字跟 telegram-bot 按完一样。只有 yes／no 才碰那则讯息；还开着、查不到、存不进去都不碰（按钮照样能用）。
+async function anSendAsk(ctx: AnCtx, eventId: number, text: string, markup: BotMarkup, ask: AnAsk): Promise<void> {
+  const { ok, mid } = await anSend(ctx, text, markup, { to: `?ask=${ask.id}`, tag: ask.id, ask });
+  await anNotified(ctx, eventId, ok);
+  if (!ctx.push || mid === null) return;
+  let r = await anAskSave(ctx, ask, mid);
+  if (r === null) {
+    await ctx.sleep(AN_SEND_GAP_MS);
+    r = await anAskSave(ctx, ask, mid);
+  }
+  const tx = r?.state === 'yes' && anTxOk(r.tx) ? r.tx : null;
+  if (r?.state !== 'no' && tx === null) return;
+  const payload: Record<string, unknown> = { chat_id: ctx.tg, message_id: mid, text: BOT_SKIPPED, link_preview_options: { is_disabled: true } };
+  if (tx?.deleted === true) {
+    payload.text = BOT_ANS_DELETED;
+  } else if (tx) {
+    payload.text = botRecordedText({
+      kind: tx.kind, amountMinor: tx.amount_minor, categoryName: anCatName(ctx.cats, tx.category_id), note: tx.note,
+      occurredOn: tx.occurred_on, today: ctx.today,
+    });
+    payload.reply_markup = botRecordedKeyboard(tx.id);
+  }
+  await anTg(ctx, 'editMessageText', payload);
+}
+
+// 存「为什么问」和 Telegram 讯息编号（还没送到是 null）；回现在怎样（open／yes／no／gone），存不进去、格式不对 → null
+async function anAskSave(ctx: AnCtx, ask: AnAsk, mid: number | null): Promise<{ state: string; tx: unknown } | null> {
+  try {
+    const r = await anBgRpc(ctx, 'svc_auto_ask_save', {
+      p_user: ctx.user, p_pending: ask.id, p_reason: ask.reason, p_similar: ask.similar, p_message_id: mid,
+    }, { ms: AN_READ_MS }) as { state?: unknown; tx?: unknown } | null;
+    if (typeof r?.state !== 'string') throw new Error('rpc svc_auto_ask_save 失败：回传格式不对');
+    return { state: r.state, tx: r.tx };
+  } catch (e) {
+    anLog('ask_save', anErr(e));
+    return null;
+  }
+}
+
+// ---- 推送到 App ----
+// 开始送、不等（anBackground 最后才等）；没有推送金钥 → 什么都不做。永不丢错，Telegram 那条完全不受影响。
+type AnApp = { to?: string; tag?: string; ask?: AnAsk };
+function anPush(ctx: AnCtx, text: string, app: AnApp): void {
+  if (ctx.push) ctx.push.going.push(anPushRun(ctx, ctx.push, text, app).catch((e) => anLog('推送', anErr(e))));
+}
+
+async function anPushRun(ctx: AnCtx, push: AnPush, text: string, app: AnApp): Promise<void> {
+  await push.after;
+  if (app.ask) await anAskSave(ctx, app.ask, null);   // 先存：点通知进来时 App 已经写得出为什么问
+  const subs = await anBgRpc(ctx, 'svc_push_subs', { p_user: ctx.user }, { ms: AN_READ_MS });
+  if (!Array.isArray(subs)) throw new Error('rpc svc_push_subs 失败：回传格式不对');
+  if (subs.length === 0) return;
+  const vapid = await pushVapidLoad(push.key, push.pub);
+  if (vapid === null) return anLog('设定', '推送金钥不合格');
+  const payload = pushDeclarative(AN_PUSH_TITLE, text, AN_APP_URL + (app.to ?? ''), app.tag ?? crypto.randomUUID());
+  // 签章用真的时钟（推送服务拿真的时间比）
+  const opts = { ttl: AN_PUSH_TTL, urgency: 'high' as const, timeoutMs: AN_PUSH_MS, nowSec: Date.now() / 1000, jwts: new Map() };
+  const results = await Promise.all(subs.map(async (s: PushTarget & { id: string }) => {
+    const status = await pushSend(ctx.fetch, s, payload, vapid, opts);
+    const r = pushResult(status);
+    if (r !== 'ok') anLog('推送', `HTTP ${status}`);
+    return { id: s.id, r };
+  }));
+  await anBgRpc(ctx, 'svc_push_results', { p_results: results }, { ms: AN_READ_MS, emptyOk: true });
 }
 
 async function anTgBlocked(ctx: AnCtx): Promise<void> {
