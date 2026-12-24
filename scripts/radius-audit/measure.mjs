@@ -17,7 +17,7 @@ const RADIUS_PROP = { tl: 'border-top-left-radius', tr: 'border-top-right-radius
 export const CORNER_NAME = { tl: '左上', tr: '右上', br: '右下', bl: '左下' };
 const SIDES = ['top', 'right', 'bottom', 'left'];
 // 不算进元件名字的暂时 class（进场、按下等状态另外记）
-const TRANSIENT = new Set(['is-entering', 'is-visible', 'is-leaving', 'is-exiting', 'is-closing', 'is-pressed', 'is-closing-gesture']);
+const TRANSIENT = new Set(['is-entering', 'is-visible', 'is-leaving', 'is-exiting', 'is-closing', 'is-pressed', 'is-closing-gesture', 'is-blink', 'is-press', 'is-happy']);
 const TOL = 0.5;
 
 export const px = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };
