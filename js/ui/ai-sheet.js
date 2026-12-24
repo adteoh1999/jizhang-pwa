@@ -70,6 +70,7 @@ const warn = (e) => console.warn(`[ai-sheet] 没存成：${e?.name || 'Error'}`)
 export function openAiSheet(store, { ai, day = null, homeBot }) {
   let closed = false;
   let closePick = () => {}; // 收起正展开的那张「改分类」
+  const picked = new Set(); // 他自己选过分类的那几笔：AI 不能换
   let asking = null;        // 正在等他选要不要问 AI：{ el, yes }，好几句等同一个答案
 
   const face = h('div', { class: 'bot ai-bot', 'aria-hidden': 'true' });
@@ -185,7 +186,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       r.rest && '一次写一笔，剩下的按一下就记',
     ].filter(Boolean); // 问 AI 之前就看：等的时候又写一样的，不算
     const why = (k) => k && `${NO_ANSWER[k]}，先放「${store.categoryById(tx.category_id).name}」`;
-    const asked = known === null && r.note !== '' && await allowed(turn) && askCategory(tx, cats); // 已经存好：等多久、关掉都不会丢
+    const asked = known === null && r.note !== '' && await allowed(turn) && askCategory(tx, cats).catch((e) => { warn(e); return 'net'; }); // 已经存好：等多久、关掉都不会丢
     const miss = asked && await Promise.race([asked, wait(SLOW_MS).then(() => 'slow')]);
     await thought;
     if (closed) return;
@@ -229,12 +230,15 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
   async function askCategory(tx, cats) {
     // 只送名字和认出的金额；函数一次最多收 200 字
     const text = `${[...tx.note].slice(0, 180).join('')} ${minorToDecimalString(tx.amount_minor)}`;
-    const r = await ai.ask({ text, cats: cats.filter((c) => !AUTO_CATS.includes(c.id)) }).catch(() => ({ ok: false, reason: 'net' }));
+    const r = await ai.ask({ text, cats: cats.filter((c) => !AUTO_CATS.includes(c.id)) });
     if (!r.ok) return r.reason === 'off' ? null : r.reason;
     const cat = store.categoryById(r.categoryId);
     if (!cat || cat.deleted || cat.kind !== r.kind || NOT_A_CHOICE.includes(cat.id)) return 'none';
     if (closed && r.kind !== tx.kind) return null; // 看不到卡：收支不偷偷换
-    await store.recategorize(tx.id, { kind: r.kind, categoryId: cat.id, ifUpdatedAt: tx.updated_at }).catch(warn);
+    // 看他有没有改过分类，不看时间：撤销再放回去、传上去，时间也会变
+    const live = store.transactions().find((t) => t.id === tx.id);
+    if (!live || live.category_id !== tx.category_id || picked.has(tx.id)) return null;
+    await store.recategorize(tx.id, { kind: r.kind, categoryId: cat.id, ifUpdatedAt: live.updated_at });
     return null;
   }
 
@@ -284,6 +288,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       reveal(turn);
     }
     function pick(categoryId) {
+      picked.add(tx.id);
       const had = grid.contains(document.activeElement);
       closePick();
       if (had) editBtn.focus({ preventScroll: true }); // 按的那颗不见了，焦点跟着走。光标还在输入条就不搬，键盘才不会收

@@ -22,7 +22,7 @@ const FOREIGN = /(?:^|[^a-z])(?:usd|sgd|rmb|cny|eur|gbp|jpy|thb|idr|twd|hkd|aud)
 const INCOME = /工资|薪水|薪资|花红|奖金|佣金|退款|退钱|收入|股息|分红|(?:^|[^a-z])(?:salary|gaji|bonus|refund|commission|cashback|dividend)(?![a-z])/i;
 const SEPARATORS = /^[\s、，,;；+＋&和]+/;
 // 昨晚＝昨天、前晚＝前天、今早今晚＝今天；「昨晚餐」只拿走「昨」，「昨晚上网」只拿走「昨晚」。7 号店、5 号餐不是日期（12 号 餐厅 是）
-const DAY_WORDS = /今天|昨天|前天|[今昨前](?=晚[餐饭飯])|今(?=早[餐饭飯])|(?:[今昨前]晚|今早)(?:上(?![网網班课課车車街]))?|(?:(\d{1,2}) ?月 ?)?(\d{1,2}) ?(?:[号號]|日(?![用本]))(?![店线線楼樓馆館桌房仓倉套门門车車柜櫃机機电電码碼位]|餐(?!厅|廳))/g;
+const DAY_WORDS = /今天|昨天|前天|[今昨前](?=晚[餐饭飯])|今(?=早[餐饭飯])|(?:[今昨前]晚|今早)(?:上(?![网網班课課车車街学學香山楼樓货貨油药藥门門厕廁]))?|(?:(\d{1,2}) ?月 ?)?(\d{1,2}) ?(?:[号號]|日(?![用本]))(?![店线線楼樓馆館桌房仓倉套门門车車柜櫃机機电電码碼位]|餐(?!厅|廳))/g;
 
 const halfWidth = (s) => s.replace(/[０-９．，]/g, (c) => (c === '．' ? '.' : c === '，' ? ',' : String.fromCharCode(c.charCodeAt(0) - 0xff10 + 48)));
 const hasName = (s) => /\p{L}/u.test(s);
@@ -53,7 +53,7 @@ function findDays(s, today) {
   for (const m of s.matchAll(DAY_WORDS)) {
     const before = s.slice(0, m.index);
     if (/^\d/.test(m[0]) && /[\d.]$/.test(before)) continue; // 数字中间开始的不算
-    if (m[0][0] === '前' && /[之以目睡饭飯餐婚年节節]$/.test(before)) continue; // 之前晚餐、睡前晚霜
+    if (m[0][0] === '前' && /[之以目睡婚年节節提先天]$/.test(before)) continue; // 之前晚餐、睡前晚霜、提前晚餐、三天前晚餐
     const back = '今昨前'.indexOf(m[0][0]);
     const day = back >= 0 ? shiftDay(today, -back) : pastDay(m[1] ? Number(m[1]) : null, Number(m[2]), today);
     if (day !== null) out.push({ start: m.index, end: m.index + m[0].length, day, word: m[0].length === 1 ? `${m[0]}天` : m[0] });

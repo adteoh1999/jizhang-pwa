@@ -660,7 +660,7 @@ test('2 秒从真的开始问 AI 算起：他还没按［可以］，等多久�
 }, { ai: slowAi(null) }));
 
 test('先出卡以后 AI 才说没有：那行字换成原因、念一次；不会再多一行', async (t) => {
-  for (const [a, line] of [[{ ok: false, reason: 'net' }, '这次没认出来，先放「其他」'], [{ ok: false, reason: 'offline' }, '现在没网络，先放「其他」'], [said1('other'), 'AI 也认不出，先放「其他」']]) {
+  for (const [a, line] of [[{ ok: false, reason: 'net' }, '这次没认出来，先放「其他」'], [{ ok: false, reason: 'offline' }, '现在没网络，先放「其他」'], [{ ok: false, reason: 'limit' }, 'AI 次数用完了，先放「其他」'], [said1('other'), 'AI 也认不出，先放「其他」']]) {
     await sheet(t, async (s) => {
       await s.send('kopi 6.9');
       await s.wait(2000);
@@ -703,6 +703,69 @@ test('先出卡以后撤销了：AI 回来不会变回来、不念；放回去�
   await flush();
   assert.deepEqual([s.text('.home-row-name'), s.q('.ai-hint').length], [['其他'], 0]);
 }, { ai: slowAi() }));
+
+test('先出卡以后撤销又放回去、或传上去时服务器改了时间：他没改过分类，AI 回来照样换', async (t) => {
+  for (const touch of [
+    async (s) => { s.click('.ai-btn', '撤销'); await flush(); s.tick(1000); s.click('.ai-back', '放回去'); },
+    async (s) => { const rows = await s.store.pendingRows('transactions'); await s.store.markUploaded('transactions', rows, [{ id: s.mine()[0].id, updated_at: '2026-12-24T11:50:00.000Z' }]); },
+  ]) {
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      await s.wait(2000);
+      const was = s.mine()[0].updated_at;
+      await touch(s);
+      await flush();
+      assert.notEqual(s.mine()[0].updated_at, was, '时间真的变了');
+      s.ai.answer(said1('food'));
+      await flush();
+      assert.deepEqual([s.mine()[0].category_id, s.text('.home-row-name'), s.q('.ai-hint').length], ['food', ['餐饮'], 0]);
+    }, { ai: slowAi() });
+  }
+});
+
+test('先出卡以后他自己选了「其他」（直接按、或改去别的又改回来）：也是他选的，AI 回来不换', async (t) => {
+  for (const names of [['其他'], ['购物', '其他']]) {
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      await s.wait(2000);
+      for (const name of names) {
+        s.click('.ai-btn', '改分类');
+        s.click('.ai-cat', name);
+        await flush();
+      }
+      s.ai.answer(said1('food'));
+      await flush();
+      assert.deepEqual([s.mine()[0].category_id, s.text('.home-row-name'), s.q('.ai-hint').length], ['other', ['其他'], 0]);
+    }, { ai: slowAi() });
+  }
+});
+
+test('两句都先出卡、后面那句的答案先回：各自换各自的卡', (t) => sheet(t, async (s) => {
+  const answers = [];
+  s.ai.ask = () => new Promise((r) => { answers.push(r); });
+  await s.send('kopi 6.9');
+  await s.send('kasut 80');
+  await s.wait(2000);
+  answers[1](said1('shopping'));
+  await flush();
+  assert.deepEqual([s.text('.home-row-name'), s.q('.ai-card').map((c) => c.querySelectorAll('.ai-hint').length)], [['其他', '购物'], [1, 0]]);
+  answers[0](said1('food'));
+  await flush();
+  assert.deepEqual([s.text('.home-row-name'), s.q('.ai-hint').length], [['餐饮', '购物'], 0]);
+}, { ai: fakeAi(true) }));
+
+test('答案看不懂、写不进这台：不丢错，照样说「这次没认出来」，不会一直写「还在问 AI」', async (t) => {
+  for (const [slow, bad] of [[false, undefined], [true, undefined], [true, said1('food')]]) {
+    await sheet(t, async (s) => {
+      let answer;
+      s.ai.ask = () => (slow ? new Promise((r) => { answer = r; }) : Promise.resolve(bad));
+      s.store.recategorize = async () => { throw new Error('x'); };
+      await s.send('kopi 6.9');
+      if (slow) { await s.wait(2000); answer(bad); await flush(); }
+      assert.deepEqual([s.text('.home-row-name'), s.text('.ai-hint')], [['其他'], ['这次没认出来，先放「其他」']]);
+    }, { ai: fakeAi(true) });
+  }
+});
 
 test('正开着「改分类」时 AI 才回：格子不收、不重画，只有亮的那格换过去；AI 说是收入才整排换成收入的', async (t) => {
   await sheet(t, async (s) => {
