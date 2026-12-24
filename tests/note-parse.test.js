@@ -73,13 +73,47 @@ const rows = [
   ['100 plus 2.5', 250, '100 plus', '2026-12-24', ''],
   ['停车费 3 zus 6.9', 300, '停车费', '2026-12-24', 'zus 6.9'],
   ['zus 6.9 zus 6.9', 690, 'Zus', '2026-12-24', 'zus 6.9'],
+  // 有小数点的是钱，不是数量（重量、容量除外）
+  ['zus 6.9 x 2', 690, 'Zus x 2', '2026-12-24', ''],
+  ['roti 2 x 12', 1200, 'Roti 2 x', '2026-12-24', ''],
+  ['roti 2 x 1.5', 150, 'Roti 2 x', '2026-12-24', ''],
+  ['zus 6.9 hari ini', 690, 'Zus hari ini', '2026-12-24', ''],
+  ['netflix 54.9 bulan ini', 5490, 'Netflix bulan ini', '2026-12-24', ''],
+  ['1.5 kg ayam 12', 1200, '1.5 kg ayam', '2026-12-24', ''],
+  ['parking 1.5 hours 3', 300, 'Parking 1.5 hours', '2026-12-24', ''],
+  ['停车 1.5 小时 6', 600, '停车 1.5 小时', '2026-12-24', ''],
+  ['停车 2.5 个小时 6', 600, '停车 2.5 个小时', '2026-12-24', ''],
+  ['minyak 1.5 litre 9', 900, 'Minyak 1.5 litre', '2026-12-24', ''],
+  // 量词的字开头、其实是别的词
+  ['50 打油 10 停车', 5000, '打油', '2026-12-24', '10 停车'],
+  ['grab 15 回家', 1500, 'Grab 回家', '2026-12-24', ''],
+  ['12 晚餐', 1200, '晚餐', '2026-12-24', ''],
+  ['30 日用品', 3000, '日用品', '2026-12-24', ''],
+  ['200 百盛', 20000, '百盛', '2026-12-24', ''],
+  ['grab 12 hari ini', 1200, 'Grab hari ini', '2026-12-24', ''],
+  ['hotel 2 hari 300', 30000, 'Hotel 2 hari', '2026-12-24', ''],
+  // 单独写是钱，旁边有别的金额就是数量、月份
+  ['100 年费', 10000, '年费', '2026-12-24', ''],
+  ['25 月票', 2500, '月票', '2026-12-24', ''],
+  ['电话 6 月费 50', 5000, '电话 6 月费', '2026-12-24', ''],
+  ['8 包子', 800, '包子', '2026-12-24', ''],
+  ['3 包子 6', 600, '3 包子', '2026-12-24', ''],
+  ['50 点心', 5000, '点心', '2026-12-24', ''],
+  // 更多量词
+  ['ayam 2 ketul 12', 1200, 'Ayam 2 ketul', '2026-12-24', ''],
+  ['petrol 30 litre 62', 6200, 'Petrol 30 litre', '2026-12-24', ''],
+  ['dinner 8 pm 30', 3000, 'Dinner 8 pm', '2026-12-24', ''],
+  // 几号后面接别的字，不是日期
+  ['5 号电池 12', 1200, '5 号电池', '2026-12-24', ''],
+  ['鞋 9 号码 30', 3000, '鞋 9 号码', '2026-12-24', ''],
+  ['5ringgit 停车', 500, '停车', '2026-12-24', ''],
 ];
 
 const shape = (r) => (r.fail ? { fail: r.fail }
   : { amountMinor: r.amountMinor, note: r.note, occurredOn: r.occurredOn, rest: r.rest, kind: r.kind });
 
 test('parseNote：例子表', () => {
-  assert.equal(rows.length, 70);
+  assert.equal(rows.length, 99);
   for (const [text, a, note, occurredOn, rest, kind = 'expense'] of rows) {
     const want = typeof a === 'string' ? { fail: a } : { amountMinor: a, note, occurredOn, rest, kind };
     assert.deepEqual(shape(parseNote(text, T)), want, JSON.stringify(text));
@@ -157,6 +191,12 @@ test('localCategory：关键词赢过以前记过；长的赢，一样长照字�
   assert.equal(find({ text: 'bbb aaa 5' }, { keywords: [kw('bbb', 'food'), kw('aaa', 'transport')] }), 'transport');
   assert.equal(find({}, { keywords: [kw('zus', 'salary'), kw('zu', 'food')] }), null);
   assert.equal(find({ text }, { keywords: [kw('zus coffee', 'gone'), kw('zus', 'food')] }), 'food');
+});
+
+test('localCategory：传全部分类也不会跨收支', () => {
+  const cats = [{ id: 'salary', kind: 'income' }, ...CATS];
+  assert.equal(find({}, { cats, keywords: [kw('zus', 'salary')] }), null);
+  assert.equal(find({}, { cats, txs: [tx({ category_id: 'salary' })] }), null);
 });
 
 test('localCategory：以前同名的最近一笔（先比日期、再比什么时候记的，不靠传进来的顺序）', () => {

@@ -10,14 +10,19 @@ export const NOTE_TEXT_MAX = 200;
 const AMOUNT = /^([1-9]\d{0,2}(,\d{3})+|\d+)(\.\d{1,2})?$/; // 千分位开头要 1–9（同 money.js）
 // 后面跟着这些、又没有小数点 → 是数量，不是钱。「2 块 12」的 2 是两块蛋糕
 const UNIT = /^ ?(?:杯|个|個|份|人|件|盒|包|瓶|碗|张|張|次|天|点|點|分|岁|歲|周|月|年|号|號|日|楼|樓|层|層|位|条|條|只|支|片|粒|罐|桶|袋|本|台|双|雙|串|颗|顆|小时|小時|晚|夜|趟|箱|套|顿|頓|回|场|場|间|間|票|打|把|朵|头|頭|倍|折|盘|盤|块(?= ?\d)|塊(?= ?\d))/;
-const LATIN_UNIT = /^ ?(?:pcs?|pieces?|packs?|packets?|cups?|pax|kg|km|gb|ml|g|l|x|h|hrs?|hours?|mins?|minutes?|nights?|days?|weeks?|mths?|months?|yrs?|years?|tix|tickets?|persons?|people|bottles?|box|boxes|sets?|pairs?|plates?|bungkus|keping|cawan|biji|botol|kotak|orang|jam|hari|bulan|malam|ekor)(?![a-z])/i;
-const NOT_MONEY = /^ ?(?:公斤|斤|公里|%|％|[千万萬百])|^k(?![a-z])/i; // 重量、百分比；5 千、1.2 万、5k 不猜
-const MONEY_AFTER = /^ ?(?:rm|myr|令吉|块钱|块|塊|元)(?![a-z])/i;
-const FOREIGN = /(?:^|[^a-z])(?:usd|sgd|rmb|cny|eur|gbp|jpy|thb|idr|twd|hkd|aud|us\$|s\$|nt\$|hk\$|a\$)(?![a-z])|[$€£¥￥฿₩]|美金|美元|新币|新元|人民币|日币|日元|日圆|泰铢|台币|港币|欧元|英镑|澳币|印尼盾|韩元|韩币/i;
+// 用量词的字开头、其实是别的词
+const NOT_UNIT = /^ ?(?:打[油车車包]|回[家程]|晚[上餐饭飯安]|日[用本]|天[猫貓]|周末|头[发髮盔]|頭[髮盔]|串[烧燒])/;
+// 旁边还有别的金额才当数量、月份（电话 6 月费 50、3 包子 6），单独写就是钱（25 月票、8 包子）
+const MAYBE_UNIT = /^ ?(?:月[费費票饼餅底尾]|年[费費糕货貨]|包[子饭飯]|点心|點心)/;
+const LATIN_UNIT = /^ ?(?:pcs?|pieces?|packs?|packets?|cups?|pax|ppl|x|am|pm|nights?|days?|weeks?|mths?|months?|yrs?|years?|tix|tickets?|persons?|people|bottles?|cans?|slices?|box|boxes|sets?|pairs?|plates?|bungkus|paket|keping|cawan|gelas|mangkuk|pinggan|biji|ketul|batang|helai|tin|botol|kotak|orang|kali|(?:hari|malam|minggu|bulan|tahun)(?! ?(?:ini|tadi|lepas|lalu)(?![a-z]))|ekor)(?![a-z])/i;
+const MEASURE = /^ ?(?:kg|km|gb|ml|g|l|litres?|liters?|h|hrs?|hours?|mins?|minutes?|jam)(?![a-z])/i; // 重量、容量、小时：有小数点也不是钱
+const NOT_MONEY = /^ ?(?:公斤|斤|公里|[个個]?小[时時]|%|％|[千万萬]|百(?![盛货貨]))|^k(?![a-z])/i; // 重量、小时、百分比；5 千、1.2 万、5k 不猜
+const MONEY_AFTER = /^ ?(?:rm|myr|ringgit|令吉|块钱|块|塊|元)(?![a-z])/i;
+const FOREIGN = /(?:^|[^a-z])(?:usd|sgd|rmb|cny|eur|gbp|jpy|thb|idr|twd|hkd|aud)(?![a-z])|[$€£¥￥฿₩]|美金|美元|新币|新元|人民币|日币|日元|日圆|泰铢|台币|港币|欧元|英镑|澳币|印尼盾|韩元|韩币/i;
 const INCOME = /工资|薪水|薪资|花红|奖金|佣金|退款|退钱|收入|股息|分红|(?:^|[^a-z])(?:salary|bonus|refund|commission|cashback|dividend)(?![a-z])/i;
 const SEPARATORS = /^[\s、，,;；+＋&和]+/;
 // 7 号店、5 号餐不是日期（12 号 餐厅 是）
-const DAY_WORDS = /今天|昨天|前天|(?:(\d{1,2}) ?月 ?)?(\d{1,2}) ?[号號日](?![店线線楼樓馆館桌房仓倉套门門车車柜櫃机機]|餐(?!厅|廳))/g;
+const DAY_WORDS = /今天|昨天|前天|(?:(\d{1,2}) ?月 ?)?(\d{1,2}) ?(?:[号號]|日(?![用本]))(?![店线線楼樓馆館桌房仓倉套门門车車柜櫃机機电電码碼位]|餐(?!厅|廳))/g;
 
 const halfWidth = (s) => s.replace(/[０-９．，]/g, (c) => (c === '．' ? '.' : c === '，' ? ',' : String.fromCharCode(c.charCodeAt(0) - 0xff10 + 48)));
 const hasName = (s) => /\p{L}/u.test(s);
@@ -75,9 +80,12 @@ function findAmounts(s, days) {
     if (/^[/:]\d/.test(after) || /^-[a-z\d]/i.test(after)) continue;
     if (NOT_MONEY.test(after)) continue;
     const money = after.match(MONEY_AFTER);
+    const whole = !num.includes('.'); // 有小数点的不当数量（6.9 点心、6.9 x 2）
+    const maybe = whole && MAYBE_UNIT.test(after);
     if (!rm && !(money && !UNIT.test(after))) {
-      if (LATIN_UNIT.test(after)) continue;
-      if (!num.includes('.') && UNIT.test(after)) continue; // 有小数点的不当数量（6.9 点心）
+      if (MEASURE.test(after)) continue;
+      if (whole && (LATIN_UNIT.test(after) || /\.\d+ x $/i.test(before))) continue;
+      if (whole && !maybe && UNIT.test(after) && !NOT_UNIT.test(after)) continue;
       if (/^[a-z]/i.test(after)) continue; // 7eleven
     }
     if (num === '99' && /99 ?speed ?mart|speed ?mart ?99/i.test(s.slice(Math.max(0, start - 11), end + 11))) continue; // 店名
@@ -88,9 +96,9 @@ function findAmounts(s, days) {
       start: rm ? start - rm[1].length : start,
       end: money ? end + money[0].length : end,
       minor,
-      marked: !!rm || !!money || num.includes('.') || minor === Infinity, // 大到不合理：说太大，不改记旁边那个
+      marked: !!rm || !!money || !whole || minor === Infinity, // 大到不合理：说太大，不改记旁边那个
       // 卡号后 4 位、年份：旁边还有别的金额时才不算
-      weak: !rm && !money && ((/^\d{4}$/.test(num) && /(?:卡|尾号|尾號|card) ?$/i.test(before)) || /^20[2-3]\d$/.test(num)),
+      weak: !rm && !money && (maybe || (/^\d{4}$/.test(num) && /(?:卡|尾号|尾號|card) ?$/i.test(before)) || /^20[2-3]\d$/.test(num)),
     });
   }
   const strong = out.filter((x) => !x.weak);
@@ -190,10 +198,10 @@ const NOT_A_CHOICE = ['auto_tng', 'auto_applepay', 'other', 'other_income'];
 
 /**
  * 不问 AI 就知道的分类：先看他自己设的关键词（长的赢，一样长照字串顺序），再看备注一样的最近一笔。都没有 → null。
- * keywords＝store.keywords()；cats＝这种收支还在用的分类；txs＝账目。
+ * keywords＝store.keywords()；cats＝还在用的分类；txs＝账目。
  */
 export function localCategory({ kind, text, note }, { keywords, cats, txs }) {
-  const usable = (id) => cats.some((c) => c.id === id);
+  const usable = (id) => cats.some((c) => c.id === id && c.kind === kind);
   const len = (k) => [...k.keyword].length;
   const hit = keywords.filter((k) => usable(k.category_id) && keywordHits(text, k.keyword))
     .sort((a, b) => len(b) - len(a) || (a.keyword < b.keyword ? -1 : 1))[0];
