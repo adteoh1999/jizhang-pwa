@@ -66,8 +66,8 @@ export function buildTransaction(input, existing, { now, uuid }) {
   // via（auto）：服务器标的「怎么记的」，App 自己不设（input 带了也不理）。有旧记录而且旧的有字串 via → 照抄，
   // 编辑、CSV 导入同 id 才不会把它弄丢；没有就不放键（不是 null）
   if (existing && typeof existing.via === 'string') rec.via = existing.via;
-  // source（小轮 B2）：同上，本机只会有 'bot'
-  if (existing && existing.source === 'bot') rec.source = 'bot';
+  // source（小轮 B2）：同上，本机只会有 'bot'。新的一笔只有 AI 记账能标（byAi，v5.0）
+  if (existing ? existing.source === 'bot' : input.byAi === true) rec.source = 'bot';
   // pocket_id（Pocket）：在某个 Pocket 才有这个键。input.pocketId：没给＝照旧、null＝拿出来；收入不能放进 Pocket。
   // pocket_set＝「真的换过、还没传成功」（只在本机）：有它才上传 pocket_id，没更新到的手机才不会用旧值盖掉别台刚改的
   if (input.pocketId !== undefined && input.pocketId !== null && !isLowerUuid(input.pocketId)) throw new ValidationError('pocket');

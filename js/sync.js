@@ -199,7 +199,7 @@ export function createSync({
         session = g.session;
       }
     }
-    const send = (table, rows, pocket) => withAuth(`上传 ${table}`, (tok) => upsertRows(fetchFn, table, rows, tok, { pocket }));
+    const send = (table, rows, extra) => withAuth(`上传 ${table}`, (tok) => upsertRows(fetchFn, table, rows, tok, extra));
     const logFail = (table, r) => console.warn(`[sync] 上传 ${table} 失败：HTTP ${r.status}${safeCode(r.errorCode)}`);
     // 2xx 但回应不是清单：不能当成功（会把没写进去的账标成已同步）
     const badOk = (table, r) => { console.warn(`[sync] 上传 ${table} 回应格式不对：HTTP ${r.status}`); return 'fail'; };
@@ -208,12 +208,12 @@ export function createSync({
     const uploaded = (table, sent, rows) => store.markUploaded(table, sent, rows, { owner: userId });
     const syncError = (table, row, code) => store.markSyncError(table, row.id, code, row.updated_at, { owner: userId });
 
-    // 上传一张表的一堆列：全部成功回 null；否则回这轮的结果（'fail' | 'halt' | …）。pocket：这堆多传 pocket_id
-    const uploadRows = async (table, rows, pocket) => {
+    // 上传一张表的一堆列：全部成功回 null；否则回这轮的结果（'fail' | 'halt' | …）。extra：这堆多传哪几栏（{ pocket, source }）
+    const uploadRows = async (table, rows, extra) => {
       for (let i = 0; i < rows.length; i += BATCH_SIZE) {
         if (dead()) return 'halt';
         const batch = rows.slice(i, i + BATCH_SIZE);
-        const r = await send(table, batch, pocket);
+        const r = await send(table, batch, extra);
         if (typeof r === 'string') return r;
         if (isOk(r.status)) {
           if (!r.rows) return badOk(table, r);
@@ -230,7 +230,7 @@ export function createSync({
         const bad = [];
         let good = 0;
         for (const row of batch) {
-          const one = await send(table, [row], pocket);
+          const one = await send(table, [row], extra);
           if (typeof one === 'string') return one;
           if (isOk(one.status)) {
             if (!one.rows) return badOk(table, one);
@@ -254,15 +254,18 @@ export function createSync({
     };
     // 关键词或卡片上传失败（'fail'）不能挡住拉取（审核 I-1）：照样拉分类、账目（bot 记的账才收得到），这轮最后仍回 fail、保留退避
     let sideUploadFailed = false;
-    // 账目分两堆：没换过 Pocket 的先传（请求跟以前一模一样），换过的（pocket_set）后传、多带 pocket_id；后面这堆失败也不挡拉取
+    // 账目分四堆：一般的先传（请求跟以前一模一样）；换过 Pocket 的（pocket_set）多带 pocket_id；AI 记账、Telegram 打字记的
+    // 多带 source（自动记账的有 via，走一般那堆）；第一堆以外失败都不挡拉取
+    const byAi = (r) => r.source === 'bot' && !r.via;
     for (const table of TABLES) {
       const rows = await store.pendingRows(table);
       const piles = table === 'transactions'
-        ? [rows.filter((r) => !r.pocket_set), rows.filter((r) => r.pocket_set)] : [rows];
+        ? [[false, false], [true, false], [false, true], [true, true]].map(([pocket, source]) => (
+          { pocket, source, rows: rows.filter((r) => !!r.pocket_set === pocket && byAi(r) === source) })) : [{ rows }];
       for (let i = 0; i < piles.length; i++) {
-        const u = await uploadRows(table, piles[i], i === 1);
+        const u = await uploadRows(table, piles[i].rows, piles[i]);
         if (u === null) continue;
-        if (u === 'fail' && (i === 1 || table === 'category_keywords' || table === 'cards')) { sideUploadFailed = true; continue; }
+        if (u === 'fail' && (i > 0 || table === 'category_keywords' || table === 'cards')) { sideUploadFailed = true; continue; }
         return u;
       }
     }

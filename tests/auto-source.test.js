@@ -179,6 +179,27 @@ test('buildTransaction：App 自己不能设 source（input 带也不理）', ()
   assert.ok(!('source' in buildTransaction(inp({ source: 'bot' }), null, ctx)));
 });
 
+test('buildTransaction：AI 记账新增的（byAi: true）标 bot；改旧账时不会凭空多出来；别的值不理', () => {
+  assert.equal(buildTransaction(inp({ byAi: true }), null, ctx).source, 'bot');
+  assert.ok(!('byAi' in buildTransaction(inp({ byAi: true }), null, ctx)));
+  assert.ok(!('source' in buildTransaction(inp({ id: ID, byAi: true }), oldRec(), ctx)));
+  for (const byAi of ['x', 1, false, null]) assert.ok(!('source' in buildTransaction(inp({ byAi }), null, ctx)), String(byAi));
+});
+
+test('upsertRows：开了 source 才多这一栏（排在 pocket_id 后面）；别的表开了也不多', async () => {
+  const f = recorder([]);
+  const row = { ...oldRec({ source: 'bot' }), updated_at: '2026-11-20T00:00:00.000Z' };
+  await upsertRows(f, 'transactions', [row], 'tok', { source: true });
+  await upsertRows(f, 'transactions', [row], 'tok', { pocket: true, source: true });
+  await upsertRows(f, 'categories', [], 'tok', { source: true });
+  const cols = f.calls.map((c) => new URL(c.url).searchParams.get('columns'));
+  assert.ok(cols[0].endsWith(',deleted,source'), cols[0]);
+  assert.ok(cols[1].endsWith(',deleted,pocket_id,source'), cols[1]);
+  assert.equal(cols[2], UPLOAD_COLUMNS.categories.join(','));
+  assert.equal(JSON.parse(f.calls[0].init.body)[0].source, 'bot');
+  assert.deepEqual([JSON.parse(f.calls[1].init.body)[0]].map((r) => [r.pocket_id, r.source]), [[null, 'bot']]);
+});
+
 test('编辑、删除、还原、上传写回、CSV 导入同 id → source 都还在', async () => {
   const { db, store } = await setup();
   await apply(store, [remoteTx({ source: 'bot' })]);

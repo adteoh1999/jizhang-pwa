@@ -273,6 +273,20 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         return copy(rec);
       });
     },
+    /**
+     * AI 记账（v5.0）：账先存好，AI 后来才回分类。那笔的 updated_at 还是 ifUpdatedAt（没被改过、没删）、分类合用才换；
+     * 不然回 null、什么都不写。检查和写入在同一个 enqueue 里，中间插不进别的修改。
+     */
+    recategorize(id, { kind, categoryId, ifUpdatedAt }) {
+      return enqueue(async () => {
+        const t = txs.get(id);
+        const cat = cats.get(categoryId);
+        if (!t || t.deleted || t.updated_at !== ifUpdatedAt || !cat || cat.deleted || cat.kind !== kind) return null;
+        const rec = buildTransaction({ kind, amountMinor: t.amount_minor, categoryId, occurredOn: t.occurred_on, note: t.note }, t, ctx());
+        await commit({ transactions: [rec] }, { local: true });
+        return copy(rec);
+      });
+    },
     deleteTransaction(id) {
       return enqueue(async () => {
         const t = txs.get(id);

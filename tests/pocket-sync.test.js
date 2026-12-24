@@ -532,3 +532,75 @@ test('动过 Pocket 的那批：401 换新 token 后重送还是带 pocket_id；
   assert.equal(b.sync.status().state, 'other-owner');
   assert.deepEqual(s2.gets, []);
 });
+
+// ---------- AI 记的账（v5.0）：多传 source ----------
+const TX_URL_AI = TX_URL.replace(',deleted&', ',deleted,source&');
+const TX_URL_AI_POCKET = TX_URL.replace(',deleted&', ',deleted,pocket_id,source&');
+
+test('四种账各传一次：一般、换过 Pocket、AI 记的、AI 记的又换过 Pocket；拉回来 AI 的还是 AI', async () => {
+  const server = fakeServer();
+  const { store, sync, row } = await device(server);
+  const d = await store.saveTransaction({ ...lunch, byAi: true, pocketId: P1 });
+  const c = await store.saveTransaction({ ...lunch, byAi: true });
+  const b = await store.saveTransaction({ ...lunch, pocketId: P1 });
+  const a = await store.saveTransaction(lunch);
+  assert.equal(await sync.syncNow(), 'ok');
+  assert.deepEqual(server.txPosts().map((p) => [p.url, p.rows.map((r) => r.id)]),
+    [[TX_URL, [a.id]], [TX_URL_POCKET, [b.id]], [TX_URL_AI, [c.id]], [TX_URL_AI_POCKET, [d.id]]]);
+  assert.deepEqual([a, b, c, d].map((t) => server.data.transactions.get(t.id).source), ['manual', 'manual', 'bot', 'bot']);
+  assert.deepEqual(await Promise.all([a, b, c, d].map(async (t) => (await row(t.id)).source)), [undefined, undefined, 'bot', 'bot']);
+  assert.equal(store.syncCounts().pending, 0);
+});
+
+test('TNG、Apple Pay 自动记的账（有 via）改过 → 跟以前一样传，不带 source', async () => {
+  const server = fakeServer();
+  const { store, sync } = await device(server);
+  await apply(store, [remote(U(901), { via: 'tng', source: 'bot' })]);
+  await store.saveTransaction({ ...lunch, id: U(901) });
+  assert.equal(await sync.syncNow(), 'ok');
+  assert.deepEqual(server.txPosts().map((p) => p.url), [TX_URL]);
+});
+
+test('Telegram 打字记的账改过、AI 先放「其他」传上去后再改分类 → 都带 source，服务器是最后那个分类', async () => {
+  const server = fakeServer();
+  const { store, sync } = await device(server);
+  await apply(store, [remote(U(901), { source: 'bot' })]);
+  await store.saveTransaction({ ...lunch, id: U(901) });
+  const tx = await store.saveTransaction({ ...lunch, categoryId: 'other', byAi: true });
+  assert.equal(await sync.syncNow(), 'ok');
+  assert.ok(await store.recategorize(tx.id, { kind: 'expense', categoryId: 'food', ifUpdatedAt: tx.updated_at }));
+  assert.equal(await sync.syncNow(), 'ok');
+  assert.deepEqual(server.txPosts().map((p) => [p.url, p.rows.length]), [[TX_URL_AI, 2], [TX_URL_AI, 1]]);
+  const s = server.data.transactions.get(tx.id);
+  assert.deepEqual([s.source, s.category_id], ['bot', 'food']);
+});
+
+test('AI 那堆连不上 → 照样下载，这轮回 fail；好了以后自己补传', async () => {
+  let down = true;
+  const server = fakeServer({ onPost: (r) => (down && r.columns.includes('source') ? jsonRes(500, {}) : null) });
+  const d = await device(server);
+  server.put(remote(U(901)));
+  await d.store.saveTransaction({ ...lunch, byAi: true });
+  await d.store.saveTransaction({ ...lunch, byAi: true, pocketId: P1 });
+  await d.store.saveTransaction(lunch);
+  assert.equal(await d.warnless(() => d.sync.syncNow()), 'fail');
+  assert.ok(await d.row(U(901)), '别的账照样拉得到');
+  assert.equal(server.txPosts().length, 3, '两堆 AI 的各试一次，不会只试第一堆');
+  assert.equal(d.store.syncCounts().pending, 2);
+  down = false;
+  assert.equal(await d.sync.syncNow(), 'ok');
+  assert.equal(d.store.syncCounts().pending, 0);
+});
+
+test('AI 那堆有坏资料 → 逐笔重传时每一笔也带 source，只标坏的那笔', async () => {
+  let bad = null;
+  const server = fakeServer({ onPost: (r) => (r.rows.some((x) => x.id === bad) ? jsonRes(400, { code: '23514' }) : null) });
+  const d = await device(server);
+  const x = await d.store.saveTransaction({ ...lunch, byAi: true });
+  bad = x.id;
+  await d.store.saveTransaction({ ...lunch, byAi: true });
+  assert.equal(await d.warnless(() => d.sync.syncNow()), 'ok');
+  assert.ok(server.txPosts().every((p) => p.url === TX_URL_AI));
+  assert.equal(server.txPosts().length, 3);
+  assert.deepEqual(d.store.syncErrorRows().txs.map((t) => t.id), [bad]);
+});
