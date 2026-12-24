@@ -55,6 +55,7 @@ test('「记一笔」和圆扣同一排：记一笔在左、圆扣在右；圆�
 test('接上真的面板：记了一笔按完成 → 圆扣飞回来才笑；记了又撤销 → 不笑', async (t) => {
   for (const undo of [false, true]) {
     await home(t, async ({ bot, opened, store, click, one, type, tick, happy }) => {
+      bot.getBoundingClientRect = () => ({ left: 370, top: 467, width: 54, height: 54 });
       fire(bot, 'click');
       openAiSheet(store, { ai: { consent: async () => false }, ...opened[0] });
       const wait = async (ms) => { await flush(); tick(ms); await flush(); };

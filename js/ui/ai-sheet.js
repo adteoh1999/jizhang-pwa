@@ -342,7 +342,11 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       const here = face.getBoundingClientRect();
       face.classList.add('is-away');
       flyTo(here, homeBot.rect(), back);
-      whenIdle(() => { if (fly?.land === back) flyTo(null, homeBot.rect(), back); }); // 首页退场播完才重画，位置可能变了
+      whenIdle(() => { // 首页退场播完才重画，位置可能变了
+        if (fly?.land !== back) return;
+        const home = homeBot.rect();
+        if (home.width) flyTo(null, home, back); else landFly(); // 已经切到别的分页：量不到，直接收掉
+      });
     },
   });
   sheet.panel.classList.add('is-ai');

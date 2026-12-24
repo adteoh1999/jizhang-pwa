@@ -36,7 +36,7 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
   said();
   const make = document.createElement;
   // 画面上的位置（照 440×956 的样稿）：面板从最下面滑上来，圆扣空的 104、有东西或键盘出来 66
-  const geo = { panelTop: 956, home: { left: 370, top: 467, width: 54, height: 54 }, fly: null };
+  const geo = { panelTop: 956, home: { left: 370, top: 467, width: 54, height: 54 } };
   const box = (left, top, width) => ({ left, top, width, height: width, right: left + width, bottom: top + width });
   document.createElement = (tag) => {
     const el = make(tag);
@@ -44,7 +44,6 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
     el.scrollTop = 0;
     el.getBoundingClientRect = () => {
       if (is('modal-sheet')) return box(0, geo.panelTop, 440);
-      if (is('bot-fly')) return geo.fly ?? box(0, 0, 0);
       if (!is('ai-bot')) return box(0, 0, 0);
       return el.closest('.is-small, .is-keys') ? box(187, geo.panelTop + 63, 66) : box(168, geo.panelTop + 92, 104);
     };
@@ -60,7 +59,7 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
   const open = (o = {}) => openAiSheet(store, { ai, day, homeBot, ...o });
   const q = (sel) => document.querySelectorAll(sel);
   const s = {
-    ...x, store, calls, open, q, ai, geo, box,
+    ...x, store, calls, open, q, ai, geo,
     away: () => q('.ai-bot').map((e) => e.classList.contains('is-away')),
     input: () => x.one('.ai-input'),
     mine: () => store.transactions().filter((r) => r.source === 'bot'),
@@ -833,6 +832,14 @@ test('关面板：从面板里那颗现在的位置（下拉到一半也对）�
   assert.deepEqual(s.calls, ['hide', 'show'], '只放回来一次');
 }));
 
+test('关了面板马上切到别的分页（首页量不到位置）：直接收掉，不会往左上角缩没；首页那颗在', (t) => sheet(t, async (s) => {
+  landed(s);
+  s.view.close();
+  s.geo.home = { left: 0, top: 0, width: 0, height: 0 };
+  s.tick(400);
+  assert.deepEqual([s.q('.bot-fly').length, s.calls], [0, ['hide', 'show']]);
+}));
+
 test('飞进去的途中就关：同一颗直接掉头飞回去', (t) => sheet(t, async (s) => {
   const [fly] = s.q('.bot-fly');
   s.view.close();
@@ -840,7 +847,7 @@ test('飞进去的途中就关：同一颗直接掉头飞回去', (t) => sheet(t
   assert.deepEqual(spot(fly.style.transform), HOME);
   landed(s);
   s.tick(5000);
-  assert.deepEqual([s.q('.bot-fly').length, s.calls], [0, ['hide', 'show']]);
+  assert.deepEqual([s.q('.bot-fly').length, s.calls, s.logs], [0, ['hide', 'show'], []]);
 }));
 
 test('飞回去的途中又点首页：同一颗掉头飞进新的面板；首页那颗等到真的回来才出来', (t) => sheet(t, async (s) => {
@@ -905,6 +912,7 @@ test('触控手机：一打开就先垫一个估计的键盘高（画面的 42%�
       s.geo.panelTop = 901.013; // 滑到一半：量出来会差一点点小数
       vv.keyboard(336);
       assert.equal(fly.style.transform, goal, '去的地方没变就不重新飞');
+      assert.deepEqual(['resize', 'scroll'].map((type) => vv.on.filter((l) => l[0] === type).length), [2, 2], 'sheet.js 一个、这里一个');
       assert.deepEqual(keys(s), [true, '']);
       s.tick(700);
       assert.deepEqual(keys(s), [true, '']);
