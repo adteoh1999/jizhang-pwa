@@ -215,7 +215,7 @@ export const SCENARIOS = [
   // pay-toast 会改资料（把一张卡标成这期还了，卡包分页的红点跟着消失）：放最后，同一组合里它后面没有别的画面；下个组合会重新放假资料
   { id: 'pay-toast', covers: ['js/ui/toast.js#showToast'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-pay', undefined, 1200); } },
   // AI 记账（v5.0）。会真的记几笔，排最后才不影响前面的画面
-  { id: 'ai', covers: ['js/ui/ai-sheet.js#openAiSheet'], ready: '.ai-eg', open: async (S) => { await S.click('.home-ai', undefined, 1400); },
+  { id: 'ai', covers: ['js/ui/ai-sheet.js#openAiSheet'], ready: '.ai-hello-title', open: async (S) => { await S.click('.home-ai', undefined, 1400); },
     states: [
       { id: 'done', apply: aiSay('早餐 7.80') },
       { id: 'pick', apply: async (S) => { await S.click('.ai-btn', '改分类'); } },

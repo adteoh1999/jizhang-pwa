@@ -104,9 +104,21 @@ test('ask：AI 也认不出 → ok、没有分类', async () => {
   assert.deepEqual(await ai.ask(ASK), { ok: true, categoryId: null, kind: null });
 });
 
-test('ask：没网、拿不到登录、换了人 → net，一个字都没送出', async () => {
+test('ask：这台没网 → offline，一个字都没送出；送到一半断网也是 offline', async () => {
+  const none = await setup([], { online: false });
+  assert.deepEqual(await none.ai.ask(ASK), { ok: false, reason: 'offline' });
+  assert.equal(none.calls.length, 0);
+  let online = true;
+  const ai = createAiNote({
+    store: none.store, userId: A, isOnline: () => online, getSession: async () => ({ session: { user_id: A, access_token: 'tok-1' } }),
+    fetchFn: async () => { online = false; throw new TypeError('断线'); },
+  });
+  assert.deepEqual((await quiet(() => ai.ask(ASK))).r, { ok: false, reason: 'offline' });
+});
+
+test('ask：拿不到登录、换了人 → net，一个字都没送出', async () => {
   const S = (user_id) => ({ session: { user_id, access_token: 't' } });
-  for (const o of [{ online: false }, { sessions: [{ invalid: true }] }, { sessions: [{ session: null }] }, { sessions: [S('u-B')] }]) {
+  for (const o of [{ sessions: [{ invalid: true }] }, { sessions: [{ session: null }] }, { sessions: [S('u-B')] }]) {
     const { ai, calls } = await setup([], o);
     assert.deepEqual(await ai.ask(ASK), { ok: false, reason: 'net' }, JSON.stringify(o));
     assert.equal(calls.length, 0);

@@ -107,23 +107,46 @@ const rows = [
   ['5 号电池 12', 1200, '5 号电池', '2026-12-24', ''],
   ['鞋 9 号码 30', 3000, '鞋 9 号码', '2026-12-24', ''],
   ['5ringgit 停车', 500, '停车', '2026-12-24', ''],
+  // 昨晚＝昨天、前晚＝前天、今早今晚＝今天（用户 12-24 定）
+  ['昨晚 宵夜 20', 2000, '宵夜', '2026-12-23', ''],
+  ['宵夜20昨晚', 2000, '宵夜', '2026-12-23', ''],
+  ['我前晚宵夜 20', 2000, '我 宵夜', '2026-12-22', ''],
+  ['今早 kopi 3', 300, 'Kopi', '2026-12-24', ''],
+  ['今晚 dinner 30', 3000, 'Dinner', '2026-12-24', ''],
+  ['昨晚上 打车 15', 1500, '打车', '2026-12-23', ''],
+  ['昨晚上网 5', 500, '上网', '2026-12-23', ''],
+  ['今早上班 grab 12', 1200, '上班 grab', '2026-12-24', ''],
+  ['昨晚 zus 6.9 grab 12', 690, 'Zus', '2026-12-23', '昨晚 grab 12'],
+  ['昨晚餐 20', 2000, '晚餐', '2026-12-23', ''],
+  ['今早餐 5.5', 550, '早餐', '2026-12-24', ''],
+  ['昨晚餐 20 grab 12', 2000, '晚餐', '2026-12-23', '昨天 grab 12'],
+  // 「前」是前面那个词的，不是前晚
+  ['之前晚餐 20', 2000, '之前晚餐', '2026-12-24', ''],
+  ['睡前晚霜 50', 5000, '睡前晚霜', '2026-12-24', ''],
+  ['之前天猫 50', 5000, '之前天猫', '2026-12-24', ''],
+  ['前晚饭 20', 2000, '晚饭', '2026-12-22', ''],
+  // 工资的说法都算收入（用户 12-24 定）
+  ['gaji 3000', 300000, 'Gaji', '2026-12-24', '', 'income'],
+  ['salary 3000', 300000, 'Salary', '2026-12-24', '', 'income'],
+  ['花红 500', 50000, '花红', '2026-12-24', '', 'income'],
 ];
 
 const shape = (r) => (r.fail ? { fail: r.fail }
   : { amountMinor: r.amountMinor, note: r.note, occurredOn: r.occurredOn, rest: r.rest, kind: r.kind });
 
 test('parseNote：例子表', () => {
-  assert.equal(rows.length, 99);
-  for (const [text, a, note, occurredOn, rest, kind = 'expense'] of rows) {
-    const want = typeof a === 'string' ? { fail: a } : { amountMinor: a, note, occurredOn, rest, kind };
-    assert.deepEqual(shape(parseNote(text, T)), want, JSON.stringify(text));
-  }
+  assert.equal(rows.length, 118);
+  const shapes = rows.map(([text]) => [text, shape(parseNote(text, T))]);
+  assert.deepEqual(shapes, rows.map(([text, a, note, occurredOn, rest, kind = 'expense']) => [text,
+    typeof a === 'string' ? { fail: a } : { amountMinor: a, note, occurredOn, rest, kind }]));
   assert.equal(NOTE_TEXT_MAX, 200);
 });
 
 test('parseNote：首页亮着哪天就记哪天；句子写了日期照句子，昨天＝今天的前一天', () => {
   assert.equal(parseNote('grab 12', { ...T, day: '2026-12-08' }).occurredOn, '2026-12-08');
   assert.equal(parseNote('昨天 grab 12', { ...T, day: '2026-12-08' }).occurredOn, '2026-12-23');
+  assert.equal(parseNote('今早 grab 12', { ...T, day: '2026-12-08' }).occurredOn, '2026-12-24');
+  assert.equal(parseNote('前晚 grab 12', { ...T, day: '2026-12-08' }).occurredOn, '2026-12-22');
   assert.equal(parseNote('grab 12', { ...T, day: null }).occurredOn, '2026-12-24');
 });
 

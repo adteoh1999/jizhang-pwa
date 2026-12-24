@@ -1742,7 +1742,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   .bot:active .bot-body, .bot.is-press .bot-body { transform: none; }
 }
 
-/* AI 记账的面板（js/ui/ai-sheet.js）。位置照样稿：圆扣空的时候 104、有东西 66（用 scale，换大小才顺）。
+/* AI 记账的面板（js/ui/ai-sheet.js）。圆扣空的时候 104、有讯息或放不下 66（用 scale，换大小才顺），位置由 place() 算。
    面板自己不捲：中间讯息区捲，输入条固定在最下面、键盘上面。内容不裁：圆扣跳起来会高过标题列下缘 */
 .modal-sheet.is-ai .modal-sheet-body {
   display: flex;
@@ -1757,13 +1757,14 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .ai-bot {
   --s: 104px;
   position: absolute;
-  top: 29px;
+  top: 0;
   left: calc(50% - 52px);
   pointer-events: auto;
+  transform-origin: 50% 0;
+  transform: translateY(var(--bot-y));
   transition: transform 0.56s cubic-bezier(0.3, 1.2, 0.4, 1);
 }
-.ai.is-small .ai-bot, .ai.is-keys .ai-bot { transform: translateY(-48px) scale(0.6346); }
-
+.ai.is-small .ai-bot { transform: translateY(var(--bot-y)) scale(0.6346); }
 .ai-bot.is-away { transition: none; }   /* 看不见时直接到位：飞的那颗要量它停在哪 */
 
 .ai-hello {
@@ -1774,22 +1775,9 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   text-align: center;
   transition: opacity 0.22s, transform 0.36s cubic-bezier(0.23, 1, 0.32, 1);
 }
-.ai-hello > * { transform: translateY(66px); transition: transform 0.36s cubic-bezier(0.23, 1, 0.32, 1); }   /* 让开大的圆扣；字放不下照样捲得到 */
-.ai.is-keys .ai-hello > * { transform: none; }
 .ai-hello.is-off { opacity: 0; transform: translateY(-14px); pointer-events: none; }
-.ai-hello-title { font: 600 1.2941rem/1.364 var(--font-family); }   /* 22/30 */
-.ai-hello-sub { margin-top: 4px; font: var(--font-subhead); line-height: 1.4; color: var(--ink-2); }
-.ai-egs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; padding: 0 2px 4px; }
-.ai-eg {
-  min-height: var(--hit);
-  padding: 0 16px;
-  border-radius: 22px;
-  background: var(--drawer);
-  box-shadow: var(--row-shadow);
-  font: var(--font-subhead);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
+.ai-hello-title { font: 600 min(1.2941rem, 44px)/1.364 var(--font-family); transform: translateY(calc(var(--text-y) - 77px)); }   /* 22/30。在圆扣下面；字放不下照样捲得到 */
+.overlay.is-visible .ai-hello-title { transition: transform 0.56s cubic-bezier(0.3, 1.2, 0.4, 1); }   /* 跟圆扣一起移；刚打开时直接在位置上 */
 
 .ai-log {
   flex: 1 1 0;
@@ -1913,7 +1901,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .ai-send:active:not(:disabled) { transform: scale(0.88); }
 @keyframes ai-pop { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .ai-bot, .ai-hello, .ai-hello > *, .ai-send { transition: none; }
+  .ai-bot, .ai-hello, .overlay.is-visible .ai-hello-title, .ai-send { transition: none; }
   .ai-me, .ai-card, .ai-ask, .ai-undone, .ai-say, .ai-cat { animation: none; }
 }
 
@@ -3713,7 +3701,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
   .home-add, .trend-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
   .bot-edge { stroke: var(--ink-2); }
-  .ai-bar, .ai-eg, .ai-card, .ai-ask, .ai-say { box-shadow: 0 0 0 1px var(--ink-2); }
+  .ai-bar, .ai-card, .ai-ask, .ai-say { box-shadow: 0 0 0 1px var(--ink-2); }
   .ai-bar:focus-within { box-shadow: 0 0 0 2px var(--ink); }
   .ai-card .home-row-mark > :first-child, .ai-btn, .ai-cat { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .ai-undone, .ai-me-text { box-shadow: inset 0 0 0 1px var(--ink-2); }

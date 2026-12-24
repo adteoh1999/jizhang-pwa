@@ -2,7 +2,7 @@
 // 面板真的开在假 DOM 上、用真的 store；样式读 app.css。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { withDom, makeStore, flush, said } from './helpers/pocket-ui.js';
 import { fire } from './helpers/fake-dom.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
@@ -35,8 +35,10 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
   takeSavedForList();
   said();
   const make = document.createElement;
-  // 画面上的位置（照 440×956 的样稿）：面板从最下面滑上来，圆扣空的 104、有东西或键盘出来 66
-  const geo = { panelTop: 956, home: { left: 370, top: 467, width: 54, height: 54 } };
+  // 画面上的位置（照 440×956）：面板从最下面滑上来；中间那块＝面板 884 扣掉标题 63、输入条 70、下面留的（34，键盘出来就是键盘＋10）
+  const geo = { panelTop: 956, panel: 884, title: 30, home: { left: 370, top: 467, width: 54, height: 54 } };
+  const px = (el, k) => parseFloat(el.style.getPropertyValue(k)) || 0;
+  const stage = (el) => { const p = el.closest('.modal-sheet'); return geo.panel - 63 - 70 - Math.max(px(p, '--keyboard') + 10, px(p, '--keyboard-guess') + 10, 34); };
   const box = (left, top, width) => ({ left, top, width, height: width, right: left + width, bottom: top + width });
   document.createElement = (tag) => {
     const el = make(tag);
@@ -45,10 +47,11 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
     el.getBoundingClientRect = () => {
       if (is('modal-sheet')) return box(0, geo.panelTop, 440);
       if (!is('ai-bot')) return box(0, 0, 0);
-      return el.closest('.is-small, .is-keys') ? box(187, geo.panelTop + 63, 66) : box(168, geo.panelTop + 92, 104);
+      const top = geo.panelTop + 63 + px(el.closest('.ai'), '--bot-y');
+      return el.closest('.is-small') ? box(187, top, 66) : box(168, top, 104);
     };
-    Object.defineProperty(el, 'offsetHeight', { get: () => (is('modal-sheet') ? 884 : 0) });
-    Object.defineProperty(el, 'clientHeight', { get: () => (is('overlay') ? 956 : 0) });
+    Object.defineProperty(el, 'offsetHeight', { get: () => (is('modal-sheet') ? geo.panel : is('ai-hello-title') ? geo.title : 0) });
+    Object.defineProperty(el, 'clientHeight', { get: () => (is('overlay') ? 956 : is('ai-stage') ? stage(el) : 0) });
     Object.defineProperty(el, 'offsetWidth', { get: () => { el.drawn = el.style.transform; return 0; } }); // 量一下＝先画在这里
     return el;
   };
@@ -103,18 +106,15 @@ test('首页亮着 12 月 8 日：最上面写「记在 12 月 8 日 周二」�
   assert.deepEqual(s.subs(), ['Zus · 12 月 8 日 周二', 'Kopi · 昨天']);
 }, { day: '2026-12-08' }));
 
-test('空的时候：两句话、三颗例子；点「昨天 打油 50」直接记好，输入条还是空的，那段话不见、也碰不到', (t) => sheet(t, async (s) => {
-  assert.deepEqual([s.text('.ai-hello-title'), s.text('.ai-hello-sub'), s.text('.ai-eg')],
-    [['写一句，我帮你记'], ['店名和金额就够了'], ['zus 6.9', 'grab 12', '昨天 打油 50']]);
+test('空的时候：只有圆扣和「写一句，我帮你记」，没有例子、没有别的字；写了一句那段话就不见，读屏也念不到', (t) => sheet(t, async (s) => {
+  assert.deepEqual(s.text('.ai-stage'), ['写一句，我帮你记']);
+  assert.deepEqual(s.q('.ai')[0].querySelectorAll('button').map((b) => b.getAttribute('aria-label')), ['记下来'], '没有可以按的例子');
   assert.equal(s.q('.ai')[0].classList.contains('is-small'), false);
-  s.click('.ai-eg', '昨天 打油 50');
-  assert.equal(document.activeElement, s.input(), '键盘不收');
-  await s.wait();
+  await s.send('昨天 打油 50');
   const [tx] = s.mine();
   assert.deepEqual([tx.kind, tx.amount_minor, tx.occurred_on, tx.note, tx.source, s.mine().length], ['expense', 5000, '2026-12-23', '打油', 'bot', 1]);
   assert.equal(s.input().value, '');
-  assert.equal(s.has('.ai-eg'), false);
-  assert.equal(s.q('.ai-hello')[0].classList.contains('is-off'), true, '看不见');
+  assert.deepEqual([s.q('.ai-hello')[0].classList.contains('is-off'), s.q('.ai-hello')[0].inert], [true, true]);
   assert.equal(s.q('.ai')[0].classList.contains('is-small'), true, '圆扣换小的');
 }));
 
@@ -144,8 +144,8 @@ test('没写字时送出钮按不动；写了、Enter：右边泡泡是那句，
   assert.equal(document.activeElement, s.input());
 }));
 
-test('按送出钮一样能记；按钮、例子按下去不抢走光标', (t) => sheet(t, async (s) => {
-  for (const b of [...s.q('.ai-eg'), s.q('.ai-send')[0]]) assert.equal(fire(b, 'mousedown').defaultPrevented, true);
+test('按送出钮一样能记；按下去不抢走光标', (t) => sheet(t, async (s) => {
+  assert.equal(fire(s.q('.ai-send')[0], 'mousedown').defaultPrevented, true);
   s.type(s.input(), 'grab 12');
   s.click('.ai-send');
   await s.wait();
@@ -480,7 +480,7 @@ test('打字时圆扣往下看，清空了看回正面；点画面别的地方�
   assert.equal(eyes.style.transform, 'translate(0%, 18%)');
   s.type(s.input(), '');
   assert.equal(eyes.style.transform, 'translate(0%, 0%)');
-  fire(s.q('.ai-log')[0], 'pointerdown', { clientX: 500, clientY: 1100 });
+  fire(s.q('.ai-log')[0], 'pointerdown', { clientX: 500, clientY: 956 + 63 + 222 + 52 });
   assert.equal(eyes.style.transform, 'translate(14%, 0%)');
 }));
 
@@ -544,13 +544,13 @@ test('第一次认不出：账先存在「其他」、一个字都没送出；�
   assert.equal(s.q('.ai-bot')[0].getAttribute('data-mood'), 'think');
   assert.equal(s.q('.ai-card').length, 0, '还在等 AI');
   await s.wait(2000);
-  assert.deepEqual([s.ai.saved, s.q('.ai-ask').length, s.text('.home-row-name')], [[true], 0, ['餐饮']], '2 秒后 AI 才回');
+  assert.deepEqual([s.ai.saved, s.q('.ai-ask').length, s.text('.home-row-name'), s.q('.ai-hint').length], [[true], 0, ['餐饮'], 0], '1.5 秒后 AI 才回');
   const cats = [...s.store.categories('expense'), ...s.store.categories('income')];
   assert.equal(s.ai.asked[0].text, 'Kopi 6.90', '备注＋认出的金额：日期不用送');
   assert.deepEqual(s.ai.asked[0].cats, cats);
   await s.send('roti 3');
   assert.deepEqual([s.ai.asked.length, s.q('.ai-ask').length], [2, 0]);
-}, { ai: fakeAi(null, [() => new Promise((r) => { setTimeout(() => r(said1('food')), 2000); })]) }));
+}, { ai: fakeAi(null, [() => new Promise((r) => { setTimeout(() => r(said1('food')), 1500); })]) }));
 
 test('按［不用］：没问、没记住、出卡、没有小字；下一句认不出再问一次要不要', (t) => sheet(t, async (s) => {
   await s.send('kopi 6.9');
@@ -605,18 +605,165 @@ test('AI 也认不出（没有答案、说「其他」、这台没有那个分�
   }
 });
 
-test('次数用完、没连上、问的时候出错：各自的小字；收入写「其他收入」；「其他」删掉了就写真的放在哪', async (t) => {
+test('次数用完、没网络、AI 没回、问的时候出错：各自的小字；收入写「其他收入」；「其他」删掉了就写真的放在哪', async (t) => {
   const boom = async () => { throw new Error('x'); };
   for (const [a, v, line] of [
     [{ ok: false, reason: 'limit' }, 'kopi 6.9', 'AI 次数用完了，先放「餐饮」'],
-    [{ ok: false, reason: 'net' }, 'salary 3000', '没连上 AI，先放「其他收入」'],
-    [boom, 'kopi 6.9', '没连上 AI，先放「餐饮」'],
+    [{ ok: false, reason: 'offline' }, 'kopi 6.9', '现在没网络，先放「餐饮」'],
+    [{ ok: false, reason: 'net' }, 'salary 3000', '这次没认出来，先放「其他收入」'],
+    [boom, 'kopi 6.9', '这次没认出来，先放「餐饮」'],
   ]) {
     await sheet(t, async (s) => {
       await s.send(v);
       assert.deepEqual(s.text('.ai-hint'), [line]);
     }, { ai: fakeAi(true, [a]), before: (store) => store.deleteCategory('other') });
   }
+});
+
+/** 慢慢回的 AI。x.answer(答案)＝现在才回。 */
+const slowAi = (on = true) => {
+  const wait = [];
+  const ai = fakeAi(on, Array.from({ length: 3 }, () => () => new Promise((r) => { wait.push(r); })));
+  ai.answer = (a) => wait.shift()(a);
+  return ai;
+};
+const pressed = (s) => s.q('.ai-cat').filter((b) => b.getAttribute('aria-pressed') === 'true').map(s.dom.textOf);
+
+test('等 AI 满 2 秒还没回：先出卡放「其他」、说还在问；回来了就换分类、那行字收起来、念一次、圆扣再笑', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  s.tick(1399);
+  await flush();
+  assert.equal(s.q('.ai-card').length, 0, '还没到 2 秒');
+  s.tick(1);
+  await flush();
+  assert.deepEqual([s.text('.home-row-name'), s.text('.ai-hint')], [['其他'], ['还在问 AI，先放「其他」']]);
+  assert.equal(said(), '记好了，其他，Kopi，RM 6.90，今天，还在问 AI，先放「其他」');
+  s.tick(5000);
+  assert.equal(s.q('.ai-bot')[0].classList.contains('is-happy'), false, '笑完了');
+  said();
+  s.ai.answer(said1('food'));
+  await flush();
+  assert.deepEqual([s.q('.ai-card').length, s.text('.home-row-name'), s.q('.ai-hint').length, s.mine()[0].category_id], [1, ['餐饮'], 0, 'food']);
+  assert.equal(said(), '记好了，餐饮，Kopi，RM 6.90，今天');
+  assert.equal(s.q('.ai-bot')[0].classList.contains('is-happy'), true);
+}, { ai: slowAi() }));
+
+test('2 秒从真的开始问 AI 算起：他还没按［可以］，等多久都不出卡', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  await s.wait(60_000);
+  assert.deepEqual([s.q('.ai-ask').length, s.q('.ai-card').length], [1, 0]);
+  s.click('.ai-btn', '可以');
+  await s.wait(1999);
+  assert.equal(s.q('.ai-card').length, 0);
+  await s.wait(1);
+  assert.deepEqual(s.text('.ai-hint'), ['还在问 AI，先放「其他」']);
+}, { ai: slowAi(null) }));
+
+test('先出卡以后 AI 才说没有：那行字换成原因、念一次；不会再多一行', async (t) => {
+  for (const [a, line] of [[{ ok: false, reason: 'net' }, '这次没认出来，先放「其他」'], [{ ok: false, reason: 'offline' }, '现在没网络，先放「其他」'], [said1('other'), 'AI 也认不出，先放「其他」']]) {
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      await s.wait(2000);
+      said();
+      s.ai.answer(a);
+      await flush();
+      assert.deepEqual([s.text('.ai-hint'), said(), s.text('.home-row-name')], [[line], line, ['其他']]);
+    }, { ai: slowAi() });
+  }
+});
+
+test('先出卡以后他自己改了分类：AI 回来不换、不念、圆扣不再笑，也不会又冒出小字', async (t) => {
+  for (const a of [said1('food'), said1('bonus', 'income'), { ok: false, reason: 'net' }]) {
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      await s.wait(2000);
+      s.click('.ai-btn', '改分类');
+      s.click('.ai-cat', '购物');
+      await flush();
+      s.tick(5000);
+      said();
+      s.ai.answer(a);
+      await flush();
+      assert.deepEqual([s.mine().map((r) => [r.kind, r.category_id]), s.text('.home-row-name'), s.q('.ai-hint').length, said()], [[['expense', 'shopping']], ['购物'], 0, '']);
+      assert.equal(s.q('.ai-bot')[0].classList.contains('is-happy'), false);
+    }, { ai: slowAi() });
+  }
+});
+
+test('先出卡以后撤销了：AI 回来不会变回来、不念；放回去的卡不再写「还在问 AI」', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  await s.wait(2000);
+  s.click('.ai-btn', '撤销');
+  await flush();
+  said();
+  s.ai.answer(said1('food'));
+  await flush();
+  assert.deepEqual([s.mine().length, s.q('.ai-undone').length, said()], [0, 1, '']);
+  s.click('.ai-back', '放回去');
+  await flush();
+  assert.deepEqual([s.text('.home-row-name'), s.q('.ai-hint').length], [['其他'], 0]);
+}, { ai: slowAi() }));
+
+test('正开着「改分类」时 AI 才回：格子不收、不重画，只有亮的那格换过去；AI 说是收入才整排换成收入的', async (t) => {
+  await sheet(t, async (s) => {
+    await s.send('kopi 6.9');
+    await s.wait(2000);
+    s.click('.ai-btn', '改分类');
+    const cells = s.q('.ai-cat');
+    assert.deepEqual(pressed(s), ['其他']);
+    s.ai.answer(said1('food'));
+    await flush();
+    assert.deepEqual([s.q('.ai-cat'), pressed(s)], [cells, ['餐饮']]);
+    s.click('.ai-cat', '购物');
+    await flush();
+    assert.equal(s.mine()[0].category_id, 'shopping');
+  }, { ai: slowAi() });
+  await sheet(t, async (s) => {
+    await s.send('ang pow 50');
+    await s.wait(2000);
+    s.click('.ai-btn', '改分类');
+    s.ai.answer(said1('bonus', 'income'));
+    await flush();
+    assert.deepEqual([s.text('.ai-cat'), pressed(s)], [s.store.categories('income').map((c) => c.name), ['奖金']]);
+  }, { ai: slowAi() });
+});
+
+test('正开着「改分类」时 AI 才回：「还在问」那行不见但位置留着，格子才不会往上跳、按错；格子收起来就拿掉', async (t) => {
+  for (const close of ['购物', null]) {
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      await s.wait(2000);
+      s.click('.ai-btn', '改分类');
+      s.ai.answer(said1('food'));
+      await flush();
+      assert.deepEqual(s.q('.ai-hint').map((e) => e.style.visibility), ['hidden']);
+      if (close) s.click('.ai-cat', close); else s.click('.ai-btn', '改分类');
+      await flush();
+      assert.deepEqual([s.q('.ai-hint').length, s.text('.home-row-name')], [0, [close ?? '餐饮']]);
+    }, { ai: slowAi() });
+  }
+});
+
+test('先出卡以后关了面板：AI 回来照样写进那笔，不念、不丢错；收支不同就不动', async (t) => {
+  for (const [a, want] of [[said1('food'), ['expense', 'food']], [said1('bonus', 'income'), ['expense', 'other']]]) {
+    await sheet(t, async (s) => {
+      await s.send('kopi 6.9');
+      await s.wait(2000);
+      s.view.close();
+      await s.wait(1000);
+      said();
+      s.ai.answer(a);
+      await s.wait(1000);
+      assert.deepEqual([s.mine().map((r) => [r.kind, r.category_id]), said(), s.logs], [[want], '', []]);
+    }, { ai: slowAi() });
+  }
+});
+
+test('画面上不写「没连上」：看起来像没连 Telegram（用户 12-24 定）', () => {
+  const dir = new URL('../js/', import.meta.url);
+  const files = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js'));
+  assert.ok(files.length > 50);
+  for (const f of files) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /没连上/, f);
 });
 
 test('没同意（问的那一下才发现设置里关了）：没有小字', (t) => sheet(t, async (s) => {
@@ -626,7 +773,9 @@ test('没同意（问的那一下才发现设置里关了）：没有小字', (t
 
 test('改了分类以后，「先放「其他」」那句就收起来；其他小字留着', (t) => sheet(t, async (s) => {
   await s.send('kopi 6.9 grab 12');
-  assert.deepEqual(s.text('.ai-hint'), ['AI 也认不出，先放「其他」', '一次写一笔，剩下的按一下就记']);
+  s.click('.ai-btn', '改分类');
+  s.click('.ai-btn', '改分类');
+  assert.deepEqual(s.text('.ai-hint'), ['AI 也认不出，先放「其他」', '一次写一笔，剩下的按一下就记'], '打开又收起、没有选：还在');
   s.click('.ai-btn', '改分类');
   s.click('.ai-cat', '餐饮');
   await flush();
@@ -783,8 +932,8 @@ test('很长的名字：送出去的字不超过服务器收的 200，金额还�
 const spot = (t) => { const m = /^translate\((.+)px, (.+)px\) scale\((.+)\)$/.exec(t); assert.ok(m, t); return [Number(m[1]), Number(m[2]), Math.round(m[3] * 104)]; };
 const landed = (s) => fire(s.q('.bot-fly')[0], 'transitionend');
 const HOME = [370, 467, 54];
-const BIG = [168, 164, 104];
-const SMALL = [187, 135, 66];
+const BIG = [168, 357, 104]; // 空的：上面留空的四成（中间 717 － 字 30 － 圆扣和空隙 132）
+const SMALL = [187, 135, 66]; // 有讯息：最上面
 
 test('打开：圆扣从首页那颗的位置飞到面板里停好的位置（面板还在往上滑也算得对）；飞的时候首页、面板里的都看不见；到了才换', (t) => sheet(t, async (s) => {
   const [fly] = s.q('.bot-fly');
@@ -807,7 +956,8 @@ test('没收到「飞完了」（分页在背景）：一下子也会换过来',
 }));
 
 test('还在飞就送出：改飞去变小以后的位置，不会先到大的再跳一下', (t) => sheet(t, async (s) => {
-  s.click('.ai-eg', 'grab 12');
+  s.type(s.input(), 'grab 12');
+  s.enter();
   assert.deepEqual(spot(s.q('.bot-fly')[0].style.transform), SMALL);
   landed(s);
   await s.wait();
@@ -820,7 +970,7 @@ test('关面板：从面板里那颗现在的位置（下拉到一半也对）�
   s.geo.home = { left: 370, top: 480, width: 54, height: 54 }; // 开着的时候首页动过了
   s.view.close();
   const [fly] = s.q('.bot-fly');
-  assert.deepEqual([spot(fly.drawn), spot(fly.style.transform)], [[168, 392, 104], [370, 480, 54]]);
+  assert.deepEqual([spot(fly.drawn), spot(fly.style.transform)], [[168, 585, 104], [370, 480, 54]]);
   assert.deepEqual([s.away(), s.calls], [[true], ['hide']]);
   s.geo.home = { left: 370, top: 502, width: 54, height: 54 };
   s.tick(400);
@@ -899,26 +1049,29 @@ const phone = (coarse) => {
   globalThis.matchMedia = (q) => ({ matches: coarse && q === '(pointer: coarse)' });
   return { on, keyboard(h) { window.visualViewport.height = 844 - h; for (const [type, f] of [...on]) if (type === 'resize') f(); } };
 };
-const keys = (s) => [s.q('.ai')[0].classList.contains('is-keys'), s.q('.modal-sheet')[0].style.getPropertyValue('--keyboard-guess')];
+const small = (s) => s.q('.ai')[0].classList.contains('is-small');
+const keys = (s) => [small(s), s.q('.modal-sheet')[0].style.getPropertyValue('--keyboard-guess')];
 
-test('触控手机：一打开就先垫一个估计的键盘高（画面的 42%），圆扣直接用小的排法；量到真的键盘就拿掉、收起来就换回', async (t) => {
+test('触控手机：一打开就先垫一个估计的键盘高（画面的 42%），圆扣照剩下的高度放、放得下就是大的；量到真的键盘就拿掉、收起来就回到中间', async (t) => {
   let vv = null;
   try {
     await sheet(t, async (s) => {
-      assert.deepEqual(keys(s), [true, '354px']);
+      assert.deepEqual(keys(s), [false, '354px']);
       const [fly] = s.q('.bot-fly');
-      assert.deepEqual(spot(fly.style.transform), SMALL);
+      assert.deepEqual(spot(fly.style.transform), [168, 225, 104]);
       const goal = fly.style.transform;
       s.geo.panelTop = 901.013; // 滑到一半：量出来会差一点点小数
-      vv.keyboard(336);
+      vv.keyboard(354);
       assert.equal(fly.style.transform, goal, '去的地方没变就不重新飞');
+      vv.keyboard(336);
+      assert.deepEqual(spot(fly.style.transform), [168, 232, 104], '真的键盘矮一点：跟着移');
       assert.deepEqual(['resize', 'scroll'].map((type) => vv.on.filter((l) => l[0] === type).length), [2, 2], 'sheet.js 一个、这里一个');
-      assert.deepEqual(keys(s), [true, '']);
+      assert.deepEqual(keys(s), [false, '']);
       s.tick(700);
-      assert.deepEqual(keys(s), [true, '']);
+      assert.deepEqual(keys(s), [false, '']);
       vv.keyboard(0);
       assert.deepEqual(keys(s), [false, '']);
-      assert.deepEqual(spot(s.q('.bot-fly')[0].style.transform), BIG, '还在飞就改去大的位置');
+      assert.deepEqual(spot(s.q('.bot-fly')[0].style.transform), BIG, '还在飞就改去新的位置');
       s.view.close();
       assert.deepEqual(vv.on, [], '关了就不听了');
     }, { before: () => { vv = phone(true); } });
@@ -929,13 +1082,45 @@ test('等 0.7 秒键盘都没出来（外接键盘）：估计的高度拿掉、
   try {
     await sheet(t, async (s) => {
       s.tick(699);
-      assert.deepEqual(keys(s), [true, '354px']);
+      assert.deepEqual(keys(s), [false, '354px']);
       s.tick(1);
       assert.deepEqual(keys(s), [false, '']);
     }, { before: () => phone(true) });
     await sheet(t, async (s) => { assert.deepEqual(keys(s), [false, '']); }, { before: () => phone(false) });
   } finally { delete globalThis.matchMedia; }
 });
+
+test('矮的手机键盘出来：大的刚好放得下就不变小；差 1px 才换小的，一样在中间偏上；收起来换回大的；最矮的贴着最上面、不会跑到标题上', async (t) => {
+  let vv = null;
+  try {
+    await sheet(t, async (s) => {
+      landed(s);
+      const at = () => { const a = s.q('.ai')[0].style; return [small(s), a.getPropertyValue('--bot-y'), a.getPropertyValue('--text-y')]; };
+      assert.deepEqual(at(), [false, '222px', '354px'], '圆扣下面隔 28 才是字');
+      s.geo.panel = 63 + 70 + 346 + 30 + 132; // 键盘 336 时刚好放得下
+      vv.keyboard(336);
+      assert.deepEqual(at(), [false, '0px', '132px']);
+      s.geo.panel -= 1;
+      vv.keyboard(336);
+      assert.deepEqual(at(), [true, '19px', '103px']);
+      s.geo.panel -= 100;
+      vv.keyboard(336);
+      assert.deepEqual(at(), [true, '0px', '84px']);
+      vv.keyboard(0);
+      assert.equal(small(s), false);
+      await s.send('zus 6.9');
+      vv.keyboard(336);
+      vv.keyboard(0);
+      assert.deepEqual(at().slice(0, 2), [true, '0px'], '有讯息了：键盘收起来也不会变回大的');
+    }, { before: () => { vv = phone(false); } });
+  } finally { delete globalThis.matchMedia; }
+});
+
+test('送出第一句：圆扣上去，那句话留在原地淡掉（不会跟着飞上去）', (t) => sheet(t, async (s) => {
+  const { style } = s.q('.ai')[0];
+  await s.send('zus 6.9');
+  assert.deepEqual([style.getPropertyValue('--bot-y'), style.getPropertyValue('--text-y')], ['0px', '354px']);
+}));
 
 test('键盘出来、收起：最后那句还看得到', async (t) => {
   let vv = null;
@@ -981,7 +1166,7 @@ test('样式：面板自己不捲、讯息区捲、输入条固定在下面、�
 
 test('样式：圆扣 104，缩成 66 用 scale（不改 --s）；按得到的至少 44；分类最多 4 栏、字大了自己变少', () => {
   assert.match(rule('.ai-bot'), /--s:\s*104px;/);
-  for (const sel of ['.ai-eg', '.ai-btn', '.ai-back']) assert.match(rule(sel), /min-height:\s*var\(--hit\);/, sel);
+  for (const sel of ['.ai-btn', '.ai-back']) assert.match(rule(sel), /min-height:\s*var\(--hit\);/, sel);
   assert.match(rule('.ai-send'), /width:\s*var\(--hit\);\s*height:\s*var\(--hit\);/);
   assert.match(rule('.ai-cats'), /grid-template-columns:\s*repeat\(auto-fill, minmax\(min\(100%, max\(3\.6rem, \(100% - 25px\) \/ 4\)\), 1fr\)\);/);
 });
@@ -992,7 +1177,7 @@ test('样式：动画只动 transform、opacity；减少动态全部不动', () 
   const at = css.indexOf('\n.ai-bot {');
   const calm = css.indexOf('@media (prefers-reduced-motion: reduce)', at);
   assert.match(css.slice(calm, calm + 400), /\.ai-say, \.ai-cat \{ animation: none; \}/);
-  assert.match(css.slice(calm, calm + 400), /\.ai-bot, \.ai-hello, \.ai-hello > \*, \.ai-send \{ transition: none; \}/);
+  assert.match(css.slice(calm, calm + 400), /\.ai-bot, \.ai-hello, \.overlay\.is-visible \.ai-hello-title, \.ai-send \{ transition: none; \}/);
 });
 
 test('样式：飞的那颗以 104 为底缩放、盖在面板上面、按不到；看不见时不做变大变小的动画，量得到停好的位置；键盘的估计高度也垫', () => {
@@ -1000,14 +1185,18 @@ test('样式：飞的那颗以 104 为底缩放、盖在面板上面、按不到
   for (const re of [/--s:\s*104px;/, /position:\s*fixed;/, /z-index:\s*101;/, /pointer-events:\s*none;/, /transform-origin:\s*0 0;/, /transition:\s*transform 0\.56s cubic-bezier\(0\.3, 1\.2, 0\.4, 1\);/]) assert.match(fly, re);
   assert.match(css, /\n\.bot\.is-away \{ opacity: 0; \}/);
   assert.match(rule('.ai-bot.is-away'), /transition:\s*none;/);
-  assert.match(css, /\n\.ai\.is-small \.ai-bot, \.ai\.is-keys \.ai-bot \{ transform: translateY\(-48px\) scale\(0\.6346\); \}/);
-  assert.match(css, /\n\.ai\.is-keys \.ai-hello > \* \{ transform: none; \}/);
+  assert.match(rule('.ai-bot'), /top:\s*0;[^}]*transform-origin:\s*50% 0;\s*transform:\s*translateY\(var\(--bot-y\)\);/);
+  assert.match(css, /\n\.ai\.is-small \.ai-bot \{ transform: translateY\(var\(--bot-y\)\) scale\(0\.6346\); \}/);
   assert.match(rule('.modal-sheet.is-ai .modal-sheet-body'), /padding-bottom:\s*max\(calc\(max\(var\(--keyboard, 0px\), var\(--keyboard-guess, 0px\)\) \+ 10px\), var\(--safe-bottom\), 16px\);/);
 });
 
 test('样式：空面板的字放不下就自己捲，框底停在输入条上面（不能用 transform 往下推，会连框底一起推过去）；胶囊跟圆扣之间有空', () => {
   assert.match(rule('.ai-hello'), /inset:\s*77px 0 0;/);
-  assert.match(rule('.ai-hello > *'), /transform:\s*translateY\(66px\);/);
+  assert.match(rule('.ai-hello-title'), /transform:\s*translateY\(calc\(var\(--text-y\) - 77px\)\);/);
+  assert.match(rule('.ai-hello-title'), /font:\s*600 min\(1\.2941rem, 44px\)\/1\.364 /, '字开到最大、键盘出来也看得完');
+  assert.doesNotMatch(rule('.ai-hello-title'), /transition/, '一打开就在位置上，不从别的地方滑过来');
+  assert.match(css, /\n\.overlay\.is-visible \.ai-hello-title \{ transition: transform /);
+  assert.doesNotMatch(css, /\.ai-eg|\.ai-hello-sub|\.is-keys/, '例子拿掉了');
   assert.match(rule('.ai-hello'), /overflow-y:\s*auto;/);
   assert.doesNotMatch(rule('.ai-hello'), /transform:/);
   assert.match(css, /\n\.modal-sheet\.is-ai \.entry-day \{ margin-bottom: 8px; \}/);
@@ -1019,5 +1208,5 @@ test('样式：问要不要给 AI 那张跟账卡同样子；两颗钮放不下�
   assert.match(rule('.ai-ask .ai-two'), /grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 7\.6rem\), 1fr\)\);/);
   assert.match(css, /\n\.ai-btn\[aria-expanded="true"\], \.ai-btn\.is-main \{ background: var\(--sel-bg\); color: var\(--sel-ink\); \}/);
   assert.match(css, /\.ai-me, \.ai-card, \.ai-ask, \.ai-undone, \.ai-say, \.ai-cat \{ animation: none; \}/);
-  assert.match(css, /\n  \.ai-bar, \.ai-eg, \.ai-card, \.ai-ask, \.ai-say \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/);
+  assert.match(css, /\n  \.ai-bar, \.ai-card, \.ai-ask, \.ai-say \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/);
 });

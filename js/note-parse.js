@@ -19,10 +19,10 @@ const MEASURE = /^ ?(?:kg|km|gb|ml|g|l|litres?|liters?|h|hrs?|hours?|mins?|minut
 const NOT_MONEY = /^ ?(?:公斤|斤|公里|[个個]?小[时時]|%|％|[千万萬]|百(?![盛货貨]))|^k(?![a-z])/i; // 重量、小时、百分比；5 千、1.2 万、5k 不猜
 const MONEY_AFTER = /^ ?(?:rm|myr|ringgit|令吉|块钱|块|塊|元)(?![a-z])/i;
 const FOREIGN = /(?:^|[^a-z])(?:usd|sgd|rmb|cny|eur|gbp|jpy|thb|idr|twd|hkd|aud)(?![a-z])|[$€£¥￥฿₩]|美金|美元|新币|新元|人民币|日币|日元|日圆|泰铢|台币|港币|欧元|英镑|澳币|印尼盾|韩元|韩币/i;
-const INCOME = /工资|薪水|薪资|花红|奖金|佣金|退款|退钱|收入|股息|分红|(?:^|[^a-z])(?:salary|bonus|refund|commission|cashback|dividend)(?![a-z])/i;
+const INCOME = /工资|薪水|薪资|花红|奖金|佣金|退款|退钱|收入|股息|分红|(?:^|[^a-z])(?:salary|gaji|bonus|refund|commission|cashback|dividend)(?![a-z])/i;
 const SEPARATORS = /^[\s、，,;；+＋&和]+/;
-// 7 号店、5 号餐不是日期（12 号 餐厅 是）
-const DAY_WORDS = /今天|昨天|前天|(?:(\d{1,2}) ?月 ?)?(\d{1,2}) ?(?:[号號]|日(?![用本]))(?![店线線楼樓馆館桌房仓倉套门門车車柜櫃机機电電码碼位]|餐(?!厅|廳))/g;
+// 昨晚＝昨天、前晚＝前天、今早今晚＝今天；「昨晚餐」只拿走「昨」，「昨晚上网」只拿走「昨晚」。7 号店、5 号餐不是日期（12 号 餐厅 是）
+const DAY_WORDS = /今天|昨天|前天|[今昨前](?=晚[餐饭飯])|今(?=早[餐饭飯])|(?:[今昨前]晚|今早)(?:上(?![网網班课課车車街]))?|(?:(\d{1,2}) ?月 ?)?(\d{1,2}) ?(?:[号號]|日(?![用本]))(?![店线線楼樓馆館桌房仓倉套门門车車柜櫃机機电電码碼位]|餐(?!厅|廳))/g;
 
 const halfWidth = (s) => s.replace(/[０-９．，]/g, (c) => (c === '．' ? '.' : c === '，' ? ',' : String.fromCharCode(c.charCodeAt(0) - 0xff10 + 48)));
 const hasName = (s) => /\p{L}/u.test(s);
@@ -47,16 +47,16 @@ function pastDay(month, d, today) {
   return null;
 }
 
-/** 句子里的日期说法：[{ start, end, day }]，先到先列。 */
+/** 句子里的日期说法：[{ start, end, day, word }]，先到先列。word：单独拿出来也认得的说法。 */
 function findDays(s, today) {
   const out = [];
   for (const m of s.matchAll(DAY_WORDS)) {
-    if (/^\d/.test(m[0]) && /[\d.]$/.test(s.slice(0, m.index))) continue; // 数字中间开始的不算
-    const day = m[0] === '今天' ? today
-      : m[0] === '昨天' ? shiftDay(today, -1)
-        : m[0] === '前天' ? shiftDay(today, -2)
-          : pastDay(m[1] ? Number(m[1]) : null, Number(m[2]), today);
-    if (day !== null) out.push({ start: m.index, end: m.index + m[0].length, day });
+    const before = s.slice(0, m.index);
+    if (/^\d/.test(m[0]) && /[\d.]$/.test(before)) continue; // 数字中间开始的不算
+    if (m[0][0] === '前' && /[之以目睡饭飯餐婚年节節]$/.test(before)) continue; // 之前晚餐、睡前晚霜
+    const back = '今昨前'.indexOf(m[0][0]);
+    const day = back >= 0 ? shiftDay(today, -back) : pastDay(m[1] ? Number(m[1]) : null, Number(m[2]), today);
+    if (day !== null) out.push({ start: m.index, end: m.index + m[0].length, day, word: m[0].length === 1 ? `${m[0]}天` : m[0] });
   }
   return out;
 }
@@ -151,7 +151,7 @@ export function parseNote(text, { today, day = null }) {
 
   const own = days.filter((d) => d.end <= part.length);
   // 第一句有日期、剩下那句没有 → 日期一起带着
-  if (rest && own.length && !findDays(rest, today).length) rest = `${s.slice(own[0].start, own[0].end)} ${rest}`;
+  if (rest && own.length && !findDays(rest, today).length) rest = `${own[0].word} ${rest}`;
   return {
     kind: INCOME.test(part) ? 'income' : 'expense',
     amountMinor: pick.minor,

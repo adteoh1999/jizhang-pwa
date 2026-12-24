@@ -15,7 +15,6 @@ import { formatDay, formatDayHeader, todayLocal } from '../dates.js';
 import { parseNote, localCategory, fallbackCategory, sameDayTwin, AUTO_CATS, NOT_A_CHOICE, NOTE_TEXT_MAX } from '../note-parse.js';
 import { uuid } from '../uuid.js';
 
-const EXAMPLES = ['zus 6.9', 'grab 12', '昨天 打油 50'];
 const FAILS = {
   amount: '没看到金额。写成「zus 6.9」就能记。',
   foreign: '现在只能记 RM。换成 RM 再写一次。',
@@ -23,8 +22,11 @@ const FAILS = {
 };
 const NOT_SAVED = '没存成功，再试一次';
 const ASK = '这句我认不出，想问 AI。你写的字和分类名称会交给 AI 服务商，一般最多留 30 天。';
-const NO_ANSWER = { none: 'AI 也认不出', limit: 'AI 次数用完了', net: '没连上 AI' };
+const NO_ANSWER = { none: 'AI 也认不出', limit: 'AI 次数用完了', offline: '现在没网络', net: '这次没认出来', slow: '还在问 AI' };
 const THINK_MS = 600; // 自己认得出的也想这么久，不然像没反应
+const SLOW_MS = 2000; // AI 这么久还没回就先出卡
+const LEAD = 132;     // 空面板：圆扣 104＋隔 28（影子跟字才不挤）。变小时照比例
+const SMALL = 66 / 104;
 
 let draft = ''; // 关掉时还没送出的字（重新开 App 就没了）
 let seq = 0;
@@ -73,13 +75,8 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
   const face = h('div', { class: 'bot ai-bot', 'aria-hidden': 'true' });
   const bot = createBot(face);
   const keepFocus = (e) => e.preventDefault(); // 按下去不抢走光标，键盘才不会收
-  const examples = EXAMPLES.map((t) => h('button', {
-    type: 'button', class: 'ai-eg pressable', on: { mousedown: keepFocus, click: () => { record(t); } },
-  }, t));
-  const hello = h('div', { class: 'ai-hello' },
-    h('p', { class: 'ai-hello-title' }, '写一句，我帮你记'),
-    h('p', { class: 'ai-hello-sub' }, '店名和金额就够了'),
-    h('div', { class: 'ai-egs' }, examples));
+  const title = h('p', { class: 'ai-hello-title' }, '写一句，我帮你记');
+  const hello = h('div', { class: 'ai-hello' }, title);
   const log = h('div', { class: 'ai-log' });
   const input = h('input', {
     class: 'ai-input', type: 'text', maxlength: NOTE_TEXT_MAX, enterkeyhint: 'send', placeholder: '例如 zus 6.9', 'aria-label': '写一句记账',
@@ -97,8 +94,8 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     type: 'button', class: 'ai-send', 'aria-label': '记下来', on: { mousedown: keepFocus, click: () => send() },
   }, icon('arrow-up', 22));
   const dayLine = day ? h('p', { class: 'entry-day', id: `ai-day-${++seq}` }, `记在 ${formatDay(day, todayLocal())}`) : null;
-  const content = h('div', { class: 'ai' }, dayLine,
-    h('div', { class: 'ai-stage' }, h('div', { class: 'ai-face' }, face), log, hello),
+  const stage = h('div', { class: 'ai-stage' }, h('div', { class: 'ai-face' }, face), log, hello);
+  const content = h('div', { class: 'ai' }, dayLine, stage,
     h('div', { class: 'ai-bar' }, input, sendBtn));
 
   function typed() {
@@ -114,6 +111,18 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     record(text);
   }
 
+  /** 圆扣放哪、多大。空的：跟那句话一起在中间偏上，104 放不下（键盘出来、矮的手机）才 66；有讯息：66、最上面。 */
+  function place() {
+    const talking = log.children.length > 0;
+    const room = stage.clientHeight - title.offsetHeight;
+    const small = talking || room < LEAD;
+    const lead = small ? LEAD * SMALL : LEAD;
+    const y = talking ? 0 : Math.max(0, Math.round((room - lead) * 0.4));
+    content.classList.toggle('is-small', small);
+    content.style.setProperty('--bot-y', `${y}px`);
+    if (!talking) content.style.setProperty('--text-y', `${Math.round(y + lead)}px`);
+  }
+
   /** 捲到整个看得到；比讯息区还高就先看到上面。 */
   function reveal(el) {
     const a = el.getBoundingClientRect();
@@ -126,12 +135,12 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
   async function record(text) {
     closePick();
     input.focus({ preventScroll: true });
-    content.classList.add('is-small');
-    resettle();
     hello.classList.add('is-off');
     hello.inert = true;
     const turn = h('div', { class: 'ai-turn' }, h('p', { class: 'ai-me' }, h('span', { class: 'ai-me-text' }, text)));
     log.append(turn);
+    place();
+    resettle();
     reveal(turn);
     bot.think();
     const thought = wait(THINK_MS);
@@ -175,11 +184,16 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       sameDayTwin(tx, store.transactions()) && `${formatDayHeader(tx.occurred_on, today)}已经有一笔 ${rm(tx)}，同一笔就按撤销`,
       r.rest && '一次写一笔，剩下的按一下就记',
     ].filter(Boolean); // 问 AI 之前就看：等的时候又写一样的，不算
-    const miss = known === null && r.note !== '' ? await askCategory(turn, tx, cats) : null; // 已经存好：等多久、关掉都不会丢
+    const why = (k) => k && `${NO_ANSWER[k]}，先放「${store.categoryById(tx.category_id).name}」`;
+    const asked = known === null && r.note !== '' && await allowed(turn) && askCategory(tx, cats); // 已经存好：等多久、关掉都不会丢
+    const miss = asked && await Promise.race([asked, wait(SLOW_MS).then(() => 'slow')]);
     await thought;
     if (closed) return;
-    addCard(turn, tx, miss && `${NO_ANSWER[miss]}，先放「${store.categoryById(tx.category_id).name}」`, hints);
+    const answered = addCard(turn, tx, why(miss), hints);
     haptic('success');
+    if (miss !== 'slow') return;
+    const late = await asked;
+    if (!closed) answered(why(late));
   }
 
   /** 能不能问 AI。没问过就先说清楚：好几句一起等，说明只有一个、跟着最新那句。关了面板就一直不回（账已经存好）。 */
@@ -212,8 +226,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
   }
 
   /** 问 AI 这笔是什么分类，换上去。回没换成的原因（NO_ANSWER 的键），换好了、不用说的回 null。 */
-  async function askCategory(turn, tx, cats) {
-    if (!await allowed(turn)) return null;
+  async function askCategory(tx, cats) {
     // 只送名字和认出的金额；函数一次最多收 200 字
     const text = `${[...tx.note].slice(0, 180).join('')} ${minorToDecimalString(tx.amount_minor)}`;
     const r = await ai.ask({ text, cats: cats.filter((c) => !AUTO_CATS.includes(c.id)) }).catch(() => ({ ok: false, reason: 'net' }));
@@ -225,7 +238,10 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     return null;
   }
 
-  /** 记好的那张卡，和撤销以后的那一格。画的都是账现在的样子。miss：AI 没认出来的那句，改了分类就收起来。 */
+  /**
+   * 记好的那张卡，和撤销以后的那一格。画的都是账现在的样子。miss：AI 没认出来的那句，改了分类就收起来。
+   * 回一个函数：先出卡、AI 后来才回时叫（没认出来就给那句话，认出来了给 null）。
+   */
   function addCard(turn, first, miss, hints) {
     let tx = first;
     const hintText = [miss, ...hints].filter(Boolean).slice(0, 2);
@@ -250,6 +266,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     const undoneText = `撤销了，${rm(tx)} 没有记`;
     const undone = h('div', { class: 'ai-undone' }, h('span', { class: 'ai-undone-text' }, undoneText), backBtn);
     const oops = bubble(NOT_SAVED);
+    const dropMiss = () => { if (grid.hidden) missed.remove(); else missed.style.visibility = 'hidden'; }; // 格子开着：先留着位置，不然格子往上跳、会按错
 
     function openPick() {
       closePick = () => {
@@ -257,11 +274,12 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
         editBtn.setAttribute('aria-expanded', 'false');
         grid.hidden = true;
         grid.replaceChildren();
+        if (missed && missed.style.visibility) missed.remove();
       };
       editBtn.setAttribute('aria-expanded', 'true');
       grid.hidden = false;
       grid.replaceChildren(...store.categories(tx.kind).map((c) => h('button', {
-        type: 'button', class: 'ai-cat', 'aria-pressed': String(c.id === tx.category_id), on: { click: () => pick(c.id) },
+        type: 'button', class: 'ai-cat', 'data-cat': c.id, 'aria-pressed': String(c.id === tx.category_id), on: { click: () => pick(c.id) },
       }, icon(c.icon, 22), h('span', { class: 'ai-cat-name' }, c.name))));
       reveal(turn);
     }
@@ -294,8 +312,13 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       const live = now();
       let line = undoneText;
       if (live) {
+        const kind = tx.kind;
         tx = live;
-        if (missed && tx.category_id !== first.category_id) missed.remove();
+        if (!grid.hidden) { // 正在选的时候 AI 才回：格子留着，只换亮的那格
+          if (tx.kind !== kind) openPick();
+          else for (const b of grid.children) b.setAttribute('aria-pressed', String(b.getAttribute('data-cat') === tx.category_id));
+        }
+        if (missed && tx.category_id !== first.category_id) dropMiss();
         const cat = store.categoryById(tx.category_id);
         const row = rowParts(tx, cat);
         const amount = rowAmountView(tx, false); // 刚刚自己写的：不管眼睛有没有关
@@ -321,6 +344,12 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       announce(line);
     }
     show();
+    return (late) => {
+      if (late) missed.textContent = late; else dropMiss();
+      const live = now();
+      if (live && live.category_id !== tx.category_id) show(); // 他自己改过、撤销了：账没变，卡不动
+      else if (late && missed.isConnected) announce(late);
+    };
   }
 
   bot.start();
@@ -363,14 +392,14 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
   const arrive = () => face.classList.remove('is-away');
   function resettle() { if (fly) flyTo(null, seat(), arrive); } // 飞到一半换了大小：改去新的位置
 
-  // 键盘出来：圆扣、空面板换小的排法（高度是 sheet.js 量的，它的监听先跑）。
+  // 键盘出来、收起：重新放一次（高度是 sheet.js 量的，它的监听先跑）。
   // 触控手机一打开先垫一个估计的高度：光标落在键盘会盖住的地方，iPhone 会把整页往上推。量到真的、或 0.7 秒都没有就拿掉
   let guess = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   function onKeyboard() {
     const up = parseInt(sheet.panel.style.getPropertyValue('--keyboard'), 10) > 0;
     if (up) guess = false;
     if (!guess) sheet.panel.style.removeProperty('--keyboard-guess');
-    content.classList.toggle('is-keys', up || guess);
+    place();
     resettle();
     const last = log.children[log.children.length - 1];
     if (last) reveal(last);
