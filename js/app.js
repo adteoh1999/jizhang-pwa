@@ -191,7 +191,8 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   const viewMonth = createViewMonth();   // 首页与统计页共用的「正在看的月份」（v3.8）
   // 月份变了：不在画面上的那页下次切回来从顶端开始（审核 Minor 8）
   viewMonth.subscribe(() => { for (const id of ['home', 'stats']) if (id !== active) scrollPos.delete(id); });
-  const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth });
+  const openAi = () => {}; // 面板在下一步
+  const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth, openAi });
   const stats = mountStats(screens.get('stats').querySelector('.screen-content'), store, { viewMonth });
   // Realtime 门铃（2e-3）：服务器上自己的资料有改动 → 跑一轮同步。同步引擎在这些状态时不连
   const realtime = createRealtime({

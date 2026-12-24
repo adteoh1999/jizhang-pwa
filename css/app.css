@@ -61,6 +61,7 @@
   --card-line: rgba(40, 40, 40, 0.14);            /* 统计摘要卡格间分隔线（柠檬卡上用深灰，样品 v3 .sum-item） */
   /* 账单列图标上的小标签（小轮 B）：自动＝浅青、AI＝柠檬；字用 --card-ink，三块同值（浅深色一样） */
   --tag-auto: #BFE8EC; --tag-ai: #E7FE54;
+  --bot-edge: rgba(231, 254, 84, 0);              /* 圆扣外圈的荧光黄细边：深色才有（v5.0） */
   /* 个人页身份卡的状态胶囊（第 6 件 Task 5c，照样图 mock.css .mk-chip）：胶囊底、「已同步」「Telegram 已连接」的绿点；
      红点用 --over-text、灰点用 --card-ink-2（都是现有的柠檬卡 token）。三种点压胶囊底（最暗一站）都 ≥ 3（tests/me-page） */
   --card-chip: rgba(40, 40, 40, 0.08);
@@ -160,7 +161,7 @@
     --income: #C3DD6A; --red: rgb(255, 66, 69);
     --login-error: #FF6B6F;
     --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-    --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54;
+    --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54; --bot-edge: rgba(231, 254, 84, 0.5);
     --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
     --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
@@ -204,7 +205,7 @@
   --income: #C3DD6A; --red: rgb(255, 66, 69);
   --login-error: #FF6B6F;
   --card-ink: #282828; --card-ink-2: rgba(40, 40, 40, 0.72); --card-ink-dec: rgba(40, 40, 40, 0.72);
-  --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54;
+  --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54; --bot-edge: rgba(231, 254, 84, 0.5);
   --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
   --aqua: #1D3B3E; --peek-2: #30312A; --peek-shadow: 0 12px 20px -16px rgba(0, 0, 0, 0.6);
@@ -1626,6 +1627,109 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 }
 .home-add svg { color: var(--sel-ink); }
 .home-add:focus-visible { outline-offset: 3px; }
+
+/* ---------- AI 记账（v5.0）：「记一笔」旁边的圆扣 ----------
+   长相、动作、毫秒数照设计档 bot.html；大小只改 --s（首页 54、面板 104）。表情由 js/ui/bot.js 加 class、data-mood */
+.home-add-row { display: flex; align-items: center; gap: 12px; }
+.home-ai { flex: none; border-radius: 50%; }
+.home-ai:focus-visible { outline-offset: 3px; }
+.home-ai.is-away { opacity: 0; }   /* 圆扣搬进面板了：位置还占着 */
+.bot {
+  --s: 54px;
+  --eye: var(--tag-ai);
+  position: relative;
+  display: block;
+  width: var(--s);
+  height: var(--s);
+  touch-action: manipulation;
+}
+.bot span { display: block; }
+.bot-shadow {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -11%;
+  height: 22%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(50, 56, 16, 0.42), rgba(50, 56, 16, 0));
+}
+.bot-body {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  transition: transform 0.5s cubic-bezier(0.3, 1.9, 0.45, 1);
+}
+.bot-skin { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.bot-edge { stroke: var(--bot-edge); stroke-width: 2.4; }
+.bot-eyes {
+  position: absolute;
+  left: 30%;
+  top: 36.5%;
+  width: 40%;
+  height: 26%;
+  transition: transform 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.bot-scan { position: absolute; inset: 0; }
+.bot-eye { position: absolute; top: 0; bottom: 0; width: 30%; }
+.bot-eye:first-child { left: 0; }
+.bot-eye:last-child { right: 0; }
+.bot-open {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--eye);
+  box-shadow: 0 0 calc(var(--s) * 0.09) rgba(231, 254, 84, 0.42);
+  transition: transform 0.12s ease-out, opacity 0.12s ease-out;
+}
+.bot-smile {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--s) * 0.215);
+  overflow: visible;
+  fill: none;
+  stroke: var(--eye);
+  stroke-width: 5;
+  stroke-linecap: round;
+  opacity: 0;
+  transform: translate(-50%, -30%) scale(0.6);
+  transition: transform 0.22s cubic-bezier(0.3, 1.6, 0.5, 1), opacity 0.12s;
+}
+.bot-coin { position: absolute; left: 36%; top: -12%; width: 28%; height: 28%; opacity: 0; pointer-events: none; }
+.bot-coin svg { display: block; width: 100%; height: 100%; fill: var(--eye); stroke: var(--card-ink); stroke-width: 1.9; stroke-linecap: round; }
+.bot-coin path { fill: none; }
+
+.bot:active .bot-body, .bot.is-press .bot-body { transform: scale(1.09, 0.86); transition: transform 0.12s ease-out; }
+.bot:active .bot-open, .bot.is-press .bot-open { transform: scaleY(0.48); }
+.bot.is-blink .bot-open { transform: scaleY(0.08); }
+.bot[data-mood="smile"] .bot-open { opacity: 0; transform: scaleY(0.25); }
+.bot[data-mood="smile"] .bot-smile { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.bot[data-mood="think"] .bot-open { transform: scaleY(0.6); }
+.bot[data-mood="think"] .bot-scan { animation: bot-scan 0.46s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
+.bot[data-mood="huh"] .bot-body { transform: rotate(-8deg); }
+.bot[data-mood="huh"] .bot-eye:first-child .bot-open { transform: scaleY(0.55); }
+.bot[data-mood="huh"] .bot-eye:last-child .bot-open { transform: scale(1.18); }
+.bot.is-happy .bot-body { animation: bot-hop 0.74s cubic-bezier(0.35, 0, 0.35, 1); }
+.bot.is-happy .bot-coin { animation: bot-coin 0.46s cubic-bezier(0.5, 0, 0.8, 0.6); }
+@keyframes bot-scan { from { transform: translateX(-22%); } to { transform: translateX(22%); } }
+@keyframes bot-hop {
+  0%, 42% { transform: none; }
+  52% { transform: scale(1.12, 0.84); }
+  68% { transform: translateY(-24%) scale(0.95, 1.07); }
+  84% { transform: scale(1.06, 0.93); }
+  93% { transform: translateY(-5%); }
+  100% { transform: none; }
+}
+@keyframes bot-coin {
+  0% { opacity: 0; transform: translateY(-150%) scale(0.8); }
+  22% { opacity: 1; }
+  86% { opacity: 1; transform: translateY(6%) scale(1); }
+  100% { opacity: 0; transform: translateY(40%) scale(0.7); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot * { animation: none !important; transition-duration: 0.01ms !important; }
+  .bot:active .bot-body, .bot.is-press .bot-body { transform: none; }
+}
 
 /* ---------- 标题行（首页「账单」、统计页「分类」共用）：首页的另外调，见下方 .home-drawer .home-drawer-head；
    统计分类卡的见第 15 节 .stats-drawer .home-drawer-head ---------- */
@@ -3422,6 +3526,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .home-row-tag { box-shadow: 0 0 0 2px var(--drawer), inset 0 0 0 1px var(--card-ink); }
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
   .home-add, .trend-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
+  .bot-edge { stroke: var(--ink-2); }
   /* 柠檬卡：投影与上缘亮边拿掉，只留一圈实线；右上白光拿掉，背景只留 170deg 三段柠檬（色号同柠檬卡共用规则，测试锁两边一样）；
      按压亮光也关掉（按压下沉照旧） */
   .home-card, .stats-summary, .wl-card, .me-card { box-shadow: 0 0 0 1px var(--card-ink-2); }

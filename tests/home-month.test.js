@@ -67,10 +67,10 @@ test('icons：日历介面图示（空白提示用）', () => {
 
 // ---------- home.js 形状 ----------
 test('mountHome：拿共用 viewMonth，不再用大标题右边的月份字', () => {
-  assert.match(js, /export function mountHome\(root, store, \{ viewMonth, storage = defaultStorage\(\) \} = \{\}\)/);
+  assert.match(js, /export function mountHome\(root, store, \{ viewMonth, storage = defaultStorage\(\), openAi = null \} = \{\}\)/);
   assert.ok(!/monthEl/.test(js), 'monthEl 已拿掉');
   assert.match(js, /root\.replaceChildren\(switcher\.element, body\);/);
-  assert.match(js, /const body = h\('div', \{ class: 'home-body' \}, cardWrap, addBtn, drawer\);/);
+  assert.match(js, /const body = h\('div', \{ class: 'home-body' \}, cardWrap, addRow, drawer\);/);
   assert.match(js, /return \{ enter \};\n\}/);
 });
 
@@ -131,7 +131,7 @@ test('app.js：首页没有大标题右边的月份；同一个 viewMonth 给两
   const tabs = slice(app, 'const TABS = [', '];');
   assert.ok(!/aside/.test(tabs), 'TABS 不再有 aside');
   assert.ok(!/large-title-aside|large-title-row|t\.aside/.test(app), '骨架不再有大标题右边的月份');
-  assert.match(app, /const homeView = mountHome\(home\.querySelector\('\.screen-content'\), store, \{ viewMonth \}\);/);
+  assert.match(app, /const homeView = mountHome\(home\.querySelector\('\.screen-content'\), store, \{ viewMonth, openAi \}\);/);
   assert.match(app, /if \(id === 'home'\) homeView\.enter\(\);/);
   assert.match(app, /viewMonth\.subscribe\(\(\) => \{ for \(const id of \['home', 'stats'\]\) if \(id !== active\) scrollPos\.delete\(id\); \}\);/);
 });

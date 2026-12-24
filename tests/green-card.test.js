@@ -190,7 +190,7 @@ test('首页卡：眼睛的焦点框在柠檬卡上看得见（全域焦点框 -
 test('首页卡后叠两张（用户 2026-12-02 真机后改，设计 §5.1）：青露 20px、左右缩 22、下圆角 24；米露 36px、左右缩 42、下圆角 20；都有投影；下方留 42px', () => {
   assert.equal(declsOf('.home-card-wrap')['margin-bottom'], '42px');
   // 下方 42 ＝ 米露 36 ＋ 空 6：紧接着的「记一笔」不另加上间距（样品 v3 的 .add 没有 margin-top），不然空隙变 24
-  assert.match(homeJs, /h\('div', \{ class: 'home-body' \}, cardWrap, addBtn,/);
+  assert.match(homeJs, /h\('div', \{ class: 'home-body' \}, cardWrap, addRow,/);
   const addTop = declsOf('.home-add')['margin-top'] ?? '0';
   assert.equal(parseFloat(addTop), 0, `.home-add margin-top ${addTop}`);
   const want = {

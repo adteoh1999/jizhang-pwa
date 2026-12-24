@@ -213,7 +213,7 @@ export function fakeDom() {
     querySelector: (s) => body.querySelector(s),
     querySelectorAll: (s) => body.querySelectorAll(s),
   });
-  return { doc, mk, visible, reachable, textOf, docListeners: (type) => docListeners.filter((l) => l.type === type).length };
+  return { doc, mk, visible, reachable, textOf, pointerdown: () => docListeners.filter((l) => l.type === 'pointerdown').map((l) => l.fn), docListeners: (type) => docListeners.filter((l) => l.type === type).length };
 }
 
 // 事件从 target 冒泡到它「当下」的祖先

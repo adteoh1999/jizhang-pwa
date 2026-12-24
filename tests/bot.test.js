@@ -1,0 +1,248 @@
+// AI 记账（v5.0）：圆扣（js/ui/bot.js）的表情和计时。动作数字照设计档 bot.html；假 DOM＋假计时器。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fakeDom, FakeNode } from './helpers/fake-dom.js';
+import { createBot } from '../js/ui/bot.js';
+
+/** 在假画面里跑：clock.tick(ms) 走时间、clock.live() 还剩几个计时器；结束一律还原。 */
+async function stage(fn, { calm = false, random = 0.5, observer = false } = {}) {
+  const names = ['document', 'Node', 'matchMedia', 'IntersectionObserver', 'setTimeout', 'clearTimeout'];
+  const keep = names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  const realRandom = Math.random;
+  const dom = fakeDom();
+  let now = 0;
+  let seq = 0;
+  const timers = new Map();
+  const clock = {
+    live: () => timers.size,
+    tick(ms) {
+      const end = now + ms;
+      for (;;) {
+        const next = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+        if (!next) break;
+        timers.delete(next[0]);
+        now = next[1].at;
+        next[1].fn();
+      }
+      now = end;
+    },
+  };
+  const seen = [];
+  const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  try {
+    set('document', dom.doc);
+    set('Node', FakeNode);
+    set('matchMedia', () => ({ matches: calm }));
+    set('IntersectionObserver', observer ? class {
+      constructor(cb) { this.cb = cb; this.on = false; seen.push(this); }
+      observe() { this.on = true; }
+      disconnect() { this.on = false; }
+    } : undefined);
+    set('setTimeout', (f, ms = 0) => { seq += 1; timers.set(seq, { at: now + ms, fn: f }); return seq; });
+    set('clearTimeout', (id) => { timers.delete(id); });
+    Math.random = () => random;
+    const el = dom.mk('button');
+    el.className = 'bot';
+    dom.doc.body.append(el);
+    await fn({ el, bot: createBot(el), clock, dom, seen, eyes: el.querySelector('.bot-eyes'), mood: () => el.getAttribute('data-mood'), is: (c) => el.classList.contains(c) });
+  } finally {
+    Math.random = realRandom;
+    for (const [k, d] of keep) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+  }
+}
+
+test('长相：影子、身体、两只眼睛、硬币都在，全部不给读屏念；每一颗的渐变编号不同', () => stage(({ el, dom }) => {
+  assert.equal(el.querySelectorAll('.bot-eye').length, 2);
+  assert.equal(el.querySelectorAll('[class="bot-smile"]').length, 2);
+  for (const c of ['.bot-shadow', '[class="bot-skin"]', '.bot-coin', '[class="bot-edge"]']) assert.equal(el.querySelectorAll(c).length, 1, c);
+  for (const c of el.children) assert.equal(c.getAttribute('aria-hidden'), 'true');
+  const other = dom.mk('span');
+  createBot(other);
+  const ids = [el, other].map((x) => x.querySelector('linearGradient').getAttribute('id'));
+  assert.notEqual(ids[0], ids[1]);
+  assert.equal(el.querySelector('[class="bot-edge"]').getAttribute('fill'), `url(#${ids[0]})`);
+}));
+
+test('待机：开始后 2.6–5.8 秒眨一次、眨 125ms，之后一直有', async () => {
+  for (const [random, first] of [[0.3, 2600 + 0.3 * 3200], [0.79, 2600 + 0.79 * 3200]]) {
+    await stage(({ bot, clock, is }) => {
+      bot.start();
+      clock.tick(first - 1);
+      assert.equal(is('is-blink'), false);
+      clock.tick(1);
+      assert.equal(is('is-blink'), true);
+      clock.tick(124);
+      assert.equal(is('is-blink'), true);
+      clock.tick(1);
+      assert.equal(is('is-blink'), false);
+      clock.tick(first - 125);
+      assert.equal(is('is-blink'), true, '还会再眨');
+    }, { random });
+  }
+});
+
+test('待机：有时连眨两下，有时看旁边 0.9 秒再回来', async () => {
+  await stage(({ bot, clock, is }) => {
+    bot.start();
+    clock.tick(2600 + 0.9 * 3200 + 125);
+    assert.equal(is('is-blink'), false);
+    clock.tick(175);
+    assert.equal(is('is-blink'), true, '第二下');
+  }, { random: 0.9 });
+  for (const [random, x] of [[0.1, -11], [0.2, 11]]) {
+    await stage(({ bot, clock, eyes }) => {
+      bot.start();
+      clock.tick(2600 + random * 3200);
+      assert.equal(eyes.style.transform, `translate(${x}%, 0%)`);
+      clock.tick(900);
+      assert.equal(eyes.style.transform, 'translate(0%, 0%)');
+    }, { random });
+  }
+});
+
+test('记好：硬币掉、跳一下，0.33 秒后微笑，2.1 秒回平常；连着叫会从头来', () => stage(({ bot, clock, mood, is }) => {
+  bot.happy();
+  assert.deepEqual([is('is-happy'), mood()], [true, null]);
+  clock.tick(330);
+  assert.equal(mood(), 'smile');
+  clock.tick(430);
+  assert.equal(is('is-happy'), false, '0.76 秒跳完');
+  clock.tick(1000);
+  bot.happy();
+  assert.deepEqual([is('is-happy'), mood()], [true, null]);
+  clock.tick(400);
+  assert.equal(mood(), 'smile', '上一次的「回平常」不会打断这一次');
+  clock.tick(1700);
+  assert.deepEqual([mood(), is('is-happy'), clock.live()], [null, false, 0]);
+}));
+
+test('在想：不会自己停；歪头 1.9 秒；歪头后马上又在想，歪头的「回平常」不会把它停掉', () => stage(({ bot, clock, mood }) => {
+  bot.think();
+  clock.tick(60_000);
+  assert.equal(mood(), 'think');
+  bot.huh();
+  clock.tick(1899);
+  assert.equal(mood(), 'huh');
+  clock.tick(1);
+  assert.equal(mood(), null);
+  bot.huh();
+  clock.tick(1000);
+  bot.think();
+  clock.tick(5000);
+  assert.equal(mood(), 'think');
+  bot.idle();
+  assert.equal(mood(), null);
+}));
+
+test('有表情的时候不眨眼、不看旁边', async () => {
+  for (const random of [0.1, 0.5]) {
+    await stage(({ bot, clock, is, eyes }) => {
+      bot.start();
+      bot.think();
+      for (let i = 0; i < 100; i += 1) {
+        clock.tick(100);
+        assert.deepEqual([is('is-blink'), eyes.style.transform], [false, 'translate(0%, 0%)']);
+      }
+    }, { random });
+  }
+});
+
+test('眼睛往点的地方看，0.76 秒回来；有表情时不看', () => stage(({ el, bot, clock, eyes }) => {
+  el.getBoundingClientRect = () => ({ left: 100, top: 100, width: 54, height: 54 });
+  bot.lookAt(400, 127);
+  assert.equal(eyes.style.transform, 'translate(14%, 0%)');
+  clock.tick(759);
+  assert.equal(eyes.style.transform, 'translate(14%, 0%)');
+  clock.tick(1);
+  assert.equal(eyes.style.transform, 'translate(0%, 0%)');
+  bot.lookAt(127, 900);
+  assert.equal(eyes.style.transform, 'translate(0%, 18%)');
+  bot.think();
+  bot.lookAt(400, 127);
+  assert.equal(eyes.style.transform, 'translate(0%, 0%)');
+}));
+
+test('打字时往下看：看旁边、有表情以后都回到往下看，叫它抬头才抬', () => stage(({ bot, clock, eyes }) => {
+  bot.start();
+  bot.look(0, 18);
+  assert.equal(eyes.style.transform, 'translate(0%, 18%)');
+  clock.tick(2600 + 0.1 * 3200);
+  assert.equal(eyes.style.transform, 'translate(-11%, 0%)');
+  clock.tick(900);
+  assert.equal(eyes.style.transform, 'translate(0%, 18%)');
+  bot.huh();
+  assert.equal(eyes.style.transform, 'translate(0%, 0%)');
+  clock.tick(1900);
+  assert.equal(eyes.style.transform, 'translate(0%, 18%)');
+  bot.think();
+  bot.look(0, 0);
+  bot.look(0, 18);
+  assert.equal(eyes.style.transform, 'translate(0%, 0%)', '在想的时候先记着');
+  bot.look(0, 0);
+  bot.idle();
+  assert.equal(eyes.style.transform, 'translate(0%, 0%)');
+}, { random: 0.1 }));
+
+test('点一下：压扁 0.13 秒', () => stage(({ bot, clock, is }) => {
+  bot.tap();
+  assert.equal(is('is-press'), true);
+  clock.tick(130);
+  assert.equal(is('is-press'), false);
+}));
+
+test('停：每一种动作做到一半停，都一个计时器不剩、回平常，也不再听画面切换', async () => {
+  for (const act of ['blink', 'tap', 'think', 'huh', 'happy', 'lookAt']) {
+    await stage(({ bot, clock, mood, is, eyes, dom }) => {
+      bot.start();
+      bot[act](400, 400);
+      bot.stop();
+      assert.equal(clock.live(), 0, act);
+      assert.deepEqual([mood(), is('is-blink'), is('is-press'), is('is-happy')], [null, false, false, false], act);
+      assert.equal(eyes.style.transform, 'translate(0%, 0%)', act);
+      assert.equal(dom.docListeners('visibilitychange'), 0);
+      dom.doc.fire('visibilitychange');
+      clock.tick(20_000);
+      assert.equal(is('is-blink'), false);
+    });
+  }
+});
+
+test('App 在后台不排眨眼，回来再排；减少动态一直不排', async () => {
+  await stage(({ bot, clock, dom }) => {
+    bot.start();
+    assert.equal(clock.live(), 1);
+    dom.doc.hidden = true;
+    dom.doc.fire('visibilitychange');
+    assert.equal(clock.live(), 0);
+    dom.doc.hidden = false;
+    dom.doc.fire('visibilitychange');
+    assert.equal(clock.live(), 1);
+  });
+  await stage(({ bot, clock }) => { bot.start(); assert.equal(clock.live(), 0); }, { calm: true });
+});
+
+test('减少动态：记好不跳、不掉硬币，马上微笑', () => stage(({ bot, clock, mood, is }) => {
+  bot.happy();
+  clock.tick(0);
+  assert.deepEqual([is('is-happy'), mood()], [false, 'smile']);
+  clock.tick(2100);
+  assert.equal(mood(), null);
+}, { calm: true }));
+
+test('捲到看不见的地方不排眨眼，回来再排；停了就不再看', () => stage(({ bot, clock, seen }) => {
+  bot.start();
+  const io = seen[0];
+  assert.equal(io.on, true);
+  io.cb([{ isIntersecting: true }, { isIntersecting: false }]);
+  assert.equal(clock.live(), 0, '照最后一次的结果');
+  io.cb([{ isIntersecting: true }]);
+  assert.equal(clock.live(), 1);
+  bot.stop();
+  assert.equal(io.on, false);
+}, { observer: true }));
+
+test('开始两次也只有一组待机', () => stage(({ bot, clock, dom }) => {
+  bot.start();
+  bot.start();
+  assert.deepEqual([clock.live(), dom.docListeners('visibilitychange')], [1, 1]);
+}));

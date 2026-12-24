@@ -28,6 +28,7 @@ import { ringView, mountRing, ringAnimMode } from './ring.js';
 import { measureVisible, playStagger } from './stagger.js';
 import { attachSpotlight } from './spotlight.js';
 import { onHiddenChange, setHiddenAll } from './hidden-sync.js';
+import { createBot } from './bot.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const AWAY_MS = 10 * 60 * 1000;   // 离开 App 超过这么久，回来就回今天
@@ -435,7 +436,8 @@ export function takeStagger(flag, reason) {
   return flag === true && (reason === 'data' || reason === 'month' || reason === 'enter');
 }
 
-export function mountHome(root, store, { viewMonth, storage = defaultStorage() } = {}) {
+/** openAi({ day, homeBot })：打开 AI 记账的面板，在点击里同步呼叫；没给就没有圆扣。 */
+export function mountHome(root, store, { viewMonth, storage = defaultStorage(), openAi = null } = {}) {
   let today = todayLocal();
   let view = viewMonth.resolve(store.transactions());   // { month 正在看的月份, cur 本月, max › 的上限 }
   let lastMonth = null;   // 列表上次画的月份（判断月份变了没）
@@ -514,6 +516,30 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     type: 'button', class: 'home-add pressable',
     on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory, date: entryDate }); haptic('light'); } }, // 同步呼叫；震动放在打开之后（Telegram）
   }, icon('plus', 20), '记一笔');
+  // AI 记账的圆扣（v5.0）。面板开着时它「搬过去」：hide() 让出来（还占位、还点得到），show() 放回来
+  const aiBtn = openAi && h('button', {
+    type: 'button', class: 'bot home-ai', 'aria-label': 'AI 记账',
+    on: { click: () => { closeOpenRow(); openAi({ day: entryDate, homeBot }); haptic('light'); } },
+  });
+  const bot = aiBtn && createBot(aiBtn);
+  let botAway = false;
+  let owed = false;   // 圆扣不在的时候记了新的：放回来才笑
+  const homeBot = {
+    rect: () => aiBtn.getBoundingClientRect(),
+    hide() { botAway = true; aiBtn.classList.add('is-away'); bot.stop(); },
+    show() {
+      botAway = false;
+      aiBtn.classList.remove('is-away');
+      bot.start();
+      if (owed) { owed = false; bot.happy(); }
+    },
+  };
+  // 笑只有这里决定：updateCard 拿到本机新记的那几笔时叫
+  function cheer() {
+    if (!bot || list.closest('[hidden]')) return;
+    if (botAway) owed = true; else bot.happy();
+  }
+  const addRow = h('div', { class: 'home-add-row' }, addBtn, aiBtn);
 
   const countEl = h('span', { class: 'home-drawer-count' });
   const list = h('div', { class: 'home-list' });
@@ -540,7 +566,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     // 在点击当下用最新的上限判断（连点不会冲过头，审核 I-4）
     onNext: () => { const { month, max } = viewMonth.resolve(store.transactions()); if (month < max) goMonth(1); },
   });
-  const body = h('div', { class: 'home-body' }, cardWrap, addBtn, drawer);
+  const body = h('div', { class: 'home-body' }, cardWrap, addRow, drawer);
   root.replaceChildren(switcher.element, body);
 
   // 换月份：先关上滑开的列；改共用月份（统计页在背景跟着重画）、标题马上变；账单列表淡出 → 排队重画 →
@@ -740,6 +766,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
     paintCard(anim && !cardMoved);
     // 资料变动就取走飘字标记（隐藏金额时也取走，免得之后显示金额再有变动时飘出旧的一笔）；只有 anim 才真的飘
     const floats = !first && reason === 'data' ? takeFloats() : [];
+    if (floats.length) cheer();
     if (anim) for (const id of floats) {
       const tx = all.find((t) => t.id === id);
       if (tx && monthOf(tx.occurred_on) === view.month) floatUp(tx); // 记在别的月份不飘
@@ -1264,6 +1291,13 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage() }
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && openRow && depth() === 0) closeOpenRow();
   });
+
+  if (bot) {
+    bot.start();
+    document.addEventListener('pointerdown', (e) => {
+      if (depth() === 0 && !list.closest('[hidden]') && !aiBtn.contains(e.target)) bot.lookAt(e.clientX, e.clientY);
+    }, { passive: true });
+  }
 
   // ---------- 更新时机 ----------
   store.subscribe(() => requestRender('data'));

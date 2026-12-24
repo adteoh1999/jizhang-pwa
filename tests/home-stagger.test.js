@@ -72,7 +72,7 @@ test('换月份的退场对象是账单列表（div.home-list），不是整块 
   assert.equal((code.match(/createMonthSlide\(/g) || []).length, 1);
   assert.doesNotMatch(code, /\bslide\(delta\)/, '方向拿掉了');
   // home-body 照留（版面用），但不是退场对象；list 里面只有日期区块（或空白提示），没有卡片与「记一笔」
-  assert.match(code, /const body = h\('div', \{ class: 'home-body' \}, cardWrap, addBtn, drawer\);/);
+  assert.match(code, /const body = h\('div', \{ class: 'home-body' \}, cardWrap, addRow, drawer\);/);
   assert.match(code, /h\('section', \{ class: 'home-drawer', 'aria-labelledby': 'home-drawer-title' \},\s*h\('div', \{ class: 'home-drawer-head' \},\s*h\('h2', \{ class: 'home-drawer-title', id: 'home-drawer-title' \}, '账单'\), countEl\),\s*list, moreBtn\);/);
 });
 
