@@ -1,0 +1,208 @@
+// AI 记账（v5.0）：App 自己认一句话里的金额、日期、名字，再找分类（设计 §6、§7）。全部是纯函数。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import {
+  NOTE_TEXT_MAX, parseNote, keywordHits, localCategory, fallbackCategory, sameDayTwin,
+} from '../js/note-parse.js';
+import { botKeywordHits } from '../supabase/functions/_shared/bot-keywords.ts';
+
+const T = { today: '2026-12-24' };
+
+// [句子, 金额（分）, 备注, 日期, 留在输入条的, 收支（预设支出）]；认不到金额的写 [句子, 原因]
+const rows = [
+  ['zus 6.9', 690, 'Zus', '2026-12-24', ''],
+  ['zus 6.9 grab 12', 690, 'Zus', '2026-12-24', 'grab 12'],
+  ['6.9 zus 12 grab', 690, 'Zus', '2026-12-24', '12 grab'],
+  ['zus 6.9，grab 12，kfc 8', 690, 'Zus', '2026-12-24', 'grab 12,kfc 8'],
+  ['昨天 打油 50', 5000, '打油', '2026-12-23', ''],
+  ['昨天 zus 6.9 grab 12', 690, 'Zus', '2026-12-23', '昨天 grab 12'],
+  ['昨天 zus 6.9 今天 grab 12', 690, 'Zus', '2026-12-23', '今天 grab 12'],
+  ['22 号 grab 12', 1200, 'Grab', '2026-12-22', ''],
+  ['28号 grab 12', 1200, 'Grab', '2026-11-28', ''],
+  ['31 号 房租 800', 80000, '房租', '2026-10-31', ''],
+  ['12 月 8 日 grab 12', 1200, 'Grab', '2026-12-08', ''],
+  ['12月30日 grab 12', 1200, 'Grab', '2025-12-30', ''],
+  ['7 号店 午餐 12', 1200, '7 号店 午餐', '2026-12-24', ''],
+  ['2 杯 zus 13.8', 1380, '2 杯 zus', '2026-12-24', ''],
+  ['zus 2 杯 13.8', 1380, 'Zus 2 杯', '2026-12-24', ''],
+  ['zus 2 杯', 'amount'],
+  ['ron95 50', 5000, 'Ron95', '2026-12-24', ''],
+  ['ron 95 50', 5000, 'Ron 95', '2026-12-24', ''],
+  ['7-11 5.5', 550, '7-11', '2026-12-24', ''],
+  ['7 eleven 5.5', 550, '7 eleven', '2026-12-24', ''],
+  ['7eleven 5.5', 550, '7eleven', '2026-12-24', ''],
+  ['rm6.9 zus', 690, 'Zus', '2026-12-24', ''],
+  ['zus RM 6.90', 690, 'Zus', '2026-12-24', ''],
+  ['farm 5', 500, 'Farm', '2026-12-24', ''],
+  ['午餐 12 块', 1200, '午餐', '2026-12-24', ''],
+  ['咖啡 6 块 9', 690, '咖啡', '2026-12-24', ''],
+  ['6.9 点心', 690, '点心', '2026-12-24', ''],
+  ['zus 6.9 2', 690, 'Zus 2', '2026-12-24', ''],
+  ['iphone 16 4500', 450000, 'Iphone 16', '2026-12-24', ''],
+  ['iPhone 壳 20', 2000, 'iPhone 壳', '2026-12-24', ''],
+  ['zus ６．９', 690, 'Zus', '2026-12-24', ''],
+  ['房租 1,200', 120000, '房租', '2026-12-24', ''],
+  ['zus 6.9 12/8', 690, 'Zus 12/8', '2026-12-24', ''],
+  ['12:30 午餐 9', 900, '12:30 午餐', '2026-12-24', ''],
+  ['6.9', 690, '', '2026-12-24', ''],
+  ['=1+1 zus 6.9', 690, '1+1 zus', '2026-12-24', ''],
+  ['工资 3000', 300000, '工资', '2026-12-24', '', 'income'],
+  ['shopee refund 25.5', 2550, 'Shopee refund', '2026-12-24', '', 'income'],
+  ['新币 12 午餐', 'foreign'], ['lunch usd 5', 'foreign'], ['S$12 午餐', 'foreign'],
+  ['今天很累', 'amount'], ['zus 0', 'amount'], ['zus', 'amount'], ['', 'amount'], ['zus 99999999999', 'big'],
+  ['蛋糕 2 块 12', 1200, '蛋糕 2 块', '2026-12-24', ''],
+  ['炸鸡 2 塊 12', 1200, '炸鸡 2 塊', '2026-12-24', ''],
+  ['麦当劳 5 号餐 18', 1800, '麦当劳 5 号餐', '2026-12-24', ''],
+  ['22号打油 50', 5000, '打油', '2026-12-22', ''],
+  ['信用卡利息 50', 5000, '信用卡利息', '2026-12-24', ''],
+  ['收到 包裹 运费 8', 800, '收到 包裹 运费', '2026-12-24', ''],
+  ['bonus rm5k', 'amount'], ['工资 5 千', 'amount'], ['花红 1.2 万', 'amount'],
+  ['停车 2 小时 6', 600, '停车 2 小时', '2026-12-24', ''],
+  ['酒店 2 晚 300', 30000, '酒店 2 晚', '2026-12-24', ''],
+  ['nasi lemak 2 bungkus 9', 900, 'Nasi lemak 2 bungkus', '2026-12-24', ''],
+  ['movie 2 tickets 36', 3600, 'Movie 2 tickets', '2026-12-24', ''],
+  ['spotify 3 months 45', 4500, 'Spotify 3 months', '2026-12-24', ''],
+  ['99 speedmart 20 grab 12', 2000, '99 speedmart', '2026-12-24', 'grab 12'],
+  ['speedmart 99 牛奶 8', 800, 'Speedmart 99 牛奶', '2026-12-24', ''],
+  ['信用卡 1234 还款 500', 50000, '信用卡 1234 还款', '2026-12-24', ''],
+  ['礼品卡 1000', 100000, '礼品卡', '2026-12-24', ''],
+  ['shopee 20% off 80', 8000, 'Shopee 20% off', '2026-12-24', ''],
+  ['红包 100 2026 新年', 10000, '红包 2026 新年', '2026-12-24', ''],
+  ['电脑 2026', 202600, '电脑', '2026-12-24', ''],
+  ['100 plus 2.5', 250, '100 plus', '2026-12-24', ''],
+  ['停车费 3 zus 6.9', 300, '停车费', '2026-12-24', 'zus 6.9'],
+  ['zus 6.9 zus 6.9', 690, 'Zus', '2026-12-24', 'zus 6.9'],
+];
+
+const shape = (r) => (r.fail ? { fail: r.fail }
+  : { amountMinor: r.amountMinor, note: r.note, occurredOn: r.occurredOn, rest: r.rest, kind: r.kind });
+
+test('parseNote：例子表', () => {
+  assert.equal(rows.length, 70);
+  for (const [text, a, note, occurredOn, rest, kind = 'expense'] of rows) {
+    const want = typeof a === 'string' ? { fail: a } : { amountMinor: a, note, occurredOn, rest, kind };
+    assert.deepEqual(shape(parseNote(text, T)), want, JSON.stringify(text));
+  }
+  assert.equal(NOTE_TEXT_MAX, 200);
+});
+
+test('parseNote：首页亮着哪天就记哪天；句子写了日期照句子，昨天＝今天的前一天', () => {
+  assert.equal(parseNote('grab 12', { ...T, day: '2026-12-08' }).occurredOn, '2026-12-08');
+  assert.equal(parseNote('昨天 grab 12', { ...T, day: '2026-12-08' }).occurredOn, '2026-12-23');
+  assert.equal(parseNote('grab 12', { ...T, day: null }).occurredOn, '2026-12-24');
+});
+
+test('parseNote：有一个大到不合理的数字 → 说太大，不改记旁边那个小的', () => {
+  assert.deepEqual(parseNote('zus rm5 99999999999', T), { fail: 'big' });
+  assert.deepEqual(parseNote('第 3 99999999999 zus 5', T), { fail: 'big' });
+});
+
+test('parseNote：「第 3」中间有没有空格都不是钱', () => {
+  for (const text of ['第3餐厅 20', '第 3 餐厅 20']) assert.equal(parseNote(text, T).amountMinor, 2000, text);
+});
+
+test('parseNote：跨年、闰年、没有的日子', () => {
+  const on = (text, today) => parseNote(text, { today }).occurredOn;
+  assert.equal(on('22 号 grab 12', '2026-01-05'), '2025-12-22');
+  assert.equal(on('12 月 30 日 grab 12', '2026-01-05'), '2025-12-30');
+  assert.equal(on('29 号 a 1', '2028-03-01'), '2028-02-29');
+  const r = parseNote('2 月 30 日 grab 12', T);
+  assert.deepEqual(shape(r), { amountMinor: 1200, note: '2 月 30 日 grab', occurredOn: '2026-12-24', rest: '', kind: 'expense' });
+});
+
+test('parseNote：剩下那句再丢进去也认得', () => {
+  const a = parseNote('zus 6.9 grab 12 kfc 8', T);
+  assert.equal(a.rest, 'grab 12 kfc 8');
+  const b = parseNote(a.rest, T);
+  assert.deepEqual([b.amountMinor, b.note, b.rest], [1200, 'Grab', 'kfc 8']);
+  const c = parseNote(b.rest, T);
+  assert.deepEqual([c.amountMinor, c.note, c.rest], [800, 'Kfc', '']);
+});
+
+test('parseNote：text 只有被记的那一段（问 AI、比关键词用），剩下那句不会一起送出去', () => {
+  assert.equal(parseNote('zus 6.9 grab 12', T).text, 'zus 6.9');
+  assert.equal(parseNote('  昨天  打油 50 ', T).text, '昨天 打油 50');
+});
+
+test('keywordHits 跟 bot 的 botKeywordHits 一样', () => {
+  const cases = [
+    ['business lunch 12', 'bus', false], ['bus 2', 'bus', true], ['lunch 12.50', '12', false], ['lunch 12', '12', true],
+    ['房租 1,200', '1', false], ['ＧＲＡＢ 12', 'grab', true], ['Grab 12', 'grab', true], ['Grab 12', 'ＧＲＡＢ', true],
+    ['坐交通车 2', '交通', true], ['', 'grab', false], ['Grab 12', '', false], ['Grab 12', '  grab ', true],
+    ['7-11 5.5', '7-11', true], ['nasi  lemak 5', 'nasi lemak', true], ['grabfood 5', 'grab', false], ['12.50 lunch', '50', false],
+  ];
+  for (const [src, k, want] of cases) {
+    assert.equal(botKeywordHits(src, k), want, `bot：${src}｜${k}`);
+    assert.equal(keywordHits(src, k), want, `App：${src}｜${k}`);
+  }
+});
+
+const CATS = [{ id: 'food', kind: 'expense' }, { id: 'transport', kind: 'expense' }, { id: 'other', kind: 'expense' }, { id: 'auto_tng', kind: 'expense' }];
+const kw = (keyword, category_id) => ({ keyword, category_id });
+let seq = 0;
+const tx = (over) => ({
+  id: `t${seq += 1}`, kind: 'expense', amount_minor: 690, category_id: 'food', occurred_on: '2026-12-20', note: 'Zus',
+  created_at: '2026-12-20T01:00:00.000Z', deleted: false, ...over,
+});
+const find = (over = {}, ctx = {}) => localCategory(
+  { kind: 'expense', text: 'zus 6.9', note: 'Zus', ...over },
+  { keywords: [], cats: CATS, txs: [], ...ctx },
+);
+
+test('localCategory：关键词赢过以前记过；长的赢，一样长照字串顺序；别种收支、不在用的跳过', () => {
+  assert.equal(find({}, { keywords: [kw('zus', 'transport')], txs: [tx({})] }), 'transport');
+  const text = 'zus coffee 6.9';
+  assert.equal(find({ text }, { keywords: [kw('zus', 'food'), kw('zus coffee', 'transport')] }), 'transport');
+  assert.equal(find({ text: 'bbb aaa 5' }, { keywords: [kw('bbb', 'food'), kw('aaa', 'transport')] }), 'transport');
+  assert.equal(find({}, { keywords: [kw('zus', 'salary'), kw('zu', 'food')] }), null);
+  assert.equal(find({ text }, { keywords: [kw('zus coffee', 'gone'), kw('zus', 'food')] }), 'food');
+});
+
+test('localCategory：以前同名的最近一笔（先比日期、再比什么时候记的，不靠传进来的顺序）', () => {
+  assert.equal(find({}, { txs: [tx({ note: ' ZUS  ' })] }), 'food');
+  assert.equal(find({ note: 'Nasi  lemak' }, { txs: [tx({ note: 'nasi lemak' })] }), 'food');
+  const old = tx({ occurred_on: '2026-12-01', created_at: '2026-12-22T01:00:00.000Z' });
+  const mid = tx({ occurred_on: '2026-12-20', created_at: '2026-12-20T01:00:00.000Z' });
+  const last = tx({ occurred_on: '2026-12-20', created_at: '2026-12-20T05:00:00.000Z', category_id: 'transport' });
+  assert.equal(find({}, { txs: [old, mid, last] }), 'transport');
+  assert.equal(find({}, { txs: [last, mid, old] }), 'transport');
+  assert.equal(find({}, { txs: [tx({ note: 'Zus coffee' })] }), null);
+});
+
+test('localCategory：TNG／Apple Pay 自动、其他、不在用的往前再找；收支不同、已删除、没写名字都不算', () => {
+  const good = tx({ occurred_on: '2026-12-02', category_id: 'transport' });
+  for (const id of ['auto_tng', 'auto_applepay', 'other', 'other_income', 'gone']) {
+    const cats = [...CATS, { id: 'auto_applepay', kind: 'expense' }, { id: 'other_income', kind: 'expense' }];
+    assert.equal(find({}, { cats, txs: [tx({ category_id: id }), good] }), 'transport', id);
+  }
+  assert.equal(find({}, { txs: [tx({ kind: 'income' })] }), null);
+  assert.equal(find({}, { txs: [tx({ deleted: true })] }), null);
+  assert.equal(find({ note: '', text: '6.9' }, { txs: [tx({ note: '' })] }), null);
+});
+
+test('fallbackCategory：「其他」在就用，不在用那种收支的第一个，都没有照用「其他」', () => {
+  assert.equal(fallbackCategory(CATS, 'expense'), 'other');
+  assert.equal(fallbackCategory([{ id: 'salary', kind: 'income' }, { id: 'other_income', kind: 'income' }], 'income'), 'other_income');
+  assert.equal(fallbackCategory([{ id: 'food', kind: 'expense' }], 'expense'), 'food');
+  assert.equal(fallbackCategory([{ id: 'food', kind: 'expense' }], 'income'), 'other_income');
+  assert.equal(fallbackCategory([], 'expense'), 'other');
+});
+
+test('sameDayTwin：同一天、同收支、同金额的另一笔才算；自己、已删除的不算', () => {
+  const me = tx({});
+  assert.equal(sameDayTwin(me, [me]), false);
+  assert.equal(sameDayTwin(me, [me, tx({ note: '别的' })]), true);
+  assert.equal(sameDayTwin(me, [tx({ deleted: true })]), false);
+  assert.equal(sameDayTwin(me, [tx({ occurred_on: '2026-12-19' }), tx({ amount_minor: 691 }), tx({ kind: 'income' })]), false);
+});
+
+test('js/ 里的正则没有往回看：旧 iPhone 当成语法错，整个 App 开不了', () => {
+  const LOOKBEHIND = /\(\?<[=!]/;
+  assert.match('(?<=a)', LOOKBEHIND);
+  assert.match('(?<!a)', LOOKBEHIND);
+  const dir = new URL('../js/', import.meta.url);
+  const files = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js'));
+  assert.ok(files.length > 50);
+  for (const f of files) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), LOOKBEHIND, f);
+});
