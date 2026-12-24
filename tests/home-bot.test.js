@@ -7,6 +7,7 @@ import { withDom, makeStore, flush } from './helpers/pocket-ui.js';
 import { fire } from './helpers/fake-dom.js';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 import { mountHome } from '../js/ui/home.js';
+import { openAiSheet } from '../js/ui/ai-sheet.js';
 import { createViewMonth } from '../js/view-month.js';
 import { markSaved, unmarkSaved, markUndo } from '../js/ui/motion.js';
 import { pushLayer } from '../js/ui/nav.js';
@@ -50,6 +51,27 @@ test('「记一笔」和圆扣同一排：记一笔在左、圆扣在右；圆�
   assert.deepEqual([bot.tagName, bot.getAttribute('type'), bot.getAttribute('aria-label')], ['BUTTON', 'button', 'AI 记账']);
   assert.equal(root.querySelector('.home-body').children[1], row);
 }));
+
+test('接上真的面板：记了一笔按完成 → 圆扣飞回来才笑；记了又撤销 → 不笑', async (t) => {
+  for (const undo of [false, true]) {
+    await home(t, async ({ bot, opened, store, click, one, type, tick, happy }) => {
+      fire(bot, 'click');
+      openAiSheet(store, { ai: { consent: async () => false }, ...opened[0] });
+      const wait = async (ms) => { await flush(); tick(ms); await flush(); };
+      type(one('.ai-input'), 'zus 6.9');
+      fire(one('.ai-input'), 'keydown', { key: 'Enter' });
+      await wait(600);
+      if (undo) { click('.ai-btn', '撤销'); await flush(); }
+      assert.deepEqual([bot.classList.contains('is-away'), happy()], [true, false], '面板开着：首页那颗不在');
+      click('.modal-sheet-action', '完成');
+      await wait(400);
+      assert.equal(happy(), false, '还在飞');
+      await wait(1000);
+      assert.deepEqual([bot.classList.contains('is-away'), happy(), store.transactions().length], [false, !undo, undo ? 0 : 1]);
+      assert.equal(document.querySelectorAll('.bot-fly').length, 0);
+    });
+  }
+});
 
 test('没给 openAi → 没有圆扣，「记一笔」照旧', (t) => home(t, async ({ root, add }) => {
   assert.equal(root.querySelectorAll('.bot').length, 0);

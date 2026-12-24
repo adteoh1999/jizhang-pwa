@@ -6,12 +6,13 @@ import { openSheet } from './sheet.js';
 import { createBot } from './bot.js';
 import { rowParts, rowAmountView } from './home.js';
 import { announce } from './announce.js';
+import { showToastLater } from './toast.js';
 import { whenIdle } from './nav.js';
 import { markSaved, reducedMotion, unmarkSaved } from './motion.js';
 import { haptic } from '../tg-chrome.js';
 import { formatRM, minorToDecimalString } from '../money.js';
 import { formatDay, formatDayHeader, todayLocal } from '../dates.js';
-import { parseNote, localCategory, fallbackCategory, sameDayTwin, NOTE_TEXT_MAX } from '../note-parse.js';
+import { parseNote, localCategory, fallbackCategory, sameDayTwin, AUTO_CATS, NOT_A_CHOICE, NOTE_TEXT_MAX } from '../note-parse.js';
 import { uuid } from '../uuid.js';
 
 const EXAMPLES = ['zus 6.9', 'grab 12', '昨天 打油 50'];
@@ -145,24 +146,28 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     };
 
     const today = todayLocal();
-    const r = parseNote(text, { today, day });
-    if (r.fail) { await say(FAILS[r.fail]); return; }
-    if (r.rest) setInput(r.rest);
-
-    const cats = [...store.categories('expense'), ...store.categories('income')];
-    const known = localCategory(r, { keywords: store.keywords(), cats, txs: store.transactions() });
     const id = uuid();
+    let r;
+    let cats;
+    let known;
     let tx;
-    markSaved(id, true); // 存之前就标，首页才认得是刚记的（同「记一笔」）
     try {
+      r = parseNote(text, { today, day });
+      if (r.fail) { await say(FAILS[r.fail]); return; }
+      if (r.rest) setInput(r.rest);
+      cats = [...store.categories('expense'), ...store.categories('income')];
+      known = localCategory(r, { keywords: store.keywords(), cats, txs: store.transactions() });
+      markSaved(id, true); // 存之前就标，首页才认得是刚记的（同「记一笔」）
       tx = await store.saveTransaction({
         id, kind: r.kind, amountMinor: r.amountMinor, categoryId: known ?? fallbackCategory(cats, r.kind), occurredOn: r.occurredOn, note: r.note, byAi: true,
       });
     } catch (e) {
       warn(e);
       unmarkSaved(id);
-      if (closed) draft = text;
-      else if (input.value === r.rest) setInput(text);
+      if (closed) {
+        draft = text;
+        showToastLater('刚才那句没存成功，打开 AI 记账再送一次');
+      } else if (input.value === (r?.rest ?? '')) setInput(text);
       await say(NOT_SAVED);
       return;
     }
@@ -211,10 +216,10 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     if (!await allowed(turn)) return null;
     // 只送名字和认出的金额；函数一次最多收 200 字
     const text = `${[...tx.note].slice(0, 180).join('')} ${minorToDecimalString(tx.amount_minor)}`;
-    const r = await ai.ask({ text, cats }).catch(() => ({ ok: false, reason: 'net' }));
+    const r = await ai.ask({ text, cats: cats.filter((c) => !AUTO_CATS.includes(c.id)) }).catch(() => ({ ok: false, reason: 'net' }));
     if (!r.ok) return r.reason === 'off' ? null : r.reason;
     const cat = store.categoryById(r.categoryId);
-    if (!cat || cat.deleted || cat.kind !== r.kind || ['other', 'other_income'].includes(cat.id)) return 'none';
+    if (!cat || cat.deleted || cat.kind !== r.kind || NOT_A_CHOICE.includes(cat.id)) return 'none';
     if (closed && r.kind !== tx.kind) return null; // 看不到卡：收支不偷偷换
     await store.recategorize(tx.id, { kind: r.kind, categoryId: cat.id, ifUpdatedAt: tx.updated_at }).catch(warn);
     return null;
@@ -223,7 +228,9 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
   /** 记好的那张卡，和撤销以后的那一格。画的都是账现在的样子。miss：AI 没认出来的那句，改了分类就收起来。 */
   function addCard(turn, first, miss, hints) {
     let tx = first;
-    const missed = miss && h('p', { class: 'ai-hint' }, miss);
+    const hintText = [miss, ...hints].filter(Boolean).slice(0, 2);
+    const hintEls = hintText.map((t) => h('p', { class: 'ai-hint' }, t));
+    const missed = miss && hintEls[0];
     let shown = null;
     const now = () => store.transactions().find((t) => t.id === tx.id);
     const button = (label, onClick, attrs) => h('button', { type: 'button', class: 'ai-btn pressable', ...attrs, on: { click: onClick } }, label);
@@ -237,7 +244,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     const undoBtn = button('撤销', () => change(() => store.deleteTransaction(tx.id)));
     const grid = h('div', { class: 'ai-cats', role: 'group', 'aria-label': '分类', hidden: true });
     const card = h('div', { class: 'ai-card', role: 'group' }, head,
-      [missed, ...hints.map((t) => h('p', { class: 'ai-hint' }, t))].filter(Boolean).slice(0, 2),
+      hintEls,
       h('div', { class: 'ai-two' }, editBtn, undoBtn), grid);
     const backBtn = h('button', { type: 'button', class: 'ai-back', on: { click: () => change(() => store.restoreTransaction(tx.id)) } }, '放回去');
     const undoneText = `撤销了，${rm(tx)} 没有记`;
@@ -259,8 +266,9 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       reveal(turn);
     }
     function pick(categoryId) {
+      const had = grid.contains(document.activeElement);
       closePick();
-      editBtn.focus({ preventScroll: true });
+      if (had) editBtn.focus({ preventScroll: true }); // 按的那颗不见了，焦点跟着走。光标还在输入条就不搬，键盘才不会收
       if (categoryId === tx.category_id) return;
       change(() => store.recategorize(tx.id, { kind: tx.kind, categoryId, ifUpdatedAt: now()?.updated_at }));
     }
@@ -270,7 +278,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       closePick();
       oops.remove();
       try {
-        await work();
+        if (await work() === null && now()) throw new Error('Changed'); // 同一下被同步改过
       } catch (e) {
         warn(e);
         turn.append(oops);
@@ -278,7 +286,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
         announce(NOT_SAVED);
         return;
       }
-      if (now()) markSaved(tx.id, true); else unmarkSaved(tx.id);
+      if (!now()) unmarkSaved(tx.id); else if (!closed) markSaved(tx.id, true);
       if (!closed) show();
     }
 
@@ -299,14 +307,15 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
           h('span', { class: amount.cls }, amount.text));
         line = ['记好了', row.name, tx.note, rm(tx), when].filter(Boolean).join('，');
         bot.happy();
-      }
+      } else bot.idle();
       const next = live ? card : undone;
       if (next !== shown) {
-        const swap = shown !== null;
-        if (swap) shown.remove();
+        if (shown === null) line = [line, ...hintText].join('，'); // 小字只念一次
+        const had = shown?.contains(document.activeElement);
+        shown?.remove();
         turn.append(next);
         shown = next;
-        if (swap) (live ? undoBtn : backBtn).focus({ preventScroll: true }); // 按的那颗不见了，焦点跟着走
+        if (had) (live ? undoBtn : backBtn).focus({ preventScroll: true });
       }
       reveal(turn);
       announce(line);

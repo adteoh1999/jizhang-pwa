@@ -59,6 +59,19 @@ test('在面板里按了［可以］，再切到设置 → 是开的', (t) => se
   assert.equal(checked(s.sw()), 'true');
 }));
 
+test('一进设置就按：刚才读到一半的旧答案不会把开关盖回去', (t) => settings(t, async (s) => {
+  const real = s.store.getMeta;
+  let late;
+  s.store.getMeta = async (k) => { const v = await real.call(s.store, k); await new Promise((r) => { late = r; }); return v; };
+  s.api.enter();
+  await flush();
+  s.store.getMeta = real;
+  s.click('[role="switch"]', '认不出时问 AI');
+  late();
+  await flush();
+  assert.deepEqual([checked(s.sw()), await s.aiNote.consent()], ['true', true]);
+}));
+
 test('存不进这台手机 → 弹回真的样子，不丢错', (t) => settings(t, async (s) => {
   s.store.setMeta = async () => { throw new Error('QuotaExceededError'); };
   s.click('[role="switch"]', '认不出时问 AI');

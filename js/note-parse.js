@@ -194,7 +194,8 @@ export function keywordHits(src, keyword) {
 }
 
 // 以前记在这些底下的不能照抄：自动记的不是他选的，「其他」等于没认出来
-const NOT_A_CHOICE = ['auto_tng', 'auto_applepay', 'other', 'other_income'];
+export const AUTO_CATS = ['auto_tng', 'auto_applepay'];
+export const NOT_A_CHOICE = [...AUTO_CATS, 'other', 'other_income'];
 
 /**
  * 不问 AI 就知道的分类：先看他自己设的关键词（长的赢，一样长照字串顺序），再看备注一样的最近一笔。都没有 → null。

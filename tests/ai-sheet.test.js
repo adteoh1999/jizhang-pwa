@@ -7,6 +7,7 @@ import { withDom, makeStore, flush, said } from './helpers/pocket-ui.js';
 import { fire } from './helpers/fake-dom.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
 import { openAiSheet } from '../js/ui/ai-sheet.js';
+import { createAiNote } from '../js/ai-note.js';
 import { takeFloats, takeSavedForList } from '../js/ui/motion.js';
 import { depth } from '../js/ui/nav.js';
 
@@ -34,7 +35,6 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
   takeSavedForList();
   said();
   const make = document.createElement;
-  const nodes = [];
   // 画面上的位置（照 440×956 的样稿）：面板从最下面滑上来，圆扣空的 104、有东西或键盘出来 66
   const geo = { panelTop: 956, home: { left: 370, top: 467, width: 54, height: 54 }, fly: null };
   const box = (left, top, width) => ({ left, top, width, height: width, right: left + width, bottom: top + width });
@@ -51,7 +51,6 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
     Object.defineProperty(el, 'offsetHeight', { get: () => (is('modal-sheet') ? 884 : 0) });
     Object.defineProperty(el, 'clientHeight', { get: () => (is('overlay') ? 956 : 0) });
     Object.defineProperty(el, 'offsetWidth', { get: () => { el.drawn = el.style.transform; return 0; } }); // 量一下＝先画在这里
-    nodes.push(el);
     return el;
   };
   const { store } = await makeStore({ clock: { t: NOW }, txs });
@@ -61,7 +60,7 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
   const open = (o = {}) => openAiSheet(store, { ai, day, homeBot, ...o });
   const q = (sel) => document.querySelectorAll(sel);
   const s = {
-    ...x, store, calls, open, q, nodes, ai, geo, box,
+    ...x, store, calls, open, q, ai, geo, box,
     away: () => q('.ai-bot').map((e) => e.classList.contains('is-away')),
     input: () => x.one('.ai-input'),
     mine: () => store.transactions().filter((r) => r.source === 'bot'),
@@ -72,7 +71,11 @@ const sheet = (t, fn, { day = null, txs = [], ai = fakeAi(false), before } = {})
     async send(v) { x.type(s.input(), v); s.enter(); await s.wait(); },
   };
   s.view = open();
-  await fn(s);
+  try { await fn(s); } finally { // 没送出的字、飞到一半的圆扣不留给下一条
+    for (const i of q('.ai-input')) i.value = '';
+    s.view?.close();
+    x.tick(5000);
+  }
 }, NOW);
 
 // ---------------- 打开 ----------------
@@ -112,6 +115,7 @@ test('空的时候：两句话、三颗例子；点「昨天 打油 50」直接�
   assert.deepEqual([tx.kind, tx.amount_minor, tx.occurred_on, tx.note, tx.source, s.mine().length], ['expense', 5000, '2026-12-23', '打油', 'bot', 1]);
   assert.equal(s.input().value, '');
   assert.equal(s.has('.ai-eg'), false);
+  assert.equal(s.q('.ai-hello')[0].classList.contains('is-off'), true, '看不见');
   assert.equal(s.q('.ai')[0].classList.contains('is-small'), true, '圆扣换小的');
 }));
 
@@ -234,7 +238,7 @@ test('改分类：展开那种收支还在用的分类，现在的按着；选�
   const after = s.mine()[0];
   assert.deepEqual([after.category_id, after.source, after.amount_minor, after.note, s.mine().length], ['food', 'bot', 690, 'Zus', 1]);
   assert.deepEqual([s.text('.home-row-name'), s.q('.ai-cat').length], [['餐饮'], 0]);
-  assert.equal(document.activeElement, edit, '收起来以后焦点还在');
+  assert.equal(document.activeElement, s.input(), '光标还在输入条：不搬，键盘才不会收');
   assert.equal(s.q('.ai-bot')[0].classList.contains('is-happy'), true);
   assert.equal(said(), '记好了，餐饮，Zus，RM 6.90，今天');
 
@@ -246,6 +250,36 @@ test('改分类：展开那种收支还在用的分类，现在的按着；选�
   assert.equal(s.q('.ai-cat').length, 0, '又写了一句：上一张收起来');
 }));
 
+test('用键盘按的：按的那颗不见了，焦点跟着走（选完分类回「改分类」、撤销后到「放回去」、放回去后到「撤销」）', (t) => sheet(t, async (s) => {
+  await s.send('zus 6.9');
+  const press = async (sel, text) => { s.one(sel, text).focus(); s.click(sel, text); await flush(); };
+  await press('.ai-btn', '改分类');
+  await press('.ai-cat', '餐饮');
+  assert.equal(s.dom.textOf(document.activeElement), '改分类');
+  await press('.ai-btn', '撤销');
+  assert.equal(s.dom.textOf(document.activeElement), '放回去');
+  await press('.ai-back', '放回去');
+  assert.equal(s.dom.textOf(document.activeElement), '撤销');
+}));
+
+test('改分类没改成（同一下被同步改过）：说没存成功、不笑；再选一次就成', (t) => sheet(t, async (s) => {
+  await s.send('zus 6.9');
+  s.tick(5000);
+  const real = s.store.recategorize;
+  s.store.recategorize = async () => null;
+  said();
+  s.click('.ai-btn', '改分类');
+  s.click('.ai-cat', '餐饮');
+  await flush();
+  assert.deepEqual([s.text('.ai-say'), s.text('.home-row-name'), said()], [['没存成功，再试一次'], ['其他'], '没存成功，再试一次']);
+  assert.equal(s.q('.ai-bot')[0].classList.contains('is-happy'), false);
+  s.store.recategorize = real;
+  s.click('.ai-btn', '改分类');
+  s.click('.ai-cat', '餐饮');
+  await flush();
+  assert.deepEqual([s.q('.ai-say').length, s.text('.home-row-name')], [0, ['餐饮']]);
+}));
+
 test('改分类的时候那笔在别的手机删了：不会变回来，卡写「撤销了」', (t) => sheet(t, async (s) => {
   await s.send('zus 6.9');
   await s.store.deleteTransaction(s.mine()[0].id);
@@ -253,11 +287,11 @@ test('改分类的时候那笔在别的手机删了：不会变回来，卡写�
   s.click('.ai-cat', '餐饮');
   await flush();
   assert.equal(s.mine().length, 0);
-  assert.deepEqual(s.text('.ai-undone-text'), ['撤销了，RM 6.90 没有记']);
+  assert.deepEqual([s.text('.ai-undone-text'), s.q('.ai-say').length], [['撤销了，RM 6.90 没有记'], 0]);
 }));
 
 // ---------------- 撤销 ----------------
-test('撤销：账删掉、换成「撤销了，RM 6.90 没有记」＋「放回去」；放回去又是原来那张卡，照旧能改能撤销；焦点跟着走', (t) => sheet(t, async (s) => {
+test('撤销：账删掉、换成「撤销了，RM 6.90 没有记」＋「放回去」；放回去又是原来那张卡，照旧能改能撤销；光标一直在输入条', (t) => sheet(t, async (s) => {
   await s.send('zus 6.9');
   const [{ id }] = s.mine();
   said();
@@ -265,13 +299,13 @@ test('撤销：账删掉、换成「撤销了，RM 6.90 没有记」＋「放回
   await flush();
   assert.equal(s.mine().length, 0);
   assert.deepEqual([s.text('.ai-undone-text'), s.q('.ai-card').length, said()], [['撤销了，RM 6.90 没有记'], 0, '撤销了，RM 6.90 没有记']);
-  assert.equal(s.dom.textOf(document.activeElement), '放回去');
+  assert.equal(document.activeElement, s.input());
   assert.deepEqual(takeFloats(), [], '撤销掉的不飘字、圆扣不笑');
   s.click('.ai-back', '放回去');
   await flush();
   assert.deepEqual(s.mine().map((r) => r.id), [id]);
   assert.deepEqual([s.text('.home-row-name'), s.q('.ai-undone').length], [['其他'], 0]);
-  assert.equal(s.dom.textOf(document.activeElement), '撤销');
+  assert.equal(document.activeElement, s.input());
   s.click('.ai-btn', '改分类');
   s.click('.ai-cat', '餐饮');
   await flush();
@@ -297,6 +331,19 @@ test('同一天、同收支、同金额已经有一笔：照记，多一行小�
   assert.equal(s.text('.ai-hint').length, 2);
 }, { txs: [old(1, { occurred_on: TODAY }), old(2, { occurred_on: '2026-12-08', amount_minor: 700 }), old(3, { occurred_on: TODAY, amount_minor: 3300, deleted: true })] }));
 
+test('小字跟「记好了…」一起念一次；之后改分类只念「记好了…」', (t) => sheet(t, async (s) => {
+  said();
+  await s.send('kopi 10 grab 12');
+  assert.equal(said(), '记好了，其他，Kopi，RM 10.00，今天，今天已经有一笔 RM 10.00，同一笔就按撤销，一次写一笔，剩下的按一下就记');
+  s.click('.ai-btn', '改分类');
+  s.click('.ai-cat', '餐饮');
+  await flush();
+  assert.equal(said(), '记好了，餐饮，Kopi，RM 10.00，今天');
+  s.click('.ai-btn', '撤销');
+  await flush();
+  assert.equal(said(), '撤销了，RM 10.00 没有记');
+}, { txs: [old(1, { occurred_on: TODAY })] }));
+
 test('撤销以后再写一样的，不会说「已经有一笔」', (t) => sheet(t, async (s) => {
   await s.send('kopi 10');
   s.click('.ai-btn', '撤销');
@@ -311,6 +358,9 @@ test('没存成功：左边泡泡说一声、那句放回输入条，不留下�
   s.store.saveTransaction = async () => { throw new Error('QuotaExceededError'); };
   await s.send('zus 6.9 grab 12');
   assert.deepEqual([s.text('.ai-say'), s.input().value], [['没存成功，再试一次'], 'zus 6.9 grab 12']);
+  await s.send('zus 6.9 grab 12');
+  await s.send('zus 6.9');
+  assert.equal(s.input().value, 'zus 6.9', '只有一笔也放回');
   assert.deepEqual(takeFloats(), []);
   assert.equal(s.q('.ai-send')[0].disabled, false);
   s.store.saveTransaction = real;
@@ -330,10 +380,43 @@ test('没存成功，但已经在写下一句：新写的不会被盖掉（那�
   s.enter();
   s.view.close();
   await s.wait(1000);
+  assert.deepEqual(s.text('.toast-message'), ['刚才那句没存成功，打开 AI 记账再送一次']);
   s.open();
   assert.equal(s.input().value, 'grab 12');
-  s.type(s.input(), '');
+}));
+
+test('认字、找分类的时候出错：一样说没存成功、那句放回输入条，不会一直在想', (t) => sheet(t, async (s) => {
+  s.store.keywords = () => { throw new TypeError('x'); };
+  await s.send('zus 6.9 grab 12');
+  assert.deepEqual([s.text('.ai-say'), s.input().value, s.q('.ai-bot')[0].getAttribute('data-mood')], [['没存成功，再试一次'], 'zus 6.9 grab 12', 'huh']);
+  assert.deepEqual(s.logs, ['[ai-sheet] 没存成：TypeError']);
+}));
+
+test('连着写两句，第一句还在想：两句都记、各自出卡', (t) => sheet(t, async (s) => {
+  for (const v of ['zus 6.9', 'grab 12']) { s.type(s.input(), v); s.enter(); }
+  await s.wait();
+  assert.deepEqual([s.mine().map((r) => r.note).sort(), s.subs()], [['Grab', 'Zus'], ['Zus · 今天', 'Grab · 今天']]);
+}));
+
+test('开着面板过了半夜才写：记在新的今天', (t) => sheet(t, async (s) => {
+  s.tick(18 * 3600_000);
+  await s.send('zus 6.9');
+  assert.deepEqual([s.mine()[0].occurred_on, s.subs()], ['2026-12-25', ['Zus · 今天']]);
+}));
+
+test('按了撤销、放回去就马上关：不留下没人取走的「刚存好」', (t) => sheet(t, async (s) => {
+  await s.send('zus 6.9');
+  s.click('.ai-btn', '撤销');
+  await flush();
+  takeFloats();
+  const real = s.store.restoreTransaction;
+  let go;
+  s.store.restoreTransaction = async (id) => { await new Promise((r) => { go = r; }); return real(id); };
+  s.click('.ai-back', '放回去');
   s.view.close();
+  go();
+  await s.wait(1000);
+  assert.deepEqual([s.mine().length, takeFloats()], [1, []]);
 }));
 
 test('撤销、放回去、改分类存不进：说一声，卡照旧', (t) => sheet(t, async (s) => {
@@ -404,8 +487,13 @@ test('打字时圆扣往下看，清空了看回正面；点画面别的地方�
 
 test('关面板：圆扣的计时器都停了', (t) => sheet(t, async (s) => {
   await s.send('zus 6.9');
+  const set = globalThis.setTimeout;
   s.view.close();
-  assert.equal(s.dom.docListeners('visibilitychange'), 0);
+  await s.wait(3000);
+  let n = 0;
+  globalThis.setTimeout = (...a) => { n += 1; return set(...a); };
+  try { s.tick(60_000); } finally { globalThis.setTimeout = set; }
+  assert.deepEqual([n, s.dom.docListeners('visibilitychange')], [0, 0], '一分钟内没有再排（眨眼）');
 }));
 
 test('讯息区加了东西就捲到看得到；比整个讯息区还高时，先看到上面', (t) => sheet(t, async (s) => {
@@ -583,6 +671,7 @@ test('等 AI 的时候那笔被改了、被删了：答案不盖上去，卡照�
     answer(said1('food'));
     await s.wait();
     assert.deepEqual([s.text('.ai-undone-text'), s.mine().length], [['撤销了，RM 6.90 没有记'], 0]);
+    assert.equal(s.q('.ai-bot')[0].hasAttribute('data-mood'), false, '不会一直在想');
   }, opts());
 });
 
@@ -624,7 +713,7 @@ test('答案写不进这台：账还在「其他」，出卡、不丢错；同�
   await sheet(t, async (s) => {
     s.store.recategorize = async () => { throw new Error('QuotaExceededError'); };
     await s.send('kopi 6.9');
-    assert.deepEqual(s.text('.home-row-name'), ['其他']);
+    assert.deepEqual([s.text('.home-row-name'), s.logs], [['其他'], ['[ai-sheet] 没存成：Error']]);
   }, { ai: fakeAi(true, [said1('food')]) });
   await sheet(t, async (s) => {
     s.ai.setConsent = async () => { throw new Error('QuotaExceededError'); };
@@ -633,6 +722,54 @@ test('答案写不进这台：账还在「其他」，出卡、不丢错；同�
     await s.wait();
     assert.equal(s.q('.ai-card').length, 1);
   }, { ai: fakeAi(null, [{ ok: false, reason: 'off' }]) });
+});
+
+test('自动记账的分类（TNG 自动、Apple Pay 自动）：不送给 AI，AI 说了也不算', (t) => sheet(t, async (s) => {
+  await s.send('kopi 6.9');
+  assert.deepEqual(s.ai.asked[0].cats.filter((c) => /^auto_/.test(c.id)), []);
+  assert.deepEqual([s.text('.home-row-name'), s.text('.ai-hint')], [['其他'], ['AI 也认不出，先放「其他」']]);
+}, { ai: fakeAi(true, [said1('auto_tng')]), before: async (store) => { for (const [id, name] of [['auto_tng', 'TNG 自动'], ['auto_applepay', 'Apple Pay 自动']]) await store.saveCategory({ id, kind: 'expense', name, icon: 'other' }); assert.ok(store.categoryById('auto_tng') && store.categoryById('auto_applepay'), '真的有这两个'); } }));
+
+test('［可以］连按两下：只问一次、一张卡；按了马上关面板：照样问、照样写进去', async (t) => {
+  await sheet(t, async (s) => {
+    await s.send('kopi 6.9');
+    const yes = s.one('.ai-btn', '可以');
+    fire(yes, 'click');
+    fire(yes, 'click');
+    await s.wait();
+    assert.deepEqual([s.ai.asked.length, s.q('.ai-card').length, s.logs], [1, 1, []]);
+  }, { ai: fakeAi(null, [said1('food')]) });
+  await sheet(t, async (s) => {
+    let go;
+    s.ai.setConsent = () => new Promise((r) => { go = r; });
+    await s.send('kopi 6.9');
+    s.click('.ai-btn', '可以');
+    s.view.close();
+    await flush();
+    assert.equal(s.ai.asked.length, 0, '同意还没记好，不送');
+    go();
+    await s.wait(1000);
+    assert.deepEqual([s.ai.asked.length, s.mine()[0].category_id, s.logs], [1, 'food', []]);
+  }, { ai: fakeAi(null, [said1('food')]) });
+});
+
+test('接真的 ai-note.js：没回答、按［不用］、同意存不进去，都一个字没送出；按［可以］才送', async (t) => {
+  for (const [label, broken, want] of [[null, false, 0], [NO, false, 0], ['可以', true, 0], ['可以', false, 1]]) {
+    const sent = [];
+    const note = {};
+    await sheet(t, async (s) => {
+      if (broken) s.store.setMeta = async () => { throw new Error('QuotaExceededError'); };
+      await s.send('kopi 6.9');
+      assert.equal(sent.length, 0, '说明还没按');
+      if (label) s.click('.ai-btn', label);
+      await s.wait();
+      assert.equal(sent.length, want, `${label} ${broken}`);
+      if (want) assert.deepEqual([JSON.parse(sent[0]).text, s.text('.home-row-name')], ['Kopi 6.90', ['餐饮']]);
+    }, {
+      ai: note,
+      before: (store) => { Object.assign(note, createAiNote({ store, userId: 'u-A', isOnline: () => true, getSession: async () => ({ session: { user_id: 'u-A', access_token: 'x' } }), fetchFn: async (_u, o) => { sent.push(o.body); return new Response(JSON.stringify({ category_id: 'food', kind: 'expense' }), { status: 200 }); } })); },
+    });
+  }
 });
 
 test('很长的名字：送出去的字不超过服务器收的 200，金额还在', (t) => sheet(t, async (s) => {
@@ -847,6 +984,7 @@ test('样式：动画只动 transform、opacity；减少动态全部不动', () 
   const at = css.indexOf('\n.ai-bot {');
   const calm = css.indexOf('@media (prefers-reduced-motion: reduce)', at);
   assert.match(css.slice(calm, calm + 400), /\.ai-say, \.ai-cat \{ animation: none; \}/);
+  assert.match(css.slice(calm, calm + 400), /\.ai-bot, \.ai-hello, \.ai-hello > \*, \.ai-send \{ transition: none; \}/);
 });
 
 test('样式：飞的那颗以 104 为底缩放、盖在面板上面、按不到；看不见时不做变大变小的动画，量得到停好的位置；键盘的估计高度也垫', () => {

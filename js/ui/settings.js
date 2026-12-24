@@ -777,8 +777,8 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
         haptic('selection');
         try { await aiNote.setConsent(on); } catch (e) {
           console.warn(`[settings] AI 记账的开关没存成：${e?.name || 'Error'}`);
-          readAi();
         }
+        readAi(); // 成不成都重读：没存成弹回去；进设置时读到一半的旧答案也不会留着
       },
     },
   }, h('span', { class: 'inset-row-label' }, '认不出时问 AI'), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
