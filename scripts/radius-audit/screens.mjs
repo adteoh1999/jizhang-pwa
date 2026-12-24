@@ -43,6 +43,7 @@ export const NOT_SCREEN = {
   'js/ui/home.js#openRowTo': '首页左滑露出删除：在 home 的 revealed 状态量',
   'js/ui/entry-sheet.js#renderGrid': '记一笔的分类格：在 entry-new 量',
   'js/ui/entry-sheet.js#showError': '记一笔的错误状态（.has-error）：在 entry-new 的 error 状态量',
+  'js/ui/ai-sheet.js#openPick': 'AI 记账卡里的分类格：在 ai 的 pick 状态量',
   'js/ui/card-sheet.js#showError': '卡片面板的错误状态（.has-error）：在 card-new 的 error 状态量',
   'js/ui/settings.js#renderSync': '设置页同步列：在 me 量',
   'js/ui/settings.js#renderAccount': '个人页账号区：在 me 量',
@@ -79,6 +80,7 @@ const openPocketTab = async (S) => { await S.click('#tab-cards'); await S.click(
 const openPocketDetail = async (S) => { await openPocketTab(S); await S.click('.pk-gmain', undefined, 1200); };
 const pocketMenu = (label) => async (S) => { await openPocketDetail(S); await S.click('.pk-more-btn', undefined, 900); await S.click('.action-sheet .sheet-button', label, 1200); };
 const openPocketNext = async (S) => { await openPocketDetail(S); await S.click('.pk-invite .info-action', '开始新的一期', 1200); };
+const aiSay = (text) => async (S) => { await S.run(`(() => { const i = document.querySelector('.ai-input'); i.value = '${text}'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.ai-send', undefined, 1300); };
 const sheetRight = async (S) => { await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); };
 const settingsRow = (label) => async (S) => { await S.click('#tab-settings'); await S.click('#screen-settings .inset-row', label, 900); };
 const meRow = (label) => async (S) => { await S.click('#tab-me'); await S.click('#screen-me .inset-row', label, 900); };
@@ -212,6 +214,15 @@ export const SCENARIOS = [
   { id: 'tg-appearance', tg: true, covers: [], open: settingsRow('外观') },
   // pay-toast 会改资料（把一张卡标成这期还了，卡包分页的红点跟着消失）：放最后，同一组合里它后面没有别的画面；下个组合会重新放假资料
   { id: 'pay-toast', covers: ['js/ui/toast.js#showToast'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-pay', undefined, 1200); } },
+  // AI 记账（v5.0）。会真的记几笔，排最后才不影响前面的画面
+  { id: 'ai', covers: ['js/ui/ai-sheet.js#openAiSheet'], ready: '.ai-eg', open: async (S) => { await S.click('.home-ai', undefined, 1400); },
+    states: [
+      { id: 'done', apply: aiSay('早餐 7.80') },
+      { id: 'pick', apply: async (S) => { await S.click('.ai-btn', '改分类'); } },
+      { id: 'undone', apply: async (S) => { await S.click('.ai-btn', '撤销'); } },
+      { id: 'fail', apply: aiSay('你好') },
+      { id: 'ask', apply: aiSay('kopi 3.30') },
+    ] },
 ];
 
 // 页面内的找元件、点按小工具（每个页面一载入就有）
