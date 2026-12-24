@@ -10,7 +10,7 @@ const CATS = [{ id: 'food', name: '假餐饮', kind: 'expense', icon: 'food', so
 const res = (status, obj) => new Response(typeof obj === 'string' ? obj : JSON.stringify(obj), { status });
 const FOOD = () => res(200, { category_id: 'food', kind: 'expense' });
 
-async function setup(answers = [], { sessions = null, online = true, userId = A } = {}) {
+async function setup(answers = [], { sessions = null, online = true, userId = A, agreed = true } = {}) {
   const store = createStore({ db: createMemoryDb() });
   await store.init();
   const calls = [];
@@ -24,6 +24,7 @@ async function setup(answers = [], { sessions = null, online = true, userId = A 
     },
     getSession: async (failed) => { asked.push(failed); return sessions ? sessions.shift() : { session: { user_id: userId, access_token: failed ? 'tok-2' : 'tok-1' } }; },
   });
+  if (agreed) await make(userId).setConsent(true);
   return { store, calls, asked, make, ai: make(userId) };
 }
 async function quiet(fn) {
@@ -35,16 +36,47 @@ async function quiet(fn) {
 const ASK = { text: '假店 6.90', cats: CATS };
 
 test('同意：没存过是 null；存什么读回什么；换了账号、登出清掉以后又是 null', async () => {
-  const { store, make, ai } = await setup();
+  const { store, make, ai } = await setup([], { agreed: false });
   assert.equal(await ai.consent(), null);
   for (const on of [true, false, true]) { await ai.setConsent(on); assert.equal(await ai.consent(), on); }
   assert.equal(await make('u-B').consent(), null, '别人的同意不沿用');
   await store.wipeLocal();
   assert.equal(await ai.consent(), null);
+  await ai.setConsent(true);
+  await store.resetForAccount('u-B');
+  assert.equal(await ai.consent(), null, '换成别人再换回来，要重新问');
+});
+
+test('ask：没同意过、关掉了、换了人 → off，一个字都没送出（画面漏了把关也送不出去）', async () => {
+  const none = await setup([], { agreed: false });
+  assert.deepEqual(await none.ai.ask(ASK), { ok: false, reason: 'off' });
+  await none.ai.setConsent(false);
+  assert.deepEqual(await none.ai.ask(ASK), { ok: false, reason: 'off' });
+  await none.ai.setConsent(true);
+  assert.deepEqual(await none.make('u-B').ask(ASK), { ok: false, reason: 'off' });
+  assert.deepEqual([none.calls.length, none.asked.length], [0, 0]);
+});
+
+test('ask：等 16 秒没回 → 放弃，回 net；还没到不放弃', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store } = await setup();
+  let sent = null;
+  const ai = createAiNote({
+    store, userId: A, isOnline: () => true, getSession: async () => ({ session: { user_id: A, access_token: 'tok-1' } }),
+    fetchFn: (url, init) => new Promise((_, no) => { sent = init.signal; init.signal.addEventListener('abort', () => no(new Error('中止'))); }),
+  });
+  await quiet(async () => {
+    const p = ai.ask(ASK);
+    while (!sent) await new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(AI_NOTE_TIMEOUT_MS - 1);
+    assert.equal(sent.aborted, false);
+    t.mock.timers.tick(1);
+    assert.deepEqual(await p, { ok: false, reason: 'net' });
+  });
 });
 
 test('同意：本机资料读不到 → 当成没存过，不丢错；存不进 → 丢错（画面要弹回去）', async () => {
-  const { store, ai } = await setup();
+  const { store, ai } = await setup([], { agreed: false });
   store.getMeta = async () => { throw new Error('读不到'); };
   assert.equal(await ai.consent(), null);
   store.setMeta = async () => { throw new Error('存不进'); };
@@ -103,7 +135,7 @@ test('ask：429 → limit；其他错、断线、看不懂的回应 → net；�
     for (const l of lines) for (const x of ['假店', '6.90', 'tok-', '假餐饮']) assert.ok(!l.includes(x), l);
   }
   const { ai } = await setup();
-  const broken = createAiNote({ store: { getMeta: async () => null }, userId: A, isOnline: () => true, fetchFn: null, getSession: async () => { throw new Error('本机坏了'); } });
+  const broken = createAiNote({ store: { getMeta: async () => ({ user: A, on: true }) }, userId: A, isOnline: () => true, fetchFn: null, getSession: async () => { throw new Error('本机坏了'); } });
   assert.deepEqual((await quiet(() => broken.ask(ASK))).r, { ok: false, reason: 'net' });
   assert.ok(ai && AI_NOTE_TIMEOUT_MS === 16_000, '服务器最坏约 15 秒：App 先放弃的话，次数会白扣');
 });

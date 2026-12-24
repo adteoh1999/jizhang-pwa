@@ -10,7 +10,8 @@ const NET = { ok: false, reason: 'net' };
 /**
  * consent()：同意问 AI 了吗（true／false；没回答过、换了账号、读不到 → null）。setConsent(on)：存不进会丢错。
  * ask({ text, cats })：问这句是哪个分类。cats＝支出、收入还在用的分类。不会 reject：
- * { ok: true, categoryId, kind }（AI 也认不出 → categoryId 是 null），或 { ok: false, reason: 'limit'（次数用完）| 'net'（其他） }。
+ * { ok: true, categoryId, kind }（AI 也认不出 → categoryId 是 null），或
+ * { ok: false, reason: 'off'（没同意，一个字都没送出）| 'limit'（次数用完）| 'net'（其他） }。
  */
 export function createAiNote({
   store, fetchFn, userId,
@@ -36,16 +37,19 @@ export function createAiNote({
     return NET;
   }
 
+  async function consent() {
+    const v = await store.getMeta(CONSENT).catch(() => null);
+    return v && v.user === userId ? v.on === true : null;
+  }
+
   return {
-    async consent() {
-      const v = await store.getMeta(CONSENT).catch(() => null);
-      return v && v.user === userId ? v.on === true : null;
-    },
+    consent,
     async setConsent(on) {
       await store.setMeta(CONSENT, { user: userId, on });
     },
     async ask({ text, cats }) {
       try {
+        if (await consent() !== true) return { ok: false, reason: 'off' };
         return await send({ text, cats: cats.slice(0, CATS_MAX).map(({ id, name, kind }) => ({ id, name, kind })) });
       } catch (e) { // 本机资料库读不到之类：只记种类
         console.warn(`[ai-note] 本机出错：${e?.name || 'Error'}`);

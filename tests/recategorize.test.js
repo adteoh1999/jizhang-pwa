@@ -45,6 +45,17 @@ test('AI 说是收入 → 收支、分类一起换；在 Pocket 里的跟着拿�
   assert.ok(!('pocket_id' in after));
 });
 
+test('Telegram、自动记来的账换分类：从哪来的还在，之前传不上去的记号清掉', async () => {
+  const { db, store, row } = await setup();
+  const tx = await store.saveTransaction(input());
+  await db.write({ transactions: [{ ...(await row(tx.id)), via: 'tng', dirty: 0, sync_error: '23514' }] });
+  await store.init();
+  await store.recategorize(tx.id, to(tx));
+  const after = await row(tx.id);
+  assert.deepEqual([after.via, after.source, after.category_id, after.dirty], ['tng', 'bot', 'food', 1]);
+  assert.ok(!after.sync_error);
+});
+
 test('改过、删了、找不到、分类不合用 → 回 null，什么都没写、不通知画面', async () => {
   const { db, store, row } = await setup();
   const tx = await store.saveTransaction(input());
