@@ -149,6 +149,7 @@ test('有表情的时候不眨眼、不看旁边', async () => {
 
 test('眼睛往点的地方看，0.76 秒回来；有表情时不看', () => stage(({ el, bot, clock, eyes }) => {
   el.getBoundingClientRect = () => ({ left: 100, top: 100, width: 54, height: 54 });
+  bot.start();
   bot.lookAt(400, 127);
   assert.equal(eyes.style.transform, 'translate(14%, 0%)');
   clock.tick(759);
@@ -161,6 +162,17 @@ test('眼睛往点的地方看，0.76 秒回来；有表情时不看', () => sta
   bot.lookAt(400, 127);
   assert.equal(eyes.style.transform, 'translate(0%, 0%)');
 }));
+
+test('停了、捲出画面、减少动态：点画面不看，也不排计时器', async () => {
+  const quiet = ({ bot, eyes, clock }, live, why) => {
+    const was = eyes.style.transform;
+    bot.lookAt(400, 400);
+    assert.deepEqual([eyes.style.transform, clock.live()], [was, live], why);
+  };
+  await stage((x) => { x.bot.start(); x.bot.stop(); quiet(x, 0, '停了'); });
+  await stage((x) => { x.bot.start(); x.seen[0].cb([{ isIntersecting: false }]); quiet(x, 0, '捲出画面'); }, { observer: true });
+  await stage((x) => { x.bot.start(); quiet(x, 0, '减少动态'); }, { calm: true });
+});
 
 test('打字时往下看：看旁边、有表情以后都回到往下看，叫它抬头才抬', () => stage(({ bot, clock, eyes }) => {
   bot.start();

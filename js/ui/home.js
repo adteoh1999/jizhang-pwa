@@ -1316,7 +1316,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     if (document.visibilityState !== 'visible') { leftAt = Date.now(); return; }
     const long = Date.now() - leftAt > AWAY_MS;
     leftAt = Infinity;
-    if (!long || document.querySelector('.modal-sheet .entry')) return;
+    if (!long || document.querySelector('.modal-sheet .entry, .modal-sheet.is-ai')) return;
     viewMonth.setDay(todayLocal(), 'home');
     requestRender('wake');
   });

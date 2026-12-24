@@ -92,7 +92,7 @@ export function createBot(el) {
     },
     stop, idle, look, blink,
     lookAt(clientX, clientY) {
-      if (busy()) return;
+      if (!on || !seen || busy() || reducedMotion()) return;
       const b = el.getBoundingClientRect();
       const dx = clientX - (b.left + b.width / 2);
       const dy = clientY - (b.top + b.height / 2);
