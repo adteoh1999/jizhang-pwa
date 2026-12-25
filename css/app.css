@@ -83,7 +83,6 @@
      深色两块改 --red（--over-text 压深色列底 --drawer 只有 2.25:1，不到非文字 3:1；--red 4.99）。
      大卡的小圆点、首页超支字照旧 --over-text（都压柠檬卡）。只写 token、不写色号；规则在卡包清单段 .card-row-status.is-over::before */
   --row-over-dot: var(--over-text);
-  --pk-over: var(--over-text);   /* Pocket 超出额度的字：压在列底上，深色两块用 --red-text */
   --pk-name: #0B6070;            /* 首页那一列的 Pocket 名字（用户 2026-12-22 挑甲：青色的字） */
   /* Pocket 颜色：圆环、横条的白底（也是头像外面那圈）；页面最上面那层底色多浓（js/appearance.js 的 WASH 同一组）；卡后面叠的柠檬、绿（青用 --aqua） */
   --pk-rim: #FBFCF6; --pk-wash: 0.55; --pk-back-lemon: #E7FE54; --pk-back-mint: #C4EFB0;
@@ -91,11 +90,10 @@
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
   /* 改版 C 统计分类卡（Task 13，设计 §5.6，照样品 v3 .cat-card／.sm-ring）：青色卡投影（往上）、每列半白小卡；
-     小圆环 浅 冷灰 → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示。起点一律不透明（半透明会在起点叠出一颗灰点）：
-     统计页在青色卡上用冷一点的灰，Pocket 清单在米白卡上用 --ring-pk-from */
+     小圆环 浅 冷灰 → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示。起点一律不透明（半透明会在起点叠出一颗灰点）： */
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
   --aqua-row: rgba(255, 255, 255, 0.5);
-  --ring-s-from: #9AA7A8; --ring-pk-from: #B0B1AD; --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
+  --ring-s-from: #9AA7A8; --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
   /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
      面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
   --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
@@ -174,13 +172,12 @@
     --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --row-over-dot: var(--red);
-    --pk-over: var(--red-text);
     --pk-name: #BFE8EC;
     --pk-rim: #FBFCF6; --pk-wash: 0.12; --pk-back-lemon: #3B3F1E; --pk-back-mint: #25401F;
     --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
-    --ring-s-from: #BFE8EC; --ring-pk-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
+    --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
     --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
     --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -220,13 +217,12 @@
   --ring-from: #BFE8EC; --ring-to: #282828; --ring-track: rgba(40, 40, 40, 0.12);
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --row-over-dot: var(--red);
-  --pk-over: var(--red-text);
   --pk-name: #BFE8EC;
   --pk-rim: #FBFCF6; --pk-wash: 0.12; --pk-back-lemon: #3B3F1E; --pk-back-mint: #25401F;
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
-  --ring-s-from: #BFE8EC; --ring-pk-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
+  --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
   --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
   --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -1118,7 +1114,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   text-align: center;
 }
 
-/* 从 Pocket 里记、不是今天：「记到「出去玩」· 12 月 28 日」。两块照清单那行（.pk-gmeta-in）：一行放得下，中间一个点；放不下，日期换到第二行、点被裁掉。
+/* 从 Pocket 里记、不是今天：「记到「出去玩」· 12 月 28 日」。两块照 .pk-gmeta-in：一行放得下，中间一个点；放不下，日期换到第二行、点被裁掉。
    两行的时候两块都占满一行，字才会置中；名字太长就切尾，所以最多两行。
    点的两边要一样宽（用户 2026-12-23）：」的右半格是空白，Chrome 会自己缩掉、Safari 不会 → 先叫它别缩，再扣掉；数字用自然宽度，1 开头的才不会多一点空 */
 .entry-day.is-pocket { max-width: 100%; text-spacing-trim: space-all; font-variant-numeric: proportional-nums; }
@@ -3036,41 +3032,39 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-av.is-me { --in: inset 0 0 0 1.5px #E7FE54; }   /* 柠檬细线：深色的列上才看得到边 */
 .pk-av.is-lg { width: 40px; height: 40px; box-shadow: 0 0 0 2.5px var(--pk-rim); font: 650 17px/1 var(--font-family); }   /* 圆环下面那排 */
 .pk-av.is-sm { position: absolute; right: -5px; bottom: -4px; width: 20px; height: 20px; box-shadow: var(--in), 0 0 0 2.5px var(--drawer); font: 650 8px/1 var(--font-family); }   /* 明细图示的右下角 */
-.pk-av.is-more { background: var(--icon-bg); color: var(--ink); font-size: 10.4px; }
+.pk-av.is-md { width: 30px; height: 30px; box-shadow: 0 0 0 2.5px var(--pk-rim); font: 650 13px/1 var(--font-family); }   /* 清单 */
+.pk-av.is-more { background: var(--pk-rim); color: var(--card-ink); }
 .pk-stack { flex: none; display: inline-flex; }
-.pk-stack .pk-av + .pk-av { margin-left: -2.6px; }
+.pk-stack .pk-av + .pk-av { margin-left: -3px; }
 
-.pk-glist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: 0; list-style: none; }
-.pk-gcard { border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); }
-.pk-gmain {
-  display: flex;
-  flex-wrap: wrap;   /* 字很大时圆环自己一行 */
-  align-items: center;
-  gap: 8px 14px;
-  width: 100%;
-  min-height: 92px;
-  padding: 14px 16px 14px 14px;
-  border-radius: inherit;
-  color: var(--ink);
-  text-align: left;
-}
-.pk-gmain:active { background: var(--press-bg); }
-.pk-gtext { flex: 1 1 min(10rem, 100%); min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.pk-gtop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.pk-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--font-headline); }
-.pk-gleft { font: 600 min(1.1765rem, 34px)/1.25 var(--font-family); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-.pk-gleft.is-over { color: var(--pk-over); }
-.pk-gcard .nb { display: inline-block; white-space: nowrap; }
+/* 清单：一张叠一张，下一张盖住上一张的下缘 38（最后一张不用）。按钮只占看得到的部分，才不会点到下一张 */
+.pk-glist { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.pk-gcard { position: relative; margin-bottom: -38px; padding-bottom: 38px; border-radius: 30px; }
+.pk-gcard:last-child { margin-bottom: 0; padding-bottom: 0; }
+.pk-gcard + .pk-gcard { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 -14px 26px -18px rgba(40, 44, 20, 0.4); }
+.pk-gcard + .pk-gcard:last-child { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 -14px 26px -18px rgba(40, 44, 20, 0.4), 0 22px 30px -22px rgba(60, 66, 20, 0.5); }
+.pk-gcard:active { filter: brightness(0.95); }
+.pk-gmain { display: block; width: 100%; padding: 17px 20px 14px 22px; border-radius: 30px; color: var(--card-ink); text-align: left; }
+.pk-gcard:last-child .pk-gmain { padding-bottom: 26px; }
+.pk-gmain:focus-visible { outline-color: var(--card-ink); outline-offset: -4px; }   /* 画在里面：下缘才不会被下一张盖住 */
+.pk-gtop { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+.pk-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 min(1.1765rem, 34px)/1.3 var(--font-family); }
+/* 还有多少（左）、哪一期（右）；放不下，哪一期换到下一行、还是靠右 */
+.pk-gline { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; margin-top: 6px; font: 400 min(0.7647rem, 28px)/1.6923 var(--font-family); color: var(--tone-ink-2); font-variant-numeric: tabular-nums; }
+.pk-gleft { word-spacing: 3px; }
+.pk-gleft b { word-spacing: 0; font-size: min(1rem, 8vw, 34px); font-weight: 600; line-height: 1; color: var(--card-ink); white-space: nowrap; }
+.pk-gleft.is-over, .pk-gleft.is-over b { color: var(--over-text); }
+.pk-gwhen { margin-left: auto; text-align: right; }
+/* 横条：白底里面每个人一段 */
+.pk-gbar { display: block; margin-top: 7px; height: 14px; padding: 3px; border-radius: 7px; background: var(--pk-rim); }
+.pk-gbar-in { display: flex; height: 8px; border-radius: 4px; overflow: hidden; }
+.pk-gbar .pk-c { flex: none; background: var(--who); }
+.pk-gbar.is-over .pk-gbar-in { background: var(--over-to); }
 /* 「·」放在每一段的前面；排到行首的那个落在左边被裁掉的地方，换行后行尾、行首都不会留一个「·」（用户 2026-12-22） */
 .pk-gmeta { overflow: hidden; font: 400 min(0.7647rem, 28px)/1.35 var(--font-family); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .pk-gmeta-in { display: flex; flex-wrap: wrap; margin-left: -1em; }
-.pk-gmeta-in:not([hidden]) + .pk-gmeta-in { margin-top: 2px; }
 .pk-gmeta-in > .nb { position: relative; padding-left: 1em; }
 .pk-gmeta-in > .nb::before { content: "·"; position: absolute; left: 0; width: 1em; text-align: center; }
-.rg-pk { --ring-from: var(--ring-pk-from); --ring-to: var(--ring-s-to); --ring-track: var(--ring-s-track); }
-.rg-pk .rg-mid b { font: 650 14px/1 var(--font-family); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
-.rg-pk .rg-mid small:empty { display: none; }
-.rg-pk.is-over .rg-mid b { color: var(--pk-over); }
 
 /* 首页那一列的第二行：名字最多占六成，备注用剩下的 */
 .pk-hn { display: flex; gap: 6px; min-width: 0; font: var(--font-footnote); }
@@ -3968,7 +3962,6 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .tabbar-cap, .tabbar-side, .alert, .sheet-group, .sheet-cancel, .home-row, .home-empty-icon, .stats-drawer { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的每一列（Task 14）：跟账单卡一样，浮起阴影换成一圈实线 */
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
-  .pk-gcard { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-sw { box-shadow: 0 0 0 1px var(--ink-2); }
   /* Pocket 颜色：大卡没有白光、换成一圈实线；圆环白底里外各一条线、每个人那段有边；头像一圈线 */
   .pk-tone { background: linear-gradient(170deg, var(--tone-1), var(--tone-2) 46%, var(--tone-3)); box-shadow: 0 0 0 1px var(--card-ink-2); }
@@ -3976,7 +3969,10 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .rg-pkbig .rg-mid { inset: 19px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--card-ink-2); }
   .pk-parts { filter: drop-shadow(1px 0 0 var(--card-ink)) drop-shadow(-1px 0 0 var(--card-ink)) drop-shadow(0 1px 0 var(--card-ink)) drop-shadow(0 -1px 0 var(--card-ink)); }
   .pk-av, .pk-av.is-sm { box-shadow: 0 0 0 1px var(--ink-2); }
-  .pk-av.is-lg { box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .pk-av.is-lg, .pk-av.is-md { box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .pk-gcard + .pk-gcard, .pk-gcard + .pk-gcard:last-child { box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .pk-gbar { box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .pk-gbar .pk-c + .pk-c { box-shadow: -1px 0 0 var(--card-ink); }
   .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */
   .card-row-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
@@ -3996,7 +3992,6 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
      超支那个写在红层 .rg-over 上（红色只能出现在红层，隐藏金额不露超支）；统计那条要排在 .rg 后面 */
   .rg, .wl-card::after { --ring-from: var(--ring-to); --ring-track: var(--ring-track-hc); }
   .rg-stats { --ring-track: var(--ring-s-track-hc); }
-  .rg-pk { --ring-track: var(--ring-s-track-hc); }
   .rg-over { --over-from: var(--over-to); }
   .trend-lg0 { stop-color: var(--trend-to); }
 }

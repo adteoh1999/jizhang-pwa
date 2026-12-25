@@ -330,7 +330,6 @@ test('样式：哪一期那一排——只有一期时两颗按钮不显示、�
   assert.match(blockAfter(css, '\n.pk-page .month-switch.is-solo .month-switch-btn {'), /visibility: hidden;/);
   assert.match(blockAfter(css, '\n.pk-period .month-switch-title {'), /margin: 0; font-size: min\(1rem, 28px\); line-height: min\(calc\(1rem \* 22 \/ 17\), 36px\);/);
   assert.match(blockAfter(css, '\n.pk-period-sub {'), /font-size: min\(0\.7647rem, 22px\);/);
-  assert.match(blockAfter(css, '\n.pk-gmeta-in:not([hidden]) + .pk-gmeta-in {'), /margin-top: 2px;/); // 清单：哪一期、额度两行之间
 });
 
 test('样式：面板里的三选一、日期——字最大、320 宽也放得进自己那一格（iOS 会写「2026年12月24日」）', () => {

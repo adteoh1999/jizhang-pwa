@@ -87,7 +87,7 @@ export function cardHead(store, tx) {
     line: [row.name, tx.note, formatRM(tx.amount_minor, { sign: 'none' }), when].filter(Boolean).join('，'),
     els: [row.mark,
       h('span', { class: 'home-row-text' }, h('span', { class: 'home-row-name' }, row.title),
-        h('span', { class: 'pk-gmeta ai-card-sub' }, h('span', { class: 'pk-gmeta-in' }, // 一行放得下中间一个点，放不下日子换行（同 Pocket 清单）
+        h('span', { class: 'pk-gmeta ai-card-sub' }, h('span', { class: 'pk-gmeta-in' }, // 一行放得下中间一个点，放不下日子换行
           tx.note ? h('span', { class: 'nb' }, tx.note) : null, h('span', { class: 'nb' }, when)))),
       h('span', { class: amount.cls }, amount.text)],
   };

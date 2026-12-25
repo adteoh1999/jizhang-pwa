@@ -1538,7 +1538,7 @@ test('样式：增加对比度——大卡没有白光、一圈实线；圆环�
     /\.rg-pkbig \.rg-mid \{ inset: 19px; border-radius: 50%; box-shadow: inset 0 0 0 1px var\(--card-ink-2\); \}/,
     /\.pk-parts \{ filter: drop-shadow\(1px 0 0 var\(--card-ink\)\) drop-shadow\(-1px 0 0 var\(--card-ink\)\) drop-shadow\(0 1px 0 var\(--card-ink\)\) drop-shadow\(0 -1px 0 var\(--card-ink\)\); \}/,
     /\n\s*\.pk-av, \.pk-av\.is-sm \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/,
-    /\.pk-av\.is-lg \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
+    /\.pk-av\.is-lg, \.pk-av\.is-md \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
   ]) assert.match(text, re);
   assert.ok(text.indexOf('.pk-tone {') > text.indexOf('.home-card, .stats-summary, .wl-card, .me-card { background'), '要压得过柠檬卡那条');
 });

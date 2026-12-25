@@ -259,7 +259,7 @@ export function openEntrySheet(store, {
     const day = dateInput.value;
     const ok = isValidDateString(day);   // 日期清空了：不留旧的日子
     if (pocket) {
-      dayLine.replaceChildren(h('span', { class: 'entry-day-cut' }, h('span', { class: 'pk-gmeta-in' }, // 两块中间的点跟清单同一套
+      dayLine.replaceChildren(h('span', { class: 'entry-day-cut' }, h('span', { class: 'pk-gmeta-in' }, // 两块中间的点：.pk-gmeta-in
         h('span', { class: 'nb' }, `记到「${pocket.name}`, h('span', { class: 'entry-day-end' }, '」')), ok && day !== todayLocal() && h('span', { class: 'nb' }, dayText(day, todayLocal())))));
       if (late) { late.textContent = pocket.note(day); late.hidden = !late.textContent; }
       return;

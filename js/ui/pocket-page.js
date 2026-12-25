@@ -6,36 +6,34 @@ import { optionSegmented } from './components.js';
 import { actionSheet } from './dialogs.js';
 import { announce } from './announce.js';
 import { onHiddenChange } from './hidden-sync.js';
-import { mountRing, ringAnimMode } from './ring.js';
+import { DUR, animate, reducedMotion } from './motion.js';
+import { ringAnimMode, ringFrames } from './ring.js';
 import { playStagger, measureVisible } from './stagger.js';
 import { HIDDEN_AMOUNT } from './toast.js';
 import { openPocketDetail } from './pocket-detail.js';
 import { avatar, failText, openPocketCreate, openPocketJoin, REASON, staleLine } from './pocket-sheets.js';
 import { formatRM } from '../money.js';
-import { myPocketTxs, pocketMembers, pocketRing, pocketTotals } from '../pocket.js';
-import { currentKey, periodShort, periodState, rulesOf } from '../pocket-period.js';
+import { myPocketTxs, pocketMembers, pocketPeople, pocketTotals, ringEnds, toneOf } from '../pocket.js';
+import { currentKey, periodLine, periodShort, periodState, rulesOf } from '../pocket-period.js';
 import { todayMY } from '../card-periods.js';
 
 const AGAIN_MS = 30_000; // 回到 App、换新手机自己去拿：两次至少隔这么久
 const CREATE = '建一个';
 const JOIN = '我有邀请码';
 
-const nb = (text) => h('span', { class: 'nb' }, text);
-
-/** 一列：节点只建一次，之后只换字（焦点、圆环的动画才接得上）。 */
+/** 一张：节点只建一次，之后只换字、换颜色（焦点、横条的动画才接得上）。 */
 function makeRow(onOpen) {
   let id = null;
-  let last = null; // 上次画的圆环
-  const ring = mountRing({ size: 64, stroke: 6, variant: 'pk' });
+  let last = null; // 上次横条画到哪里（{ fill }）
   const name = h('span', { class: 'pk-gname' });
   const stack = h('span', { class: 'pk-stack' });
   const left = h('span', { class: 'pk-gleft' });
-  const when = h('span', { class: 'pk-gmeta-in', hidden: true }); // 哪一期；不重新算的没有
-  const meta = h('span', { class: 'pk-gmeta-in' });
+  const when = h('span', { class: 'pk-gwhen' }); // 哪一期；不重新算的是空的
+  const parts = h('span', { class: 'pk-gbar-in' });
+  const bar = h('span', { class: 'pk-gbar' }, parts);
   const btn = h('button', { type: 'button', class: 'pk-gmain', on: { click: () => onOpen(id) } },
-    ring.el,
-    h('span', { class: 'pk-gtext' }, h('span', { class: 'pk-gtop' }, name, stack), left, h('span', { class: 'pk-gmeta' }, when, meta)));
-  const el = h('li', { class: 'pk-gcard' }, btn);
+    h('span', { class: 'pk-gtop' }, name, stack), h('span', { class: 'pk-gline' }, left, when), bar);
+  const el = h('li', null, btn);
 
   function paint(p, txs, hidden, reason, today) {
     id = p.id;
@@ -43,27 +41,41 @@ function makeRow(onOpen) {
     const key = currentKey(rules, today);
     const state = periodState(rules, key, today);
     const period = key === 'all' ? [] : [periodShort(rules, key, today), state.text].filter(Boolean);
-    const t = pocketTotals(p, myPocketTxs(txs, p.id), key);
+    const mine = myPocketTxs(txs, p.id);
+    const t = pocketTotals(p, mine, key);
     const over = !hidden && t.over; // 关着眼睛就不说有没有超出
     const rm = (n) => (hidden ? HIDDEN_AMOUNT : formatRM(n));
     const people = pocketMembers(p);
     const word = over ? '超出' : state.over ? '剩下' : '还有';
     const amount = rm(Math.abs(t.left));
+    el.className = `pk-gcard pk-tone tone-${toneOf(p)}`;
     name.textContent = p.name;
     const shown = people.length > 4 ? people.slice(0, 3) : people;
     const me = p.members.find((m) => m.me);
-    stack.replaceChildren(...shown.map((m) => avatar(m, me)));
-    if (people.length > 4) stack.append(h('span', { class: 'pk-av is-more' }, `+${people.length - 3}`));
-    left.replaceChildren(nb(word), ' ', nb(amount));
+    stack.replaceChildren(...shown.map((m) => avatar(m, me, 'is-md')));
+    if (people.length > 4) stack.append(h('span', { class: 'pk-av is-more is-md' }, `+${people.length - 3}`));
+    left.replaceChildren(word, ' ', h('b', null, amount));
     left.classList.toggle('is-over', over);
-    when.replaceChildren(...period.map(nb));
-    when.hidden = period.length === 0;
-    meta.replaceChildren(nb(`额度 ${rm(t.limit)}`), nb(`已花 ${rm(t.spent)}`));
+    when.textContent = periodLine(rules, key, today);
     const money = hidden ? '金额已隐藏' : `${word} ${amount}，额度 ${rm(t.limit)}，已花 ${rm(t.spent)}`;
     btn.setAttribute('aria-label', `${[p.name, ...period, money].join('，')}，一起记的有：${people.map((m) => (m.me ? '我' : m.name)).join('、')}`);
-    const view = { ...pocketRing(t.limit, t.spent, hidden), small: '' };
-    ring.set(view, { anim: reason === 'eye' ? 'none' : ringAnimMode({ first: !last, reason, moved: false, hidden, prev: last, next: view }) });
-    last = view;
+    // 横条：每个人一段，用那个人的颜色；超支整条红；关着眼睛是空的
+    const shares = hidden ? [] : pocketPeople(p, mine, key);
+    const ends = ringEnds(shares.map((m) => m.spent), t.limit);
+    parts.replaceChildren(...shares.map((m, i) => ({ ...m, part: (ends[i] ?? 0) - (ends[i - 1] ?? 0) })).filter((m) => m.part > 0).map((m) => {
+      const seg = h('span', { class: `pk-c is-${m.color}${m.left ? ' is-left' : ''}` });
+      seg.style.width = `${m.part * 100}%`;
+      return seg;
+    }));
+    bar.classList.toggle('is-over', over);
+    // 动画跟里面的圆环同一套：切进来从左揭开，资料变了从原本的地方接着长（只有 8 高，动 clip-path 也不卡）
+    const now = { fill: over ? 1 : ends[ends.length - 1] ?? 0 };
+    const anim = reason === 'eye' ? 'none' : ringAnimMode({ first: !last, reason, moved: false, hidden, prev: last, next: now });
+    if (anim !== 'none' && !reducedMotion()) {
+      const frames = ringFrames(anim === 'fromOld' ? last.fill : 0, now.fill);
+      animate(parts, frames.map((x) => ({ clipPath: `inset(0 ${(1 - x) * 100}% 0 0)` })), { duration: DUR.ring, easing: 'linear', id: 'ring' });
+    }
+    last = now;
   }
   return { el, paint };
 }
