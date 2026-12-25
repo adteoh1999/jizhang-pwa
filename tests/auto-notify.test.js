@@ -44,6 +44,7 @@ const PAY2 = '您已支付了RM16.40给 FAKE KOPI SDN BHD。';
 const PAY3 = '您已经支付了 RM52.35 至 FAKE MART CITY。';
 const PAY1 = '您已支付了FAKESHOP RM60.42';
 const XFER = 'AH FAKE已转账 RM 300.00 给您。';
+const XFER2 = 'AH FAKE已转账RM300.00 给您。点击此处查看交易详情。';   // 2026-12-25 起后面多一句
 const OTP = '您的验证码是 123456，请勿告诉他人';
 const DROP = 'Top Up RM50.00 berjaya';
 const UNK_NONE = 'CHECKPOINT FAKE 欢迎光临';                 // 没 RM、没付款字眼
@@ -1203,27 +1204,29 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
 
   // ======================= 收到转账 =======================
 
-  test(`${label}：转账 → record mode 'ask'、收入、其他收入、备注＝名字；job asked reason 'income'、who＝名字`, async () => {
-    const f = routes({
-      begin: beginWith({ ai_ok: true, keep_samples: true }),
-      record: asked('big'),
-      kws: () => jsonRes(200, [{ keyword: 'fake', category_id: 'bonus' }]),
-    });
-    const r = await run(note(XFER), f);
-    assertOk(r, '转账');
-    assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
-      p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(XFER, AT_SEC), p_window_sec: 172800,
-      p_mode: 'ask', p_kind: 'income', p_amount_minor: 30000, p_category_id: 'other_income', p_occurred_on: '2026-12-01',
-      p_note: 'AH FAKE', p_big_minor: 100000,
-    }]);
-    assert.deepEqual(r.jobs.map((j) => j.job), [{
-      kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'income',
-      pending: { id: PID, kind: 'income', amount_minor: 30000, category_id: 'other_income', occurred_on: '2026-12-01', note: 'AH FAKE' },
-      similar: null, who: 'AH FAKE',
-    }]);
-    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'transfer_in');
-    assert.equal(f.callsTo('svc_auto_category').length, 0, '收到转账不建 TNG 付款分类');
-    assertCleanLogs(r.logs, '转账');
+  test(`${label}：转账 → record mode 'ask'、收入、其他收入、备注＝名字；job asked reason 'income'、who＝名字（后面多一句的也一样）`, async () => {
+    for (const text of [XFER, XFER2]) {
+      const f = routes({
+        begin: beginWith({ ai_ok: true, keep_samples: true }),
+        record: asked('big'),
+        kws: () => jsonRes(200, [{ keyword: 'fake', category_id: 'bonus' }]),
+      });
+      const r = await run(note(text), f);
+      assertOk(r, '转账');
+      assert.deepEqual(bodiesOf(f, 'svc_auto_record'), [{
+        p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(text, AT_SEC), p_window_sec: 172800,
+        p_mode: 'ask', p_kind: 'income', p_amount_minor: 30000, p_category_id: 'other_income', p_occurred_on: '2026-12-01',
+        p_note: 'AH FAKE', p_big_minor: 100000,
+      }]);
+      assert.deepEqual(r.jobs.map((j) => j.job), [{
+        kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'income',
+        pending: { id: PID, kind: 'income', amount_minor: 30000, category_id: 'other_income', occurred_on: '2026-12-01', note: 'AH FAKE' },
+        similar: null, who: 'AH FAKE',
+      }]);
+      assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'transfer_in');
+      assert.equal(f.callsTo('svc_auto_category').length, 0, '收到转账不建 TNG 付款分类');
+      assertCleanLogs(r.logs, '转账');
+    }
   });
 
   test(`${label}：转账、分类里没有「其他收入」→ 第一个收入分类；名字过 tngSafeNote`, async () => {
@@ -3373,7 +3376,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       ['FAKE 商店 欢迎光临 RM5 热线 012-345 6789', 'unknown', 'FAKE 商店 欢迎光临 RM5 热线 xxx', true],
       [PC_TEXT, 'pay_cancel', '您的RM100.00 交易已被商家取消。交易参考(FAKExxx)。更多详情，请前往交易记录页面。', true],
       ['Top Up RM50.00 berjaya 012-345 6789', 'drop', 'Top Up RM50.00 berjaya xxx', false],
-      ['AH FAKE 012-345 6789已转账 RM 300.00 给您。', 'transfer_in', 'AH FAKE xxx已转账 RM 300.00 给您。', true],
+      ['AH FAKE 012-345 6789已转账 RM 300.00 给您。', 'transfer_in', 'xxx已转账 RM 300.00 给您。', true],
+      [XFER2, 'transfer_in', 'xxx已转账RM300.00 给您。点击此处查看交易详情。', true],
+      ['AH FAKE已转账RM300.00 给您。以后多的话', 'unknown', 'xxx已转账RM300.00 给您。以后多的话', true],
     ];
     for (const [t, result, saved, hashed] of cases) {
       const f = routes({ begin: beginWith({ keep_samples: true }) });

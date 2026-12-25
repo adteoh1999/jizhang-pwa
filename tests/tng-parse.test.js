@@ -175,6 +175,26 @@ test('转账：金额 0 → unknown', () => {
   assert.equal(tngParse('张三已转账 RM 0 给您。').type, 'unknown');
 });
 
+// 用户 2026-12-25：TNG 在后面多了一句「点击此处查看交易详情。」，前半句照旧
+test('转账：后面多一句「点击此处查看交易详情。」→ 照样认得（句号、空格、换行可有可无，全形、看不见的字也一样）', () => {
+  const want = { type: 'transfer_in', amountMinor: 30000, name: '张三' };
+  for (const s of ['张三已转账RM300.00 给您。点击此处查看交易详情。', '张三已转账 RM 300.00 给您。点击此处查看交易详情', '张三已转账 RM 300.00 给您 点击此处查看交易详情。',
+    '张三已经转账RM300至您。 点击此处查看交易详情.', '张三已转账 RM 300.00 给您。\n点击此处查看交易详情。', '张三已转账 ＲＭ３００．００ 给您。点击此处查看交易详情。',
+    `张三已转账 RM 300.00 给您。点击此处${String.fromCharCode(0x200b)}查看交易详情。`]) {
+    assert.deepEqual(tngParse(s), want, JSON.stringify(s));
+  }
+  assert.deepEqual(tngParse('FAKE PERSON 账户号码 0000000000 已转账 RM100.00 给您。点击此处查看交易详情。'), { type: 'has_number', amountMinor: 10000 });
+});
+
+test('转账：只放行那一句，别的尾巴照旧看不懂；付款、汇款后面接这句的判断也不变', () => {
+  for (const tail of ['点击此处查看。', '点击此处查看交易详情。优惠多多', '点击此处查看交易详情。。', '请点击此处查看交易详情。', '点击此处查看交易详情。点击此处查看交易详情。', '，点击此处查看交易详情。', '更多详情，请前往交易记录页面。']) {
+    assert.equal(tngParse(`张三已转账 RM 300.00 给您。${tail}`).type, 'unknown', tail);
+  }
+  assert.equal(tngParse('您已转账 RM 300.00 给张三。点击此处查看交易详情。').type, 'unknown');
+  assert.equal(tngParse('张三已转账 RM 0 给您。点击此处查看交易详情。').type, 'unknown');
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI。点击此处查看交易详情。'), pay(1640, 'FAKE KOPI。点击此处查看交易详情'));
+});
+
 // ---------- 要丢的 ----------
 test('丢掉：积分通知', () => {
   assert.deepEqual(tngParse("You've received 16 points from your transaction of RM16.40"), { type: 'drop' });
@@ -1902,12 +1922,48 @@ test('样本打码 ② 起点保护：金额后面隔空格接电话 → 金额�
   assert.equal(sampleMask('MYR 43.15 12345 6'), 'MYR 43.15 12345 6');
 });
 
-test('样本打码：不含号码的句子原样不变（TNG 付款、转账、RFID 的日期时间只连成 6 位、Apple Pay 三段格式、验证码 6 位、空字串）；不是字串 → 空字串、不 throw', () => {
-  for (const s of ['您已支付了RM16.40给 FAKE KOPI SDN BHD。', 'AH FAKE已转账 RM 300.00 给您。', RFID, '标题：FAKEBANK\n副标题：FAKE SHOP\n正文：MYR 43.15',
+test('样本打码：不含号码、不是别人转进来的句子原样不变（TNG 付款、RFID 的日期时间只连成 6 位、Apple Pay 三段格式、验证码 6 位、空字串）；不是字串 → 空字串、不 throw', () => {
+  for (const s of ['您已支付了RM16.40给 FAKE KOPI SDN BHD。', RFID, '标题：FAKEBANK\n副标题：FAKE SHOP\n正文：MYR 43.15',
     '标题：\n副标题：\n正文：FAKE SHOP\nMYR 43.15', '您的验证码是 123456，请勿告诉他人', '']) {
     assert.equal(sampleMask(s), s, JSON.stringify(s));
   }
   for (const v of [undefined, null, 123, {}, ['0123456789']]) assert.equal(sampleMask(v), '');
+});
+
+// 用户 2026-12-25：存着的原文，转账人的名字也要遮。认得的、看不懂的（后面多了别的话）都要遮到；「宁可多遮」：那句话前面的字全部换掉
+test('样本打码 ③：「〈名字〉已转账 RM… 给您」前面的名字 → xxx；后面接什么都一样', () => {
+  for (const [s, want] of [
+    ['张三已转账 RM 300.00 给您。', 'xxx已转账 RM 300.00 给您。'],
+    ['FAKE BIN PERSON 已经转账RM1,000至您', 'xxx已经转账RM1,000至您'],
+    ['FAKE PERSON NAM… 已转账 RM 5 给您。', 'xxx已转账 RM 5 给您。'],
+    ['张三已转账RM300.00 给您。点击此处查看交易详情。', 'xxx已转账RM300.00 给您。点击此处查看交易详情。'],
+    ['张三已转账RM300.00 给您。以后多了别的话', 'xxx已转账RM300.00 给您。以后多了别的话'],
+    ['张三已成功转账 RM5 给你', 'xxx已成功转账 RM5 给你'],
+    ['张三已转账了 MYR 5.00 给您', 'xxx已转账了 MYR 5.00 给您'],
+    ['张三已转账 ＲＭ ５．００ 给您。', 'xxx已转账 ＲＭ ５．００ 给您。'],
+    ['收到款项！张三已转账 RM5 给您。', 'xxx已转账 RM5 给您。'],
+    ['标题：TNG\n正文：张三已转账 RM5 给您。', 'xxx已转账 RM5 给您。'],
+    ['张\n三\n已转账 RM5\n给您。', 'xxx已转账 RM5\n给您。'],                    // 判断时换行等于空格，名字可能在上一行
+    ['张三已转账 RM5 给您。李四已转账 RM6 给您。', 'xxx已转账 RM5 给您xxx已转账 RM6 给您。'],
+    ['AH FAKE 012-345 6789已转账 RM 300.00 给您。', 'xxx已转账 RM 300.00 给您。'],
+    ['FAKE 账户号码 0000000000 已转账 RM100.00 给您。电话 0123456789', 'xxx已转账 RM100.00 给您。电话 xxx'],
+    [`张三已${SM_ZWSP}转${SM_SOH}账 R${SM_ZWSP}M5 给${SM_NBSP}您。`, `xxx已${SM_ZWSP}转${SM_SOH}账 R${SM_ZWSP}M5 给${SM_NBSP}您。`],
+  ]) assert.equal(sampleMask(s), want, JSON.stringify(s));
+});
+
+test('样本打码 ③：不是别人转进来的不动——自己转出去、汇款、没说给谁、名字里刚好有「转账」', () => {
+  for (const s of ['您已转账 RM5 给张三。', '您已转账 RM5 给张三。谢谢您', 'RM 100.00已成功汇款到 FAKE PERSON。', '张三已转账 RM5。', '转账 RM5 给您', '您已支付了RM16.40给 转账小店。', '已转账 RM 300.00 给您。', '张三已转账 RM5。这笔钱已经给您存好了']) {
+    assert.equal(sampleMask(s), s, s);
+  }
+});
+
+test('效能：样本打码 ③ 对不到时只扫一遍（Apple Pay 几栏接起来可以到 1500 字）', () => {
+  const s = '已转账'.repeat(500);
+  sampleMask(s);
+  const t0 = performance.now();
+  assert.equal(sampleMask(s), s);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms`);
 });
 
 test('效能：样本打码的刁难输入（500 字：很长的数字＋空白交错、很多「账户号码」、很多看不见字元），每则 < 50 ms', () => {
@@ -1926,6 +1982,12 @@ test('效能：样本打码的刁难输入（500 字：很长的数字＋空白�
     fit('账户号码' + ' '.repeat(10) + '\n' + ' '.repeat(10) + '\n'),
     fit('账户号码 ' + 'A '.repeat(30) + '\n'),
     fit('账户号码 A-'),
+    fit('已转账 '),
+    fit('已转账RM5给'),
+    fit(`已${SM_ZWSP}`),
+    fit('已转账 RM5 给您'),
+    '已' + SM_ZWSP.repeat(499),
+    '已转账' + ' '.repeat(497),
     fit('账' + SM_ZWSP.repeat(30) + '户' + SM_ZWSP.repeat(30) + '号'),
     '账' + SM_ZWSP.repeat(498) + '户',
     '账户号码' + SM_ZWSP.repeat(496),
