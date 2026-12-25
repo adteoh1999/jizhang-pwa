@@ -138,7 +138,7 @@ test('圆环照每个人花的分段：后面的人先画、我最上面，一�
     assert.deepEqual(p.who(), ['我RM 22.50', '阿文RM 45.00', '小明RM 6.00', 'WeiRM 0.00', '小芳已退出RM 4.50'], '我第一，其他照花最多的，退出的最后');
     near(p.arcs(), [['is-2 is-left', 0.78], ['is-0', 0.735], ['is-4', 0.675], ['is-me', 0.225]]);
     assert.deepEqual(p.el().querySelectorAll('.pk-who .pk-av').map((e) => [e.className, p.dom.textOf(e)]), [
-      ['pk-av pk-c is-me is-lg', '我'], ['pk-av pk-c is-4 is-lg', '阿'], ['pk-av pk-c is-0 is-lg', '小'], ['pk-av pk-c is-1 is-lg', 'W'], ['pk-av pk-c is-2 is-left is-lg', '小'],
+      ['pk-av pk-c is-me is-lg', '我'], ['pk-av pk-c is-4 is-lg', '文'], ['pk-av pk-c is-0 is-lg', '明'], ['pk-av pk-c is-1 is-lg', 'W'], ['pk-av pk-c is-2 is-left is-lg', '芳'],
     ]);
     const ring = p.el().querySelector('.rg-pkbig');
     assert.ok(ring.getAttribute('aria-hidden') === 'true', '圆环照旧不给读屏念');
@@ -378,7 +378,7 @@ test('明细：两边的账合起来照日期分组；第二行写分类和谁�
     await flush();
     assert.deepEqual(p.texts('.home-day-header'), ['今天RM 45.00', '昨天RM 7.00', '12 月 20 日 周日RM 22.50']);
     assert.deepEqual(p.texts('.home-row'), [
-      '小Nasi lemak餐饮 · 小明记的RM 45.00', '自动小TNG 自动小明记的RM 6.00', 'AI小AI 记账，药未分类 · 小明记的RM 1.00', '我咖啡餐饮 · 我记的RM 22.50',
+      '明Nasi lemak餐饮 · 小明记的RM 45.00', '自动明TNG 自动小明记的RM 6.00', 'AI明AI 记账，药未分类 · 小明记的RM 1.00', '我咖啡餐饮 · 我记的RM 22.50',
     ], '图示右下角是那个人的头像；金额没有正负号；「TNG 自动」画面写「TNG」，读屏补后面那段');
     assert.deepEqual(p.el().querySelectorAll('.home-row').map((e) => { const a = e.querySelectorAll('.home-row-mark > .pk-av'); return [a.length, a[0].className, a[0].getAttribute('aria-hidden')]; }),
       [...Array(3).fill([1, 'pk-av pk-c is-0 is-sm', 'true']), [1, 'pk-av pk-c is-me is-sm', 'true']]);
@@ -537,14 +537,14 @@ test('两次一起拿：照先后来，晚叫的那次也拿足够多笔（不�
 
 test('图示上的小头像：他改了名字、退出了，账没变也跟着变', async (t) => {
   const later = (o) => got({ pocket: two({ members: [member(1, { me: true, spent: null }), member(2, { spent: 4500, ...o })] }) });
-  await page(t, { rows: [got(), later({ name: '阿明' }), later({ name: '阿明', left: true })] }, async (p) => {
+  await page(t, { rows: [got(), later({ name: '阿强' }), later({ name: '阿强', left: true })] }, async (p) => {
     const his = () => { const e = p.el().querySelectorAll('.home-row .pk-av').find((x) => !x.classList.contains('is-me')); return [p.dom.textOf(e), e.className]; };
     await flush();
-    assert.deepEqual(his(), ['小', 'pk-av pk-c is-0 is-sm']);
+    assert.deepEqual(his(), ['明', 'pk-av pk-c is-0 is-sm']);
     await p.wait(30_000);
-    assert.deepEqual(his(), ['阿', 'pk-av pk-c is-0 is-sm']);
+    assert.deepEqual(his(), ['强', 'pk-av pk-c is-0 is-sm']);
     await p.wait(30_000);
-    assert.deepEqual(his(), ['阿', 'pk-av pk-c is-0 is-left is-sm']);
+    assert.deepEqual(his(), ['强', 'pk-av pk-c is-0 is-left is-sm']);
   });
 });
 
@@ -552,7 +552,7 @@ test('别人的分类删掉了：图示变灰、名字还在；我改了分类�
   await page(t, { txs: [own(1, { note: '' })], rows: [got({ rows: [theirs(1, { cat_icon: null, note: '' })] })] }, async (p) => {
     await flush();
     const rows = () => p.el().querySelectorAll('.home-row');
-    assert.deepEqual([rows()[0].querySelector('.home-row-icon').classList.contains('is-muted'), p.dom.textOf(rows()[0])], [true, '小餐饮小明记的RM 45.00'], '最前面的「小」是图示上的头像');
+    assert.deepEqual([rows()[0].querySelector('.home-row-icon').classList.contains('is-muted'), p.dom.textOf(rows()[0])], [true, '明餐饮小明记的RM 45.00'], '最前面的「明」是图示上的头像');
     await p.store.saveCategory({ ...p.store.categoryById('food'), name: '吃的' });
     await flush();
     assert.match(p.dom.textOf(rows()[1]), /^我吃的/);
@@ -812,7 +812,7 @@ test('成员：我在最前面，写得出谁是建的人；建的人可以移�
     await flush();
     await p.menu('成员');
     const names = () => p.live('.pk-member').map((e) => p.dom.textOf(e));
-    assert.deepEqual(names(), ['我甲（我）建的人', '小小明移出', 'DDaniel移出']);
+    assert.deepEqual(names(), ['我甲（我）建的人', '明小明移出', 'DDaniel移出']);
     const kick = p.live('.pk-member button')[0];
     assert.equal(kick.getAttribute('aria-label'), '移出 小明');
     kick.focus();
@@ -827,7 +827,7 @@ test('成员：我在最前面，写得出谁是建的人；建的人可以移�
   await page(t, { first: guest(), rows: [got({ pocket: guest(), rows: [] })] }, async (p) => {
     await flush();
     await p.menu('成员');
-    assert.deepEqual(p.live('.pk-member').map((e) => p.dom.textOf(e)), ['我甲（我）', '小小明建的人']);
+    assert.deepEqual(p.live('.pk-member').map((e) => p.dom.textOf(e)), ['我甲（我）', '明小明建的人']);
   });
 });
 
@@ -1525,8 +1525,8 @@ test('样式：6 个颜色的渐层照样稿；大卡、后面两张、最上面
   assert.match(line('.rg-pkbig .rg-over'), /inset: 3px;/);
   assert.match(line('.pk-parts circle'), /fill: none;\s*stroke: var\(--who\);\s*stroke-width: 13px;\s*stroke-linecap: round;/);
   assert.match(line('.pk-parts'), /transform: rotate\(-90deg\);/, '从正上方开始');
-  assert.match(line('.pk-av.is-lg'), /width: 40px;\s*height: 40px;\s*box-shadow: 0 0 0 2\.5px var\(--pk-rim\);/);
-  assert.match(line('.pk-av.is-sm'), /position: absolute;\s*right: -5px;\s*bottom: -4px;\s*width: 20px;\s*height: 20px;\s*box-shadow: var\(--in\), 0 0 0 2\.5px var\(--drawer\);/);
+  assert.match(line('.pk-av.is-lg'), /--rim: var\(--pk-rim\);\s*width: 45px;\s*height: 45px;\s*margin: -2\.5px;\s*box-shadow: none;/);
+  assert.match(line('.pk-av.is-sm'), /--rim: var\(--drawer\);\s*position: absolute;\s*right: -7\.5px;\s*bottom: -6\.5px;\s*width: 25px;\s*height: 25px;\s*box-shadow: var\(--in\);/);
 });
 
 test('样式：增加对比度——大卡没有白光、一圈实线；圆环白底里外各一条线、每一段有边；头像有边；都排在后面', () => {

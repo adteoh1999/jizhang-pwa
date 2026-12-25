@@ -3028,16 +3028,18 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
   border-radius: 50%;
   background: var(--who);
   color: var(--who-ink);
-  box-shadow: var(--in), 0 0 0 2px var(--drawer);   /* 外圈同列底：叠在一起时分得开 */
+  box-shadow: var(--in);
   font: 700 11.44px/1 var(--font-family);
 }
 .pk-av.is-me { --in: inset 0 0 0 1.5px #E7FE54; }   /* 柠檬细线：深色的列上才看得到边 */
-.pk-av.is-lg { width: 40px; height: 40px; box-shadow: 0 0 0 2.5px var(--pk-rim); font: 650 17px/1 var(--font-family); }   /* 圆环下面那排 */
-.pk-av.is-sm { position: absolute; right: -5px; bottom: -4px; width: 20px; height: 20px; box-shadow: var(--in), 0 0 0 2.5px var(--drawer); font: 650 8px/1 var(--font-family); }   /* 明细图示的右下角 */
-.pk-av.is-md { width: 30px; height: 30px; box-shadow: 0 0 0 2.5px var(--pk-rim); font: 650 13px/1 var(--font-family); }   /* 清单 */
+/* 外面一圈 2.5 的边（样稿是阴影，两块接起来会有一条缝、透出后面的颜色）：整颗先铺 --rim 到最外面，里面再盖颜色 */
+.pk-av.is-lg, .pk-av.is-md, .pk-av.is-sm { border: 2.5px solid transparent; background: linear-gradient(var(--who), var(--who)) padding-box, var(--rim) border-box; }
+.pk-av.is-lg { --rim: var(--pk-rim); width: 45px; height: 45px; margin: -2.5px; box-shadow: none; font: 650 17px/1 var(--font-family); }   /* 圆环下面那排：40＋边 */
+.pk-av.is-sm { --rim: var(--drawer); position: absolute; right: -7.5px; bottom: -6.5px; width: 25px; height: 25px; box-shadow: var(--in); font: 650 8px/1 var(--font-family); }   /* 明细图示的右下角：20＋边 */
+.pk-av.is-md { --rim: var(--pk-rim); width: 35px; height: 35px; margin: -2.5px; font: 650 13px/1 var(--font-family); box-shadow: none; }   /* 清单：30＋边 */
 .pk-av.is-more { background: var(--pk-rim); color: var(--card-ink); }
 .pk-stack { flex: none; display: inline-flex; }
-.pk-stack .pk-av + .pk-av { margin-left: -3px; }
+.pk-stack .pk-av + .pk-av { margin-left: -5.5px; }
 
 /* 清单：一张叠一张，下一张盖住上一张的下缘 38（最后一张不用）。按钮只占看得到的部分，才不会点到下一张 */
 .pk-glist { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
@@ -3188,7 +3190,6 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
   -webkit-user-select: all;
   user-select: all;
 }
-.pk-member .pk-av { box-shadow: var(--in); }
 .pk-member { flex-wrap: wrap; justify-content: flex-end; }   /* 最大的字：名字留三个字宽，右边的换到下一行 */
 .pk-member-n { flex: 1 1 3em; min-width: 0; overflow-wrap: anywhere; }
 

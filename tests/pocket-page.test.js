@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mountCards } from '../js/ui/cards-page.js';
 import { mountPocketPage } from '../js/ui/pocket-page.js';
+import { face } from '../js/ui/pocket-sheets.js';
 import { writeHidden } from '../js/ui/home.js';
 import { popLayer } from '../js/ui/nav.js';
 import { fire } from './helpers/fake-dom.js';
@@ -217,14 +218,21 @@ test('横条的动画：每个人都只花一点点，也揭开到画出来的�
   });
 });
 
-test('头像：最多 4 个；5 个人以上放 3 个再写「+几」；刚好花完不算超出；表情名字不会切坏', async (t) => {
+test('头像的字：中文名字用最后一个中文字，没有中文字的用第一个字；表情不会切坏', async (t) => {
+  await withDom(t, (p) => {
+    const want = { 小美: '美', 小明: '明', 阿伟: '伟', 玲: '玲', '陈 小强': '强', Danny: 'D', wei: 'w', 'Siti N': 'S', 阿May: '阿', Kelly姐: '姐', 'Ah 明': '明', 陳小強: '強', たろう: 'た', '小美🍋': '美', '小明2': '明', '🍋酸': '酸', '🍋': '🍋', '😀 Ali': '😀', 我: '我' };
+    for (const [name, text] of Object.entries(want)) assert.equal(p.dom.textOf(face({ name, color: '0' })), text, name);
+  });
+});
+
+test('头像：最多 4 个；5 个人以上放 3 个再写「+几」；刚好花完不算超出', async (t) => {
   const many = (n) => Array.from({ length: n }, (_, i) => member(i + 1, i === 0 ? { me: true, spent: null } : { name: i === 1 ? '🍋酸' : `丙${i}`, spent: 0 }));
   await page(t, { answers: [[pocket(P1, { members: many(4) }), pocket(P2, { members: many(8) }), pocket(P3, { limit_minor: 700, members: [member(1, { me: true, spent: null }), member(2, { spent: 700 })] })]] }, async (p) => {
     await p.go('Pocket');
     const [a, b, c] = p.rows();
     const av = (li) => li.querySelectorAll('.pk-av').map((e) => p.dom.textOf(e));
-    assert.deepEqual(av(a), ['我', '🍋', '丙', '丙']);
-    assert.deepEqual(av(b), ['我', '🍋', '丙', '+5']);
+    assert.deepEqual(av(a), ['我', '酸', '丙', '丙']);
+    assert.deepEqual(av(b), ['我', '酸', '丙', '+5']);
     assert.equal(b.querySelector('.is-more').className, 'pk-av is-more is-md', '跟头像一样大');
     assert.ok(b.querySelector('.pk-gmain').getAttribute('aria-label').includes('丙7'), '读屏念全部的人');
     assert.equal(p.dom.textOf(c.querySelector('.pk-gleft')), '还有 RM 0.00');
@@ -706,7 +714,11 @@ test('样式：清单一张叠一张照样稿；一行放不下时「·」不会
   assert.match(ruleOf('.pk-gmain:focus-visible'), /outline-color: var\(--card-ink\);\s*outline-offset: -4px;/, '画在里面：下缘才不会被下一张盖住；深色模式的 --ink 压在卡上看不见');
   assert.match(ruleOf('.pk-gcard + .pk-gcard'), /box-shadow: inset 0 1px 0 rgba\(255, 255, 255, 0\.75\), 0 -14px 26px -18px rgba\(40, 44, 20, 0\.4\);/);
   assert.match(ruleOf('.pk-gcard + .pk-gcard:last-child'), /0 -14px 26px -18px rgba\(40, 44, 20, 0\.4\), 0 22px 30px -22px rgba\(60, 66, 20, 0\.5\);/);
-  assert.match(ruleOf('.pk-av.is-md'), /width: 30px;\s*height: 30px;\s*box-shadow: 0 0 0 2\.5px var\(--pk-rim\);\s*font: 650 13px\/1 /);
+  // 白边跟里面是同一块底（外面那层底铺满到边）：不会有一条缝透出后面的颜色；大小照样稿 30＋白边 2.5，位置不变
+  assert.match(ruleOf('.pk-av.is-lg, .pk-av.is-md, .pk-av.is-sm'), /border: 2\.5px solid transparent;\s*background: linear-gradient\(var\(--who\), var\(--who\)\) padding-box, var\(--rim\) border-box;/);
+  assert.match(ruleOf('.pk-av.is-md'), /--rim: var\(--pk-rim\);\s*width: 35px;\s*height: 35px;\s*margin: -2\.5px;\s*font: 650 13px\/1 [^;]+;\s*box-shadow: none;/, '「我」的柠檬细线只有小的才画');
+  assert.match(ruleOf('.pk-stack .pk-av + .pk-av'), /margin-left: -5\.5px;/, '叠在一起的距离照旧：30 − 3');
+  assert.doesNotMatch(css, /\.pk-av[^{}]*\{[^}]*0 0 0 2(\.5)?px/, '不用阴影画白边');
   assert.match(ruleOf('.pk-gbar'), /height: 14px;\s*padding: 3px;\s*border-radius: 7px;\s*background: var\(--pk-rim\);/);
   assert.match(ruleOf('.pk-gbar .pk-c'), /background: var\(--who\);/);
   assert.match(ruleOf('.pk-gbar.is-over .pk-gbar-in'), /background: var\(--over-to\);/);
@@ -727,6 +739,7 @@ test('样式：清单一张叠一张照样稿；一行放不下时「·」不会
   assert.match(ruleOf('.pk-empty .home-empty-icon'), /margin-bottom: 12px/);
   assert.match(ruleOf('.pk-av'), /font: 700 11\.44px\/1 /, '样稿：26 × .44');
   assert.match(ruleOf('.pk-av.is-more'), /background: var\(--pk-rim\);\s*color: var\(--card-ink\);/, '压在卡上：深浅都是同一个颜色');
+  assert.ok(css.indexOf('\n.pk-av.is-more {') > css.indexOf('\n.pk-av.is-lg, .pk-av.is-md, .pk-av.is-sm {'), '要排在后面，不然「+几」没有底色');
   assert.match(ruleOf('.pk-empty .pk-cta svg'), /color: var\(--sel-ink\)/);
   const more = [...css.matchAll(/@media \(prefers-contrast: more\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((m) => m[1]).join('\n');
   assert.match(more, /\n\s*\.pk-gcard \+ \.pk-gcard, \.pk-gcard \+ \.pk-gcard:last-child \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/);
