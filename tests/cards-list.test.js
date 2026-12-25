@@ -305,6 +305,7 @@ async function withPage(t, { cards = [], reduced = false, storage = memStorage()
 }
 const names = (rows) => rows.map((li) => li.querySelector('.card-row-name').textContent);
 const payOf = (li) => li.querySelector('.card-row-pay');
+const logosOf = (li) => allEls(li).filter((x) => x.getAttribute('class') === 'bank-logo');
 const pathsOf = (el) => {
   const svg = el.children.find(isEl);
   assert.ok(svg, '要有图示');
@@ -378,17 +379,22 @@ test('列内容：圆形图示（rowIcon 的图与底色 class）、名称、副
   await withPage(t, { cards: SIX }, ({ row }) => {
     const want = {
       'Public Bank': ['loan', 'transport', '车贷 · RM 1,250.00 / 月', 'today', '今天到期'],
-      Maybank: ['credit', 'card', 'Credit · 5412 **** 3456', 'soon', '还有 2 天'],
+      Maybank: ['MBB', null, 'Credit · 5412 **** 3456', 'soon', '还有 2 天'],   // 名单里的银行：小牌子
       'Great Eastern': ['plain', 'shield', '保险 · RM 2,400.00 / 年', 'paid', '这期还了'],
       'Hong Leong': ['loan', 'house', '房贷 · RM 2,380.00 / 月', 'far', '还有 14 天'],
       RHB: ['debit', 'card', 'Debit · 4026 **** 7788', 'none', '没设到期日'],
     };
     for (const [name, [tone, glyph, sub, status, text]] of Object.entries(want)) {
       const li = row(name);
-      const ic = li.querySelector('.card-row-ic');
-      assert.ok(ic.classList.contains(`is-${tone}`), `${name}：底色 is-${tone}（${ic.className}）`);
+      const ic = glyph ? li.querySelector('.card-row-ic') : logosOf(li)[0];
+      assert.ok(ic, `${name}：要有图示`);
       assert.equal(ic.getAttribute('aria-hidden'), 'true', `${name}：图示不念`);
-      assert.deepEqual(pathsOf(ic), [...ICON_DATA[glyph]], `${name}：图示 ${glyph}`);
+      if (glyph) {
+        assert.ok(ic.classList.contains(`is-${tone}`), `${name}：底色 is-${tone}（${ic.className}）`);
+        assert.deepEqual(pathsOf(ic), [...ICON_DATA[glyph]], `${name}：图示 ${glyph}`);
+      } else {
+        assert.deepEqual([ic.textContent, li.querySelector('.card-row-ic')], [tone, null], `${name}：小牌子换掉圆图示`);
+      }
       assert.equal(visibleText(li.querySelector('.card-row-sub')), sub, name);
       const st = li.querySelector('.card-row-status');
       assert.equal(st.className, `card-row-status is-${status}`, name);
@@ -401,8 +407,21 @@ test('列内容：圆形图示（rowIcon 的图与底色 class）、名称、副
       } else assert.deepEqual(check, [], `${name}：只有字`);
       // 名称、副行、状态都在 main 里（读屏点到整列念得到）
       const main = li.querySelector('.card-row-main');
-      for (const part of ['.card-row-ic', '.card-row-name', '.card-row-sub', '.card-row-status']) assert.ok(main.contains(li.querySelector(part)), `${name}：${part} 在 main 里`);
+      assert.ok(main.contains(ic), `${name}：图示在 main 里`);
+      for (const part of ['.card-row-name', '.card-row-sub', '.card-row-status']) assert.ok(main.contains(li.querySelector(part)), `${name}：${part} 在 main 里`);
     }
+  });
+});
+
+test('小牌子：只给 Credit、Debit 而且名称在名单里的；车贷取名叫银行也用车的图示；改名称马上换', async (t) => {
+  await withPage(t, { cards: SIX }, ({ row, store }) => {
+    const logo = (name) => logosOf(row(name)).map((x) => x.textContent);
+    assert.deepEqual(logo('Public Bank'), [], '车贷');
+    assert.deepEqual(logo('RHB'), [], '「RHB」不是全名：不猜');
+    store.update('c-rhb', { name: 'RHB Bank' });
+    assert.deepEqual(logo('RHB Bank'), ['RHB']);
+    store.update('c-rhb', { name: 'RHB' });
+    assert.deepEqual(logo('RHB'), []);
   });
 });
 

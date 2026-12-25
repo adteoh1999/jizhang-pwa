@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { BANKS, bankOf, findBanks } from '../js/banks.js';
-import { CARD_NAME_MAX } from '../js/cards.js';
+import { CARD_NAME_MAX, buildCard } from '../js/cards.js';
 
 const names = (list) => list.map((b) => b.name);
 
@@ -15,6 +15,7 @@ test('45 家一家都不能少：代号、名称都不重复，名称放得进�
     assert.ok(b.name === b.name.trim() && [...b.name].length <= CARD_NAME_MAX, b.name);
     for (const k of ['bg', 'text', 'shape']) assert.match(b[k], /^#[0-9A-F]{6}$/, `${b.code} ${k}`);
     assert.match(b.path, /^M[0-9A-Za-z .,-]+z$/i, `${b.code} path`);
+    assert.equal(buildCard({ name: b.name, type: '信用卡', dueKind: 'none' }, null, { now: new Date(0), uuid: () => 'x', today: '2026-12-25' }).name, b.name, '存得进去、一字不差');
     assert.ok([13, 16.5, 20].includes(b.fontSize), `${b.code} fontSize`);
   }
   assert.ok(Object.isFrozen(BANKS) && BANKS.every((b) => Object.isFrozen(b)));

@@ -2993,6 +2993,101 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* 编辑模式底部：「改回还没还」（一般字色）在上、「删除这张」（红字）在下 */
 .card-sheet-actions { display: flex; flex-direction: column; gap: 10px; }
 .entry-delete.card-unpay { color: var(--ink); }
+
+/* ---------- 先选类型、选银行（用户 2026-12-24 选定）— js/ui/card-sheet.js、js/ui/bank-pick.js ----------
+   新增一张：还没选类型时面板是矮的（.is-short），选了才长高、出来其他栏位（.card-rest 只管藏，不多一层排版）。 */
+.modal-sheet.is-short { height: auto; max-height: calc(100% - var(--safe-top) - 10px); }
+.modal-sheet.is-short .modal-sheet-body { padding-bottom: calc(var(--safe-bottom) + 70px); }
+.card-rest { display: contents; }
+/* 小牌子：App 自己画的（不是真的 logo），浅色深色同一个样子；大小写在用的地方 */
+.bank-logo {
+  flex: none;
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 30%;
+  overflow: hidden;
+  box-shadow: 0 6px 12px -8px rgba(40, 44, 20, 0.55);
+}
+.bank-logo text { font-family: var(--font-family); font-weight: 800; letter-spacing: -0.035em; }
+/* 「银行」那一行：小牌子＋名称＋「换一家 ›」；字很大时「换一家」换到下一行 */
+.card-bank {
+  width: 100%;
+  min-height: 68px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 11px 14px 11px 12px;
+  color: var(--ink);
+  text-align: left;
+}
+.card-bank .bank-logo { width: 46px; height: 46px; }
+.card-bank-name { flex: 1 1 6.8em; min-width: 0; font: var(--font-headline); overflow-wrap: anywhere; }
+.card-bank-act { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font: var(--font-subhead); color: var(--ink-2); }
+.card-from-list { min-height: var(--hit); margin-top: 2px; padding: 0 16px; font: var(--font-subhead); font-weight: 600; color: var(--ink); text-align: left; }
+/* 选银行：叠在「新增一张」上，比它低 32；搜寻框固定，下面的格子自己捲 */
+.modal-sheet.is-bank { height: calc(100% - var(--safe-top) - 42px); }
+.modal-sheet.is-bank .modal-sheet-body { display: flex; flex-direction: column; padding-top: 0; padding-bottom: 0; overflow: hidden; }
+.bank-pick { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bank-search {
+  flex: none;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 2px;
+  padding: 0 14px;
+  border-radius: 16px;
+  background: var(--seg-track);
+  color: var(--ink-2);
+}
+.bank-search .entry-input { flex: 1; min-width: 0; padding: 12px 0; color: var(--ink); text-overflow: ellipsis; }
+.bank-search .entry-input::placeholder { color: var(--ink-2); opacity: 1; }
+.bank-search:focus-within { box-shadow: 0 0 0 2px var(--ink); }
+.bank-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 12px -6px 0;
+  padding-bottom: calc(var(--safe-bottom) + 24px + var(--keyboard, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bank-title { margin: 0; padding: 12px 12px 6px; font: var(--font-footnote); font-weight: 600; color: var(--ink-2); }
+/* 一排 4 家；字放不下就自动变 3、2 家（同 .card-types 的做法；6.9em＝名单里最长的字 Pembangunan 不会拆成两行，320 宽是 3 家）。
+   字到 21px 就不再放大：320 宽再大就变成一排一家，45 家更难找 */
+.bank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(calc((100% - 1px) / 4), 6.9em), 1fr));
+  row-gap: 4px;
+  font-size: max(11px, min(calc(12.5rem / 17), 21px));
+}
+.bank-cell {
+  min-width: 0;
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 0 7px;
+  border-radius: 18px;
+  font: 500 1em/1.28 var(--font-family);
+  color: var(--ink);
+}
+.bank-cell .bank-logo { width: 58px; height: 58px; }
+.bank-cell-name { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+.bank-own {
+  width: calc(100% - 12px);
+  min-height: 54px;
+  margin: 8px 6px 0;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: var(--drawer);
+  box-shadow: var(--row-shadow);
+  font: var(--font-headline);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
 /* 增加对比度：类型按钮一圈实线、错误红框整圈红，写在文件后面「R2 亮边拿掉」那块 @media（跟清单列 .card-row 放一起） */
 
 /* =====================================================================
@@ -4027,6 +4122,10 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .card-num-mid { opacity: 1; }
   /* 卡包编辑面板（Task 15）：类型按钮同上换一圈实线；错误红框同下面记一笔的金额错误（外圈 border 也换红、只留红色内框） */
   .card-type-option { box-shadow: 0 0 0 1px var(--ink-2); }
+  /* 选银行：小牌子、搜寻框、最下面的钮、「银行」那一行各一圈线 */
+  .bank-logo { box-shadow: 0 0 0 1px var(--ink-2); }
+  .bank-search:not(:focus-within) { box-shadow: 0 0 0 1px var(--ink-2); }
+  .bank-own, .card-bank { box-shadow: 0 0 0 1px var(--ink-2); }
   .card-sheet .has-error .entry-card { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
   .nav-page-bar { box-shadow: inset 0 -1px 0 var(--ink-2); }
   /* 已经有实线 border 的米白卡（记一笔的卡片与金额卡在上面那块、登录输入框与验证码六格在登录页那块）：亮边与投影拿掉。

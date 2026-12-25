@@ -164,9 +164,15 @@ export const SCENARIOS = [
   { id: 'entry-edit', covers: [], open: async (S) => { await S.click('.home-row-content', undefined, 1000); } },
   { id: 'card-new', covers: ['js/ui/card-sheet.js#openCardSheet'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-add', undefined, 1000); },
     states: [
-      { id: 'type-picked', apply: async (S) => { await S.click('.modal-sheet .card-type-option'); } },
+      { id: 'type-picked', apply: async (S) => { await S.click('.modal-sheet .card-type-option', '房贷', 1000); } }, // 先只有 6 个类型，选了才长高；Credit、Debit 会跳「选银行」，在 bank-pick 量
       { id: 'switch-on', apply: async (S) => { await S.click('.modal-sheet .card-record-switch'); } },
-      { id: 'error', apply: async (S) => { await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
+      { id: 'error', apply: async (S) => { await S.run(`(() => { for (const [k, v] of [['.card-name-input', '房贷'], ['.card-amount', '1..2']]) { const i = document.querySelector('.modal-sheet ' + k); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); } return 1; })()`); await S.click('.modal-sheet .modal-sheet-bar button:last-of-type'); } },
+    ] },
+  { id: 'bank-pick', covers: ['js/ui/bank-pick.js#openBankPicker'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-add', undefined, 1000); await S.click('.modal-sheet .card-type-option', 'Credit', 1400); }, ready: '.bank-cell',
+    states: [
+      { id: 'none', apply: async (S) => { await S.run(`(() => { const i = document.querySelector('.bank-search input'); i.value = 'Bank XYZ'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); } },
+      { id: 'own', apply: async (S) => { await S.click('.bank-own', undefined, 1000); } },
+      { id: 'picked', apply: async (S) => { await S.click('.card-from-list', undefined, 1200); await S.click('.bank-cell', undefined, 1000); } },
     ] },
   { id: 'card-edit', covers: [], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-hero-main', undefined, 1000); } },
   { id: 'card-delete', covers: [], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-hero-main', undefined, 1000); await S.click('.modal-sheet .card-delete', undefined, 900); } },

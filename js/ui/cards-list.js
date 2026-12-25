@@ -8,6 +8,9 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { measureVisible, playStagger } from './stagger.js';
+import { bankLogo } from './bank-pick.js';
+import { bankOf } from '../banks.js';
+import { kindOfType } from '../cards.js';
 import { listTitle, rowSubParts, rowSubSrText, rowIcon, statusText, payLabel } from './cards-view.js';
 
 // 按下反馈（同 home.js 账单卡，设计 §5.3；tests/cards-list.test.js 读原始码核对两边一样）
@@ -37,7 +40,7 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
     return {
       card, payCard: pay ? card : null,
       view: {
-        id: card.id, name: card.name, glyph: ic.glyph, tone: ic.tone, subParts: rowSubParts(card, hidden), subSr: rowSubSrText(card, hidden),
+        id: card.id, name: card.name, bank: kindOfType(card.type) !== 'other' && bankOf(card.name) !== null, glyph: ic.glyph, tone: ic.tone, subParts: rowSubParts(card, hidden), subSr: rowSubSrText(card, hidden),
         status: st.status, statusText: statusText(st), hidden, pay, payLabel: pay ? payLabel(card) : '',
       },
     };
@@ -57,7 +60,8 @@ export function mountCardsList(slot, { canPay, onOpenCard, onPay }) {
       type: 'button', class: 'card-row-main',
       on: { click: () => { if (rec.card) onOpenCard(rec.card); } },
     },
-    h('span', { class: `card-row-ic is-${view.tone}`, 'aria-hidden': 'true' }, icon(view.glyph, 22)),
+    view.bank ? bankLogo(bankOf(view.name)) // Credit、Debit 而且名称在名单里：小牌子（用户 2026-12-24）
+      : h('span', { class: `card-row-ic is-${view.tone}`, 'aria-hidden': 'true' }, icon(view.glyph, 22)),
     h('span', { class: 'card-row-text' },
       h('span', { class: 'card-row-name' }, view.name),
       // 画面字 aria-hidden，读屏念旁边的 .sr-only（隐藏时念「类型 · 已隐藏」，不念圆点；同首页）

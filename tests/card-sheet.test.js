@@ -303,8 +303,9 @@ async function makeStore(cards = []) {
 /**
  * 换上假 DOM、开面板跑 fn；结束关掉所有层、把假计时器跑完、还原全域。
  * open：要编辑的卡 id（不给＝新增）。before(store)：开面板前改资料（例如删分类）。
+ * 新增一张要先选类型（用户 2026-12-24）：预设先按 Credit、在「选银行」按「自己写」，名称框空着；fresh: true＝停在刚打开的样子。
  */
-async function withSheet(t, { cards = [], open = null, before = null } = {}, fn) {
+async function withSheet(t, { cards = [], open = null, before = null, fresh = false } = {}, fn) {
   const { db, store, saves } = await makeStore(cards);
   if (before) await before(store, db);
   const keys = ['document', 'Node', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'];
@@ -365,6 +366,18 @@ async function withSheet(t, { cards = [], open = null, before = null } = {}, fn)
     const cancel = () => click(header('left'), '取消');
     const typeBtn = (label) => byText('.card-type-option', label);
     const dueBtn = (label) => byText('.card-due .segment', label);
+    // 选银行（第二层面板）：现在开着的那个；按某一家、按「自己写」。关掉后等退场播完才拿掉
+    const picker = () => dom.doc.querySelector('.modal-sheet.is-bank');
+    const inPicker = (sel, text) => {
+      const p = picker();
+      assert.ok(p, '「选银行」要开着');
+      click(text ? p.querySelectorAll(sel).find((b) => dom.textOf(b.querySelector('.bank-cell-name')) === text) : one(sel, p), text ?? sel);
+      t.mock.timers.tick(400);
+    };
+    const pickBank = (name) => inPicker('.bank-cell', name);
+    const ownName = () => inPicker('.bank-own');
+    // 编辑一张名单里有的卡，把名称改成自己写的字：换一家 → 自己写 → 打字
+    const rename = (text) => { click(one('.card-bank'), '银行那一行'); ownName(); type(one('.card-name-input'), text); };
     // 最上层的对话框（action sheet 或 alert）：按某颗
     const topDialog = () => {
       const d = dom.doc.querySelectorAll('.action-sheet, .alert');
@@ -375,7 +388,9 @@ async function withSheet(t, { cards = [], open = null, before = null } = {}, fn)
       assert.ok(d, `要有对话框可以按「${label}」`);
       click(byText('button', label, d), `对话框的「${label}」`);
     };
+    if (!open && !fresh) { click(typeBtn('Credit')); t.mock.timers.tick(180); ownName(); }
     return await fn({
+      picker, pickBank, ownName, rename,
       dom, db, store, saves, ui, panel, one, isOpen, click, type, choose, byText, save, cancel, typeBtn, dueBtn,
       topDialog, press, unpaid, opener, focusedOnOpen, header, card,
       tick: (ms) => t.mock.timers.tick(ms),
@@ -429,22 +444,25 @@ test('deleteTitle：「要删掉 <cardLabel>吗？」，名称前后接中文不
 // =====================================================================
 // 新增一张：栏位、字、预设
 // =====================================================================
-test('新增：标题「新增一张」，左「取消」右「储存」；名称框开面板当下就聚焦（同步，iOS 才会弹键盘）', async (t) => {
-  await withSheet(t, {}, ({ one, header, focusedOnOpen, dom }) => {
+test('新增：标题「新增一张」，左「取消」右「储存」；刚打开只有 6 个类型，没有预先选好、没有名称、不弹键盘；储存是灰的、面板是矮的', async (t) => {
+  await withSheet(t, { fresh: true }, ({ one, header, focusedOnOpen, dom, panel, opener }) => {
     assert.equal(one('.modal-sheet-title').textContent, '新增一张');
     assert.equal(header('left').textContent, '取消');
     assert.equal(header('right').textContent, '储存');
-    const name = one('.card-name-input');
-    assert.equal(focusedOnOpen, name, 'openCardSheet 一回来名称框就要是焦点');
-    assert.equal(dom.doc.activeElement, name);
+    assert.equal(header('right').disabled, true);
+    assert.equal(focusedOnOpen, opener);
+    assert.ok(panel.classList.contains('is-short'));
     assert.ok(one('.card-sheet').classList.contains('entry'), '内容照记一笔面板的 .entry 排');
+    assert.deepEqual(panel.querySelectorAll('.card-type-option').map((b) => b.getAttribute('aria-pressed')), Array(6).fill('false'));
+    assert.deepEqual(one('.card-sheet').children.filter(dom.visible).map((c) => c.className), ['entry-section card-type-field']);
+    for (const sel of ['.card-name', '.card-numbers', '.card-due', '.card-amount-field', '.card-record', '.card-category', '.card-note']) assert.equal(dom.visible(one(sel)), false, sel);
   });
 });
 
 test('新增：名称（placeholder、maxlength 30、读屏名称「名称」）与备注（「可以不填」、maxlength 200、小字「不要写完整卡号」）', async (t) => {
   await withSheet(t, {}, ({ one, panel, dom }) => {
     const name = one('.card-name-input');
-    assert.equal(name.getAttribute('placeholder'), '例如 Maybank、Public Bank 车贷');
+    assert.equal(name.getAttribute('placeholder'), '银行名称');
     assert.equal(name.getAttribute('maxlength'), '30');
     assert.equal(name.getAttribute('type'), 'text');
     assert.equal(name.value, '');
@@ -462,8 +480,9 @@ test('新增：名称（placeholder、maxlength 30、读屏名称「名称」）
   });
 });
 
-test('新增：类型六个按钮（aria-pressed），预设信用卡；「其他…」的打字框先藏着', async (t) => {
+test('新增：类型六个按钮（aria-pressed），按了 Credit 只有它选中、面板长高；「其他…」的打字框先藏着', async (t) => {
   await withSheet(t, {}, ({ panel, one, dom }) => {
+    assert.equal(panel.classList.contains('is-short'), false);
     const btns = panel.querySelectorAll('.card-type-option');
     assert.deepEqual(btns.map((b) => b.textContent), ['Credit', 'Debit', '车贷', '房贷', '保险', '其他…']);
     // 看得到的字是显示字（用户 2026-12-11），data-type 照存的字
@@ -596,6 +615,265 @@ test('新增：用户自己碰过开关，之后改类型开关就不再跟着�
   });
 });
 
+// ---------- 选银行（用户 2026-12-24 选定的设计） ----------
+const nameState = ({ one, dom }) => ({
+  label: one('.card-name .entry-section-label').textContent,
+  bank: dom.visible(one('.card-bank')) ? dom.textOf(one('.card-bank')) : null,
+  box: dom.visible(one('.card-name-input')) ? [one('.card-name-input').value, one('.card-name-input').getAttribute('placeholder')] : null,
+  fromList: dom.visible(one('.card-from-list')),
+});
+
+test('新增：按 Credit／Debit，0.18 秒后跳出「选银行」；选好回来是「银行」那一行（小牌子＋全名＋换一家），焦点在它上面，储存可以按', async (t) => {
+  for (const [label, title] of [['Credit', '有 Credit 卡的'], ['Debit', '有 Debit 卡的']]) {
+    await withSheet(t, { fresh: true }, async (u) => {
+      const { click, typeBtn, tick, picker, pickBank, one, header, dom, save, saves, panel } = u;
+      click(typeBtn(label));
+      assert.equal(panel.classList.contains('is-short'), false);
+      assert.deepEqual(nameState(u), { label: '银行', bank: '选一家银行', box: null, fromList: false });
+      assert.equal(header('right').disabled, true, '还没选银行');
+      tick(179);
+      assert.equal(picker(), null);
+      tick(1);
+      assert.equal(picker().querySelector('.bank-title').textContent, title);
+      pickBank('Hong Leong Bank');
+      assert.equal(picker(), null);
+      assert.deepEqual(nameState(u), { label: '银行', bank: 'HLBHong Leong Bank换一家', box: null, fromList: false });
+      assert.equal(dom.doc.activeElement, one('.card-bank'));
+      assert.equal(header('right').disabled, false);
+      save();
+      await settle();
+      assert.deepEqual([saves[0].name, saves[0].type], ['Hong Leong Bank', label === 'Credit' ? '信用卡' : '借记卡'], '存银行全名，不存缩写');
+    });
+  }
+});
+
+test('新增：选银行按取消 → 留在「选一家银行」，按它（或再按 Credit）又跳出来；选过以后按 Debit 不再跳、银行留着', async (t) => {
+  await withSheet(t, { fresh: true }, (u) => {
+    const { click, typeBtn, tick, picker, pickBank, one } = u;
+    click(typeBtn('Credit'));
+    tick(180);
+    click(one('.modal-sheet-left', picker()));
+    tick(400);
+    assert.equal(nameState(u).bank, '选一家银行');
+    click(typeBtn('Credit'));
+    tick(180);
+    click(one('.modal-sheet-left', picker()));
+    tick(400);
+    click(one('.card-bank'));
+    pickBank('RHB Bank');
+    click(typeBtn('Debit'));
+    tick(1000);
+    assert.equal(picker(), null);
+    assert.equal(nameState(u).bank, 'RHBRHB Bank换一家');
+  });
+});
+
+test('新增：0.18 秒内连按两下只跳一个；马上改车贷、马上取消，都不会再跳出来', async (t) => {
+  await withSheet(t, { fresh: true }, ({ click, typeBtn, tick, dom, picker }) => {
+    click(typeBtn('Credit'));
+    tick(100);
+    click(typeBtn('Debit'));
+    tick(100);
+    assert.equal(picker(), null, '从最后一次按重新算');
+    tick(500);
+    assert.equal(dom.doc.querySelectorAll('.modal-sheet.is-bank').length, 1);
+    assert.equal(picker().querySelector('.bank-title').textContent, '有 Debit 卡的');
+  });
+  await withSheet(t, { fresh: true }, ({ click, typeBtn, tick, picker }) => {
+    click(typeBtn('Credit'));
+    click(typeBtn('车贷'));
+    tick(1000);
+    assert.equal(picker(), null);
+  });
+  await withSheet(t, { fresh: true }, ({ click, typeBtn, tick, picker, cancel, topDialog, isOpen }) => {
+    click(typeBtn('Credit'));
+    cancel();
+    assert.equal(topDialog(), null, '只选了类型就取消：不问');
+    assert.equal(isOpen(), false);
+    tick(1000);
+    assert.equal(picker(), null);
+  });
+  await withSheet(t, { cards: [PB], open: PB.id }, ({ click, typeBtn, tick, picker, cancel, topDialog }) => {
+    click(typeBtn('Credit'));
+    cancel();
+    assert.ok(topDialog(), '编辑改了类型：照旧要问');
+    tick(1000);
+    assert.equal(picker(), null, '正在问要不要放弃：不叠上来');
+  });
+});
+
+test('新增：没有我的银行，自己写 → 「名称」框（灰字「银行名称」）马上可以打字＋「从名单里选」；找不到时打的字直接填进去、不弹键盘', async (t) => {
+  await withSheet(t, { fresh: true }, async (u) => {
+    const { click, typeBtn, tick, ownName, picker, one, dom, type, save, saves, pickBank } = u;
+    click(typeBtn('Credit'));
+    tick(180);
+    ownName();
+    assert.deepEqual(nameState(u), { label: '名称', bank: null, box: ['', '银行名称'], fromList: true });
+    assert.equal(dom.doc.activeElement, one('.card-name-input'));
+    type(one('.card-name-input'), '我的银行');
+    click(one('.card-from-list'));
+    ownName();
+    assert.equal(one('.card-name-input').value, '我的银行', '看一看名单又回来：打的字还在');
+    assert.equal(dom.doc.activeElement, one('.card-name-input'), '按「自己写」就是要打字');
+    click(one('.card-from-list'));
+    pickBank('UOB');
+    assert.equal(nameState(u).bank, 'UOBUOB换一家');
+    click(one('.card-bank'));
+    type(one('.entry-input', picker()), 'Bank XYZ');
+    ownName();
+    assert.deepEqual(nameState(u), { label: '名称', bank: null, box: ['Bank XYZ', '银行名称'], fromList: true });
+    assert.notEqual(dom.doc.activeElement, one('.card-name-input'), '名字填好了，不用弹键盘');
+    save();
+    await settle();
+    assert.equal(saves[0].name, 'Bank XYZ');
+  });
+});
+
+test('新增：写了名称以后再换类型 → 打的字算改动，按取消照旧先问；自己写过了，换走再按 Credit 不再跳选银行', async (t) => {
+  await withSheet(t, { fresh: true }, ({ click, typeBtn, tick, ownName, picker, one, type, cancel, topDialog, isOpen }) => {
+    click(typeBtn('Credit'));
+    tick(180);
+    ownName();
+    type(one('.card-name-input'), '我的银行');
+    click(typeBtn('车贷'));
+    click(typeBtn('Credit'));
+    tick(1000);
+    assert.equal(picker(), null);
+    cancel();
+    assert.ok(topDialog());
+    assert.equal(isOpen(), false, '下面那层停用中，等他答');
+  });
+});
+
+test('新增：车贷、房贷、保险、其他 → 不跳选银行，「名称」自己写（各自的灰字），同一次点击里就聚焦（iOS 才会弹键盘）', async (t) => {
+  for (const [label, eg] of [['车贷', '例如 Myvi 车贷'], ['房贷', '例如 新家房贷'], ['保险', '例如 车险、医药卡'], ['其他…', '例如 手机分期']]) {
+    await withSheet(t, { fresh: true }, async (u) => {
+      const { click, typeBtn, tick, picker, one, dom, type, header } = u;
+      click(typeBtn(label));
+      assert.equal(dom.doc.activeElement, one('.card-name-input'));
+      assert.deepEqual(nameState(u), { label: '名称', bank: null, box: ['', eg], fromList: false });
+      assert.equal(header('right').disabled, true);
+      type(one('.card-name-input'), 'Myvi');
+      assert.equal(header('right').disabled, false);
+      tick(1000);
+      assert.equal(picker(), null);
+    });
+  }
+});
+
+test('新增：选了类型，面板从矮的长到平常的高（460 毫秒）；只长一次；长到一半往下拉、关掉，动画先停', async (t) => {
+  await withSheet(t, { fresh: true }, ({ click, typeBtn, panel, dom, cancel }) => {
+    const anims = [];
+    panel.parent.clientHeight = 900;
+    Object.defineProperty(panel, 'offsetHeight', { get: () => (panel.classList.contains('is-short') && panel.querySelector('.card-rest').hidden ? 290 : 840) }); // 同浏览器：矮面板的高度跟着内容，栏位一出来就顶到上限
+    panel.getBoundingClientRect = () => ({ top: 900 - panel.offsetHeight });
+    panel.animate = (kf, opt) => { const a = { kf, opt, cancel() { a.dead = true; } }; anims.push(a); return a; };
+    panel.getAnimations = () => anims.filter((a) => !a.dead);
+    click(typeBtn('车贷'));
+    assert.deepEqual(anims[0].kf, [{ transform: 'translateY(550px)' }, { transform: 'none' }]);
+    assert.equal(anims[0].opt.duration, 460);
+    click(typeBtn('房贷'));
+    assert.equal(anims.length, 1);
+    fire(typeBtn('房贷'), 'pointerdown', { button: 0, pointerId: 1, clientY: 0, timeStamp: 0 });
+    assert.equal(anims[0].dead, undefined, '按内容不用停');
+    fire(panel.querySelector('.modal-sheet-title'), 'pointerdown', { button: 0, pointerId: 1, clientY: 0, timeStamp: 0 });
+    assert.equal(anims[0].dead, true, '标题列一按下就停：面板要跟着手指');
+    anims[0].dead = false;
+    cancel();
+    assert.equal(anims[0].dead, true, '关掉也先停，不然滑不下去');
+  });
+});
+
+test('新增：按了 Credit 马上往下拉面板 → 拉的时候不跳选银行（跳了下面那层会卡住）', async (t) => {
+  await withSheet(t, { fresh: true }, ({ click, typeBtn, tick, picker, panel }) => {
+    click(typeBtn('Credit'));
+    panel.classList.add('is-dragging');
+    tick(1000);
+    assert.equal(picker(), null);
+  });
+});
+
+test('其他类型取名叫名单里的银行，改成 Credit → 直接就是那家，不再跳选银行', async (t) => {
+  await withSheet(t, { cards: [{ ...FEE, name: 'Public Bank' }], open: FEE.id }, (u) => {
+    u.click(u.typeBtn('Credit'));
+    u.tick(1000);
+    assert.equal(u.picker(), null);
+    assert.equal(nameState(u).bank, 'PBBPublic Bank换一家');
+  });
+  // 大小写不一样也认得；存进去的是名单上的全名
+  await withSheet(t, { fresh: true }, async (u) => {
+    u.click(u.typeBtn('车贷'));
+    u.type(u.one('.card-name-input'), 'maybank ');
+    u.click(u.typeBtn('Credit'));
+    u.save();
+    await settle();
+    assert.equal(u.saves[0].name, 'Maybank');
+  });
+});
+
+test('不小心按到 Credit、又按了「自己写」：本来写好的名称还在，改回车贷照旧（不会悄悄清掉）', async (t) => {
+  await withSheet(t, { cards: [{ ...FEE, name: 'Myvi 车贷', type: '车贷' }], open: FEE.id }, (u) => {
+    u.click(u.typeBtn('Credit'));
+    u.tick(180);
+    u.ownName();
+    assert.deepEqual(nameState(u).box, ['Myvi 车贷', '银行名称']);
+    assert.equal(u.dom.doc.activeElement, u.one('.card-name-input'));
+    u.click(u.typeBtn('车贷'));
+    assert.equal(u.one('.card-name-input').value, 'Myvi 车贷');
+    u.cancel();
+    assert.equal(u.topDialog(), null, '改回原样就不算有改动');
+  });
+});
+
+test('储存中按「银行」那一行：不跳选银行（存好后下面那层会关掉，只剩它留在画面上）', async (t) => {
+  await withSheet(t, { cards: [MAY], open: MAY.id }, async (u) => {
+    u.save();
+    u.click(u.one('.card-bank'));
+    assert.equal(u.picker(), null);
+    await settle();
+    assert.equal(u.saves.length, 1);
+  });
+});
+
+test('Credit 改成车贷：银行拿掉、名称自己写；改回来银行还在', async (t) => {
+  await withSheet(t, { cards: [MAY], open: MAY.id }, async (u) => {
+    const { click, typeBtn, one, dom, header, type, save, saves, tick, picker } = u;
+    click(typeBtn('车贷'));
+    assert.deepEqual(nameState(u), { label: '名称', bank: null, box: ['', '例如 Myvi 车贷'], fromList: false });
+    assert.equal(dom.doc.activeElement, one('.card-name-input'));
+    assert.equal(header('right').disabled, true);
+    click(typeBtn('Credit'));
+    tick(1000);
+    assert.equal(picker(), null);
+    assert.equal(nameState(u).bank, 'MBBMaybank换一家');
+    assert.equal(header('right').disabled, false);
+    click(typeBtn('车贷'));
+    type(one('.card-name-input'), 'Myvi 车贷');
+    save();
+    await settle();
+    assert.deepEqual([saves[0].name, saves[0].type, saves[0].first4], ['Myvi 车贷', '车贷', '']);
+  });
+});
+
+test('编辑旧的 Credit：名称在名单里（不管大小写）→「银行」那一行，存回去还是原来的字；不在名单里 → 原名在框里；都不算改动', async (t) => {
+  const low = { ...MAY, name: 'maybank' };
+  const own = { ...MAY, name: '我的 CIMB' };
+  await withSheet(t, { cards: [low], open: MAY.id }, async (u) => {
+    assert.equal(nameState(u).bank, 'MBBmaybank换一家');
+    u.type(u.one('.card-amount'), '88');
+    u.save();
+    await settle();
+    assert.equal(u.saves[0].name, 'maybank');
+  });
+  await withSheet(t, { cards: [own], open: MAY.id }, (u) => {
+    assert.deepEqual(nameState(u), { label: '名称', bank: null, box: ['我的 CIMB', '银行名称'], fromList: true });
+    assert.notEqual(u.dom.doc.activeElement, u.one('.card-name-input'));
+    u.cancel();
+    assert.equal(u.topDialog(), null);
+    assert.equal(u.isOpen(), false);
+  });
+});
+
 test('编辑：改类型开关照卡上的设定，不跟着类型变', async (t) => {
   await withSheet(t, { cards: [MAY], open: MAY.id }, ({ one, typeBtn, click }) => {
     const sw = one('.card-record-switch');
@@ -611,14 +889,18 @@ test('编辑：改类型开关照卡上的设定，不跟着类型变', async (t
   });
 });
 
-test('「其他…」：出现打字框（读屏名称「类型名称」、placeholder、maxlength 12）并聚焦；点回预设类型又藏起来', async (t) => {
-  await withSheet(t, {}, ({ one, typeBtn, click, dom }) => {
+test('「其他…」：出现打字框（读屏名称「类型名称」、placeholder、maxlength 12）；名称还空着就聚焦名称，有名称了才聚焦它；点回预设类型又藏起来', async (t) => {
+  await withSheet(t, { fresh: true }, ({ one, typeBtn, click, type, dom }) => {
+    click(typeBtn('其他…'));
+    assert.equal(dom.doc.activeElement, one('.card-name-input'));
+    type(one('.card-name-input'), '手机');
+    click(typeBtn('保险'));
     click(typeBtn('其他…'));
     const box = one('.card-type-custom');
     const input = one('.card-type-input');
     assert.ok(dom.visible(box));
     assert.equal(input.getAttribute('aria-label'), '类型名称');
-    assert.equal(input.getAttribute('placeholder'), '例如学费、手机分期');
+    assert.equal(input.getAttribute('placeholder'), '类型，可以不填，例如学费');
     assert.equal(input.getAttribute('maxlength'), '12');
     assert.equal(dom.doc.activeElement, input, '按「其他…」之后直接可以打字');
     click(typeBtn('保险'));
@@ -839,13 +1121,17 @@ test('储存：到期「不用」→ 几月几号送 null、存成没设到期�
 // ---------- 错误 ----------
 const errorOf = (one, section) => one(`${section} .field-error`);
 
-test('名称没填 → 名称下面「名称还没填」（读屏会念、框标红、聚焦），没存、面板留着；打字就清掉', async (t) => {
+test('名称没填（或只有空白）→ 储存是灰的；万一还是送进去、store 报 name → 名称下面「名称还没填」（读屏会念、框标红、聚焦），没存、面板留着；打字就清掉', async (t) => {
   const err = t.mock.method(console, 'error', () => {});
-  await withSheet(t, {}, async ({ one, save, saves, store, isOpen, dom, type, header }) => {
+  await withSheet(t, {}, async ({ one, save, store, isOpen, dom, type, header }) => {
+    assert.equal(header('right').disabled, true);
     type(one('.card-name-input'), '   ');
+    assert.equal(header('right').disabled, true);
+    type(one('.card-name-input'), 'Maybank');
+    assert.equal(header('right').disabled, false);
+    store.saveCard = async () => { throw new ValidationError('name'); };
     save();
     await settle();
-    assert.equal(saves.length, 1, '交给 store 检查（store 报 name）');
     assert.equal(store.cards().length, 0);
     assert.ok(isOpen());
     const e = errorOf(one, '.card-name');
@@ -1037,7 +1323,7 @@ test('卡号报错后换成非卡类型再换回信用卡 → 卡号那块的红
   });
 });
 
-test('金额格式不对 → 金额下面「金额格式不对」、没存；名称也没填时先报名称（照栏位顺序）', async (t) => {
+test('金额格式不对 → 金额下面「金额格式不对」、没存；名称像卡号时先报名称（照栏位顺序）', async (t) => {
   await withSheet(t, {}, async ({ one, save, type, store, dom }) => {
     type(one('.card-name-input'), 'Maybank');
     type(one('.card-amount'), '12.345');
@@ -1048,10 +1334,11 @@ test('金额格式不对 → 金额下面「金额格式不对」、没存；名
     assert.equal(store.cards().length, 0);
   });
   await withSheet(t, {}, async ({ one, save, type, store, dom }) => {
+    type(one('.card-name-input'), '4111 1111 1111 1111');
     type(one('.card-amount'), '0');
     save();
     await settle();
-    assert.equal(errorOf(one, '.card-name').textContent, '名称还没填');
+    assert.equal(errorOf(one, '.card-name').textContent, '这串数字像完整卡号，不能存');
     assert.equal(dom.visible(errorOf(one, '.card-amount-field')), false);
     type(one('.card-name-input'), 'Maybank');
     save();
@@ -1130,7 +1417,8 @@ test('储存中再按储存：只存一次（储存钮先停用）', async (t) =
 test('编辑：标题「编辑」，栏位带入卡上的资料（信用卡、每月 15 号、金额、开关、分类、备注），名称框没聚焦（编辑不弹键盘，用户 2026-12-10）', async (t) => {
   await withSheet(t, { cards: [MAY], open: MAY.id }, ({ one, dom, focusedOnOpen, panel, opener }) => {
     assert.equal(one('.modal-sheet-title').textContent, '编辑');
-    assert.equal(one('.card-name-input').value, 'Maybank');
+    assert.equal(panel.classList.contains('is-short'), false);
+    assert.equal(one('.card-bank-name').textContent, 'Maybank');
     assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, 'Credit');
     assert.equal(one('.card-first4').value, '5412');
     assert.equal(one('.card-last4').value, '3456');
@@ -1221,9 +1509,9 @@ test('编辑后储存：同一张卡（id 不变）、改到的栏位更新、�
 });
 
 test('编辑信用卡不改类型、只改名称储存（用户 2026-12-11 显示改 Credit）→ 送进 saveCard 的 type 还是「信用卡」、存好的 kind 还是 credit', async (t) => {
-  await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, type, save, store, saves }) => {
+  await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, rename, save, store, saves }) => {
     assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, 'Credit');
-    type(one('.card-name-input'), 'Maybank Visa');
+    rename('Maybank Visa');
     save();
     await settle();
     assert.equal(saves.length, 1);
@@ -1231,9 +1519,9 @@ test('编辑信用卡不改类型、只改名称储存（用户 2026-12-11 显�
     const c = store.cardById(MAY.id);
     assert.deepEqual([c.name, c.type, c.kind], ['Maybank Visa', '信用卡', 'credit']);
   });
-  await withSheet(t, { cards: [{ ...MAY, type: '借记卡', kind: 'debit' }], open: MAY.id }, async ({ one, type, save, store, saves }) => {
+  await withSheet(t, { cards: [{ ...MAY, type: '借记卡', kind: 'debit' }], open: MAY.id }, async ({ one, rename, save, store, saves }) => {
     assert.equal(one('.card-type-option[aria-pressed="true"]').textContent, 'Debit');
-    type(one('.card-name-input'), 'Maybank Savings');
+    rename('Maybank Savings');
     save();
     await settle();
     assert.equal(saves[0].type, '借记卡');
@@ -1242,8 +1530,8 @@ test('编辑信用卡不改类型、只改名称储存（用户 2026-12-11 显�
 });
 
 test('（M-4，用户 10:2x 同意）编辑面板开着时卡被别台删掉，按储存 → 卡带着这次的改动回来，不另外提示', async (t) => {
-  await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, type, save, store, topDialog, isOpen }) => {
-    type(one('.card-name-input'), 'Maybank Visa');
+  await withSheet(t, { cards: [MAY], open: MAY.id }, async ({ one, type, rename, save, store, topDialog, isOpen }) => {
+    rename('Maybank Visa');
     type(one('.card-amount'), '300');
     const { dirty: _d, ...remote } = { ...MAY, deleted: true, updated_at: '2026-12-10T00:00:00.000Z' };
     assert.equal(await store.applyRemote('cards', [remote], { owner: OWNER }), 1);
@@ -1266,7 +1554,7 @@ test('（M-4，用户 10:2x 同意）编辑面板开着时卡被别台删掉，�
 // =====================================================================
 test('没改东西按取消 → 直接关、不问（新增、编辑、分类已删除显示「其他」的、开关是旧资料非布林的都一样）', async (t) => {
   const odd = rawCard(U(9), { record_expense: 'yes' });
-  for (const opts of [{}, { cards: [MAY], open: MAY.id }, { cards: [GE], open: GE.id }, { cards: [FEE], open: FEE.id }, { cards: [odd], open: odd.id }]) {
+  for (const opts of [{ fresh: true }, {}, { cards: [MAY], open: MAY.id }, { cards: [GE], open: GE.id }, { cards: [FEE], open: FEE.id }, { cards: [odd], open: odd.id }]) {
     await withSheet(t, opts, ({ cancel, topDialog, isOpen, saves }) => {
       cancel();
       assert.equal(topDialog(), null, `${opts.open ?? '新增'}：不问`);
@@ -1290,7 +1578,8 @@ test('改了又改回原样 → 不算有改动（类型换走再换回、打字
 
 test('有改动按取消 → 先问「放弃这次修改？」：取消就留在面板、资料不变；放弃修改才关、不存', async (t) => {
   const edits = [
-    ['名称', ({ one, type }) => type(one('.card-name-input'), 'CIMB')],
+    ['名称', ({ rename }) => rename('CIMB')],
+    ['银行', ({ one, click, pickBank }) => { click(one('.card-bank')); pickBank('CIMB Bank'); }],
     ['类型', ({ typeBtn, click }) => click(typeBtn('Debit'))],
     ['卡号', ({ one, type }) => type(one('.card-last4'), '0000')],
     ['到期', ({ dueBtn, click }) => click(dueBtn('每年'))],
@@ -1515,26 +1804,6 @@ test('改回还没还（有改动）→ 先问放弃修改：取消就留在面�
 // =====================================================================
 // 读原始码
 // =====================================================================
-test('读原始码：openCardSheet 不是 async；名称框 focus 只在新增时（if (!card)）、写在函数最外层（openSheet 之后、return 之前），不在任何 await、callback 后面', () => {
-  const src = noComments(read('js/ui/card-sheet.js'));
-  const a = src.indexOf('export function openCardSheet(');
-  assert.ok(a >= 0, '找不到 export function openCardSheet(');
-  assert.equal(src.indexOf('async function openCardSheet('), -1);
-  const end = src.indexOf('\n}\n', a);
-  assert.ok(end > a, '找不到函数结尾');
-  const top = src.slice(a, end).split('\n').filter((l) => /^ {2}\S/.test(l)); // 函数最外层（缩排 2）的行
-  const openAt = top.findIndex((l) => /^ {2}const sheet = openSheet\(/.test(l));
-  // Task 17c-1 第 8 题（主控 20:0x 裁定 A）：只在新增时 focus，照样同一行、在最外层同步执行
-  const focusAt = top.findIndex((l) => /^ {2}if \(!card\) nameInput\.focus\(\{ preventScroll: true \}\);$/.test(l));
-  const retAt = top.findIndex((l) => /^ {2}return \{ close: sheet\.close \};$/.test(l));
-  assert.ok(openAt >= 0, 'openSheet 在最外层');
-  assert.ok(focusAt > openAt, 'focus 在 openSheet 之后、最外层');
-  assert.ok(retAt > focusAt, 'return 在 focus 之后');
-  assert.deepEqual(top.filter((l) => /\bawait\b|\.then\(|queueMicrotask|setTimeout|requestAnimationFrame/.test(l)), []);
-  // 开头注意（照 entry-sheet.js）
-  assert.match(read('js/ui/card-sheet.js'), /必须在使用者的点击事件里「同步」呼叫/);
-});
-
 test('读原始码：卡包页的「＋」、大卡、清单都在 click 里同步呼叫 onOpenCard（中间没有 await）', () => {
   const page = noComments(read('js/ui/cards-page.js'));
   const list = noComments(read('js/ui/cards-list.js'));

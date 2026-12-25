@@ -1,20 +1,24 @@
 // 卡包的编辑面板（新增一张／编辑；设计 §6.1、§6.4「编辑面板」、§8、附录 A「编辑面板」与「A1 开工前补的字」）：
-// 名称、类型、卡号前后 4（只有信用卡、借记卡）、到期、每期金额、还款时记成支出（到期「不用」时整行不显示）、分类、备注；
+// 类型、银行／名称、卡号前后 4（只有信用卡、借记卡）、到期、每期金额、还款时记成支出（到期「不用」时整行不显示）、分类、备注；
 // 编辑模式底部多「改回还没还」（paid_through 不是空才有）与「删除这张」。写法照记一笔面板 entry-sheet.js。
-// 注意：openCardSheet 必须在使用者的点击事件里「同步」呼叫——新增时名称框的 focus() 在任何 await 之前，
-// iOS 才会弹出键盘（编辑时不 focus、不弹键盘：用户 2026-12-10）。
+// 新增先只有 6 个类型，选了才出来其他栏位（用户 2026-12-24）：Credit、Debit 跳「选银行」（bank-pick.js），其他自己写名称。
+// 打开时不弹键盘；名称框的 focus() 都在点击事件里同步做，iOS 才会弹出键盘。
 // 卡号只收前 4／后 4（输入框 maxlength 4）；console 只记错误种类，不记名称、卡号、金额、备注。
 import { h } from './dom.js';
 import { openSheet } from './sheet.js';
 import { confirmDialog, messageDialog } from './dialogs.js';
 import { optionSegmented, confirmDiscard } from './components.js';
 import { announce } from './announce.js';
+import { animate, cancelAnims, reducedMotion, EASE_OUT } from './motion.js';
+import { bankLogo, openBankPicker } from './bank-pick.js';
+import { icon } from './icons.js';
 import { whenIdle } from './nav.js';
 import { nameWith } from './cards-view.js';
 import { haptic } from '../tg-chrome.js';
 import { parseAmount, minorToDecimalString } from '../money.js';
 import { ValidationError } from '../model.js';
 import { uuid } from '../uuid.js';
+import { bankOf } from '../banks.js';
 import { TYPE_PRESETS, CARD_NAME_MAX, CARD_TYPE_MAX, CARD_NOTE_MAX, kindOfType, cardLabel, typeText } from '../cards.js';
 
 const CUSTOM = 'custom';            // 类型按钮「其他…」（自己打类型）的代号
@@ -24,6 +28,9 @@ const DEFAULT_CATEGORY = 'bills';   // 新增预设「账单」
 const FALLBACK_CATEGORY = 'other';  // 卡的分类已删除 → 显示「其他」
 const DUE_OPTIONS = [{ id: 'monthly', label: '每月' }, { id: 'yearly', label: '每年' }, { id: 'none', label: '不用' }];
 const ALNUM = /^[A-Za-z0-9]$/;
+const PICK_DELAY = 180;             // 选了 Credit、Debit，先看到选中了，再跳出「选银行」
+// 名称的灰字（Credit、Debit 自己写时是「银行名称」）
+const NAME_EG = { 车贷: '例如 Myvi 车贷', 房贷: '例如 新家房贷', 保险: '例如 车险、医药卡', [CUSTOM]: '例如 手机分期' };
 
 let seq = 0;
 
@@ -92,25 +99,15 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
   const row = (forId, label, control, cls = '') => h('label', { class: `entry-row${cls ? ` ${cls}` : ''}`, for: forId },
     h('span', { class: 'entry-row-label' }, label), control);
 
-  // ---------- 名称 ----------
-  const nameInput = textInput('entry-note card-name-input', {
-    id: `${uid}-name`, maxlength: String(CARD_NAME_MAX), placeholder: '例如 Maybank、Public Bank 车贷',
-    'aria-labelledby': `${uid}-name-label`,
-  });
-  nameInput.value = editing && typeof card.name === 'string' ? card.name : '';
-  const nameCard = h('div', { class: 'entry-card' }, h('div', { class: 'entry-row' }, nameInput));
-  const nameError = errorLine('name');
-  const nameField = h('div', { class: 'entry-section card-name' }, sectionLabel('name', '名称'), nameCard, nameError);
-
-  // ---------- 类型：五个预设＋「其他…」（自己打） ----------
+  // ---------- 类型：五个预设＋「其他…」（自己打）；新增还没选＝null ----------
   const choiceOf = (t) => (TYPE_PRESETS.includes(t) ? t : CUSTOM);
-  let typeChoice = editing ? choiceOf(card.type) : TYPE_PRESETS[0];
+  let typeChoice = editing ? choiceOf(card.type) : null;
   const typeButtons = [...TYPE_PRESETS, CUSTOM].map((t) => h('button', {
     type: 'button', class: 'card-type-option', 'data-type': t, 'aria-pressed': 'false',
     on: { click: () => chooseType(t) },
   }, t === CUSTOM ? CUSTOM_LABEL : typeText(t))); // 看得到的字用显示字（信用卡→Credit，用户 2026-12-11），data-type 照存的字
   const customInput = textInput('entry-note card-type-input', {
-    maxlength: String(CARD_TYPE_MAX), placeholder: '例如学费、手机分期', 'aria-label': '类型名称',
+    maxlength: String(CARD_TYPE_MAX), placeholder: '类型，可以不填，例如学费', 'aria-label': '类型名称',
   });
   customInput.value = editing && typeChoice === CUSTOM && typeof card.type === 'string' ? card.type : '';
   const customBox = h('div', { class: 'entry-card card-type-custom' }, h('div', { class: 'entry-row' }, customInput));
@@ -119,11 +116,28 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     h('div', { class: 'card-types', role: 'group', 'aria-labelledby': `${uid}-type-label` }, typeButtons),
     customBox);
   // 现在的类型字（「其他…」没打字＝「其他」）；决定有没有卡号、信用卡小字、开关预设
-  const currentType = () => (typeChoice === CUSTOM ? (customInput.value.trim() || CUSTOM_EMPTY) : typeChoice);
+  const currentType = () => (typeChoice === CUSTOM ? (customInput.value.trim() || CUSTOM_EMPTY) : typeChoice ?? '');
   const hasNumbers = () => {
     const kind = kindOfType(currentType());
     return kind === 'credit' || kind === 'debit';
   };
+
+  // ---------- 名称：Credit、Debit 是「银行」那一行（从名单里选的，存银行全名）；其他类型、或「自己写」是名称框 ----------
+  const isBankType = () => kindOfType(typeChoice) !== 'other';
+  let bank = editing && isBankType() && bankOf(card.name) ? card.name : '';
+  let ownBank = editing && isBankType() && !bank; // 名单里没有、自己写的
+  const nameInput = textInput('entry-note card-name-input', {
+    id: `${uid}-name`, maxlength: String(CARD_NAME_MAX), 'aria-labelledby': `${uid}-name-label`,
+  });
+  nameInput.value = editing && !bank && typeof card.name === 'string' ? card.name : '';
+  const nameLabel = sectionLabel('name', '名称');
+  const nameCard = h('div', { class: 'entry-card' }, h('div', { class: 'entry-row' }, nameInput));
+  const bankBtn = h('button', { type: 'button', class: 'entry-card card-bank pressable', on: { click: () => pickBank() } });
+  const listBtn = h('button', { type: 'button', class: 'card-from-list pressable', on: { click: () => pickBank() } }, '从名单里选');
+  const nameError = errorLine('name');
+  const nameField = h('div', { class: 'entry-section card-name' }, nameLabel, bankBtn, nameCard, listBtn, nameError);
+  const picking = () => isBankType() && !ownBank;
+  const cardName = () => (picking() ? bank : nameInput.value);
 
   // ---------- 卡号前后 4（只有信用卡、借记卡） ----------
   const numbersHint = footer('card-numbers-hint', 'num', '只要前后各 4 位，中间会显示 ****。完整卡号、CVV 都不用填');
@@ -229,8 +243,9 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
       h('button', { type: 'button', class: 'entry-delete card-delete', on: { click: () => { confirmDelete(); } } }, '删除这张'))
     : null;
 
-  const content = h('div', { class: 'entry card-sheet' },
-    nameField, typeField, numbersField, dueField, amountField, recordField, categoryField, noteField, actions);
+  const rest = h('div', { class: 'card-rest' },
+    nameField, numbersField, dueField, amountField, recordField, categoryField, noteField, actions);
+  const content = h('div', { class: 'entry card-sheet' }, typeField, rest);
 
   // ---------- 跟着变 ----------
   function paintSwitch() {
@@ -244,24 +259,82 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     const now = currentType();
     if (shownType !== null && now !== shownType) clearSpot('first4'); // 前后 4 共用一行错误字：红框、错误字、说明一起还原
     shownType = now;
+    rest.hidden = typeChoice === null;
     for (const b of typeButtons) b.setAttribute('aria-pressed', b.getAttribute('data-type') === typeChoice ? 'true' : 'false');
     customBox.hidden = typeChoice !== CUSTOM;
     numbersField.hidden = !hasNumbers();                         // 卡号只有信用卡、借记卡有（藏起来、填过的留着）
     recordHint.hidden = kindOfType(currentType()) !== 'credit';  // 信用卡才有「会重复算钱」的小字
     paintSwitch();
+    syncName();
+  }
+  function syncName() {
+    const pick = picking();
+    nameLabel.textContent = pick ? '银行' : '名称';
+    bankBtn.hidden = !pick;
+    nameCard.hidden = pick;
+    listBtn.hidden = !(isBankType() && ownBank);
+    nameInput.setAttribute('placeholder', isBankType() ? '银行名称' : NAME_EG[typeChoice] ?? '');
+    const known = bankOf(bank);
+    bankBtn.replaceChildren(...(known ? [bankLogo(known)] : []),
+      h('span', { class: 'card-bank-name' }, bank || '选一家银行'),
+      h('span', { class: 'card-bank-act' }, bank ? '换一家' : '', icon('chevron-right', 17)));
+    syncSave();
+  }
+  // 还没有名称（还没选类型时一定没有）：储存是灰的（照设计）
+  function syncSave() {
+    sheet.rightButton.disabled = saving || cardName().trim() === '';
   }
   // 新增、用户还没碰过开关：开关跟着类型（信用卡关、其他开）
   function followType() {
     if (!editing && !switchTouched) recordExpense = kindOfType(currentType()) !== 'credit';
   }
+  let pickTimer = 0;
   function chooseType(t) {
+    const short = typeChoice === null && sheet.panel.getBoundingClientRect().top; // 矮的时候在哪里：要在栏位出来以前量
+    const untouched = !editing && !isDirty();
     if (t !== typeChoice) {
       typeChoice = t;
       haptic('selection');
     }
     followType();
     syncType();
-    if (t === CUSTOM) customInput.focus({ preventScroll: false }); // 选「其他…」直接可以打字
+    if (untouched) initial = snapshot(); // 新增一定要先选类型：只选了类型不算有改动，按取消不问
+    sheet.panel.classList.remove('is-short');
+    clearTimeout(pickTimer);
+    if (isBankType()) {
+      if (!bank && !ownBank && bankOf(nameInput.value)) { bank = bankOf(nameInput.value).name; syncName(); } // 名称框里就是名单里的银行
+      if (!bank && !ownBank) pickTimer = setTimeout(pickBank, PICK_DELAY);
+    } else if (nameInput.value === '') nameInput.focus({ preventScroll: false }); // 直接可以打字
+    else if (t === CUSTOM) customInput.focus({ preventScroll: false });
+    if (short) grow(short); // 聚焦完才开始滑：iPhone 弹键盘时照最后的位置算
+  }
+  // 矮面板（只有类型）长成平常的高度：从现在看到的地方滑上去
+  function grow(from) {
+    const { panel, overlay } = sheet;
+    const d = Math.round(from - (overlay.clientHeight - panel.offsetHeight));
+    if (d > 0 && !reducedMotion()) animate(panel, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 460, easing: EASE_OUT, id: 'grow' });
+  }
+  const stopGrow = () => cancelAnims(sheet.panel, { id: 'grow' }); // 下拉要跟着手指、关掉要滑得下去
+  function pickBank() {
+    // 计时器到的时候上面有对话框（正在问要不要放弃）、面板已经关掉（都是 inert），或正在往下拉：不叠上去
+    if (saving || sheet.overlay.inert || sheet.panel.classList.contains('is-dragging')) return;
+    openBankPicker({
+      kind: kindOfType(typeChoice),
+      onPick: (name) => {
+        bank = name;
+        ownBank = false;
+        clearSpot('name');
+        syncName();
+        bankBtn.focus({ preventScroll: true });
+      },
+      onOwn: (text) => {
+        if (text) nameInput.value = text; // 没有带字过来：框里本来写的留着
+        ownBank = true;
+        clearSpot('name');
+        syncName();
+        (text ? listBtn : nameInput).focus({ preventScroll: true }); // 名字已经填好就不弹键盘
+      },
+    });
   }
   customInput.addEventListener('input', () => { followType(); syncType(); });
 
@@ -321,7 +394,7 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     setTimeout(() => s.card.classList.remove('is-shaking'), 500);
     s.input.focus({ preventScroll: false });
   }
-  nameInput.addEventListener('input', () => clearSpot('name'));
+  nameInput.addEventListener('input', () => { clearSpot('name'); syncSave(); });
   first4.addEventListener('input', () => clearSpot('first4'));
   last4.addEventListener('input', () => clearSpot('last4'));
   amountInput.addEventListener('input', () => clearSpot('amount'));
@@ -334,7 +407,7 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
   function snapshot() {
     const numbers = hasNumbers();
     return {
-      name: nameInput.value,
+      name: cardName(),
       type: currentType(),
       first4: numbers ? fourText(first4.value) : '',
       last4: numbers ? fourText(last4.value) : '',
@@ -348,10 +421,7 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     };
   }
 
-  syncType();
-  syncDue();
-  // 打开时画面上的样子（分类已删除显示「其他」、旧资料的开关等都照画面）：跟它比才知道有没有改
-  const initial = snapshot();
+  let initial; // 打开时画面上的样子（分类已删除显示「其他」、旧资料的开关等都照画面）：跟它比才知道有没有改
   const isDirty = () => {
     const now = snapshot();
     return Object.keys(initial).some((k) => now[k] !== initial[k]);
@@ -385,7 +455,7 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
       await store.saveCard(input); // 别台已经删掉这张：照 store 现在的行为带着这次的改动复活（M-4，用户 10:2x 同意）
     } catch (e) {
       saving = false;
-      sheet.rightButton.disabled = false;
+      syncSave();
       haptic('error');
       const text = e instanceof ValidationError ? cardErrorText(e.field) : null;
       if (text) showError(e.field, text);
@@ -459,9 +529,13 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     leftAction: { label: '取消', onClick: () => sheet.requestDismiss() },
     rightAction: { label: '储存', bold: true, onClick: () => { save(); } },
     onDismissRequest,
+    onClosed: () => stopGrow(),
   });
-  // 必须同步（不能在 await 之后），iOS 才会弹出键盘；只有新增时才放光标、弹键盘，编辑时不弹
-  // （用户 2026-12-10；什么都不 focus，同 keywords-page.js 编辑关键词的做法）
-  if (!card) nameInput.focus({ preventScroll: true });
+  // 长高到一半就往下拉：先停在长好的样子（按内容不用停）
+  sheet.panel.addEventListener('pointerdown', (e) => { if (!content.contains(e.target)) stopGrow(); });
+  sheet.panel.classList.toggle('is-short', !editing);
+  syncType();
+  syncDue();
+  initial = snapshot();
   return { close: sheet.close };
 }
