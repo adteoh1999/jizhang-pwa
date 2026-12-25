@@ -2,18 +2,19 @@
 //   list                       → 200 { pockets: [pocket…] }
 //   rows   { pocket, n, key?, after? } → 200 { pocket, rows, more }（别人的账，新到旧前 n 笔，1–3000）。
 //                                       key：只要那一期的（all｜2026-12｜2026-12-24｜next）；after：再加上日期晚过那天的
-//   create { id, name, limit, me, mode?, starts?, ends? } → 200 { id }／409 { code: 'many' }（已经建了 20 个）。id 由 App 产生：没收到回应就带同一个再送，不会多一个；
+//   create { id, name, limit, me, mode?, starts?, ends?, color? } → 200 { id }／409 { code: 'many' }（已经建了 20 个）。id 由 App 产生：没收到回应就带同一个再送，不会多一个；
 //                                       编号是别人的或用过的 → 503（App 的编号是随机的，碰不到，不另外分）
-//   edit   { pocket, name, limit, mode?, starts?, ends?, was? } → 200 { ok: true }／409 { code: 'overlap' }（跟别的一期重叠）／409 { code: 'changed' }（别的地方刚改过）
+//   edit   { pocket, name, limit, mode?, starts?, ends?, was?, color? } → 200 { ok: true }／409 { code: 'overlap' }（跟别的一期重叠）／409 { code: 'changed' }（别的地方刚改过）
 //          多久重新算 mode：none｜month｜custom｜next（开始新的一期，只有 edit）；custom、next 要有 starts、ends。edit 有 mode 就要有 was＝App 以为现在是什么（none｜month｜最后一期的开始日期）
 //          没带这几样（v4.8）→ 送给资料库的跟以前一字不差，多久重新算不会变
+//          颜色 color：PK_TONES 其中一个。没带（v5.1 以前）→ 不改
 //   delete { pocket }｜revoke { pocket }｜leave { pocket }｜remove { pocket, no }｜rename { pocket, me } → 200 { ok: true }
 //   invite { pocket }          → 200 { code, expires_at }
 //   join   { code, me }        → 200 { id }／400 { code: 'bad' }／409 { code: 'full' }／409 { code: 'already', id }／429 { code: 'limited' }
 // 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；动作或参数不对 → 400（一个服务器都不叫）；
 //   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；没有这个 Pocket、不是成员、不是建的人 → 404 { code: 'gone' }（不分是哪一种）；
 //   资料库失败或回的样子不对 → 503；服务器少了设定 → 500。
-// 谁能看、谁能改、分期怎么算都写在 SQL 里（11-pocket.sql、12-pocket-period.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
+// 谁能看、谁能改、分期怎么算都写在 SQL 里（11-pocket.sql、12-pocket-period.sql、15-pocket-color.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
 // 日志只记「哪个动作＋rpc 固定文字」，绝不记名字、金额、备注、邀请码、id、邮箱、token。
 import { json, secretKey, rpc, corsHeaders } from '../_shared/http.ts';
 import { getUser, bearer } from '../_shared/user.ts';
@@ -31,6 +32,7 @@ const PK_LOGIN_MSG = '请重新登录后再试';
 const PK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PK_CODE_RE = /^[A-HJKMNP-Z2-9]{10}$/;   // 同 11-pocket.sql 的 svc_pocket_join
 const PK_KEY_RE = /^(all|next|\d{4}-\d\d(-\d\d)?)$/;   // 同 12-pocket-period.sql 的 pocket_key；很久以前的账也翻得到，所以不限年份
+const PK_TONES = ['lemon', 'aqua', 'orange', 'lilac', 'mint', 'sky'];   // 同 15-pocket-color.sql、js/pocket.js 的 TONES
 // 看不见的字（零宽字、软连字号、改文字方向的）：名字会显示在别人手机上，先拿掉
 const PK_INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 const PK_CONTROL = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
@@ -68,6 +70,9 @@ function pkPeriod(x: PkObj, modes: string[]): PkObj | null {
   return pkDate(x.starts) && pkDate(x.ends) && x.starts <= x.ends ? { p_mode: x.mode, p_starts: x.starts, p_ends: x.ends } : null;
 }
 
+// 颜色：没带 → {}；不认得 → null
+const pkColor = (x: PkObj): PkObj | null => (x.color === undefined ? {} : PK_TONES.includes(x.color) ? { p_color: x.color } : null);
+
 const pkOnlyPocket = (x: PkObj) => (pkId(x.pocket) ? { p_pocket: x.pocket } : null);
 const pkDone = (r: unknown): [number, unknown] | null => (r === true ? [200, { ok: true }] : r === false ? PK_GONE : null);
 
@@ -96,7 +101,8 @@ const PK_ACTIONS = new Map<string, PkAction>([
       const name = pkPocketName(x.name);
       const me = pkMe(x.me);
       const period = x.was === undefined ? pkPeriod(x, ['none', 'month', 'custom']) : null;
-      return pkId(x.id) && name && me && period && pkInt(x.limit, 9999999999) ? { p_id: x.id, p_name: name, p_limit: x.limit, p_me: me, ...period } : null;
+      const color = pkColor(x);
+      return pkId(x.id) && name && me && period && color && pkInt(x.limit, 9999999999) ? { p_id: x.id, p_name: name, p_limit: x.limit, p_me: me, ...period, ...color } : null;
     },
     back: (r) => (r === null ? [409, { code: 'many' }] : pkId(r) ? [200, { id: r }] : null),
   }],
@@ -105,8 +111,9 @@ const PK_ACTIONS = new Map<string, PkAction>([
     args: (x) => {
       const name = pkPocketName(x.name);
       const period = pkPeriod(x, ['none', 'month', 'custom', 'next']);
-      if (!pkId(x.pocket) || !name || !period || !pkInt(x.limit, 9999999999)) return null;
-      const args = { p_pocket: x.pocket, p_name: name, p_limit: x.limit };
+      const color = pkColor(x);
+      if (!pkId(x.pocket) || !name || !period || !color || !pkInt(x.limit, 9999999999)) return null;
+      const args = { p_pocket: x.pocket, p_name: name, p_limit: x.limit, ...color };
       if (x.mode === undefined) return args;
       return x.was === 'none' || x.was === 'month' || pkDate(x.was) ? { ...args, ...period, p_was: x.was } : null;
     },

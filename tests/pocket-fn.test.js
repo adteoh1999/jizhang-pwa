@@ -51,6 +51,11 @@ const OK = [
   [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, mode: 'none', was: 'month' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_mode: 'none', p_was: 'month' }, true, 200, { ok: true }],
   [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, mode: 'custom', starts: '2028-02-29', ends: '2028-02-29', was: 'none' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_mode: 'custom', p_starts: '2028-02-29', p_ends: '2028-02-29', p_was: 'none' }, true, 200, { ok: true }],
   [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, mode: 'next', starts: '2026-12-24', ends: '2026-12-28', was: '2026-12-01' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_mode: 'next', p_starts: '2026-12-24', p_ends: '2026-12-28', p_was: '2026-12-01' }, true, 200, { ok: true }],
+  // v5.2 颜色：带了才多送；没带的（上面那几条）一字不差
+  [{ action: 'create', id: PID, name: '出去玩', limit: 1, me: '甲', color: 'lilac' }, 'svc_pocket_create', { p_id: PID, p_name: '出去玩', p_limit: 1, p_me: '甲', p_color: 'lilac' }, PID, 200, { id: PID }],
+  [{ action: 'create', id: PID, name: '出去玩', limit: 1, me: '甲', mode: 'month', color: 'lemon' }, 'svc_pocket_create', { p_id: PID, p_name: '出去玩', p_limit: 1, p_me: '甲', p_mode: 'month', p_color: 'lemon' }, PID, 200, { id: PID }],
+  [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, color: 'sky' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_color: 'sky' }, true, 200, { ok: true }],
+  [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, mode: 'none', was: 'month', color: 'mint' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_mode: 'none', p_was: 'month', p_color: 'mint' }, true, 200, { ok: true }],
 ];
 const byAction = (a) => OK.find(([b]) => b.action === a);
 
@@ -82,9 +87,9 @@ test('原始码：顶层名字一律 pk／Pk／PK_ 开头；含 _shared 的行�
   assert.deepEqual(lines.map((l) => l.match(/_shared\/([\w.-]+\.ts)/)[1]).sort(), ['http.ts', 'user.ts']);
 });
 
-test('叫的 rpc 名与参数，跟 SQL 的函数签名对得上（11，再盖上 12 改过的；PostgREST 照参数名找函数，差一个就找不到）', () => {
+test('叫的 rpc 名与参数，跟 SQL 的函数签名对得上（11，再盖上 12、15 改过的；PostgREST 照参数名找函数，差一个就找不到）', () => {
   const sigs = new Map();
-  for (const f of ['11-pocket.sql', '12-pocket-period.sql']) for (const m of readFileSync(new URL(`../supabase/sql/${f}`, import.meta.url), 'utf8').matchAll(/create or replace function svc\.(\w+)\(([^)]*)\)/g)) sigs.set(m[1], m[2].split(',').map((x) => x.trim()));
+  for (const f of ['11-pocket.sql', '12-pocket-period.sql', '15-pocket-color.sql']) for (const m of readFileSync(new URL(`../supabase/sql/${f}`, import.meta.url), 'utf8').matchAll(/create or replace function svc\.(\w+)\(([^)]*)\)/g)) sigs.set(m[1], m[2].split(',').map((x) => x.trim()));
   assert.equal(sigs.size, 11);
   assert.deepEqual([...new Set(OK.map(([, name]) => name))].sort(), [...sigs.keys()].sort());
   for (const [name, ps] of sigs) {
@@ -96,6 +101,13 @@ test('叫的 rpc 名与参数，跟 SQL 的函数签名对得上（11，再盖�
   }
 });
 
+test('6 个颜色跟资料库收的一样（同一个顺序）', () => {
+  const m = /check \(color in \(([^)]*)\)\)/.exec(readFileSync(new URL('../supabase/sql/15-pocket-color.sql', import.meta.url), 'utf8'));
+  const own = /const PK_TONES = \[([^\]]*)\]/.exec(SRC);
+  assert.ok(m && own, '两边都找得到');
+  assert.equal(own[1], m[1]);
+});
+
 for (const [label, mod] of await loadBoth('pocket')) {
   const run = async (body, f, { env = envOf(ENV_OBJ), ...opts } = {}) => {
     const { r: res, logs } = await quiet(() => mod.pkHandle(req(body, opts), { env, fetch: f }));
@@ -105,6 +117,26 @@ for (const [label, mod] of await loadBoth('pocket')) {
     return { res, status: res.status, body: json, logs };
   };
   const rpcOf = (f) => f.callsTo('/rest/v1/rpc/');
+
+  test(`${label}：不认得的颜色 → 400、一个服务器都不叫；6 个都收；别的动作带颜色当没看到`, async () => {
+    const f = routes();
+    const mk = (color) => ({ action: 'create', id: PID, name: '出去玩', limit: 1, me: '甲', color });
+    const ed = (color) => ({ action: 'edit', pocket: PID, name: '出去玩', limit: 1, color });
+    for (const bad of ['red', '', null, 1, 'LEMON', ' lemon', ['lemon'], {}, 'constructor']) for (const b of [mk(bad), ed(bad)]) {
+      const r = await run(b, f);
+      assert.deepEqual([r.status, r.body], [400, BAD], JSON.stringify(b));
+    }
+    assert.equal(f.calls.length, 0);
+    for (const color of ['lemon', 'aqua', 'orange', 'lilac', 'mint', 'sky']) assert.equal((await run(ed(color), f)).status, 200, color);
+    assert.deepEqual(rpcOf(f).map((c) => c.body.p_color), ['lemon', 'aqua', 'orange', 'lilac', 'mint', 'sky']);
+    const c = routes({ reply: () => jsonRes(200, PID) });
+    for (const color of ['lemon', 'aqua', 'orange', 'lilac', 'mint', 'sky']) assert.equal((await run(mk(color), c)).status, 200, color);
+    assert.deepEqual(rpcOf(c).map((x) => x.body.p_color), ['lemon', 'aqua', 'orange', 'lilac', 'mint', 'sky']);
+    const g = routes();
+    await run({ action: 'rename', pocket: PID, me: '新乙', color: 'red' }, g);
+    assert.equal(rpcOf(g).length, 1);
+    assert.ok(!('p_color' in rpcOf(g)[0].body));
+  });
 
   // ---------- 共通 ----------
   test(`${label}：OPTIONS → 204＋CORS＋no-store；GET → 405；都没叫服务器`, async () => {
