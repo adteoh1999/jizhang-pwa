@@ -29,14 +29,14 @@ const EDIT = '分类不对可以改';
 const HOLD = '可能是油站先扣的，加完油记得改成实际金额';
 const ELSEWHERE = '别的地方先按了';
 const NOT_DONE = '没按成';
-const NOT_SURE = ['不知道有没有按成', '等一下再按一次'];
+const NOT_SURE = '不知道有没有按成';
 const whyNot = (reason) => (['relogin', 'switched'].includes(reason) ? failText(reason) : reason === 'offline' ? '现在没有网络，有网络再按' : '服务器出了点问题，等一下再按');
 
 const rm = (tx) => formatRM(tx.amount_minor, { sign: 'none' });
 
 /** 为什么要先问他（设计 §5 的表）。 */
 export function askWhy({ reason, similar }, { today }) {
-  if (reason === 'similar' && similar && !similar.deleted) return `${formatDayHeader(similar.occurred_on, today)}已经有一笔 ${rm(similar)}，怕记两次`;
+  if (reason === 'similar' && similar && !similar.deleted) return `${formatDayHeader(similar.occurred_on, today).replace(/ 周.$/, '')}已经有一笔 ${rm(similar)}，怕记两次`;
   return WHY[reason] || '先问你一声';
 }
 
@@ -135,7 +135,7 @@ export function openPaySheet(store, { asks, sync, link = null, homeBot, onAddCat
       put(card.el, [head, two, grid]);
       inside = [card.el];
     } else if (phase === 'out') {
-      const off = big !== NOT_SURE[0];
+      const off = big !== NOT_SURE;
       line = `${rm(tx)}${off ? ' 没有记' : ''}`;
       barText.replaceChildren(...(off ? [`${rm(tx)} `, h('span', { class: 'nb' }, '没有记')] : [line]));
       backBtn.textContent = cur.never ? '还是要记' : '放回去';
@@ -235,7 +235,7 @@ export function openPaySheet(store, { asks, sync, link = null, homeBot, onAddCat
     if (r.state === 'gone') { gone(me); return; }
     if (!r.ok || r.state === 'open') {
       if (me.phase === 'ask' && !asked(me.id)) { locate(me, true); return; } // 还在送的时候问句就不见了：去找结果
-      const [big, small] = unsure ? NOT_SURE : [NOT_DONE, whyNot(r.reason)];
+      const [big, small] = unsure ? [NOT_SURE, `等一下再按一次${a.ask === 'add' ? '，不会记两次' : ''}`] : [NOT_DONE, whyNot(r.reason)];
       show({ busy: false, big, small });
       bot.huh();
       if (me.phase === 'ask') bot.ask(true); // 做完那个表情，回到问他的样子
@@ -339,8 +339,10 @@ export function openPaySheet(store, { asks, sync, link = null, homeBot, onAddCat
 export function openPayLink(store, { link, ...o }) {
   if (link.open !== 'add') { openPaySheet(store, { link, ...o }); return; }
   const { kind, amountMinor } = link;
+  const cats = store.categories(kind);
+  const cat = cats.find((c) => c.id === 'other_income') ?? cats[0]; // 收入只有退款会来：不是工资
   openEntrySheet(store, {
     onAddCategory: o.onAddCategory,
-    prefill: amountMinor && { kind, amountMinor, categoryId: store.categories(kind)[0]?.id, date: todayLocal(), note: '' },
+    prefill: amountMinor && { kind, amountMinor, categoryId: cat?.id, date: todayLocal(), note: '' },
   });
 }

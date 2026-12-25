@@ -107,11 +107,11 @@ test('为什么问：每一种原因的小字照设计', () => {
   const why = (reason, similar = null) => askWhy({ reason, similar }, { today: '2026-12-24' });
   const old = (o = {}) => txOf(row(9, { amount_minor: 1640, ...o }));
   assert.deepEqual({
-    big: why('big'), today: why('similar', old()), yesterday: why('similar', old({ occurred_on: '2026-12-23' })), older: why('similar', old({ occurred_on: '2026-12-08' })),
+    big: why('big'), today: why('similar', old()), yesterday: why('similar', old({ occurred_on: '2026-12-23' })), lastYear: why('similar', old({ occurred_on: '2025-12-30' })), older: why('similar', old({ occurred_on: '2026-12-08' })),
     pending: why('similar'), deleted: why('similar', old({ deleted: true })), dup: why('pending_dup', old()), income: why('income'), topup: why('topup'), declined: why('declined'),
     card: why('card'), unsure: why('unsure'), ai: why('ai'), self: why('self'), cancelled: why('cancelled'), topup_failed: why('topup_failed'), other: why('other'), later: why('以后才有的'),
   }, {
-    big: '超过 RM 1,000，先问你一声', today: '今天已经有一笔 RM 16.40，怕记两次', yesterday: '昨天已经有一笔 RM 16.40，怕记两次', older: '12 月 8 日 周二已经有一笔 RM 16.40，怕记两次',
+    big: '超过 RM 1,000，先问你一声', today: '今天已经有一笔 RM 16.40，怕记两次', yesterday: '昨天已经有一笔 RM 16.40，怕记两次', lastYear: '2025 年 12 月 30 日已经有一笔 RM 16.40，怕记两次', older: '12 月 8 日已经有一笔 RM 16.40，怕记两次',
     pending: '已经有一笔一样金额的，怕记两次', deleted: '已经有一笔一样金额的，怕记两次', dup: '这两天有一笔一样的，怕记两次', income: '有人转钱给你', topup: '看不出是充话费，还是充进你自己的 TNG', declined: '看起来没有付成功',
     card: '可能是外币', unsure: '通知写得跟平常不一样', ai: 'AI 看出来的，你看一下对不对', self: '看起来是转给你自己', cancelled: 'TNG 说这笔取消了', topup_failed: 'TNG 说这笔充值没成功', other: '先问你一声', later: '先问你一声',
   });
@@ -203,7 +203,7 @@ test('没按成：没网络（说没有网络，不说「没连上」）、服�
   s.server.answer = answer;
   s.server.up = false;
   await s.press('不用');
-  assert.deepEqual([s.said(), s.btns()], [['不知道有没有按成', '等一下再按一次'], [['要记', false], ['不用', false]]]);
+  assert.deepEqual([s.said(), s.btns()], [['不知道有没有按成', '等一下再按一次，不会记两次'], [['要记', false], ['不用', false]]]);
   s.server.up = true;
   await s.press('不用');
   assert.equal(s.said()[0], '好，不记');
@@ -492,6 +492,13 @@ test('从通知点进来的那笔排第一；面板开着再点一则：同一�
   assert.deepEqual([s.said()[0], s.bot().classList.contains('is-ask'), s.rest()], ['记好了', false, [['BUTTON', '还有 1 笔 ›']]], '换到记好的：头回正');
 }, { asks: [ask(2, { amount_minor: 2000 }), ask(1, { amount_minor: 1000 })], link: { open: 'ask', id: ID(1) } }));
 
+test('要撤销吗：不知道结果，小字只写「等一下再按一次」（不是记账，不说「不会记两次」）', (t) => sheet(t, async (s) => {
+  await s.land();
+  s.server.up = false;
+  await s.press('不用');
+  assert.deepEqual([s.said(), s.btns()], [['不知道有没有按成', '等一下再按一次'], [['撤销', false], ['不用', false]]]);
+}, cancelled));
+
 test('同一笔还在送、换走又换回来再按：不送第二次，也不说没按成；前一次的结果到了就照结果写', (t) => sheet(t, async (s) => {
   await s.land();
   s.server.hold = gate();
@@ -500,7 +507,7 @@ test('同一笔还在送、换走又换回来再按：不送第二次，也不�
   s.go({ open: 'ask', id: ID(1) });
   await flush();
   await s.press('要记');
-  assert.deepEqual([s.said(), s.server.sent.filter(([a]) => a === 'answer').length], [['不知道有没有按成', '等一下再按一次'], 1]);
+  assert.deepEqual([s.said(), s.server.sent.filter(([a]) => a === 'answer').length], [['不知道有没有按成', '等一下再按一次，不会记两次'], 1]);
   s.server.hold.open();
   await flush();
   assert.deepEqual([s.said(), s.live()], [['记好了', '分类不对可以改'], [ID(1)]]);
@@ -607,7 +614,7 @@ test('「还是要记」不知道结果：不说「没有记」；自己去同�
   s.sync.hold = gate();
   s.server.answer = (b) => { answer(b); return 'x'; }; // 做了，但回来的看不懂
   await s.press('还是要记');
-  assert.deepEqual([s.said(), s.bar()], [['不知道有没有按成', '等一下再按一次'], ['RM 1,200.00', ['还是要记', false]]]);
+  assert.deepEqual([s.said(), s.bar()], [['不知道有没有按成', '等一下再按一次，不会记两次'], ['RM 1,200.00', ['还是要记', false]]]);
   s.sync.hold.open();
   await flush();
   assert.deepEqual([s.said(), s.live(), s.btns()], [['记好了', '分类不对可以改'], [ID(1)], [['改分类', false], ['撤销', false]]]);
@@ -771,6 +778,22 @@ test('点通知：记好的、要问的开小面板；没记到的开「记一�
     await flush();
     assert.deepEqual([s.q('.modal-sheet-title').map(s.dom.textOf), s.said()[0]], [['自动记账'], '记好了']);
   }, { local: [row(1)], open: false });
+});
+
+test('点通知开「记一笔」先选哪个分类：退款选「其他收入」，删掉了才选收入的第一个；付款照旧选第一个', async (t) => {
+  const picked = async (kind, before = () => {}) => {
+    let out;
+    await sheet(t, async (s) => {
+      await before(s.store);
+      openPayLink(s.store, { link: { open: 'add', amountMinor: 1640, kind }, asks: s.asks, sync: s.sync, homeBot: null, onAddCategory: () => {} });
+      await flush();
+      out = [s.q('.cat-tile').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-cat')), s.store.categories(kind)[0].id];
+    }, { open: false });
+    return out;
+  };
+  assert.deepEqual(await picked('income'), [['other_income'], 'salary']);
+  assert.deepEqual(await picked('income', (store) => store.deleteCategory('other_income')), [['salary'], 'salary']);
+  assert.deepEqual(await picked('expense'), [['food'], 'food']);
 });
 
 test('app.js 接线：问句层只问用自动记账的人（从通知进来的一定问）、跟着同步；点通知那个最后才挂；小面板的圆扣是首页那颗；阻挡画面出现过不开', () => {

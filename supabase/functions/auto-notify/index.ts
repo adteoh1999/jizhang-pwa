@@ -1393,8 +1393,10 @@ async function anAskSave(ctx: AnCtx, ask: AnAsk, mid: number | null): Promise<{ 
 
 // ---- 推送到 App ----
 // 字（设计 §5）。第二行「店名 · 来源 · 日期」：店名是备注第一段（Apple Pay 的卡名、地点不写）、照问句清过，没有就不写；今天的不写日期
+// 日期跟 App 一样有空格（12 月 23 日）；Telegram 那边照旧没有（anDayLabel）
 function anAppLine(ctx: AnCtx, note: string, day: string): string {
-  return [anShowName(note.split(' · ')[0]), anSrcName(ctx), day === ctx.today ? '' : anDayLabel(day, ctx.today)].filter((x) => x !== '').join(' · ');
+  const [, m, d] = day.split('-').map(Number);
+  return [anShowName(note.split(' · ')[0]), anSrcName(ctx), day === ctx.today ? '' : `${m} 月 ${d} 日`].filter((x) => x !== '').join(' · ');
 }
 
 // 要他决定的那几种（充值的备注是「话费充值」，不是店名，不写）
@@ -1413,8 +1415,8 @@ function anNoticeApp(note: AnNoticeIn, last: boolean): AnApp {
   const more = last ? '。再有这类的，我先不说了' : '';
   if (note.msg === 'tng_cancel') return { title: `${amt} 好像取消了`, body: '没对上是哪一笔，记过的话记得删掉', to: '' };
   if (note.msg === 'tng_number') return { ...miss, body: `TNG ${amt}，带账户或电话号码` };
-  if (note.msg === 'tng_acct') return { ...miss, body: `TNG ${amt}，带账户号码。是付款的话，自己记一下${more}` };
-  if (note.msg === 'applepay_refund' && amt !== '') return { ...miss, body: `Apple Pay 退款 ${amt}，要的话自己记一下${more}`, to: `${miss.to}&in` };
+  if (note.msg === 'tng_acct') return { ...miss, body: `TNG ${amt}，带账户号码。是付款的话，点这里记一下${more}` };
+  if (note.msg === 'applepay_refund' && amt !== '') return { ...miss, body: `Apple Pay 退款 ${amt}，要的话点这里记一下${more}`, to: `${miss.to}&in` };
   if (note.msg === 'applepay_foreign' && note.amountText) return { ...miss, body: `Apple Pay ${note.amountText}，不是马币${more}` };
   return { title: `${note.msg === undefined ? 'TNG' : 'Apple Pay'} 有一则通知看不懂`, body: `有付款的话，点这里记一下${last ? '。再有看不懂的，我先不说了' : ''}`, to: '#add' };
 }

@@ -537,14 +537,15 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const rows = [
       // [说明, 工作, ctx, 第一行, 第二行, 点了去哪, 标签（null＝每次不同）]
       ['A1 记好', recJob(), {}, '已记 RM 16.40', 'FAKE KOPI · TNG', `#tx=${TXID}`, TXID],
-      ['A1b 不是今天', recJob({ occurred_on: YDAY }), {}, '已记 RM 16.40', 'FAKE KOPI · TNG · 11月30日', `#tx=${TXID}`, TXID],
+      ['A1b 不是今天', recJob({ occurred_on: YDAY }), {}, '已记 RM 16.40', 'FAKE KOPI · TNG · 11 月 30 日', `#tx=${TXID}`, TXID],
+      ['A1c 个位数的月、日不补零', recJob({ occurred_on: '2026-08-05' }), {}, '已记 RM 16.40', 'FAKE KOPI · TNG · 8 月 5 日', `#tx=${TXID}`, TXID],
       ['没有店名', recJob({ note: '' }), {}, '已记 RM 16.40', 'TNG', `#tx=${TXID}`, TXID],
       ['A2 Apple Pay（卡名、地点不写）', recJob({ note: card.note }), ap, '已记 RM 16.40', 'FAKE MART · Apple Pay', `#tx=${TXID}`, TXID],
       ['A2b 油站', { ...recJob({ amount_minor: 20000, note: 'Shell · FAKE Card' }), hold: true }, ap, '已记 RM 200.00', 'Shell · Apple Pay', `#tx=${TXID}&hold`, TXID],
       ['记好的是收入', recJob({ kind: 'income' }), {}, '已记收入 RM 16.40', 'FAKE KOPI · TNG', `#tx=${TXID}`, TXID],
       ['B1 大额', askJob(), {}, yes, 'FAKE MART · TNG', `#ask=${PID}`, PID],
       ['B1b Apple Pay 大额', askJob({ pending: card, who: card.note }), ap, yes, 'FAKE MART · Apple Pay', `#ask=${PID}`, PID],
-      ['B2 差不多的账、昨天的', askJob({ reason: 'similar', similar: { ...TX, id: OLDID }, pending: { ...PEND, occurred_on: YDAY } }), {}, yes, 'FAKE MART · TNG · 11月30日', `#ask=${PID}`, PID],
+      ['B2 差不多的账、昨天的', askJob({ reason: 'similar', similar: { ...TX, id: OLDID }, pending: { ...PEND, occurred_on: YDAY } }), {}, yes, 'FAKE MART · TNG · 11 月 30 日', `#ask=${PID}`, PID],
       ['B3 收到转账', askJob({ reason: 'income', pending: { ...PEND, kind: 'income', amount_minor: 30000, note: 'AH FAKE' } }), {}, '收到 RM 300.00 要记吗？', 'AH FAKE · TNG', `#ask=${PID}`, PID],
       ['B4 看起来是付款', askJob({ reason: 'unsure', pending: { ...PEND, note: '' } }), ap, yes, 'Apple Pay', `#ask=${PID}`, PID],
       ['B5 充值', askJob({ reason: 'topup', pending: { ...PEND, amount_minor: 1000, note: '话费充值' } }), {}, 'RM 10.00 要记吗？', 'TNG', `#ask=${PID}`, PID],
@@ -555,8 +556,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       ['D1 看不懂', { kind: 'notice', rmMinor: 1640 }, {}, what, own, '#add', null],
       ['D2 取消没对上', { kind: 'notice', rmMinor: 1640, msg: 'tng_cancel' }, {}, 'RM 16.40 好像取消了', '没对上是哪一笔，记过的话记得删掉', '', null],
       ['D3 带号码', { kind: 'notice', rmMinor: 1640, msg: 'tng_number' }, {}, miss, 'TNG RM 16.40，带账户或电话号码', '#add=1640', null],
-      ['D4 带账户号码', { kind: 'notice', rmMinor: 1640, msg: 'tng_acct' }, {}, miss, 'TNG RM 16.40，带账户号码。是付款的话，自己记一下', '#add=1640', null],
-      ['D5 退款', { kind: 'notice', rmMinor: 1640, msg: 'applepay_refund' }, ap, miss, 'Apple Pay 退款 RM 16.40，要的话自己记一下', '#add=1640&in', null],
+      ['D4 带账户号码', { kind: 'notice', rmMinor: 1640, msg: 'tng_acct' }, {}, miss, 'TNG RM 16.40，带账户号码。是付款的话，点这里记一下', '#add=1640', null],
+      ['D5 退款', { kind: 'notice', rmMinor: 1640, msg: 'applepay_refund' }, ap, miss, 'Apple Pay 退款 RM 16.40，要的话点这里记一下', '#add=1640&in', null],
       ['D6 外币', { kind: 'notice', rmMinor: null, msg: 'applepay_foreign', amountText: 'SGD 10.00' }, ap, miss, 'Apple Pay SGD 10.00，不是马币', '#add', null],
       ['D7 Apple Pay 看不懂', { kind: 'notice', rmMinor: null, msg: 'applepay_unclear' }, ap, 'Apple Pay 有一则通知看不懂', own, '#add', null],
       ['退款没有金额（防御）', { kind: 'notice', rmMinor: null, msg: 'applepay_refund' }, ap, 'Apple Pay 有一则通知看不懂', own, '#add', null],
@@ -595,8 +596,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const cases = [
       [{ kind: 'notice', rmMinor: 1640 }, '有付款的话，点这里记一下。再有看不懂的，我先不说了'],
       [{ kind: 'notice', rmMinor: null, msg: 'applepay_unclear' }, '有付款的话，点这里记一下。再有看不懂的，我先不说了'],
-      [{ kind: 'notice', rmMinor: 1640, msg: 'applepay_refund' }, 'Apple Pay 退款 RM 16.40，要的话自己记一下。再有这类的，我先不说了'],
-      [{ kind: 'notice', rmMinor: 1640, msg: 'tng_acct' }, 'TNG RM 16.40，带账户号码。是付款的话，自己记一下。再有这类的，我先不说了'],
+      [{ kind: 'notice', rmMinor: 1640, msg: 'applepay_refund' }, 'Apple Pay 退款 RM 16.40，要的话点这里记一下。再有这类的，我先不说了'],
+      [{ kind: 'notice', rmMinor: 1640, msg: 'tng_acct' }, 'TNG RM 16.40，带账户号码。是付款的话，点这里记一下。再有这类的，我先不说了'],
     ];
     for (const [job, body] of cases) {
       const f3 = net(at(3));
