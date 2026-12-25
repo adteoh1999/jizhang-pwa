@@ -25,6 +25,7 @@ const ASSETS = [
   './js/auth.js',
   './js/auto-asks.js',
   './js/card-periods.js',
+  './js/banks.js',
   './js/cards.js',
   './js/config.js',
   './js/csv.js',
