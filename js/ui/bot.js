@@ -11,7 +11,8 @@ function svg(tag, attrs, ...kids) {
 
 let made = 0; // 渐变的编号：同一页有好几颗，不能重复
 
-function draw(el) {
+/** 只画，不会自己动（首页「2 笔等你决定」的小圆扣也用这个）。回两只眼睛那一层。 */
+export function drawBot(el) {
   const id = `bot-g${made += 1}`;
   const stop = (offset, color) => svg('stop', { offset, 'stop-color': color });
   const eye = () => h('span', { class: 'bot-eye' }, h('span', { class: 'bot-open' }),
@@ -38,7 +39,7 @@ function draw(el) {
  * ask(true)：歪着头、往下看着要问他的那张卡（v5.1），照样会眨眼；ask(false) 回正。
  */
 export function createBot(el) {
-  const eyes = draw(el);
+  const eyes = drawBot(el);
   const timers = new Set(); // 正在做的动作；换动作一起清掉，不然上一个的「回平常」会打断下一个
   let life = 0;             // 下一次眨眼
   let on = false;

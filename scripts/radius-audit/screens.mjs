@@ -114,6 +114,9 @@ const PAY_STUB = `(() => {
   const ask = (id, kind, amount_minor, note) => ({ id, ask: 'add', src: 'tng', reason: 'big', kind, amount_minor, category_id: 'food', occurred_on: '2026-12-18', note, created_at: '2026-12-18T12:00:00.000001+00:00', similar: null });
   const asks = [ask('${PAY_ASK}', 'expense', 120000, 'KEDAI CONTOH TIGA'), ask('aaaaaaaa-0000-4000-9100-000000000002', 'income', 5000, '示例朋友')];
   window.fetch = async (u, o) => (String(u).endsWith('/auto-ask') ? new Response(JSON.stringify({ asks }), { status: 200 }) : real(u, o));
+  // 首页那条的小圆扣：3 轮马上播完、安静的那一下不来，量的是静止的样子（js/ui/pay-bar.js 的 LIVELY、REST）
+  const later = window.setTimeout;
+  window.setTimeout = (f, ms, ...a) => later(f, !String(f).includes('beat = 0') ? ms : ms === 15000 ? 0 : ms === 11300 ? 1e9 : ms, ...a); // 只认它的计时器：连线逾时也是 15 秒
   return 1;
 })()`;
 const openPay = (hash) => async (S) => { await S.run(PAY_STUB); await S.run(`(() => { location.hash = ${hash}; return 1; })()`); await S.sleep(1800); };

@@ -541,13 +541,14 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
       aiBtn.classList.remove('is-away');
       bot.start();
       bot.look(0, gaze);
-      if (owed) { owed = false; bot.happy(); }
+      payBar?.sync();
+      if (owed) { owed = false; if (!payBar?.busy()) bot.happy(); }
     },
   };
   // 笑只有这里决定：updateCard 拿到本机新记的那几笔时叫
   function cheer() {
     if (!bot || list.closest('[hidden]')) return;
-    if (botAway) owed = true; else bot.happy();
+    if (botAway) owed = true; else if (!payBar?.busy()) bot.happy(); // 有小圆扣滚过来：它跳进来才笑，不同时掉硬币
   }
   const addRow = h('div', { class: 'home-add-row' }, addBtn, aiBtn);
 
@@ -578,10 +579,11 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
   });
   const body = h('div', { class: 'home-body' }, cardWrap, addRow, drawer);
   // 付款通知要他按的那几笔（v5.1）
-  const payBar = asks && mountPayBar({
-    asks, below: drawer,
+  const payBar = asks && bot && mountPayBar({
+    asks, below: drawer, big: aiBtn,
     onOpen() { closeOpenRow(); openPay({ homeBot }); haptic('light'); },
-    onToggle(on) { gaze = on ? 16 : 0; if (!botAway) bot?.look(0, gaze); },
+    onToggle(on) { gaze = on ? 16 : 0; if (!botAway) bot.look(0, gaze); },
+    onLand() { bot.smile(); bot.tap(); },
   });
   if (payBar) drawer.before(payBar.el);
   root.replaceChildren(switcher.element, body);
