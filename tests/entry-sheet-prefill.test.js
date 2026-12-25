@@ -359,6 +359,28 @@ test('prefill：新增时当初始值——支出、分类、日期、备注照 
   });
 });
 
+test('prefill 带金额（点通知进来的，v5.1）：先填好、可以直接存；没改就关掉不问；改过才问', async (t) => {
+  const pre = { ...PREFILL, amountMinor: 120050 };
+  await withEntry(t, () => ({ prefill: pre }), async ({ amount, cancel, isOpen, sheets }) => {
+    assert.equal(amount().value, '1200.50');
+    cancel();
+    await settle();
+    assert.deepEqual([sheets().length, isOpen()], [0, false]);
+  });
+  await withEntry(t, () => ({ prefill: pre }), async ({ amount, type, cancel, sheets }) => {
+    type(amount(), '1200.5');
+    cancel();
+    await settle();
+    assert.equal(sheets().length, 1);
+  });
+  await withEntry(t, () => ({ prefill: { ...pre, amountMinor: null } }), async ({ amount }) => { assert.equal(amount().value, ''); });
+  await withEntry(t, () => ({ prefill: pre, saveTx: undefined }), async ({ save, store }) => {
+    save();
+    await settle();
+    assert.deepEqual(store.transactions().map((x) => x.amount_minor), [120050]);
+  });
+});
+
 test('date：新增时的日期初始值（首页正在看的那天，用户 2026-12-22）；没给、null（整个月没账）→ 今天；prefill、编辑既有记录照旧用自己的日期', async (t) => {
   const TODAY = todayLocal();
   for (const [opts, want] of [[{ date: '2026-12-08' }, '2026-12-08'], [{}, TODAY], [{ date: null }, TODAY], [{ date: '2026-12-08', prefill: PREFILL }, PREFILL.date]]) {

@@ -38,6 +38,7 @@ const ASSETS = [
   './js/model.js',
   './js/money.js',
   './js/note-parse.js',
+  './js/pay-link.js',
   './js/push.js',
   './js/rest.js',
   './js/stats.js',

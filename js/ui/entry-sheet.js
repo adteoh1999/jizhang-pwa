@@ -64,7 +64,7 @@ function hiddenNow(amountsHidden) {
  * date：新增时的日期初始值（首页那排亮着的那天，用户 2026-12-22；没给或 null＝今天；有 prefill 用 prefill 的）。
  *   不是今天就在面板最上面写「记在 12 月 8 日 周二」：键盘会盖住下面的日期栏。
  * 第 4 件「我还了」（设计 §6.3）用的选项，只对新增有效（编辑既有记录不管 prefill、id）：
- * prefill { kind, categoryId, date, note }：初始值（金额空；isDirty 跟它比）。id：新增那笔的 id（预设新的 uuid）。
+ * prefill { kind, categoryId, date, note, amountMinor? }：初始值（没给金额就空着；isDirty 跟它比）。id：新增那笔的 id（预设新的 uuid）。
  * saveTx(input)：取代 store.saveTransaction（回 Promise）；丢 name 是 'SaveAborted' 的错 → 面板直接关、不弹窗。
  * onSaved(input)：存好、面板关掉之后呼叫一次。onClosed()：面板任何途径关掉之后呼叫一次。
  * pocket { id, name, note? }：从那个 Pocket 里记一笔——最上面写「记到「出去玩」」（日期不是今天再接「· 12 月 28 日」）、只能记支出、存的时候带它的编号。
@@ -85,7 +85,7 @@ export function openEntrySheet(store, {
 
   const initial = {
     kind: tx ? tx.kind : (pre ? pre.kind : 'expense'),
-    amountText: tx ? minorToDecimalString(tx.amount_minor) : '',
+    amountText: tx ? minorToDecimalString(tx.amount_minor) : (pre?.amountMinor ? minorToDecimalString(pre.amountMinor) : ''),
     categoryId: tx ? tx.category_id : (pre ? pre.categoryId : (store.categories('expense')[0] || {}).id || null),
     date: tx ? tx.occurred_on : (pre ? pre.date : date || todayLocal()),
     note: tx ? tx.note : (pre ? pre.note : ''),
