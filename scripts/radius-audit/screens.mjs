@@ -44,6 +44,7 @@ export const NOT_SCREEN = {
   'js/ui/entry-sheet.js#renderGrid': '记一笔的分类格：在 entry-new 量',
   'js/ui/entry-sheet.js#showError': '记一笔的错误状态（.has-error）：在 entry-new 的 error 状态量',
   'js/ui/ai-sheet.js#openPick': 'AI 记账卡里的分类格：在 ai 的 pick 状态量',
+  'js/ui/pay-sheet.js#openPick': '小面板「自动记账」里的分类格：在 pay 的 pick 状态量',
   'js/ui/card-sheet.js#showError': '卡片面板的错误状态（.has-error）：在 card-new 的 error 状态量',
   'js/ui/settings.js#renderSync': '设置页同步列：在 me 量',
   'js/ui/settings.js#renderAccount': '个人页账号区：在 me 量',
@@ -105,6 +106,17 @@ const REMIND_PUSH_STUB = `(() => {
   Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
   return 1;
 })()`;
+
+// 付款通知（v5.1）：问句只在这几个画面里有（页面里换掉 auto-ask 那一个请求；其他画面照 env.mjs 回空的，首页不会多一条）
+const PAY_ASK = 'aaaaaaaa-0000-4000-9100-000000000001';
+const PAY_STUB = `(() => {
+  const real = window.fetch;
+  const ask = (id, kind, amount_minor, note) => ({ id, ask: 'add', src: 'tng', reason: 'big', kind, amount_minor, category_id: 'food', occurred_on: '2026-12-18', note, created_at: '2026-12-18T12:00:00.000001+00:00', similar: null });
+  const asks = [ask('${PAY_ASK}', 'expense', 120000, 'KEDAI CONTOH TIGA'), ask('aaaaaaaa-0000-4000-9100-000000000002', 'income', 5000, '示例朋友')];
+  window.fetch = async (u, o) => (String(u).endsWith('/auto-ask') ? new Response(JSON.stringify({ asks }), { status: 200 }) : real(u, o));
+  return 1;
+})()`;
+const openPay = (hash) => async (S) => { await S.run(PAY_STUB); await S.run(`(() => { location.hash = ${hash}; return 1; })()`); await S.sleep(1800); };
 
 export const SCENARIOS = [
   { id: 'home', covers: ['js/app.js#mountShell', 'js/ui/home.js#mountHome', 'js/ui/tabbar.js#mountTabBar'], open: async () => {},
@@ -212,9 +224,7 @@ export const SCENARIOS = [
   { id: 'empty-cards', origin: 'empty', covers: [], open: tab('cards') },
   { id: 'tg-me', tg: true, covers: [], open: tab('me') },
   { id: 'tg-appearance', tg: true, covers: [], open: settingsRow('外观') },
-  // pay-toast 会改资料（把一张卡标成这期还了，卡包分页的红点跟着消失）：放最后，同一组合里它后面没有别的画面；下个组合会重新放假资料
-  { id: 'pay-toast', covers: ['js/ui/toast.js#showToast'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-pay', undefined, 1200); } },
-  // AI 记账（v5.0）。会真的记几笔，排最后才不影响前面的画面
+  // AI 记账（v5.0）。会真的记几笔，排后面才不影响前面的画面
   { id: 'ai', covers: ['js/ui/ai-sheet.js#openAiSheet'], ready: '.ai-hello-title', open: async (S) => { await S.click('.home-ai', undefined, 1400); },
     states: [
       { id: 'done', apply: aiSay('早餐 7.80') },
@@ -223,6 +233,16 @@ export const SCENARIOS = [
       { id: 'fail', apply: aiSay('你好') },
       { id: 'ask', apply: aiSay('kopi 3.30') },
     ] },
+  // 付款通知（v5.1）：点通知进来的小面板（记好的、要记吗），关掉以后首页那条。会真的删一笔，排后面
+  { id: 'pay-ask', covers: ['js/ui/pay-sheet.js#openPayLink'], ready: '.pay-more .pay-rest', open: openPay(`'#ask=${PAY_ASK}'`) },
+  { id: 'pay-bar', covers: ['js/ui/pay-bar.js#mountPayBar'], ready: '.pay-bar', open: async (S) => { await openPay(`'#ask=${PAY_ASK}'`)(S); await S.click('.modal-sheet-right', undefined, 1200); } },
+  { id: 'pay', covers: ['js/ui/pay-sheet.js#openPaySheet'], ready: 'button.ai-card-head', open: openPay("'#tx=' + window.__store.transactions()[0].id"),
+    states: [
+      { id: 'pick', apply: async (S) => { await S.click('.ai-btn', '改分类'); } },
+      { id: 'undone', apply: async (S) => { await S.click('.ai-btn', '撤销'); } },
+    ] },
+  // pay-toast 会改资料（把一张卡标成这期还了，卡包分页的红点跟着消失）：放最后，同一组合里它后面没有别的画面；下个组合会重新放假资料
+  { id: 'pay-toast', covers: ['js/ui/toast.js#showToast'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-pay', undefined, 1200); } },
 ];
 
 // 页面内的找元件、点按小工具（每个页面一载入就有）
