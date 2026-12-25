@@ -253,11 +253,17 @@ function tngTopupAsk(lower: string): boolean {
 
 // 汇款的名字能不能当付款对象（规则见 TNG_REMIT_OUT 下面的说明）
 function tngRemitNameOk(name: string): boolean {
-  if (TNG_REMIT_YOU.test(name) || TNG_REMIT_SELF_START.test(name)) return false;
-  if (TNG_REMIT_SELF_WORDS.some((w) => name.includes(w))) return false;
-  if (TNG_REMIT_EN_RULES.some((re) => re.test(name))) return false;
-  if (TNG_REMIT_PUNCT.test(name) || TNG_RM_ONE.test(name)) return false;
-  return true;
+  return !tngSelfName(name) && !TNG_REMIT_PUNCT.test(name) && !TNG_RM_ONE.test(name);
+}
+function tngSelfName(name: string): boolean {
+  return TNG_REMIT_YOU.test(name) || TNG_REMIT_SELF_START.test(name)
+    || TNG_REMIT_SELF_WORDS.some((w) => name.includes(w)) || TNG_REMIT_EN_RULES.some((re) => re.test(name));
+}
+
+// 汇款的对方像他自己的户口、钱包（吃正规化过的文字）：App 问「要记吗」时写「看起来是转给你自己」。名字只看到句读为止（半形 . 不算，公司名会有）；整句有来自／收到＝别人付的，不算
+export function tngRemitSelf(normText: string): boolean {
+  const m = normText.match(TNG_REMIT_OUT);
+  return m !== null && tngSelfName(m[2].split(TNG_REMIT_PUNCT)[0]) && !/来自|收到/.test(m[2]);
 }
 
 // 整句规则：转账先比（转账只会先问，比误当付款自动记安全）；第一个对上句型的就决定；

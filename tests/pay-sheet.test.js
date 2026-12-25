@@ -109,11 +109,11 @@ test('为什么问：每一种原因的小字照设计', () => {
   assert.deepEqual({
     big: why('big'), today: why('similar', old()), yesterday: why('similar', old({ occurred_on: '2026-12-23' })), older: why('similar', old({ occurred_on: '2026-12-08' })),
     pending: why('similar'), deleted: why('similar', old({ deleted: true })), dup: why('pending_dup', old()), income: why('income'), topup: why('topup'), declined: why('declined'),
-    card: why('card'), unsure: why('unsure'), ai: why('ai'), cancelled: why('cancelled'), topup_failed: why('topup_failed'), other: why('other'), later: why('以后才有的'),
+    card: why('card'), unsure: why('unsure'), ai: why('ai'), self: why('self'), cancelled: why('cancelled'), topup_failed: why('topup_failed'), other: why('other'), later: why('以后才有的'),
   }, {
     big: '超过 RM 1,000，先问你一声', today: '今天已经有一笔 RM 16.40，怕记两次', yesterday: '昨天已经有一笔 RM 16.40，怕记两次', older: '12 月 8 日 周二已经有一笔 RM 16.40，怕记两次',
     pending: '已经有一笔一样金额的，怕记两次', deleted: '已经有一笔一样金额的，怕记两次', dup: '这两天有一笔一样的，怕记两次', income: '有人转钱给你', topup: '看不出是充话费，还是充进你自己的 TNG', declined: '看起来没有付成功',
-    card: '可能是外币', unsure: '通知写得跟平常不一样', ai: 'AI 看出来的，你看一下对不对', cancelled: 'TNG 说这笔取消了', topup_failed: 'TNG 说这笔充值没成功', other: '先问你一声', later: '先问你一声',
+    card: '可能是外币', unsure: '通知写得跟平常不一样', ai: 'AI 看出来的，你看一下对不对', self: '看起来是转给你自己', cancelled: 'TNG 说这笔取消了', topup_failed: 'TNG 说这笔充值没成功', other: '先问你一声', later: '先问你一声',
   });
 });
 
@@ -187,11 +187,11 @@ test('按「不用」：好，不记；卡变成一条「RM 1,200.00 没有记�
   assert.deepEqual([s.said(), s.live(), s.btns()], [['记好了', '分类不对可以改'], [ID(1)], [['改分类', false], ['撤销', false]]]);
 }, { asks: [ask(1)] }));
 
-test('没按成：没网络、服务器说没按成 → 说一声、按钮回来；不知道结果 → 不说没记到，再按一次就好；「还是要记」也一样', (t) => sheet(t, async (s) => {
+test('没按成：没网络（说没有网络，不说「没连上」）、服务器出问题 → 说一声、按钮回来；不知道结果 → 不说没记到，再按一次就好；「还是要记」也一样', (t) => sheet(t, async (s) => {
   await s.land();
   s.server.online = false;
   await s.press('要记');
-  assert.deepEqual([s.said(), s.btns()], [['没按成', '现在连不上，等一下再按'], [['要记', false], ['不用', false]]]);
+  assert.deepEqual([s.said(), s.btns()], [['没按成', '现在没有网络，有网络再按'], [['要记', false], ['不用', false]]]);
   assert.equal(s.mood(), 'huh');
   s.tick(1900);
   assert.equal(s.bot().classList.contains('is-ask'), true, '又回到问他的样子');
@@ -199,7 +199,7 @@ test('没按成：没网络、服务器说没按成 → 说一声、按钮回来
   const { answer } = s.server;
   s.server.answer = () => ({ state: 'open', tx: null });
   await s.press('要记');
-  assert.deepEqual(s.said(), ['没按成', '现在连不上，等一下再按']);
+  assert.deepEqual(s.said(), ['没按成', '服务器出了点问题，等一下再按']);
   s.server.answer = answer;
   s.server.up = false;
   await s.press('不用');
@@ -209,7 +209,8 @@ test('没按成：没网络、服务器说没按成 → 说一声、按钮回来
   assert.equal(s.said()[0], '好，不记');
   s.server.online = false;
   await s.press('还是要记');
-  assert.deepEqual([s.said(), s.bar()], [['没按成', '现在连不上，等一下再按'], ['RM 1,200.00 没有记', ['还是要记', false]]]);
+  assert.deepEqual([s.said(), s.bar()], [['没按成', '现在没有网络，有网络再按'], ['RM 1,200.00 没有记', ['还是要记', false]]]);
+  assert.deepEqual(s.q('.ai-undone-text .nb').map(s.dom.textOf), ['没有记'], '字很大也不拆成「没有／记」');
 }, { asks: [ask(1)] }));
 
 test('不知道结果、其实服务器记好了：自己重看一次，找到那笔就写记好了', (t) => sheet(t, async (s) => {
@@ -397,7 +398,7 @@ test('没网络、同步没成功：不说删了；后来自己同步到了就�
     s.server.online = false;
     s.go(tx1);
     await flush();
-    assert.deepEqual([s.said(), s.server.syncs], [['现在连不上网络', '连上以后再点一次'], 0]);
+    assert.deepEqual([s.said(), s.server.syncs], [['现在没有网络', '有网络了再点一次'], 0]);
     s.server.online = true;
     s.go(tx1);
     await flush();
@@ -659,7 +660,7 @@ test('按了要记、手机还没拿到，别的地方就撤销了：同步完�
     await s.press('要记');
     s.sync.hold.open();
     await flush();
-    assert.deepEqual(s.said(), ['没按成', '现在连不上，等一下再按']);
+    assert.deepEqual(s.said(), ['没按成', '现在没有网络，有网络再按']);
   }, { asks: [ask(2), ask(1)] });
 });
 
@@ -788,6 +789,10 @@ test('读屏：换了就念大字、小字和那笔；按的那颗不见了，�
   said();
   await s.press('要记');
   assert.equal(said(), '记好了，分类不对可以改，购物，FAKE ELEKTRIK，RM 1,200.00，今天');
+  await s.press('撤销');
+  assert.equal(said(), '撤销了，按错了可以放回去，RM 1,200.00 没有记');
+  await s.press('放回去');
+  said();
   s.one('button', '撤销').focus();
   await s.press('撤销');
   assert.equal(document.activeElement, s.q('.pay-q')[0]);
@@ -849,6 +854,7 @@ test('样式照设计档：面板高度照内容、不超过画面；圆扣 84�
   assert.match(b('.pay-small'), /margin-top: 2px;.*font: 400 min\(0\.8824rem, 30px\)\/1\.4 var\(--font-family\);.*color: var\(--ink-2\);.*text-wrap: balance;/, '最大字时小字不比大字大');
   assert.match(b('.pay-box > .ai-undone'), /flex-wrap: wrap;/, '字很大：按钮换到下一行，不挤那句话');
   assert.match(b('.pay-box .ai-back'), /margin-left: auto;/);
+  assert.doesNotMatch(blockAfter(css, '\n.ai-undone {'), /flex-wrap/, 'AI 记账那条维持原样：最窄的手机、平常字级才不会多一行');
   assert.match(b('.pay-box > *'), /margin-top: 11px;/);
   assert.match(b('.pay-q > *'), /animation: pay-in 0\.34s cubic-bezier\(0\.23, 1, 0\.32, 1\)/);
   assert.match(css, /@keyframes pay-in \{ from \{ opacity: 0; transform: translateY\(8px\); \} to \{ opacity: 1; transform: none; \} \}/);
@@ -865,6 +871,17 @@ test('样式：捲上去的东西在圆扣下面 16 慢慢淡掉（同 AI 记账
   assert.match(css, /\n\.pay-face \{[^}]*padding: 3px 0 0;/);
 });
 
+test('样式：TNG 图标跟首页一样是圆角方的（别的分类照旧圆的），增加对比度也没有框；改分类那格 28、不撑高；「没有记」不拆开', () => {
+  const RULE = '\n.ai-card .home-row-mark > .is-tng {';
+  assert.match(blockAfter(css, '\n.ai-card .home-row-mark > :first-child {'), /border-radius: 50%;/);
+  assert.equal(css.split(RULE).length - 1, 1);
+  assert.match(blockAfter(css, RULE), /^\s*border-radius: 12px; background: none; box-shadow: none;\s*$/);
+  assert.match(blockAfter(css, '\n.home-row .home-row-icon.is-tng {'), /border-radius: 12px;/, '首页的');
+  assert.ok(css.indexOf(RULE) > css.lastIndexOf('.ai-card .home-row-mark > :first-child'), '同优先度：排在圆的、加框的后面才赢');
+  assert.match(blockAfter(css, '\n.ai-cat img {'), /^\s*margin: -3px 0; border-radius: 8px; pointer-events: none;\s*$/);
+  assert.match(blockAfter(css, '\n.ai-undone-text .nb {'), /^\s*white-space: nowrap;\s*$/);
+});
+
 test('sw.js 的离线清单有 pay-sheet.js', () => {
   assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^ {2}'\.\/js\/ui\/pay-sheet\.js',$/m);
 });
@@ -875,6 +892,11 @@ test('还没有分类规则的：卡上写「TNG」（旁边已经标自动）�
   await flush();
   const [name] = s.q('.home-row-name');
   assert.deepEqual([s.dom.textOf(name.children[0]), s.dom.textOf(name)], ['TNG', 'TNG 自动']);
+  await s.press('要记');
+  await s.press('改分类');
+  const pics = s.q('.ai-cat').map((b) => [b.getAttribute('data-cat'), ...b.querySelectorAll('img').map((i) => [i.getAttribute('src'), i.getAttribute('alt')]), b.querySelectorAll('svg').length]);
+  assert.deepEqual(pics.filter((p) => p.length > 2), [['auto_tng', ['./icons/tng-ewallet.jpg', ''], 0]], 'TNG 那格是首页那个图标，不是三个点');
+  assert.ok(pics.filter((p) => p.length === 2).every((p) => p[1] === 1) && pics.length > 5, '其他格照旧');
 }, { asks: [ask(1, { category_id: 'auto_tng' })], open: false }));
 
 test('字很大要捲的时候：换了那句话就回到最上面看得到；打开格子就捲到格子', (t) => sheet(t, async (s) => {

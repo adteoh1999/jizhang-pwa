@@ -158,7 +158,7 @@ create or replace function svc.svc_auto_ask_save(p_user uuid, p_id uuid, p_ask t
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
 begin
   if p_user is null or p_id is null or coalesce(p_ask, '') not in ('add', 'undo')
-     or coalesce(p_reason, '') not in ('big', 'similar', 'income', 'unsure', 'declined', 'card', 'topup', 'pending_dup', 'ai', 'other', 'cancelled', 'topup_failed')
+     or coalesce(p_reason, '') not in ('big', 'similar', 'income', 'unsure', 'declined', 'card', 'topup', 'pending_dup', 'ai', 'self', 'other', 'cancelled', 'topup_failed')
      or (p_message_id is not null and p_message_id <= 0) then
     raise exception '参数不合格';
   end if;

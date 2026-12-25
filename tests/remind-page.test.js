@@ -91,6 +91,7 @@ const TX = {
   off: '关掉这台手机的通知',
   note: '只有从主屏幕打开的记账 App 收得到。换手机、删掉图标重加，要再开一次。',
   onNote: '手机关机、或在 iPhone 设置里关掉通知，就收不到。',
+  offBoth: '关掉的话，付款通知在这台手机也会一起停。', // v5.1：用户 12-25 逐字定，只给有付款通知的人看
   needHome: '要从主屏幕的记账 App 打开才能开通知',
   denied: '通知被关掉了，到 iPhone 设置 › 记账 打开',
   unsupported: '这台手机收不到 App 通知（要 iOS 16.4 以上）。',
@@ -684,8 +685,8 @@ async function withEnv(t, { tg = null } = {}, fn) {
 }
 
 // 开页：openRemindPage(store, S, …)，等它读完（settle）；回最上面那一页
-async function open(env, { pw, net, store = fakeStore(), telegram = false, publicKey = PUB, wait = true, topic }) {
-  openRemindPage(store, S, { ...(topic && { topic }), telegram, fetchFn: net.fetchFn, win: pw.win, publicKey });
+async function open(env, { pw, net, store = fakeStore(), telegram = false, publicKey = PUB, wait = true, topic, hasPay }) {
+  openRemindPage(store, S, { ...(topic && { topic }), ...(hasPay && { hasPay }), telegram, fetchFn: net.fetchFn, win: pw.win, publicKey });
   if (wait) await settle();
   return env.top();
 }
@@ -1462,9 +1463,9 @@ test('设置页：按「卡包到期提醒」→ 推入卡包到期提醒页（�
 
 // ================ 付款通知（v5.1 设计 §9）：同一页两用 ================
 const AUTO = (o) => ({ ...ST(o), topic: 'auto' }); // 新的 push-sub 才会写明这是付款通知的
-const PAY = { ...TX, row: '付款通知', title: '付款通知', noDevice: '还没有手机开通知，App 收不到付款通知。', picked: '付款通知改好了。' };
+const PAY = { ...TX, row: '付款通知', title: '付款通知', noDevice: '还没有手机开通知，App 收不到付款通知。', picked: '付款通知改好了。', offBoth: '关掉的话，卡包到期提醒在这台手机也会一起停。' };
 
-test('付款通知的字：照卡包那页，只换掉四句「卡包」的说法', () => {
+test('付款通知的字：照卡包那页，只换掉五句「卡包」的说法', () => {
   assert.deepEqual({ ...need('PAY_TEXT') }, PAY);
   assert.equal(Object.isFrozen(mod.PAY_TEXT), true);
 });
@@ -1514,6 +1515,39 @@ test('付款通知那页：标题、小字换说法；读、选、开启、测�
     assert.equal(msgOf(groupSec(pg)), PAY.testBoth);
     assert.deepEqual(net.unexpected, []);
   });
+});
+
+test('关掉这台手机＝两种通知一起停（同一个订阅）：付款通知那页说一声；卡包那页只有收得到付款通知的人才说；没开的时候都不说', async (t) => {
+  const mine = { channel: 'app', device: 'mine', subs: 1 };
+  for (const [o, st, want] of [
+    [{ topic: 'auto' }, AUTO(mine), [PAY.offBoth, TX.onNote, TX.note]], [{ hasPay: true }, ST(mine), [TX.offBoth, TX.onNote, TX.note]], [{}, ST(mine), [TX.onNote, TX.note]],
+    [{ topic: 'auto' }, AUTO({ channel: 'app' }), [TX.note]], [{ hasPay: true }, ST({ channel: 'app' }), [TX.note]],
+  ]) {
+    await withEnv(t, {}, async (env) => {
+      const pg = await open(env, { pw: pushWin(), net: fakeNet({ status: [ok(st)] }), ...o });
+      assert.deepEqual(notesOf(deviceSec(pg)), want, JSON.stringify(o));
+    });
+  }
+});
+
+test('从设置打开卡包到期提醒：有「付款通知」那一列的人才看得到「付款通知也会一起停」', async (t) => {
+  for (const [o, want] of [[{ owner: true }, true], [{ txs: [{ id: 't1', kind: 'expense', via: 'tng' }] }, true], [{}, false]]) {
+    await withEnv(t, {}, async (env) => {
+      env.fetchSpy.mock.mockImplementation(async (url) => (String(url) === URL_PS ? { status: 200, json: async () => ST({ channel: 'app', device: 'mine', subs: 1 }) } : { status: 503, json: async () => ({}) }));
+      const phone = pushWin().win;
+      const keep = Object.keys(phone).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+      for (const k of Object.keys(phone)) Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: phone[k] });
+      try {
+        const root = await mountWith(env, o);
+        fire(sections(root).find((s) => secHeader(s) === TX.section).querySelectorAll('.inset-row')[0], 'click');
+        await settle();
+        const notes = notesOf(deviceSec(env.top()));
+        assert.deepEqual([notes.includes(TX.onNote), notes.includes(TX.offBoth)], [true, want], JSON.stringify(o));
+      } finally {
+        for (const [k, d] of keep) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
+      }
+    });
+  }
 });
 
 test('付款通知那页：关了页才存好 → 提示条写「付款通知改好了。」', async (t) => {

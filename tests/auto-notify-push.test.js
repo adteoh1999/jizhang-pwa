@@ -533,7 +533,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const yes = 'RM 1,200.00 要记吗？';
     const miss = '有一笔没自动记';
     const what = 'TNG 有一则通知看不懂';
-    const own = '有付款的话，自己记一下';
+    const own = '有付款的话，点这里记一下';
     const rows = [
       // [说明, 工作, ctx, 第一行, 第二行, 点了去哪, 标签（null＝每次不同）]
       ['A1 记好', recJob(), {}, '已记 RM 16.40', 'FAKE KOPI · TNG', `#tx=${TXID}`, TXID],
@@ -553,7 +553,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       ['C1 充值失败', { kind: 'topup_fail', tx: { ...TX, note: '话费充值' } }, {}, 'RM 16.40 好像没充成功', 'TNG', `#ask=${TXID}`, `undo-${TXID}`],
       ['C2 商家取消', cancelJob, {}, 'RM 16.40 好像取消了', 'FAKE KOPI · TNG', `#ask=${TXID}`, `undo-${TXID}`],
       ['D1 看不懂', { kind: 'notice', rmMinor: 1640 }, {}, what, own, '#add', null],
-      ['D2 取消没对上', { kind: 'notice', rmMinor: 1640, msg: 'tng_cancel' }, {}, miss, 'TNG RM 16.40 被取消了，记过的话记得删掉', '#add=1640', null],
+      ['D2 取消没对上', { kind: 'notice', rmMinor: 1640, msg: 'tng_cancel' }, {}, 'RM 16.40 好像取消了', '没对上是哪一笔，记过的话记得删掉', '', null],
       ['D3 带号码', { kind: 'notice', rmMinor: 1640, msg: 'tng_number' }, {}, miss, 'TNG RM 16.40，带账户或电话号码', '#add=1640', null],
       ['D4 带账户号码', { kind: 'notice', rmMinor: 1640, msg: 'tng_acct' }, {}, miss, 'TNG RM 16.40，带账户号码。是付款的话，自己记一下', '#add=1640', null],
       ['D5 退款', { kind: 'notice', rmMinor: 1640, msg: 'applepay_refund' }, ap, miss, 'Apple Pay 退款 RM 16.40，要的话自己记一下', '#add=1640&in', null],
@@ -593,8 +593,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：说一声的第 3 则多一句「先不说了」，第 4 则 Telegram、App 都不发；一定要说的那两种不算次数`, async () => {
     const at = (n) => ({ svc_auto_event: () => jsonRes(200, n) });
     const cases = [
-      [{ kind: 'notice', rmMinor: 1640 }, '有付款的话，自己记一下。再有看不懂的，我先不说了'],
-      [{ kind: 'notice', rmMinor: null, msg: 'applepay_unclear' }, '有付款的话，自己记一下。再有看不懂的，我先不说了'],
+      [{ kind: 'notice', rmMinor: 1640 }, '有付款的话，点这里记一下。再有看不懂的，我先不说了'],
+      [{ kind: 'notice', rmMinor: null, msg: 'applepay_unclear' }, '有付款的话，点这里记一下。再有看不懂的，我先不说了'],
       [{ kind: 'notice', rmMinor: 1640, msg: 'applepay_refund' }, 'Apple Pay 退款 RM 16.40，要的话自己记一下。再有这类的，我先不说了'],
       [{ kind: 'notice', rmMinor: 1640, msg: 'tng_acct' }, 'TNG RM 16.40，带账户号码。是付款的话，自己记一下。再有这类的，我先不说了'],
     ];
@@ -627,6 +627,26 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(f.bodies('sendMessage'), f0.bodies('sendMessage'), reason);
       assert.ok(f0.bodies('sendMessage')[0].text.includes('有一则 Apple Pay 通知，看起来是付款'), reason);
     }
+  });
+
+  test(`${label}：汇款的对方像自己的户口 → 照旧先问，App 的原因写 self；Telegram 的字不变`, async () => {
+    for (const [t, reason] of [['RM 16.40已成功汇款到 TNG eWallet。', 'self'], ['RM 16.40已成功汇款到您的账户。', 'self'], ['RM 16.40已成功汇款到 FAKE（来自 FAKE2）', 'ai'], [UNK, 'ai']]) {
+      const ai = { svc_auto_begin: begin({ ai_ok: true }) };
+      const f = net(ai);
+      await run(f, t);
+      assert.deepEqual(f.bodies('svc_auto_ask_save').map((b) => b.p_reason), [reason, reason], t);
+      const f0 = net(ai);
+      await run(f0, t, { env: ENV_OBJ });
+      assert.deepEqual(f.bodies('sendMessage'), f0.bodies('sendMessage'), t);
+      assert.equal(f0.bodies('sendMessage')[0].text, `今天有一则 TNG 通知，看起来是付款 RM 16.40${t === UNK ? '（FAKE KOPI）' : ''}，要记吗？`, t);
+    }
+  });
+
+  test(`${label}：AI 说那笔汇款是收到钱 → 第一行写「收到」，原因照样写 self（用户 12-25：像自己的户口就写「看起来是转给你自己」）`, async () => {
+    const f = net({ svc_auto_begin: begin({ ai_ok: true }), messages: () => jsonRes(200, { model: 'claude-haiku-5-5', stop_reason: 'end_turn', content: [{ type: 'text',
+      text: JSON.stringify({ is_payment: true, kind: 'income', currency: 'MYR', amount: '16.40', merchant: 'TNG eWallet', category_id: 'other_income', date: '' }) }] }) });
+    await run(f, 'RM 16.40已成功汇款到 TNG eWallet。');
+    assert.deepEqual([f.bodies('push')[0].title, f.bodies('push')[0].body, f.bodies('svc_auto_ask_save')[0].p_reason], ['收到 RM 16.40 要记吗？', 'TNG eWallet · TNG', 'self']);
   });
 
   test(`${label}：同一则通知送两次（重复）→ 不推、不问`, async () => {

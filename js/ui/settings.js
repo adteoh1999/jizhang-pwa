@@ -767,7 +767,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
 
   // ---------- 提醒（第二批 Task 7）：有登录才有（不限管理的人；Telegram 里也有）：「卡包到期提醒 ›」；在用自动记账的人多一列「付款通知 ›」（v5.1，renderAdmin 放进去）----------
-  const remindRow = (text, topic) => buttonRow(text.row, () => openRemindPage(store, session, { topic, telegram: !!telegram, fetchFn }), { chevron: true });
+  const remindRow = (text, topic) => buttonRow(text.row, () => openRemindPage(store, session, { topic, hasPay: remindSection.contains(payRow), telegram: !!telegram, fetchFn }), { chevron: true });
   const remindSection = session ? section(REMIND_TEXT.section, [remindRow(REMIND_TEXT)]) : null;
   const payRow = remindRow(PAY_TEXT, 'auto');
 

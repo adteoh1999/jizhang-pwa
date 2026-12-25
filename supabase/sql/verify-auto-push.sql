@@ -125,6 +125,8 @@ begin
     k := (svc.svc_auto_record(a, tga, 'tng', null, 30, 'ask', 'expense', 1640, 'auto_tng', '2026-12-24', '假店一', 100000)->'pending'->>'id')::uuid;
     j := svc.svc_auto_ask_save(a, k, 'add', 'pending_dup', olds, null);
     if j is distinct from '{"state":"open","tx":null}'::jsonb then v := v || format('第一次回 %s ', j); end if;
+    perform svc.svc_auto_ask_save(a, k, 'add', 'self', null, null); -- 看起来是转给他自己
+    if svc.svc_auto_asks(a)->0->>'reason' is distinct from 'self' then v := v || '转给自己 '; end if;
     perform svc.svc_auto_ask_save(a, k, 'add', 'pending_dup', olds, 77);
     perform svc.svc_auto_ask_save(a, k, 'add', 'pending_dup', olds, null);
     select count(*) into n from private.auto_app_asks m

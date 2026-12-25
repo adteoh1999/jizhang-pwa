@@ -53,6 +53,7 @@ export const REMIND_TEXT = Object.freeze({
   off: '关掉这台手机的通知',
   note: '只有从主屏幕打开的记账 App 收得到。换手机、删掉图标重加，要再开一次。',
   onNote: '手机关机、或在 iPhone 设置里关掉通知，就收不到。',
+  offBoth: '关掉的话，付款通知在这台手机也会一起停。', // v5.1：一台手机只有一个订阅；只给有「付款通知」的人看（hasPay）
   needHome: '要从主屏幕的记账 App 打开才能开通知',
   denied: '通知被关掉了，到 iPhone 设置 › 记账 打开',
   unsupported: '这台手机收不到 App 通知（要 iOS 16.4 以上）。',
@@ -83,9 +84,10 @@ export const REMIND_TEXT = Object.freeze({
   enabled: '这台手机的通知开好了。',
   disabled: '这台手机的通知关掉了。',
 });
-/** 「付款通知」那页（v5.1）：只有这四句不一样。 */
+/** 「付款通知」那页（v5.1）：只有这五句不一样。 */
 export const PAY_TEXT = Object.freeze({
   ...REMIND_TEXT, row: '付款通知', title: '付款通知', noDevice: '还没有手机开通知，App 收不到付款通知。', picked: '付款通知改好了。',
+  offBoth: '关掉的话，卡包到期提醒在这台手机也会一起停。',
 });
 
 const REMIND_CHANNELS = ['telegram', 'app', 'both'];
@@ -197,10 +199,10 @@ async function remindCall({ store, fetchFn, userId, win }, action, args = {}, op
 
 /**
  * 推入卡包到期提醒页（topic 'auto'＝付款通知页）。telegram：在 Telegram 小程序里（「这个 App」那项改叫「主屏幕的记账 App」、这台手机那区只写 needHome）；
- * fetchFn：叫服务器用；win：推送相关的全域（预设 globalThis，测试注入假的）；publicKey：VAPID 公钥（预设 config 的，给测试注入）。
+ * hasPay：他也收得到付款通知（卡包那页多说一句「会一起停」）；fetchFn：叫服务器用；win：推送相关的全域（预设 globalThis，测试注入假的）；publicKey：VAPID 公钥（预设 config 的，给测试注入）。
  * 回 { close }。
  */
-export function openRemindPage(store, session, { topic = REMIND_TOPIC, telegram = false, fetchFn, win = globalThis, publicKey = VAPID_PUBLIC_KEY } = {}) {
+export function openRemindPage(store, session, { topic = REMIND_TOPIC, hasPay = false, telegram = false, fetchFn, win = globalThis, publicKey = VAPID_PUBLIC_KEY } = {}) {
   const T = topic === REMIND_TOPIC ? REMIND_TEXT : PAY_TEXT;
   const which = topic === REMIND_TOPIC ? {} : { topic }; // 卡包那页的请求照旧不写
   const opener = document.activeElement;
@@ -357,7 +359,7 @@ export function openRemindPage(store, session, { topic = REMIND_TOPIC, telegram 
         deviceNotes = [T.note];
       } else if (device === 'on') {
         lines = [textRow(T.on), actRow('off', busy === 'disable' ? T.disabling : T.off, onDisable)];
-        deviceNotes = [T.onNote, T.note];
+        deviceNotes = [...(topic !== REMIND_TOPIC || hasPay ? [T.offBoth] : []), T.onNote, T.note];
       } else {
         const TEXT = { loading: T.loading, needHome: T.needHome, unsupported: T.unsupported, denied: T.denied, fail: failText };
         lines = [textRow(TEXT[device])];

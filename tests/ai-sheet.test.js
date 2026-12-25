@@ -300,6 +300,7 @@ test('撤销：账删掉、换成「撤销了，RM 6.90 没有记」＋「放回
   await flush();
   assert.equal(s.mine().length, 0);
   assert.deepEqual([s.text('.ai-undone-text'), s.q('.ai-card').length, said()], [['撤销了，RM 6.90 没有记'], 0, '撤销了，RM 6.90 没有记']);
+  assert.deepEqual(s.text('.ai-undone-text .nb'), ['没有记'], '字很大也不拆开');
   assert.equal(document.activeElement, s.input());
   assert.deepEqual(takeFloats(), [], '撤销掉的不飘字、圆扣不笑');
   s.click('.ai-back', '放回去');

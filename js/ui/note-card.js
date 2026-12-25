@@ -96,4 +96,4 @@ export function cardHead(store, tx) {
 /** 改分类的格子：他自己的分类，现在这个亮着。 */
 export const catCells = (store, tx, pick) => store.categories(tx.kind).map((c) => h('button', {
   type: 'button', class: 'ai-cat', 'data-cat': c.id, 'aria-pressed': String(c.id === tx.category_id), on: { click: () => pick(c.id) },
-}, icon(c.icon, 22), h('span', { class: 'ai-cat-name' }, c.name)));
+}, c.id === 'auto_tng' ? h('img', { src: './icons/tng-ewallet.jpg', alt: '', width: 28, height: 28, decoding: 'async' }) : icon(c.icon, 22), h('span', { class: 'ai-cat-name' }, c.name)));

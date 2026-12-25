@@ -1839,6 +1839,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 }
 .ai-cat[aria-pressed="true"] { background: var(--sel-bg); color: var(--sel-ink); }
 .ai-cat:active { opacity: 0.7; }
+.ai-cat img { margin: -3px 0; border-radius: 8px; pointer-events: none; }   /* TNG 图标 28，占的高度跟别的图示一样 22 */
 .ai-cat-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-undone {
   display: flex;
@@ -1856,6 +1857,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   animation: ai-pop 0.3s cubic-bezier(0.2, 0.9, 0.25, 1.1) both;
 }
 .ai-undone-text { min-width: 0; overflow-wrap: anywhere; }
+.ai-undone-text .nb { white-space: nowrap; }
 .ai-back { flex: none; min-height: var(--hit); padding: 0 14px; border-radius: 14px; font: var(--font-subhead); font-weight: 600; color: var(--ink); }
 .ai-say {
   width: fit-content;
@@ -3839,3 +3841,5 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 /* 增加对比度时 TNG 图标不要框（Task 20-2）：上面那块的分类圆标内框（0,3,0）也套到 TNG 图标，图片盖不住四个圆角的边缘。
    这个类名不能写进 @media（tests/home-tng.test.js），所以写在那块 @media 后面、同优先度的最外层规则，靠顺序赢；一般模式本来就没有框 */
 .home-row-content .home-row-icon.is-tng { box-shadow: none; }
+/* 小面板、AI 记账那张卡：TNG 图标同首页（圆角方、没有底和框）；写在这里才排在圆的、加框的后面 */
+.ai-card .home-row-mark > .is-tng { border-radius: 12px; background: none; box-shadow: none; }

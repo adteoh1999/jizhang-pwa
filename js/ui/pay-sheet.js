@@ -21,6 +21,7 @@ const WHY = {
   card: '可能是外币',
   unsure: '通知写得跟平常不一样',
   ai: 'AI 看出来的，你看一下对不对',
+  self: '看起来是转给你自己',
   cancelled: 'TNG 说这笔取消了',
   topup_failed: 'TNG 说这笔充值没成功',
 };
@@ -29,6 +30,7 @@ const HOLD = '可能是油站先扣的，加完油记得改成实际金额';
 const ELSEWHERE = '别的地方先按了';
 const NOT_DONE = '没按成';
 const NOT_SURE = ['不知道有没有按成', '等一下再按一次'];
+const whyNot = (reason) => (['relogin', 'switched'].includes(reason) ? failText(reason) : reason === 'offline' ? '现在没有网络，有网络再按' : '服务器出了点问题，等一下再按');
 
 const rm = (tx) => formatRM(tx.amount_minor, { sign: 'none' });
 
@@ -133,8 +135,9 @@ export function openPaySheet(store, { asks, sync, link = null, homeBot, onAddCat
       put(card.el, [head, two, grid]);
       inside = [card.el];
     } else if (phase === 'out') {
-      line = big === NOT_SURE[0] ? rm(tx) : `${rm(tx)} 没有记`;
-      barText.textContent = line;
+      const off = big !== NOT_SURE[0];
+      line = `${rm(tx)}${off ? ' 没有记' : ''}`;
+      barText.replaceChildren(...(off ? [`${rm(tx)} `, h('span', { class: 'nb' }, '没有记')] : [line]));
       backBtn.textContent = cur.never ? '还是要记' : '放回去';
       inside = [bar];
     }
@@ -202,7 +205,7 @@ export function openPaySheet(store, { asks, sync, link = null, homeBot, onAddCat
     if (!again && (me.open === 'tx' || asked(me.id)) && settle(me)) return;
     show({ busy: true });
     pose();
-    if (!isOnline()) { lose('现在连不上网络', '连上以后再点一次'); return; }
+    if (!isOnline()) { lose('现在没有网络', '有网络了再点一次'); return; }
     let sure = true;
     if (!again && me.open === 'ask') { // 手机有那笔也要先问：可能是问他要不要撤销
       sure = await asks.refresh();
@@ -232,7 +235,7 @@ export function openPaySheet(store, { asks, sync, link = null, homeBot, onAddCat
     if (r.state === 'gone') { gone(me); return; }
     if (!r.ok || r.state === 'open') {
       if (me.phase === 'ask' && !asked(me.id)) { locate(me, true); return; } // 还在送的时候问句就不见了：去找结果
-      const [big, small] = unsure ? NOT_SURE : [NOT_DONE, ['relogin', 'switched'].includes(r.reason) ? failText(r.reason) : '现在连不上，等一下再按'];
+      const [big, small] = unsure ? NOT_SURE : [NOT_DONE, whyNot(r.reason)];
       show({ busy: false, big, small });
       bot.huh();
       if (me.phase === 'ask') bot.ask(true); // 做完那个表情，回到问他的样子

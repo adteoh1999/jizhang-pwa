@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { askWhy } from '../js/ui/pay-sheet.js';
 
 const read = (f) => readFileSync(new URL(`../supabase/sql/${f}`, import.meta.url), 'utf8').replace(/--.*$/gm, '').replace(/\s+/g, ' ');
 const sql = () => read('14-auto-push.sql');
@@ -46,6 +47,12 @@ test('14：App 按要记——先叫 Telegram 按钮用的那个函数、再看�
   assert.ok(steps[0] > 0 && steps.every((at, i) => i === 0 || at > steps[i - 1]), JSON.stringify(steps));
   assert.equal(s.split('insert into public.transactions').length, 2, '只有一个写账的地方');
   assert.match(s, /elsif not p_yes and v_state = 'open' then/, '只有还开着才算「不用」');
+});
+
+test('14：资料库收的每一种原因，App 都有自己的话（只有 other 写「先问你一声」）', () => {
+  const list = body(sql(), 'svc.svc_auto_ask_save').match(/p_reason, ''\) not in \(([^)]+)\)/)[1].split(', ').map((x) => x.slice(1, -1));
+  assert.deepEqual(list, ['big', 'similar', 'income', 'unsure', 'declined', 'card', 'topup', 'pending_dup', 'ai', 'self', 'other', 'cancelled', 'topup_failed']);
+  assert.deepEqual(list.filter((reason) => askWhy({ reason, similar: null }, { today: '2026-12-25' }) === '先问你一声'), ['other']);
 });
 
 test('14：撤销跟 Telegram 按钮同一句（时间一定往后）', () => {

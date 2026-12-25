@@ -239,7 +239,7 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       h('div', { class: 'ai-two' }, editBtn, undoBtn), grid);
     const backBtn = h('button', { type: 'button', class: 'ai-back', on: { click: () => change(() => store.restoreTransaction(tx.id)) } }, '放回去');
     const undoneText = `撤销了，${rm(tx)} 没有记`;
-    const undone = h('div', { class: 'ai-undone' }, h('span', { class: 'ai-undone-text' }, undoneText), backBtn);
+    const undone = h('div', { class: 'ai-undone' }, h('span', { class: 'ai-undone-text' }, `撤销了，${rm(tx)} `, h('span', { class: 'nb' }, '没有记')), backBtn);
     const oops = bubble(NOT_SAVED);
     const dropMiss = () => { if (grid.hidden) missed?.remove(); else if (missed) missed.style.visibility = 'hidden'; }; // 格子开着：先留着位置，不然格子往上跳、会按错
 

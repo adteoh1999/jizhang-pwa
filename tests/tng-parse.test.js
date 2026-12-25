@@ -548,6 +548,13 @@ test('汇款退回「认不出」：名字有您／你、开头是账户类字�
   for (const [t, why] of REMIT_BACK) assert.deepEqual(tngParse(t), unknown(2600, true), `${why}：${t}`);
 });
 
+test('tngRemitSelf：汇款的对方像自己的户口、钱包才算；来自／收到（别人付的）、句读、名字里有金额、真的付给别人、不是汇款的都不算', () => {
+  const other = ['来自', '收到', '中间「。」', '全形「，」', '全形「；」', '半形「,」', '半形「;」', '名字里有 RM 金额'];
+  for (const [t, why] of REMIT_BACK) assert.equal(tngTopupMod.tngRemitSelf(tngNormalize(t)), !other.includes(why), `${why}：${t}`);
+  assert.equal(tngTopupMod.tngRemitSelf(tngNormalize('RM 26.00已成功汇款到您的账户。余额 RM 5.00')), true, '句读前面那段才是名字');
+  for (const t of ['RM 26.00已成功汇款到 FAKE PERSON。', 'RM 26.00已成功汇款到 FAKE。感谢您的使用', 'RM 26.00已成功汇款到 FAKE，余额 RM 5.00', 'You paid RM16.40 to TNG eWallet', '您已支付了RM16.40给 TNG eWallet。', '']) assert.equal(tngTopupMod.tngRemitSelf(tngNormalize(t)), false, t);
+});
+
 test('汇款退回「认不出」：「到 FAKE。余额 RM 5.00」（中间句读＋余额＋RM 金额）→ unknown＋moneyish', () => {
   assert.deepEqual(tngParse('RM 26.00已成功汇款到 FAKE。余额 RM 5.00'), unknown(2600, true));
 });

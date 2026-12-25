@@ -15,7 +15,7 @@
 // 打包规则：这个档自己的顶层名字一律 an／An／AN_ 开头；提到共用档的行只能是下面的单行 import。
 import { json, secretKey, rpc } from '../_shared/http.ts';
 import { autoKeyOk, autoKeyHash, autoAtSec, autoDedupeHash, autoSrc } from '../_shared/auto-util.ts';
-import { tngNormalize, tngParse, tngSafeNote, tngRmAmounts, tngSampleMask, TNG_TOPUP_NAME } from '../_shared/tng-parse.ts';
+import { tngNormalize, tngParse, tngRemitSelf, tngSafeNote, tngRmAmounts, tngSampleMask, TNG_TOPUP_NAME } from '../_shared/tng-parse.ts';
 import { wpParse, wpLines, wpDedupeText, wpSampleText, wpSplitPlace, wpFuelHold, wpUnsureWhy, type WpFields } from '../_shared/wallet-parse.ts';
 import { botMergeCategories, BOT_DEFAULT_CATEGORIES, type BotCat } from '../_shared/bot-categories.ts';
 import { botFallbackCategory, botToday, botCheckExtraction } from '../_shared/bot-extract.ts';
@@ -1136,7 +1136,7 @@ async function anBgUnknown(job: Extract<AnJob, { kind: 'ai_unknown' }>, ctx: AnC
   const text = p.kind === 'income'
     ? `${day}有一则 TNG 通知，看起来是收到钱 +${amt}${who}，要记成收入吗？`
     : `${day}有一则 TNG 通知，看起来是付款 ${amt}${who}，要记吗？`;
-  await anSendAsk(ctx, out.eventId, text, botAskKeyboard(p.id, 'big'), p, { id: p.id, ask: 'add', reason: 'ai', similar: null });
+  await anSendAsk(ctx, out.eventId, text, botAskKeyboard(p.id, 'big'), p, { id: p.id, ask: 'add', reason: tngRemitSelf(job.text) ? 'self' : 'ai', similar: null });
 }
 
 // ---- TNG 商家取消（第二批 Task 16，用户 12-15 答 P3）----
@@ -1411,12 +1411,12 @@ function anNoticeApp(note: AnNoticeIn, last: boolean): AnApp {
   const amt = note.rmMinor !== null && Number.isSafeInteger(note.rmMinor) && note.rmMinor > 0 ? botFormatRM(note.rmMinor) : '';
   const miss = { title: '有一笔没自动记', to: amt === '' ? '#add' : `#add=${note.rmMinor}` };
   const more = last ? '。再有这类的，我先不说了' : '';
-  if (note.msg === 'tng_cancel') return { ...miss, body: `TNG ${amt} 被取消了，记过的话记得删掉` };
+  if (note.msg === 'tng_cancel') return { title: `${amt} 好像取消了`, body: '没对上是哪一笔，记过的话记得删掉', to: '' };
   if (note.msg === 'tng_number') return { ...miss, body: `TNG ${amt}，带账户或电话号码` };
   if (note.msg === 'tng_acct') return { ...miss, body: `TNG ${amt}，带账户号码。是付款的话，自己记一下${more}` };
   if (note.msg === 'applepay_refund' && amt !== '') return { ...miss, body: `Apple Pay 退款 ${amt}，要的话自己记一下${more}`, to: `${miss.to}&in` };
   if (note.msg === 'applepay_foreign' && note.amountText) return { ...miss, body: `Apple Pay ${note.amountText}，不是马币${more}` };
-  return { title: `${note.msg === undefined ? 'TNG' : 'Apple Pay'} 有一则通知看不懂`, body: `有付款的话，自己记一下${last ? '。再有看不懂的，我先不说了' : ''}`, to: '#add' };
+  return { title: `${note.msg === undefined ? 'TNG' : 'Apple Pay'} 有一则通知看不懂`, body: `有付款的话，点这里记一下${last ? '。再有看不懂的，我先不说了' : ''}`, to: '#add' };
 }
 
 // 开始送、不等（anBackground 最后才等）；回有没有一台收到。没有推送金钥 → 什么都不做。永不丢错，Telegram 那条不受影响。
