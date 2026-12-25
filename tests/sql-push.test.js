@@ -696,7 +696,7 @@ test('verify PS12：targets2——W1／W2／W3 各一列、W4／W5 不出现；�
     `if j3->'subs' is distinct from jsonb_build_array(jsonb_build_object('id', sw3b, 'endpoint', ${EP('w3b')}, 'p256dh', pk2, 'auth', au2), `
       + `jsonb_build_object('id', sw3a, 'endpoint', ${EP('w3a')}, 'p256dh', pk1, 'auth', au1)) then`,
     "is distinct from array['cards', 'channel', 'subs', 'telegram_id', 'user_id']",
-    "is distinct from array['due_day', 'due_kind', 'due_month', 'id', 'name', 'paid_through', 'start_on', 'type']",
+    "is distinct from array['due_day', 'due_kind', 'due_month', 'id', 'last4', 'name', 'paid_through', 'start_on', 'type']",
     "q->>'id' = kw3a::text and q->>'name' = '假卡三甲'",
   ], 'PS12');
   // 资料：W3 两张该提醒的卡（故意先建编号大的）＋一张没到期日、一张删掉的；两个订阅（编号小的建得晚）；偏好 W2 app、W3 both
@@ -711,14 +711,14 @@ test('verify PS12：targets2——W1／W2／W3 各一列、W4／W5 不出现；�
   at1(s, "sw3b uuid := '00000000-0000-4000-8000-0000000009e3';");
 });
 
-test('verify PS13：旧的 targets 结果不变——只给连了 Telegram 的（W1、W3），外层还是 3 栏，W3 的 cards 跟 targets2 一模一样', () => {
+test('verify PS13：旧的 targets 结果不变——只给连了 Telegram 的（W1、W3），外层还是 3 栏，W3 的 cards 跟 targets2 一模一样（16 多的 last4 先拿掉）', () => {
   const i13 = item(sv(), 'PS13');
   seq(i13, ['from svc.svc_card_remind_targets() as t(x);',
     "select t.x into j from svc.svc_card_remind_targets() as t(x) where t.x->>'user_id' = w3::text;",
     "select t.x into j2 from svc.svc_card_remind_targets2() as t(x) where t.x->>'user_id' = w3::text;",
     'if n <> 1 or n2 <> 1 or n3 <> 0 then',
     "is distinct from array['cards', 'telegram_id', 'user_id']",
-    "j->'cards' is distinct from j2->'cards' or jsonb_array_length(j->'cards') is distinct from 2"], 'PS13');
+    "j->'cards' is distinct from (select jsonb_agg(q.val - 'last4' order by q.ord) from jsonb_array_elements(j2->'cards') with ordinality q(val, ord)) or jsonb_array_length(j->'cards') is distinct from 2"], 'PS13');
   assert.ok(i13.includes("count(*) filter (where t.x->>'user_id' in (w2::text, w4::text, w5::text))"));
   // 旧的 targets 只在这一项叫
   assert.equal(count(sv(), 'svc_card_remind_targets('), 2);

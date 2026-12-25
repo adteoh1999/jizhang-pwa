@@ -40,6 +40,7 @@ type CrKind = 'pre3' | 'today' | 'over1';
 type CrCard = {
   id: string; name: string; type: string; due_kind: string; due_month: number | null; due_day: number;
   paid_through: unknown; start_on: string;
+  last4: string;   // 卡号后 4 位：只有这个人还有另一张名称、类型都一样的卡，清单（16）才会给；不然是空的
 };
 type CrItem = { card: CrCard; kind: CrKind; period: string; due: string; left: number };   // left：离到期还有几天（昨天到期是 -1）
 type CrChannel = 'telegram' | 'app' | 'both' | null;
@@ -400,7 +401,7 @@ function crSubOf(s: unknown): CrSub | null {
 }
 
 // 一张卡：只收有到期日的（每月要有 1–31 号；每年要有 1–12 月、1–31 号）、start_on 是 'YYYY-MM-DD'；格式不对回 null。
-// paid_through 原样留着（cpPaidOf 自己把对不上的当没还）。
+// paid_through 原样留着（cpPaidOf 自己把对不上的当没还）。last4 没有这一栏或不是 4 个数字 → 当没有，照样提醒。
 function crCardOf(c: unknown): CrCard | null {
   if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
   const o = c as Record<string, unknown>;
@@ -415,6 +416,7 @@ function crCardOf(c: unknown): CrCard | null {
   return {
     id: o.id, name: o.name, type: o.type, due_kind: kind, due_month: kind === 'yearly' ? (o.due_month as number) : null,
     due_day: o.due_day, paid_through: o.paid_through, start_on: o.start_on,
+    last4: typeof o.last4 === 'string' && /^\d{4}$/.test(o.last4) ? o.last4 : '',
   };
 }
 
@@ -462,12 +464,13 @@ function crPick(items: CrItem[], got: unknown[]): CrItem[] {
   return out;
 }
 
-// 一张一句（名称接字照 App 的 nameWith：英文字母或数字结尾才空一格）
+// 一张一句（名称接字照 App 的 nameWith：英文字母或数字结尾才空一格；有后 4 位时「）」后面不空）
 function crLine(i: CrItem): string {
   const label = cpCardLabel(i.card);
-  if (i.kind === 'pre3') return cpNameWith(label, i.left === 1 ? '明天到期' : `${i.left} 天后到期（${cpDayText(i.due)}）`);
-  if (i.kind === 'today') return cpNameWith(label, '今天到期');
-  return cpNameWith(label, '昨天到期了');
+  const { last4 } = i.card;
+  const text = i.kind === 'today' ? '今天到期' : i.kind === 'over1' ? '昨天到期了'
+    : i.left === 1 ? '明天到期' : `${i.left} 天后到期（${cpDayText(i.due)}）`;
+  return last4 ? `${label}（${last4}）${text}` : cpNameWith(label, text);
 }
 
 // 排序：到期日早的先 → 名称（同 App 的 byName）→ id

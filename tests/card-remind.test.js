@@ -613,6 +613,28 @@ for (const [label, mod] of await loadBoth('card-remind')) {
     assert.deepEqual(r.texts, [[HEAD, '测试卡 Credit 昨天到期了', '安信 Credit 3 天后到期（12 月 15 号）', '中信 Credit 3 天后到期（12 月 15 号）', HINT].join('\n')]);
   });
 
+  // ======================= 两张一样的卡：后 4 位（用户 2026-12-25） =======================
+  // 要不要加由 16 的清单决定（同一个人、名称和类型都一样才给 last4）；函数只看有没有给
+
+  test(`${label}：清单有给后 4 位 → 接在名称类型后面；每种时机、一张和好几张都一样`, async () => {
+    const day = { 11: `昨天到期了。${HINT}`, 12: '今天到期', 13: '明天到期', 15: '3 天后到期（12 月 15 号）' };
+    for (const [d, want] of Object.entries(day)) {
+      const r = await one([card(1, { due_day: Number(d), last4: '1234' })]);
+      assert.deepEqual(r.texts, [`⏰ Maybank Credit（1234）${want}`], d);
+    }
+    const r = await one([card(1, { due_day: 12, last4: '1234' }), card(2, { due_day: 12, last4: '0078', type: '借记卡' }), card(3, { due_day: 12, name: 'CIMB' })]);
+    assert.deepEqual(r.texts, [[HEAD, 'CIMB Credit 今天到期', 'Maybank Credit（1234）今天到期', 'Maybank Debit（0078）今天到期'].join('\n')]);
+    // 后 4 位只用来写那句话，登记的项目跟以前一样
+    assert.deepEqual(r.reserves[0].p_items[0], { card_id: cid(1), period: '2026-12', kind: 'today', due_on: '2026-12-12' });
+  });
+
+  test(`${label}：没有后 4 位（旧的清单没有这一栏、空的）或值很怪 → 跟以前一字不差，照样提醒`, async () => {
+    for (const last4 of [undefined, '', null, 1234, '123', '12345', '12a4', '１２３４', '1234\n', ['1234'], {}]) {
+      const r = await one([card(1, { due_day: 12, last4 })]);
+      assert.deepEqual(r.texts, ['⏰ Maybank Credit 今天到期'], JSON.stringify(last4));
+    }
+  });
+
   // ======================= 合并、排序 =======================
 
   test(`${label}：同一人多张合并一则：第 1 行标题、每张一行（行首不加 ⏰、不加句号）、到期日早的先；有昨天到期 → 最后一行提示（只一次）`, async () => {
@@ -889,6 +911,17 @@ for (const [label, mod] of await loadBoth('card-remind')) {
   const seqOf = (f) => f.calls.map((c) => (c.url.includes(PUSH_FAKE_HOST) ? `push:${c.url.split('QFAKE-sub-')[1]}`
     : c.url.includes('svc_push_results') ? 'results' : shortOf(c)));
   const doneOf = (logs) => logs.find((l) => l.includes('[card-remind] 完成')) ?? '';
+
+  test(`${label}：App 推送的那句也有后 4 位；日志不写出来`, async () => {
+    const f = routes({ targets: [row(U1, TG1, [card(1, { due_day: 12, last4: '9087' }), card(2, { due_day: 12, last4: '6543' })], { channel: 'both', subs: [sub(1)] })] });
+    const { logs } = await runP(f);
+    const text = [HEAD, 'Maybank Credit（9087）今天到期', 'Maybank Credit（6543）今天到期'].join('\n');
+    assert.deepEqual(textsOf(f), [text]);
+    const [push] = pushesOf(f);
+    assert.ok(wpDecrypt(push.body).includes(JSON.stringify(text).slice(1, -1)));
+    assertCleanLogs(logs, '后 4 位');
+    assert.doesNotMatch(logs.join('\n'), /9087|6543/);
+  });
 
   test(`${label}：管道表（channel null／telegram／app／both × 有没有 Telegram × 有没有订阅，12 种；bot 与金钥都能用、都送成功）→ 送了哪些、有没有登记、有推送才叫 svc_push_results`, async () => {
     const cases = [

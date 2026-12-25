@@ -7,7 +7,7 @@
 --   PS8 取订阅（不是这个人的回 null）；PS9 推送结果三种；PS10 参数不合格 → 报错、什么都没改；PS11 测试通知每小时 5 次；
 --   PS12 targets2（只有 Telegram、只有订阅、两个都有、两个都没有、没有该提醒的卡；2 张卡＋2 个订阅不会乘开）；
 --   PS13 旧的 targets 结果不变；PS14 未登录、一般登录的人叫不到、读不到；PS15 删号三张表跟着删（用到测试资料的项目里放最后）
--- 用法：先跑过 09-push.sql，再 supabase db query --remote -f supabase/sql/verify-push.sql --yes（或贴到 SQL Editor 按 Run）。
+-- 用法：先跑过 09-push.sql、16-card-remind-last4.sql，再 supabase db query --remote -f supabase/sql/verify-push.sql --yes（或贴到 SQL Editor 按 Run）。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY push: 通过数 / 总数 PASS。失败: …
 --       这是故意的：用错误结束，脚本里建的临时用户、卡片、Telegram 连接、订阅、偏好、测试次数会全部自动撤回，不留垃圾。
 --       看到「失败:」后面有项目名称，就把整段讯息贴给 Claude；红字开头不是 VERIFY push 也请整段贴回来。
@@ -664,7 +664,7 @@ begin
   --       W1 只连 Telegram：telegram_id 是数字、channel null、subs []、cards 只有 kw1；
   --       W2 只有订阅：telegram_id null、channel 'app'、subs 只有 sw2（4 栏、值对）、cards 只有 kw2；
   --       W3 两个都有：2 张卡＋2 个订阅 → cards 刚好 2、subs 刚好 2（同时 join 卡片与订阅再聚合会乘成 4＋4）；
-  --          cards 照 id 排（kw3a、kw3b）、subs 照建立时间排（sw3b 早、在前）；外层刚好 5 栏、卡片刚好 8 栏、channel 'both'
+  --          cards 照 id 排（kw3a、kw3b）、subs 照建立时间排（sw3b 早、在前）；外层刚好 5 栏、卡片刚好 9 栏（16 多了 last4）、channel 'both'
   total := total + 1;
   begin
     v := '';
@@ -710,8 +710,8 @@ begin
     end if;
     if exists (select 1 from jsonb_array_elements(j3->'cards') q
                 where (select array_agg(k order by k collate "C") from jsonb_object_keys(q) k)
-                      is distinct from array['due_day', 'due_kind', 'due_month', 'id', 'name', 'paid_through', 'start_on', 'type']) then
-      v := v || 'W3 卡片栏位不是那8栏 ';
+                      is distinct from array['due_day', 'due_kind', 'due_month', 'id', 'last4', 'name', 'paid_through', 'start_on', 'type']) then
+      v := v || 'W3 卡片栏位不是那9栏 ';
     end if;
     if not exists (select 1 from jsonb_array_elements(j3->'cards') q
                     where q->>'id' = kw3a::text and q->>'name' = '假卡三甲' and q->>'type' = '信用卡' and q->>'due_kind' = 'monthly'
@@ -725,7 +725,7 @@ begin
   end;
 
   -- PS13. 旧的 targets 结果不变（旧版 card-remind 还在用）：只给连了 Telegram 的——W1、W3 各一列，W2（没连）、W4、W5 不出现；
-  --       外层还是刚好 3 栏；W3 的 cards 跟 targets2 的一模一样（同样 2 张、同样 8 栏、同样顺序）
+  --       外层还是刚好 3 栏；W3 的 cards 跟 targets2 的一模一样（同样 2 张、同样顺序；targets2 多的 last4 先拿掉再比）
   total := total + 1;
   begin
     v := '';
@@ -739,7 +739,7 @@ begin
       v := v || format('出现的人不对(W1 %s、W3 %s、其他 %s 列) ', n, n2, n3);
     end if;
     if (select array_agg(k order by k collate "C") from jsonb_object_keys(j) k) is distinct from array['cards', 'telegram_id', 'user_id']
-       or j->'cards' is distinct from j2->'cards' or jsonb_array_length(j->'cards') is distinct from 2 then
+       or j->'cards' is distinct from (select jsonb_agg(q.val - 'last4' order by q.ord) from jsonb_array_elements(j2->'cards') with ordinality q(val, ord)) or jsonb_array_length(j->'cards') is distinct from 2 then
       v := v || 'W3 跟新的不一样 ';
     end if;
     ok := v = '';
