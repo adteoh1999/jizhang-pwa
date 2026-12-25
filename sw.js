@@ -45,6 +45,7 @@ const ASSETS = [
   './js/view-month.js',
   './js/view-fx.js',
   './js/splash.js',
+  './js/spend-chart.js',
   './js/splash-c.js',
   './js/store.js',
   './js/sync.js',
