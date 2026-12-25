@@ -64,6 +64,16 @@ test('统计页分类卡（改版 C Task 13，样品 v3 .cat-card）：上距 18
   assert.match(rule('.home-drawer-head'), /padding:\s*4px calc\(20px \+ var\(--safe-right\)\) 6px calc\(20px \+ var\(--safe-left\)\);/);
 });
 
+// 用户 2026-12-25：字调到最大时「分类」和「共 RM」一行放不下就换到下一行（原本「分类」被挤成直的、合计凸出卡外）
+test('统计页「分类｜共 RM」：一行放不下就换行；合计最宽时也留在卡里', () => {
+  const h = flat(rule('.stats-drawer .home-drawer-head'));
+  assert.match(h, /flex-wrap: wrap;/);
+  assert.match(h, /row-gap: 2px;/);
+  const c = flat(rule('.stats-drawer .home-drawer-count'));
+  assert.match(c, new RegExp(`font-size: min\\(${rem(13)}, 9\\.5vw\\);`), '320 宽、最大的字：平常的合计一行放得下');
+  assert.match(c, /white-space: normal;/, '一亿元再换一行');
+});
+
 // ---------- 版面（样品 v3 第 178–181 行） ----------
 test('「账单」标题行：左右缩 4px、下距 4（样品 .list-head）', () => {
   const h = rule('.home-drawer .home-drawer-head');

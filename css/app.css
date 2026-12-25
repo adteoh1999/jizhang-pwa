@@ -2664,7 +2664,10 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
 .stats-drawer .home-drawer-head {
   margin: 0 8px calc(10rem / 17);
   padding: 0;
+  flex-wrap: wrap;   /* 大字级一行放不下：「共 RM」换到下一行（用户 2026-12-25） */
+  row-gap: 2px;
 }
+.stats-drawer .home-drawer-count { font-size: min(calc(13rem / 17), 9.5vw); white-space: normal; }
 /* 每列一张半白小卡，列间距 8（样品 .cat-rows）；版面数值 px ÷ 17 写成 rem（大字级跟着放大，同账单列）。
    栏宽锁在卡内：不写的话 auto 栏会被列的最小宽度撑开，320 宽＋大字级时列超出分类卡（Task 13 量测） */
 .stats-group { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(8rem / 17); }
