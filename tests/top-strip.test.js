@@ -10,7 +10,8 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 const decls = (body) => Object.fromEntries([...body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], norm(m[2])]));
 // 提到 .top-strip 的规则：[外层的 @ 区块, 选择器, 内容]，照写的先后
-const RULES = [...css.matchAll(/(?:^|\n)(@media [^{]+)\{\s*([^{}]*\.top-strip[^{}]*)\{([^{}]*)\}\s*\}|(?:^|\n)([^{}@]*\.top-strip[^{}]*)\{([^{}]*)\}/g)]
+const MIX = /\n@supports \(color: color-mix\(in srgb, red calc\(0\.5 \* 100%\), blue\)\) \{\n([\s\S]*?)\n\}/; // 混色那几条包在这里面，比对时当成拆开的
+const RULES = [...css.replace(MIX, (all, inner) => `\n${inner}`).matchAll(/(?:^|\n)(@media [^{]+)\{\s*([^{}]*\.top-strip[^{}]*)\{([^{}]*)\}\s*\}|(?:^|\n)([^{}@]*\.top-strip[^{}]*)\{([^{}]*)\}/g)]
   .map((m) => (m[1] ? [norm(m[1]), norm(m[2]), decls(m[3])] : ['', norm(m[4]), decls(m[5])]));
 const BASE = RULES.find(([at, sel]) => !at && sel === '.top-strip')?.[2] ?? {};
 
@@ -23,6 +24,14 @@ test('index.html：#app 后面紧接一条空的 .top-strip（一开始就在，
 test('每一条提到 .top-strip 的规则都找得到（漏掉的话下面的检查不算数）', () => {
   assert.equal(RULES.length, css.split('.top-strip').length - 1);
   assert.ok(RULES.length >= 3);
+});
+
+test('用到混色（color-mix）的几条都包在 @supports 里：旧手机不认得时整条变透明、那层糊会回来，所以要退回平常那几条不透明的', () => {
+  const inside = MIX.exec(css)?.[1] ?? '';
+  assert.equal(inside.split('.top-strip').length - 1, 3);
+  assert.equal(RULES.filter(([, , d]) => /color-mix/.test(d['background-color'] ?? '')).length, 3);
+  assert.doesNotMatch(inside.replace(/[^{}]*\.top-strip \{[^{}]*\}/g, ''), /\S/, '里面只有这三条');
+  assert.doesNotMatch(css.replace(MIX, ''), /\.top-strip \{[^}]*color-mix/);
 });
 
 test('长条：贴最上面、满宽、12px 高（系统要高过 10）、底色＝页面最上面的颜色，只宣告不画出来（不会切到标题和按钮）、不挡点按', () => {

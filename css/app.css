@@ -90,7 +90,7 @@
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
   /* 改版 C 统计分类卡（Task 13，设计 §5.6，照样品 v3 .cat-card／.sm-ring）：青色卡投影（往上）、每列半白小卡；
-     小圆环 浅 冷灰 → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示。起点一律不透明（半透明会在起点叠出一颗灰点）： */
+     小圆环 浅 冷灰 → ink、深 青 → 柠檬，底圈淡，中间圆底放分类图示。起点一律不透明（半透明会在起点叠出一颗灰点） */
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
   --aqua-row: rgba(255, 255, 255, 0.5);
   --ring-s-from: #9AA7A8; --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
@@ -935,10 +935,12 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 :where(body:has(> .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
 :where(body:has(> .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-2); }
 /* Pocket 明细（--pk-tone 由 js/appearance.js 的 tintTop 给）：它的颜色淡淡一层，同 .pk-page::before 最上缘；上面开了面板一样跟着变暗。
-   没给颜色就退回平常的：透明的话系统那层糊会回来 */
-:where(body:has(> .pk-page.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top)); }
-:where(body:has(> .pk-page.is-visible ~ .overlay.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top))); }
-:where(body:has(> .pk-page.is-visible ~ .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top)))); }
+   没给颜色、旧手机不认得混色，都退回平常的：透明的话系统那层糊会回来 */
+@supports (color: color-mix(in srgb, red calc(0.5 * 100%), blue)) {
+  :where(body:has(> .pk-page.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top)); }
+  :where(body:has(> .pk-page.is-visible ~ .overlay.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top))); }
+  :where(body:has(> .pk-page.is-visible ~ .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top)))); }
+}
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible)) .top-strip { background-color: var(--sky-top); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-2); }

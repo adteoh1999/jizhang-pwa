@@ -528,7 +528,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           } else if (hasOwn(pocketCache.rows, id)) next.rows[id] = pocketCache.rows[id];
         }
         const names = ({ list: l }) => JSON.stringify(l.map((p) => [p.id, p.name]));
-        const changed = names(next) !== names(pocketCache);
+        const changed = names(next) !== names(pocketCache); // 颜色、金额变了不通知：画它们的画面拿完自己重画
         if ((await ownerCommit(owner, { meta: { pocketCache: { ...next, ledgerId } } }, { silent: true })) === null) return null;
         pocketCache = next;
         if (changed) notify();
