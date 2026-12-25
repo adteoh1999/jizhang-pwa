@@ -1,50 +1,50 @@
 {
  "note": "嵌套圆角 Task 5b：改圆角之前冻结的 B 与配对清单；--check 只读这份、不重新推导 B。screens：画面 → 状态 → 组合（逗号分隔）→ 配对清单（子 ← 父 角）。",
- "createdAt": "2026-12-25T01:26:27.256Z",
- "cssSha256": "62a64e68fd521e69f5a256ca5872bac89704d2bbdfbf516794730d6aa53e4532",
+ "createdAt": "2026-12-25T02:38:34.992Z",
+ "cssSha256": "566a13c627d110ff32a8f97e96a9a38faa35f1e9c7be124f87812d2cd9de833b",
  "B": {
   "a.info-action@320": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    }
   },
   "a.info-action@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    }
   },
   "article.home-card.cards-hero::after@320": {
@@ -183,44 +183,44 @@
    "tl": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2982"
+    "src": "css/app.css:2987"
    },
    "tr": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2982"
+    "src": "css/app.css:2987"
    },
    "br": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2982"
+    "src": "css/app.css:2987"
    },
    "bl": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2982"
+    "src": "css/app.css:2987"
    }
   },
   "article.home-card.pk-ringcard@390": {
    "tl": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2982"
+    "src": "css/app.css:2987"
    },
    "tr": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2982"
+    "src": "css/app.css:2987"
    },
    "br": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2982"
+    "src": "css/app.css:2987"
    },
    "bl": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2982"
+    "src": "css/app.css:2987"
    }
   },
   "button.ai-btn.pressable.is-main@320": {
@@ -359,44 +359,44 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:1906"
+    "src": "css/app.css:1908"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:1906"
+    "src": "css/app.css:1908"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:1906"
+    "src": "css/app.css:1908"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:1906"
+    "src": "css/app.css:1908"
    }
   },
   "button.ai-send@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:1906"
+    "src": "css/app.css:1908"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:1906"
+    "src": "css/app.css:1908"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:1906"
+    "src": "css/app.css:1908"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:1906"
+    "src": "css/app.css:1908"
    }
   },
   "button.alert-button.is-bold@320": {
@@ -535,220 +535,220 @@
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2776"
+    "src": "css/app.css:2781"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2776"
+    "src": "css/app.css:2781"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2776"
+    "src": "css/app.css:2781"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2776"
+    "src": "css/app.css:2781"
    }
   },
   "button.card-row-pay.is-quiet@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2776"
+    "src": "css/app.css:2781"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2776"
+    "src": "css/app.css:2781"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2776"
+    "src": "css/app.css:2781"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:2776"
+    "src": "css/app.css:2781"
    }
   },
   "button.card-type-option@320": {
    "tl": {
     "v": 14,
     "decl": "14px",
-    "src": "css/app.css:2823"
+    "src": "css/app.css:2828"
    },
    "tr": {
     "v": 14,
     "decl": "14px",
-    "src": "css/app.css:2823"
+    "src": "css/app.css:2828"
    },
    "br": {
     "v": 14,
     "decl": "14px",
-    "src": "css/app.css:2823"
+    "src": "css/app.css:2828"
    },
    "bl": {
     "v": 14,
     "decl": "14px",
-    "src": "css/app.css:2823"
+    "src": "css/app.css:2828"
    }
   },
   "button.card-type-option@390": {
    "tl": {
     "v": 14,
     "decl": "14px",
-    "src": "css/app.css:2823"
+    "src": "css/app.css:2828"
    },
    "tr": {
     "v": 14,
     "decl": "14px",
-    "src": "css/app.css:2823"
+    "src": "css/app.css:2828"
    },
    "br": {
     "v": 14,
     "decl": "14px",
-    "src": "css/app.css:2823"
+    "src": "css/app.css:2828"
    },
    "bl": {
     "v": 14,
     "decl": "14px",
-    "src": "css/app.css:2823"
+    "src": "css/app.css:2828"
    }
   },
   "button.cards-ibtn.cards-add.pk-add.pressable@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    }
   },
   "button.cards-ibtn.cards-add.pk-add.pressable@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    }
   },
   "button.cards-ibtn.cards-add.pressable@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    }
   },
   "button.cards-ibtn.cards-add.pressable@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    }
   },
   "button.cards-ibtn.cards-eye.pressable@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    }
   },
   "button.cards-ibtn.cards-eye.pressable@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2631"
+    "src": "css/app.css:2636"
    }
   },
   "button.cards-pay.pressable@320": {
@@ -1063,132 +1063,132 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2061"
+    "src": "css/app.css:2066"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2061"
+    "src": "css/app.css:2066"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2061"
+    "src": "css/app.css:2066"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2061"
+    "src": "css/app.css:2066"
    }
   },
   "button.day-tile.pressable.has-tx::after@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2061"
+    "src": "css/app.css:2066"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2061"
+    "src": "css/app.css:2066"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2061"
+    "src": "css/app.css:2066"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2061"
+    "src": "css/app.css:2066"
    }
   },
   "button.day-tile.pressable.has-tx@320": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    }
   },
   "button.day-tile.pressable.has-tx@390": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    }
   },
   "button.day-tile.pressable@320": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    }
   },
   "button.day-tile.pressable@390": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2056"
+    "src": "css/app.css:2061"
    }
   },
   "button.entry-delete.card-delete@320": {
@@ -1327,132 +1327,132 @@
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2300"
+    "src": "css/app.css:2305"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2300"
+    "src": "css/app.css:2305"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2300"
+    "src": "css/app.css:2305"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2300"
+    "src": "css/app.css:2305"
    }
   },
   "button.home-more@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2300"
+    "src": "css/app.css:2305"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2300"
+    "src": "css/app.css:2305"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2300"
+    "src": "css/app.css:2305"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2300"
+    "src": "css/app.css:2305"
    }
   },
   "button.info-action.pk-cta.pressable@320": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    }
   },
   "button.info-action.pk-cta.pressable@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    }
   },
   "button.info-action.pressable@320": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    }
   },
   "button.info-action.pressable@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3244"
+    "src": "css/app.css:3249"
    }
   },
   "button.inset-row::before@320": {
@@ -1899,132 +1899,132 @@
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    }
   },
   "button.invite-action.is-secondary.pressable@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    }
   },
   "button.invite-action.pressable@320": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    }
   },
   "button.invite-action.pressable@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3470"
+    "src": "css/app.css:3475"
    }
   },
   "button.pk-gmain@320": {
    "tl": {
     "v": 22,
     "decl": "inherit",
-    "src": "css/app.css:2917"
+    "src": "css/app.css:2922"
    },
    "tr": {
     "v": 22,
     "decl": "inherit",
-    "src": "css/app.css:2917"
+    "src": "css/app.css:2922"
    },
    "br": {
     "v": 22,
     "decl": "inherit",
-    "src": "css/app.css:2917"
+    "src": "css/app.css:2922"
    },
    "bl": {
     "v": 22,
     "decl": "inherit",
-    "src": "css/app.css:2917"
+    "src": "css/app.css:2922"
    }
   },
   "button.pk-gmain@390": {
    "tl": {
     "v": 22,
     "decl": "inherit",
-    "src": "css/app.css:2917"
+    "src": "css/app.css:2922"
    },
    "tr": {
     "v": 22,
     "decl": "inherit",
-    "src": "css/app.css:2917"
+    "src": "css/app.css:2922"
    },
    "br": {
     "v": 22,
     "decl": "inherit",
-    "src": "css/app.css:2917"
+    "src": "css/app.css:2922"
    },
    "bl": {
     "v": 22,
     "decl": "inherit",
-    "src": "css/app.css:2917"
+    "src": "css/app.css:2922"
    }
   },
   "button.sheet-button.is-destructive@320": {
@@ -2119,44 +2119,44 @@
    "tl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:3451"
+    "src": "css/app.css:3456"
    },
    "tr": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:3451"
+    "src": "css/app.css:3456"
    },
    "br": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:3451"
+    "src": "css/app.css:3456"
    },
    "bl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:3451"
+    "src": "css/app.css:3456"
    }
   },
   "button.stepper-button@390": {
    "tl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:3451"
+    "src": "css/app.css:3456"
    },
    "tr": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:3451"
+    "src": "css/app.css:3456"
    },
    "br": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:3451"
+    "src": "css/app.css:3456"
    },
    "bl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:3451"
+    "src": "css/app.css:3456"
    }
   },
   "button@320": {
@@ -2295,44 +2295,44 @@
    "tl": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:1881"
+    "src": "css/app.css:1883"
    },
    "tr": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:1881"
+    "src": "css/app.css:1883"
    },
    "br": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:1881"
+    "src": "css/app.css:1883"
    },
    "bl": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:1881"
+    "src": "css/app.css:1883"
    }
   },
   "div.ai-bar@390": {
    "tl": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:1881"
+    "src": "css/app.css:1883"
    },
    "tr": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:1881"
+    "src": "css/app.css:1883"
    },
    "br": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:1881"
+    "src": "css/app.css:1883"
    },
    "bl": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:1881"
+    "src": "css/app.css:1883"
    }
   },
   "div.ai-card@320": {
@@ -2383,44 +2383,44 @@
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1851"
+    "src": "css/app.css:1852"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1851"
+    "src": "css/app.css:1852"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1851"
+    "src": "css/app.css:1852"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1851"
+    "src": "css/app.css:1852"
    }
   },
   "div.ai-undone@390": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1851"
+    "src": "css/app.css:1852"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1851"
+    "src": "css/app.css:1852"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1851"
+    "src": "css/app.css:1852"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1851"
+    "src": "css/app.css:1852"
    }
   },
   "div.alert-buttons.is-stacked@320": {
@@ -2515,44 +2515,44 @@
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2075"
+    "src": "css/app.css:2080"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2075"
+    "src": "css/app.css:2080"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2075"
+    "src": "css/app.css:2080"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2075"
+    "src": "css/app.css:2080"
    }
   },
   "div.day-cal.pressable@390": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2075"
+    "src": "css/app.css:2080"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2075"
+    "src": "css/app.css:2080"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2075"
+    "src": "css/app.css:2080"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:2075"
+    "src": "css/app.css:2080"
    }
   },
   "div.entry-card.cat-card@320": {
@@ -3087,176 +3087,176 @@
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    }
   },
   "div.info-card.tng-card@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    }
   },
   "div.info-card@320": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    }
   },
   "div.info-card@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3230"
+    "src": "css/app.css:3235"
    }
   },
   "div.inset-group.remind-test@320": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "div.inset-group.remind-test@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "div.inset-group@320": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "div.inset-group@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "div.inset-row::before@320": {
@@ -3351,22 +3351,22 @@
    "tl": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:3140"
+    "src": "css/app.css:3145"
    },
    "tr": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:3140"
+    "src": "css/app.css:3145"
    },
    "br": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:3140"
+    "src": "css/app.css:3145"
    },
    "bl": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:3140"
+    "src": "css/app.css:3145"
    }
   },
   "div.modal-sheet-grabber@320": {
@@ -3725,132 +3725,132 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3628"
+    "src": "css/app.css:3633"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3628"
+    "src": "css/app.css:3633"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3628"
+    "src": "css/app.css:3633"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3628"
+    "src": "css/app.css:3633"
    }
   },
   "div.wl-card::after@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3628"
+    "src": "css/app.css:3633"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3628"
+    "src": "css/app.css:3633"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3628"
+    "src": "css/app.css:3633"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3628"
+    "src": "css/app.css:3633"
    }
   },
   "div.wl-card@320": {
    "tl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:3604"
+    "src": "css/app.css:3609"
    },
    "tr": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:3604"
+    "src": "css/app.css:3609"
    },
    "br": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:3604"
+    "src": "css/app.css:3609"
    },
    "bl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:3604"
+    "src": "css/app.css:3609"
    }
   },
   "div.wl-card@390": {
    "tl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:3604"
+    "src": "css/app.css:3609"
    },
    "tr": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:3604"
+    "src": "css/app.css:3609"
    },
    "br": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:3604"
+    "src": "css/app.css:3609"
    },
    "bl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:3604"
+    "src": "css/app.css:3609"
    }
   },
   "div.wl-tx@320": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:3640"
+    "src": "css/app.css:3645"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:3640"
+    "src": "css/app.css:3645"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:3640"
+    "src": "css/app.css:3645"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:3640"
+    "src": "css/app.css:3645"
    }
   },
   "div.wl-tx@390": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:3640"
+    "src": "css/app.css:3645"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:3640"
+    "src": "css/app.css:3645"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:3640"
+    "src": "css/app.css:3645"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:3640"
+    "src": "css/app.css:3645"
    }
   },
   "i@320": {
@@ -4077,176 +4077,176 @@
    "tl": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2723"
+    "src": "css/app.css:2728"
    },
    "tr": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2723"
+    "src": "css/app.css:2728"
    },
    "br": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2723"
+    "src": "css/app.css:2728"
    },
    "bl": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2723"
+    "src": "css/app.css:2728"
    }
   },
   "li.card-row::after@390": {
    "tl": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2723"
+    "src": "css/app.css:2728"
    },
    "tr": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2723"
+    "src": "css/app.css:2728"
    },
    "br": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2723"
+    "src": "css/app.css:2728"
    },
    "bl": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2723"
+    "src": "css/app.css:2728"
    }
   },
   "li.card-row@320": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2713"
+    "src": "css/app.css:2718"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2713"
+    "src": "css/app.css:2718"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2713"
+    "src": "css/app.css:2718"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2713"
+    "src": "css/app.css:2718"
    }
   },
   "li.card-row@390": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2713"
+    "src": "css/app.css:2718"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2713"
+    "src": "css/app.css:2718"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2713"
+    "src": "css/app.css:2718"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2713"
+    "src": "css/app.css:2718"
    }
   },
   "li.home-row::after@320": {
    "tl": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2149"
+    "src": "css/app.css:2154"
    },
    "tr": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2149"
+    "src": "css/app.css:2154"
    },
    "br": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2149"
+    "src": "css/app.css:2154"
    },
    "bl": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2149"
+    "src": "css/app.css:2154"
    }
   },
   "li.home-row::after@390": {
    "tl": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2149"
+    "src": "css/app.css:2154"
    },
    "tr": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2149"
+    "src": "css/app.css:2154"
    },
    "br": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2149"
+    "src": "css/app.css:2154"
    },
    "bl": {
     "v": 20,
     "decl": "inherit",
-    "src": "css/app.css:2149"
+    "src": "css/app.css:2154"
    }
   },
   "li.home-row@320": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2137"
+    "src": "css/app.css:2142"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2137"
+    "src": "css/app.css:2142"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2137"
+    "src": "css/app.css:2142"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2137"
+    "src": "css/app.css:2142"
    }
   },
   "li.home-row@390": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2137"
+    "src": "css/app.css:2142"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2137"
+    "src": "css/app.css:2142"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2137"
+    "src": "css/app.css:2142"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2137"
+    "src": "css/app.css:2142"
    }
   },
   "li.inset-row.pk-member::before@320": {
@@ -4341,176 +4341,176 @@
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2908"
+    "src": "css/app.css:2913"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2908"
+    "src": "css/app.css:2913"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2908"
+    "src": "css/app.css:2913"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2908"
+    "src": "css/app.css:2913"
    }
   },
   "li.pk-gcard@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2908"
+    "src": "css/app.css:2913"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2908"
+    "src": "css/app.css:2913"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2908"
+    "src": "css/app.css:2913"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:2908"
+    "src": "css/app.css:2913"
    }
   },
   "li.stats-row@320": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2564"
+    "src": "css/app.css:2569"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2564"
+    "src": "css/app.css:2569"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2564"
+    "src": "css/app.css:2569"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2564"
+    "src": "css/app.css:2569"
    }
   },
   "li.stats-row@390": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2564"
+    "src": "css/app.css:2569"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2564"
+    "src": "css/app.css:2569"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2564"
+    "src": "css/app.css:2569"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:2564"
+    "src": "css/app.css:2569"
    }
   },
   "p.ai-say@320": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1865"
+    "src": "css/app.css:1867"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1865"
+    "src": "css/app.css:1867"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1865"
+    "src": "css/app.css:1867"
    },
    "bl": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:1865"
+    "src": "css/app.css:1867"
    }
   },
   "p.ai-say@390": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1865"
+    "src": "css/app.css:1867"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1865"
+    "src": "css/app.css:1867"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:1865"
+    "src": "css/app.css:1867"
    },
    "bl": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:1865"
+    "src": "css/app.css:1867"
    }
   },
   "p.pk-say@320": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3026"
+    "src": "css/app.css:3031"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3026"
+    "src": "css/app.css:3031"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3026"
+    "src": "css/app.css:3031"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3026"
+    "src": "css/app.css:3031"
    }
   },
   "p.pk-say@390": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3026"
+    "src": "css/app.css:3031"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3026"
+    "src": "css/app.css:3031"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3026"
+    "src": "css/app.css:3031"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3026"
+    "src": "css/app.css:3031"
    }
   },
   "section.home-card::after@320": {
@@ -4605,22 +4605,22 @@
    "tl": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2531"
+    "src": "css/app.css:2536"
    },
    "tr": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2531"
+    "src": "css/app.css:2536"
    },
    "br": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2531"
+    "src": "css/app.css:2536"
    },
    "bl": {
     "v": 30,
     "decl": "30px",
-    "src": "css/app.css:2531"
+    "src": "css/app.css:2536"
    }
   },
   "section.stats-summary::after@320": {
@@ -4671,176 +4671,176 @@
    "tl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2361"
+    "src": "css/app.css:2366"
    },
    "tr": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2361"
+    "src": "css/app.css:2366"
    },
    "br": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2361"
+    "src": "css/app.css:2366"
    },
    "bl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2361"
+    "src": "css/app.css:2366"
    }
   },
   "section.stats-summary@390": {
    "tl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2361"
+    "src": "css/app.css:2366"
    },
    "tr": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2361"
+    "src": "css/app.css:2366"
    },
    "br": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2361"
+    "src": "css/app.css:2366"
    },
    "bl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:2361"
+    "src": "css/app.css:2366"
    }
   },
   "section.trend-card@320": {
    "tl": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:2409"
+    "src": "css/app.css:2414"
    },
    "tr": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:2409"
+    "src": "css/app.css:2414"
    },
    "br": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:2409"
+    "src": "css/app.css:2414"
    },
    "bl": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:2409"
+    "src": "css/app.css:2414"
    }
   },
   "section.trend-card@390": {
    "tl": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:2409"
+    "src": "css/app.css:2414"
    },
    "tr": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:2409"
+    "src": "css/app.css:2414"
    },
    "br": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:2409"
+    "src": "css/app.css:2414"
    },
    "bl": {
     "v": 28,
     "decl": "28px",
-    "src": "css/app.css:2409"
+    "src": "css/app.css:2414"
    }
   },
   "select.entry-input.card-select.card-category-select@320": {
    "tl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "tr": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "br": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "bl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    }
   },
   "select.entry-input.card-select.card-category-select@390": {
    "tl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "tr": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "br": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "bl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    }
   },
   "select.entry-input.card-select.card-day@320": {
    "tl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "tr": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "br": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "bl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    }
   },
   "select.entry-input.card-select.card-day@390": {
    "tl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "tr": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "br": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    },
    "bl": {
     "v": 10,
     "decl": "10px",
-    "src": "css/app.css:2849"
+    "src": "css/app.css:2854"
    }
   },
   "span.ai-me-text@320": {
@@ -4891,264 +4891,264 @@
    "tl": {
     "v": 21,
     "decl": "21px",
-    "src": "css/app.css:3266"
+    "src": "css/app.css:3271"
    },
    "tr": {
     "v": 21,
     "decl": "21px",
-    "src": "css/app.css:3266"
+    "src": "css/app.css:3271"
    },
    "br": {
     "v": 21,
     "decl": "21px",
-    "src": "css/app.css:3266"
+    "src": "css/app.css:3271"
    },
    "bl": {
     "v": 21,
     "decl": "21px",
-    "src": "css/app.css:3266"
+    "src": "css/app.css:3271"
    }
   },
   "span.appearance-frame@390": {
    "tl": {
     "v": 21,
     "decl": "21px",
-    "src": "css/app.css:3266"
+    "src": "css/app.css:3271"
    },
    "tr": {
     "v": 21,
     "decl": "21px",
-    "src": "css/app.css:3266"
+    "src": "css/app.css:3271"
    },
    "br": {
     "v": 21,
     "decl": "21px",
-    "src": "css/app.css:3266"
+    "src": "css/app.css:3271"
    },
    "bl": {
     "v": 21,
     "decl": "21px",
-    "src": "css/app.css:3266"
+    "src": "css/app.css:3271"
    }
   },
   "span.appearance-mini-card@320": {
    "tl": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:3281"
+    "src": "css/app.css:3286"
    },
    "tr": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:3281"
+    "src": "css/app.css:3286"
    },
    "br": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:3281"
+    "src": "css/app.css:3286"
    },
    "bl": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:3281"
+    "src": "css/app.css:3286"
    }
   },
   "span.appearance-mini-card@390": {
    "tl": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:3281"
+    "src": "css/app.css:3286"
    },
    "tr": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:3281"
+    "src": "css/app.css:3286"
    },
    "br": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:3281"
+    "src": "css/app.css:3286"
    },
    "bl": {
     "v": 6,
     "decl": "6px",
-    "src": "css/app.css:3281"
+    "src": "css/app.css:3286"
    }
   },
   "span.appearance-mini-nav@320": {
    "tl": {
     "v": 5,
     "decl": "5px",
-    "src": "css/app.css:3285"
+    "src": "css/app.css:3290"
    },
    "tr": {
     "v": 5,
     "decl": "5px",
-    "src": "css/app.css:3285"
+    "src": "css/app.css:3290"
    },
    "br": {
     "v": 5,
     "decl": "5px",
-    "src": "css/app.css:3285"
+    "src": "css/app.css:3290"
    },
    "bl": {
     "v": 5,
     "decl": "5px",
-    "src": "css/app.css:3285"
+    "src": "css/app.css:3290"
    }
   },
   "span.appearance-mini-nav@390": {
    "tl": {
     "v": 5,
     "decl": "5px",
-    "src": "css/app.css:3285"
+    "src": "css/app.css:3290"
    },
    "tr": {
     "v": 5,
     "decl": "5px",
-    "src": "css/app.css:3285"
+    "src": "css/app.css:3290"
    },
    "br": {
     "v": 5,
     "decl": "5px",
-    "src": "css/app.css:3285"
+    "src": "css/app.css:3290"
    },
    "bl": {
     "v": 5,
     "decl": "5px",
-    "src": "css/app.css:3285"
+    "src": "css/app.css:3290"
    }
   },
   "span.appearance-mini-row@320": {
    "tl": {
     "v": 3,
     "decl": "3px",
-    "src": "css/app.css:3282"
+    "src": "css/app.css:3287"
    },
    "tr": {
     "v": 3,
     "decl": "3px",
-    "src": "css/app.css:3282"
+    "src": "css/app.css:3287"
    },
    "br": {
     "v": 3,
     "decl": "3px",
-    "src": "css/app.css:3282"
+    "src": "css/app.css:3287"
    },
    "bl": {
     "v": 3,
     "decl": "3px",
-    "src": "css/app.css:3282"
+    "src": "css/app.css:3287"
    }
   },
   "span.appearance-mini-row@390": {
    "tl": {
     "v": 3,
     "decl": "3px",
-    "src": "css/app.css:3282"
+    "src": "css/app.css:3287"
    },
    "tr": {
     "v": 3,
     "decl": "3px",
-    "src": "css/app.css:3282"
+    "src": "css/app.css:3287"
    },
    "br": {
     "v": 3,
     "decl": "3px",
-    "src": "css/app.css:3282"
+    "src": "css/app.css:3287"
    },
    "bl": {
     "v": 3,
     "decl": "3px",
-    "src": "css/app.css:3282"
+    "src": "css/app.css:3287"
    }
   },
   "span.appearance-mini.is-dark@320": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    }
   },
   "span.appearance-mini.is-dark@390": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    }
   },
   "span.appearance-mini.is-light@320": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    }
   },
   "span.appearance-mini.is-light@390": {
    "tl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "tr": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "br": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    },
    "bl": {
     "v": 16,
     "decl": "16px",
-    "src": "css/app.css:3275"
+    "src": "css/app.css:3280"
    }
   },
   "span.bot-open@320": {
@@ -5243,176 +5243,176 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    }
   },
   "span.card-row-ic.is-credit@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    }
   },
   "span.card-row-ic.is-loan@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    }
   },
   "span.card-row-ic.is-loan@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    }
   },
   "span.card-row-ic.is-plain@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    }
   },
   "span.card-row-ic.is-plain@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2746"
+    "src": "css/app.css:2751"
    }
   },
   "span.cards-hero-status.is-soon::before@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2671"
+    "src": "css/app.css:2676"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2671"
+    "src": "css/app.css:2676"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2671"
+    "src": "css/app.css:2676"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2671"
+    "src": "css/app.css:2676"
    }
   },
   "span.cards-hero-status.is-soon::before@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2671"
+    "src": "css/app.css:2676"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2671"
+    "src": "css/app.css:2676"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2671"
+    "src": "css/app.css:2676"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2671"
+    "src": "css/app.css:2676"
    }
   },
   "span.cat-tile-icon@320": {
@@ -5463,220 +5463,176 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2100"
+    "src": "css/app.css:2105"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2100"
+    "src": "css/app.css:2105"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2100"
+    "src": "css/app.css:2105"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2100"
+    "src": "css/app.css:2105"
    }
   },
   "span.home-empty-icon@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2100"
+    "src": "css/app.css:2105"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2100"
+    "src": "css/app.css:2105"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2100"
+    "src": "css/app.css:2105"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2100"
-   }
-  },
-  "span.home-row-icon.is-tng@320": {
-   "tl": {
-    "v": 12,
-    "decl": "12px",
-    "src": "css/app.css:2187"
-   },
-   "tr": {
-    "v": 12,
-    "decl": "12px",
-    "src": "css/app.css:2187"
-   },
-   "br": {
-    "v": 12,
-    "decl": "12px",
-    "src": "css/app.css:2187"
-   },
-   "bl": {
-    "v": 12,
-    "decl": "12px",
-    "src": "css/app.css:2187"
-   }
-  },
-  "span.home-row-icon.is-tng@390": {
-   "tl": {
-    "v": 12,
-    "decl": "12px",
-    "src": "css/app.css:2187"
-   },
-   "tr": {
-    "v": 12,
-    "decl": "12px",
-    "src": "css/app.css:2187"
-   },
-   "br": {
-    "v": 12,
-    "decl": "12px",
-    "src": "css/app.css:2187"
-   },
-   "bl": {
-    "v": 12,
-    "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2105"
    }
   },
   "span.home-row-icon@320": {
    "tl": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2192"
    },
    "tr": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2192"
    },
    "br": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2192"
    },
    "bl": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2192"
    }
   },
   "span.home-row-icon@390": {
    "tl": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2192"
    },
    "tr": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2192"
    },
    "br": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2192"
    },
    "bl": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2187"
+    "src": "css/app.css:2192"
    }
   },
   "span.home-row-tag.is-ai@320": {
    "tl": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "tr": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "br": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "bl": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    }
   },
   "span.home-row-tag.is-ai@390": {
    "tl": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "tr": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "br": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "bl": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    }
   },
   "span.home-row-tag.is-auto@320": {
    "tl": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "tr": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "br": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "bl": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    }
   },
   "span.home-row-tag.is-auto@390": {
    "tl": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "tr": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "br": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    },
    "bl": {
     "v": 99,
     "decl": "99px",
-    "src": "css/app.css:2227"
+    "src": "css/app.css:2232"
    }
   },
   "span.is-0@320": {
@@ -5727,396 +5683,396 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3146"
+    "src": "css/app.css:3151"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3146"
+    "src": "css/app.css:3151"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3146"
+    "src": "css/app.css:3151"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3146"
+    "src": "css/app.css:3151"
    }
   },
   "span.me-avatar@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3146"
+    "src": "css/app.css:3151"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3146"
+    "src": "css/app.css:3151"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3146"
+    "src": "css/app.css:3151"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3146"
+    "src": "css/app.css:3151"
    }
   },
   "span.me-chip-dot@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3165"
+    "src": "css/app.css:3170"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3165"
+    "src": "css/app.css:3170"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3165"
+    "src": "css/app.css:3170"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3165"
+    "src": "css/app.css:3170"
    }
   },
   "span.me-chip-dot@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3165"
+    "src": "css/app.css:3170"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3165"
+    "src": "css/app.css:3170"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3165"
+    "src": "css/app.css:3170"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3165"
+    "src": "css/app.css:3170"
    }
   },
   "span.me-chip@320": {
    "tl": {
     "v": 15,
     "decl": "15px",
-    "src": "css/app.css:3164"
+    "src": "css/app.css:3169"
    },
    "tr": {
     "v": 15,
     "decl": "15px",
-    "src": "css/app.css:3164"
+    "src": "css/app.css:3169"
    },
    "br": {
     "v": 15,
     "decl": "15px",
-    "src": "css/app.css:3164"
+    "src": "css/app.css:3169"
    },
    "bl": {
     "v": 15,
     "decl": "15px",
-    "src": "css/app.css:3164"
+    "src": "css/app.css:3169"
    }
   },
   "span.me-chip@390": {
    "tl": {
     "v": 15,
     "decl": "15px",
-    "src": "css/app.css:3164"
+    "src": "css/app.css:3169"
    },
    "tr": {
     "v": 15,
     "decl": "15px",
-    "src": "css/app.css:3164"
+    "src": "css/app.css:3169"
    },
    "br": {
     "v": 15,
     "decl": "15px",
-    "src": "css/app.css:3164"
+    "src": "css/app.css:3169"
    },
    "bl": {
     "v": 15,
     "decl": "15px",
-    "src": "css/app.css:3164"
+    "src": "css/app.css:3169"
    }
   },
   "span.pk-av.is-0@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    }
   },
   "span.pk-av.is-0@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    }
   },
   "span.pk-av.is-1@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    }
   },
   "span.pk-av.is-1@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    }
   },
   "span.pk-av.is-me@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    }
   },
   "span.pk-av.is-me@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    }
   },
   "span.pk-av.is-more@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    }
   },
   "span.pk-av.is-more@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2890"
+    "src": "css/app.css:2895"
    }
   },
   "span.pk-dot.is-0@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    }
   },
   "span.pk-dot.is-0@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    }
   },
   "span.pk-dot.is-me@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    }
   },
   "span.pk-dot.is-me@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3001"
+    "src": "css/app.css:3006"
    }
   },
   "span.rg-dot@320": {
@@ -6387,132 +6343,132 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3516"
+    "src": "css/app.css:3521"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3516"
+    "src": "css/app.css:3521"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3516"
+    "src": "css/app.css:3521"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3516"
+    "src": "css/app.css:3521"
    }
   },
   "span.tng-switch::after@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3516"
+    "src": "css/app.css:3521"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3516"
+    "src": "css/app.css:3521"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3516"
+    "src": "css/app.css:3521"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3516"
+    "src": "css/app.css:3521"
    }
   },
   "span.tng-switch@320": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3512"
+    "src": "css/app.css:3517"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3512"
+    "src": "css/app.css:3517"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3512"
+    "src": "css/app.css:3517"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3512"
+    "src": "css/app.css:3517"
    }
   },
   "span.tng-switch@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3512"
+    "src": "css/app.css:3517"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3512"
+    "src": "css/app.css:3517"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3512"
+    "src": "css/app.css:3517"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3512"
+    "src": "css/app.css:3517"
    }
   },
   "span.trend-focus@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2456"
+    "src": "css/app.css:2461"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2456"
+    "src": "css/app.css:2461"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2456"
+    "src": "css/app.css:2461"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2456"
+    "src": "css/app.css:2461"
    }
   },
   "span.trend-focus@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2456"
+    "src": "css/app.css:2461"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2456"
+    "src": "css/app.css:2461"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2456"
+    "src": "css/app.css:2461"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:2456"
+    "src": "css/app.css:2461"
    }
   },
   "span.trend-guide@320": {
@@ -6563,132 +6519,132 @@
    "tl": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2487"
+    "src": "css/app.css:2492"
    },
    "tr": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2487"
+    "src": "css/app.css:2492"
    },
    "br": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2487"
+    "src": "css/app.css:2492"
    },
    "bl": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2487"
+    "src": "css/app.css:2492"
    }
   },
   "span.trend-tip@390": {
    "tl": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2487"
+    "src": "css/app.css:2492"
    },
    "tr": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2487"
+    "src": "css/app.css:2492"
    },
    "br": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2487"
+    "src": "css/app.css:2492"
    },
    "bl": {
     "v": 12,
     "decl": "12px",
-    "src": "css/app.css:2487"
+    "src": "css/app.css:2492"
    }
   },
   "span.use-tag@320": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3482"
+    "src": "css/app.css:3487"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3482"
+    "src": "css/app.css:3487"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3482"
+    "src": "css/app.css:3487"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3482"
+    "src": "css/app.css:3487"
    }
   },
   "span.use-tag@390": {
    "tl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3482"
+    "src": "css/app.css:3487"
    },
    "tr": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3482"
+    "src": "css/app.css:3487"
    },
    "br": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3482"
+    "src": "css/app.css:3487"
    },
    "bl": {
     "v": 999,
     "decl": "999px",
-    "src": "css/app.css:3482"
+    "src": "css/app.css:3487"
    }
   },
   "span.wl-tx-ic@320": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3646"
+    "src": "css/app.css:3651"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3646"
+    "src": "css/app.css:3651"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3646"
+    "src": "css/app.css:3651"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3646"
+    "src": "css/app.css:3651"
    }
   },
   "span.wl-tx-ic@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3646"
+    "src": "css/app.css:3651"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3646"
+    "src": "css/app.css:3651"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3646"
+    "src": "css/app.css:3651"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:3646"
+    "src": "css/app.css:3651"
    }
   },
   "svg.bot-skin@320": {
@@ -6871,264 +6827,264 @@
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.cat-list.invite-list@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.cat-list.kw-add@320": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.cat-list.kw-add@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.cat-list.kw-list@320": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.cat-list.kw-list@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.cat-list@320": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.cat-list@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.invite-users@320": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.invite-users@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.pk-members@320": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   },
   "ul.inset-group.pk-members@390": {
    "tl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "tr": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "br": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    },
    "bl": {
     "v": 22,
     "decl": "22px",
-    "src": "css/app.css:3082"
+    "src": "css/app.css:3087"
    }
   }
  },
@@ -19152,10 +19108,6 @@
      "button.inset-row::before ← div.inset-group br",
      "button.inset-row::before ← div.inset-group tl",
      "button.inset-row::before ← div.inset-group tr",
-     "div.info-card ← div.nav-page-body bl",
-     "div.info-card ← div.nav-page-body br",
-     "div.info-card ← div.nav-page-body tl",
-     "div.info-card ← div.nav-page-body tr",
      "div.inset-row::before ← div.inset-group bl",
      "div.inset-row::before ← div.inset-group br",
      "div.inset-row::before ← div.inset-group tl",
@@ -19196,6 +19148,12 @@
      "svg ← span.tabbar-pill br",
      "svg ← span.tabbar-pill tl",
      "svg ← span.tabbar-pill tr"
+    ],
+    "390-浅,390-深": [
+     "div.info-card ← div.nav-page-body bl",
+     "div.info-card ← div.nav-page-body br",
+     "div.info-card ← div.nav-page-body tl",
+     "div.info-card ← div.nav-page-body tr"
     ]
    },
    "pressed": {
@@ -19220,10 +19178,6 @@
      "button.inset-row::before ← button.inset-row tr",
      "button.inset-row::before ← div.inset-group bl",
      "button.inset-row::before ← div.inset-group br",
-     "div.info-card ← div.nav-page-body bl",
-     "div.info-card ← div.nav-page-body br",
-     "div.info-card ← div.nav-page-body tl",
-     "div.info-card ← div.nav-page-body tr",
      "div.inset-row::before ← div.inset-group bl",
      "div.inset-row::before ← div.inset-group br",
      "div.inset-row::before ← div.inset-group tl",
@@ -19272,6 +19226,12 @@
      "svg ← span.tabbar-pill br",
      "svg ← span.tabbar-pill tl",
      "svg ← span.tabbar-pill tr"
+    ],
+    "390-浅,390-深": [
+     "div.info-card ← div.nav-page-body bl",
+     "div.info-card ← div.nav-page-body br",
+     "div.info-card ← div.nav-page-body tl",
+     "div.info-card ← div.nav-page-body tr"
     ]
    },
    "focus": {
@@ -23721,344 +23681,6 @@
     ]
    }
   },
-  "pay-toast": {
-   "base": {
-    "390-浅,390-深,320-浅,320-深": [
-     "article.home-card.cards-hero ← main.screens bl",
-     "article.home-card.cards-hero ← main.screens br",
-     "article.home-card.cards-hero ← main.screens tl",
-     "article.home-card.cards-hero ← main.screens tr",
-     "button.card-row-pay.is-quiet ← li.card-row bl",
-     "button.card-row-pay.is-quiet ← li.card-row br",
-     "button.card-row-pay.is-quiet ← li.card-row tl",
-     "button.card-row-pay.is-quiet ← li.card-row tr",
-     "button.cards-ibtn.cards-add.pressable ← main.screens bl",
-     "button.cards-ibtn.cards-add.pressable ← main.screens br",
-     "button.cards-ibtn.cards-add.pressable ← main.screens tl",
-     "button.cards-ibtn.cards-add.pressable ← main.screens tr",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens bl",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens br",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens tl",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens tr",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens bl",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens br",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tl",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tr",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens bl",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens br",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tl",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tr",
-     "div.segmented.is-multi.pk-seg ← main.screens bl",
-     "div.segmented.is-multi.pk-seg ← main.screens br",
-     "div.segmented.is-multi.pk-seg ← main.screens tl",
-     "div.segmented.is-multi.pk-seg ← main.screens tr",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg bl",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg br",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tl",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tr",
-     "li.card-row ← main.screens bl",
-     "li.card-row ← main.screens br",
-     "li.card-row ← main.screens tl",
-     "li.card-row ← main.screens tr",
-     "span.card-row-ic.is-credit ← li.card-row bl",
-     "span.card-row-ic.is-credit ← li.card-row br",
-     "span.card-row-ic.is-credit ← li.card-row tl",
-     "span.card-row-ic.is-credit ← li.card-row tr",
-     "span.card-row-ic.is-loan ← li.card-row bl",
-     "span.card-row-ic.is-loan ← li.card-row br",
-     "span.card-row-ic.is-loan ← li.card-row tl",
-     "span.card-row-ic.is-loan ← li.card-row tr",
-     "span.card-row-ic.is-plain ← li.card-row bl",
-     "span.card-row-ic.is-plain ← li.card-row br",
-     "span.card-row-ic.is-plain ← li.card-row tl",
-     "span.card-row-ic.is-plain ← li.card-row tr",
-     "span.tabbar-pill ← span.tabbar-cap bl",
-     "span.tabbar-pill ← span.tabbar-cap br",
-     "span.tabbar-pill ← span.tabbar-cap tl",
-     "span.tabbar-pill ← span.tabbar-cap tr",
-     "svg ← button#tab-me.tabbar-item.tabbar-side bl",
-     "svg ← button#tab-me.tabbar-item.tabbar-side br",
-     "svg ← button#tab-me.tabbar-item.tabbar-side tl",
-     "svg ← button#tab-me.tabbar-item.tabbar-side tr",
-     "svg ← button.cards-ibtn.cards-add.pressable bl",
-     "svg ← button.cards-ibtn.cards-add.pressable br",
-     "svg ← button.cards-ibtn.cards-add.pressable tl",
-     "svg ← button.cards-ibtn.cards-add.pressable tr",
-     "svg ← button.cards-ibtn.cards-eye.pressable bl",
-     "svg ← button.cards-ibtn.cards-eye.pressable br",
-     "svg ← button.cards-ibtn.cards-eye.pressable tl",
-     "svg ← button.cards-ibtn.cards-eye.pressable tr",
-     "svg ← li.card-row bl",
-     "svg ← li.card-row br",
-     "svg ← li.card-row tl",
-     "svg ← li.card-row tr",
-     "svg ← span.card-row-ic.is-credit bl",
-     "svg ← span.card-row-ic.is-credit br",
-     "svg ← span.card-row-ic.is-credit tl",
-     "svg ← span.card-row-ic.is-credit tr",
-     "svg ← span.card-row-ic.is-loan bl",
-     "svg ← span.card-row-ic.is-loan br",
-     "svg ← span.card-row-ic.is-loan tl",
-     "svg ← span.card-row-ic.is-loan tr",
-     "svg ← span.card-row-ic.is-plain bl",
-     "svg ← span.card-row-ic.is-plain br",
-     "svg ← span.card-row-ic.is-plain tl",
-     "svg ← span.card-row-ic.is-plain tr",
-     "svg ← span.tabbar-cap bl",
-     "svg ← span.tabbar-cap br",
-     "svg ← span.tabbar-cap tl",
-     "svg ← span.tabbar-cap tr",
-     "svg ← span.tabbar-pill bl",
-     "svg ← span.tabbar-pill br",
-     "svg ← span.tabbar-pill tl",
-     "svg ← span.tabbar-pill tr"
-    ]
-   },
-   "pressed": {
-    "390-浅,390-深,320-浅,320-深": [
-     "article.home-card.cards-hero ← main.screens bl",
-     "article.home-card.cards-hero ← main.screens br",
-     "article.home-card.cards-hero ← main.screens tl",
-     "article.home-card.cards-hero ← main.screens tr",
-     "button.card-row-pay.is-quiet ← li.card-row bl",
-     "button.card-row-pay.is-quiet ← li.card-row br",
-     "button.card-row-pay.is-quiet ← li.card-row tl",
-     "button.card-row-pay.is-quiet ← li.card-row tr",
-     "button.cards-ibtn.cards-add.pressable ← main.screens bl",
-     "button.cards-ibtn.cards-add.pressable ← main.screens br",
-     "button.cards-ibtn.cards-add.pressable ← main.screens tl",
-     "button.cards-ibtn.cards-add.pressable ← main.screens tr",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens bl",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens br",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens tl",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens tr",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens bl",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens br",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tl",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tr",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens bl",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens br",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tl",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tr",
-     "div.segmented.is-multi.pk-seg ← main.screens bl",
-     "div.segmented.is-multi.pk-seg ← main.screens br",
-     "div.segmented.is-multi.pk-seg ← main.screens tl",
-     "div.segmented.is-multi.pk-seg ← main.screens tr",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg bl",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg br",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tl",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tr",
-     "li.card-row ← main.screens bl",
-     "li.card-row ← main.screens br",
-     "li.card-row ← main.screens tl",
-     "li.card-row ← main.screens tr",
-     "li.card-row::after ← li.card-row bl",
-     "li.card-row::after ← li.card-row br",
-     "li.card-row::after ← li.card-row tl",
-     "li.card-row::after ← li.card-row tr",
-     "span.card-row-ic.is-credit ← li.card-row bl",
-     "span.card-row-ic.is-credit ← li.card-row br",
-     "span.card-row-ic.is-credit ← li.card-row tl",
-     "span.card-row-ic.is-credit ← li.card-row tr",
-     "span.card-row-ic.is-loan ← li.card-row bl",
-     "span.card-row-ic.is-loan ← li.card-row br",
-     "span.card-row-ic.is-loan ← li.card-row tl",
-     "span.card-row-ic.is-loan ← li.card-row tr",
-     "span.card-row-ic.is-plain ← li.card-row bl",
-     "span.card-row-ic.is-plain ← li.card-row br",
-     "span.card-row-ic.is-plain ← li.card-row tl",
-     "span.card-row-ic.is-plain ← li.card-row tr",
-     "span.tabbar-pill ← span.tabbar-cap bl",
-     "span.tabbar-pill ← span.tabbar-cap br",
-     "span.tabbar-pill ← span.tabbar-cap tl",
-     "span.tabbar-pill ← span.tabbar-cap tr",
-     "svg ← button#tab-me.tabbar-item.tabbar-side bl",
-     "svg ← button#tab-me.tabbar-item.tabbar-side br",
-     "svg ← button#tab-me.tabbar-item.tabbar-side tl",
-     "svg ← button#tab-me.tabbar-item.tabbar-side tr",
-     "svg ← button.cards-ibtn.cards-add.pressable bl",
-     "svg ← button.cards-ibtn.cards-add.pressable br",
-     "svg ← button.cards-ibtn.cards-add.pressable tl",
-     "svg ← button.cards-ibtn.cards-add.pressable tr",
-     "svg ← button.cards-ibtn.cards-eye.pressable bl",
-     "svg ← button.cards-ibtn.cards-eye.pressable br",
-     "svg ← button.cards-ibtn.cards-eye.pressable tl",
-     "svg ← button.cards-ibtn.cards-eye.pressable tr",
-     "svg ← li.card-row bl",
-     "svg ← li.card-row br",
-     "svg ← li.card-row tl",
-     "svg ← li.card-row tr",
-     "svg ← span.card-row-ic.is-credit bl",
-     "svg ← span.card-row-ic.is-credit br",
-     "svg ← span.card-row-ic.is-credit tl",
-     "svg ← span.card-row-ic.is-credit tr",
-     "svg ← span.card-row-ic.is-loan bl",
-     "svg ← span.card-row-ic.is-loan br",
-     "svg ← span.card-row-ic.is-loan tl",
-     "svg ← span.card-row-ic.is-loan tr",
-     "svg ← span.card-row-ic.is-plain bl",
-     "svg ← span.card-row-ic.is-plain br",
-     "svg ← span.card-row-ic.is-plain tl",
-     "svg ← span.card-row-ic.is-plain tr",
-     "svg ← span.tabbar-cap bl",
-     "svg ← span.tabbar-cap br",
-     "svg ← span.tabbar-cap tl",
-     "svg ← span.tabbar-cap tr",
-     "svg ← span.tabbar-pill bl",
-     "svg ← span.tabbar-pill br",
-     "svg ← span.tabbar-pill tl",
-     "svg ← span.tabbar-pill tr"
-    ]
-   },
-   "pressed-reduced": {
-    "390-浅,390-深,320-浅,320-深": [
-     "article.home-card.cards-hero ← main.screens bl",
-     "article.home-card.cards-hero ← main.screens br",
-     "article.home-card.cards-hero ← main.screens tl",
-     "article.home-card.cards-hero ← main.screens tr",
-     "article.home-card.cards-hero::after ← article.home-card.cards-hero bl",
-     "article.home-card.cards-hero::after ← article.home-card.cards-hero br",
-     "article.home-card.cards-hero::after ← article.home-card.cards-hero tl",
-     "article.home-card.cards-hero::after ← article.home-card.cards-hero tr",
-     "button.card-row-pay.is-quiet ← li.card-row bl",
-     "button.card-row-pay.is-quiet ← li.card-row br",
-     "button.card-row-pay.is-quiet ← li.card-row tl",
-     "button.card-row-pay.is-quiet ← li.card-row tr",
-     "button.cards-ibtn.cards-add.pressable ← main.screens bl",
-     "button.cards-ibtn.cards-add.pressable ← main.screens br",
-     "button.cards-ibtn.cards-add.pressable ← main.screens tl",
-     "button.cards-ibtn.cards-add.pressable ← main.screens tr",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens bl",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens br",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens tl",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens tr",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens bl",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens br",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tl",
-     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tr",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens bl",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens br",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tl",
-     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tr",
-     "div.segmented.is-multi.pk-seg ← main.screens bl",
-     "div.segmented.is-multi.pk-seg ← main.screens br",
-     "div.segmented.is-multi.pk-seg ← main.screens tl",
-     "div.segmented.is-multi.pk-seg ← main.screens tr",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg bl",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg br",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tl",
-     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tr",
-     "li.card-row ← main.screens bl",
-     "li.card-row ← main.screens br",
-     "li.card-row ← main.screens tl",
-     "li.card-row ← main.screens tr",
-     "li.card-row::after ← li.card-row bl",
-     "li.card-row::after ← li.card-row br",
-     "li.card-row::after ← li.card-row tl",
-     "li.card-row::after ← li.card-row tr",
-     "span.card-row-ic.is-credit ← li.card-row bl",
-     "span.card-row-ic.is-credit ← li.card-row br",
-     "span.card-row-ic.is-credit ← li.card-row tl",
-     "span.card-row-ic.is-credit ← li.card-row tr",
-     "span.card-row-ic.is-loan ← li.card-row bl",
-     "span.card-row-ic.is-loan ← li.card-row br",
-     "span.card-row-ic.is-loan ← li.card-row tl",
-     "span.card-row-ic.is-loan ← li.card-row tr",
-     "span.card-row-ic.is-plain ← li.card-row bl",
-     "span.card-row-ic.is-plain ← li.card-row br",
-     "span.card-row-ic.is-plain ← li.card-row tl",
-     "span.card-row-ic.is-plain ← li.card-row tr",
-     "span.tabbar-pill ← span.tabbar-cap bl",
-     "span.tabbar-pill ← span.tabbar-cap br",
-     "span.tabbar-pill ← span.tabbar-cap tl",
-     "span.tabbar-pill ← span.tabbar-cap tr",
-     "svg ← button#tab-me.tabbar-item.tabbar-side bl",
-     "svg ← button#tab-me.tabbar-item.tabbar-side br",
-     "svg ← button#tab-me.tabbar-item.tabbar-side tl",
-     "svg ← button#tab-me.tabbar-item.tabbar-side tr",
-     "svg ← button.cards-ibtn.cards-add.pressable bl",
-     "svg ← button.cards-ibtn.cards-add.pressable br",
-     "svg ← button.cards-ibtn.cards-add.pressable tl",
-     "svg ← button.cards-ibtn.cards-add.pressable tr",
-     "svg ← button.cards-ibtn.cards-eye.pressable bl",
-     "svg ← button.cards-ibtn.cards-eye.pressable br",
-     "svg ← button.cards-ibtn.cards-eye.pressable tl",
-     "svg ← button.cards-ibtn.cards-eye.pressable tr",
-     "svg ← li.card-row bl",
-     "svg ← li.card-row br",
-     "svg ← li.card-row tl",
-     "svg ← li.card-row tr",
-     "svg ← span.card-row-ic.is-credit bl",
-     "svg ← span.card-row-ic.is-credit br",
-     "svg ← span.card-row-ic.is-credit tl",
-     "svg ← span.card-row-ic.is-credit tr",
-     "svg ← span.card-row-ic.is-loan bl",
-     "svg ← span.card-row-ic.is-loan br",
-     "svg ← span.card-row-ic.is-loan tl",
-     "svg ← span.card-row-ic.is-loan tr",
-     "svg ← span.card-row-ic.is-plain bl",
-     "svg ← span.card-row-ic.is-plain br",
-     "svg ← span.card-row-ic.is-plain tl",
-     "svg ← span.card-row-ic.is-plain tr",
-     "svg ← span.tabbar-cap bl",
-     "svg ← span.tabbar-cap br",
-     "svg ← span.tabbar-cap tl",
-     "svg ← span.tabbar-cap tr",
-     "svg ← span.tabbar-pill bl",
-     "svg ← span.tabbar-pill br",
-     "svg ← span.tabbar-pill tl",
-     "svg ← span.tabbar-pill tr"
-    ]
-   },
-   "focus": {
-    "390-浅,390-深,320-浅,320-深": [
-     "button#tab-cards.tabbar-item ← span.tabbar-pill bl",
-     "button#tab-cards.tabbar-item ← span.tabbar-pill br",
-     "button#tab-cards.tabbar-item ← span.tabbar-pill tl",
-     "button#tab-cards.tabbar-item ← span.tabbar-pill tr",
-     "button#tab-home.tabbar-item ← span.tabbar-cap bl",
-     "button#tab-home.tabbar-item ← span.tabbar-cap br",
-     "button#tab-home.tabbar-item ← span.tabbar-cap tl",
-     "button#tab-home.tabbar-item ← span.tabbar-cap tr",
-     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side bl",
-     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side br",
-     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side tl",
-     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side tr",
-     "button#tab-settings.tabbar-item ← span.tabbar-cap bl",
-     "button#tab-settings.tabbar-item ← span.tabbar-cap br",
-     "button#tab-settings.tabbar-item ← span.tabbar-cap tl",
-     "button#tab-settings.tabbar-item ← span.tabbar-cap tr",
-     "button#tab-stats.tabbar-item ← span.tabbar-cap bl",
-     "button#tab-stats.tabbar-item ← span.tabbar-cap br",
-     "button#tab-stats.tabbar-item ← span.tabbar-cap tl",
-     "button#tab-stats.tabbar-item ← span.tabbar-cap tr",
-     "button.card-row-main ← li.card-row bl",
-     "button.card-row-main ← li.card-row br",
-     "button.card-row-main ← li.card-row tl",
-     "button.card-row-main ← li.card-row tr",
-     "button.card-row-pay.is-quiet ← li.card-row bl",
-     "button.card-row-pay.is-quiet ← li.card-row br",
-     "button.card-row-pay.is-quiet ← li.card-row tl",
-     "button.card-row-pay.is-quiet ← li.card-row tr",
-     "button.cards-ibtn.cards-add.pressable ← main.screens bl",
-     "button.cards-ibtn.cards-add.pressable ← main.screens br",
-     "button.cards-ibtn.cards-add.pressable ← main.screens tl",
-     "button.cards-ibtn.cards-add.pressable ← main.screens tr",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens bl",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens br",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens tl",
-     "button.cards-ibtn.cards-eye.pressable ← main.screens tr",
-     "button.segment ← div.segmented.is-multi.pk-seg bl",
-     "button.segment ← div.segmented.is-multi.pk-seg br",
-     "button.segment ← div.segmented.is-multi.pk-seg tl",
-     "button.segment ← div.segmented.is-multi.pk-seg tr",
-     "button.toast-action.pressable ← div.toast bl",
-     "button.toast-action.pressable ← div.toast br",
-     "button.toast-action.pressable ← div.toast tl",
-     "button.toast-action.pressable ← div.toast tr"
-    ]
-   }
-  },
   "ai": {
    "base": {
     "390-浅,390-深,320-浅,320-深": [
@@ -25294,10 +24916,6 @@
      "span.home-row-icon ← li.home-row br",
      "span.home-row-icon ← li.home-row tl",
      "span.home-row-icon ← li.home-row tr",
-     "span.home-row-icon.is-tng ← div.ai-card bl",
-     "span.home-row-icon.is-tng ← div.ai-card br",
-     "span.home-row-icon.is-tng ← div.ai-card tl",
-     "span.home-row-icon.is-tng ← div.ai-card tr",
      "span.home-row-tag.is-ai ← li.home-row bl",
      "span.home-row-tag.is-ai ← li.home-row br",
      "span.home-row-tag.is-ai ← li.home-row tl",
@@ -25414,10 +25032,6 @@
      "span.home-row-icon ← li.home-row br",
      "span.home-row-icon ← li.home-row tl",
      "span.home-row-icon ← li.home-row tr",
-     "span.home-row-icon.is-tng ← div.ai-card bl",
-     "span.home-row-icon.is-tng ← div.ai-card br",
-     "span.home-row-icon.is-tng ← div.ai-card tl",
-     "span.home-row-icon.is-tng ← div.ai-card tr",
      "span.home-row-tag.is-ai ← li.home-row bl",
      "span.home-row-tag.is-ai ← li.home-row br",
      "span.home-row-tag.is-ai ← li.home-row tl",
@@ -25538,10 +25152,6 @@
      "span.home-row-icon ← li.home-row br",
      "span.home-row-icon ← li.home-row tl",
      "span.home-row-icon ← li.home-row tr",
-     "span.home-row-icon.is-tng ← div.ai-card bl",
-     "span.home-row-icon.is-tng ← div.ai-card br",
-     "span.home-row-icon.is-tng ← div.ai-card tl",
-     "span.home-row-icon.is-tng ← div.ai-card tr",
      "span.home-row-tag.is-ai ← li.home-row bl",
      "span.home-row-tag.is-ai ← li.home-row br",
      "span.home-row-tag.is-ai ← li.home-row tl",
@@ -26578,6 +26188,344 @@
      "svg.bot-skin ← div.modal-sheet.is-pay br",
      "svg.bot-skin ← div.modal-sheet.is-pay tl",
      "svg.bot-skin ← div.modal-sheet.is-pay tr"
+    ]
+   }
+  },
+  "pay-toast": {
+   "base": {
+    "390-浅,390-深,320-浅,320-深": [
+     "article.home-card.cards-hero ← main.screens bl",
+     "article.home-card.cards-hero ← main.screens br",
+     "article.home-card.cards-hero ← main.screens tl",
+     "article.home-card.cards-hero ← main.screens tr",
+     "button.card-row-pay.is-quiet ← li.card-row bl",
+     "button.card-row-pay.is-quiet ← li.card-row br",
+     "button.card-row-pay.is-quiet ← li.card-row tl",
+     "button.card-row-pay.is-quiet ← li.card-row tr",
+     "button.cards-ibtn.cards-add.pressable ← main.screens bl",
+     "button.cards-ibtn.cards-add.pressable ← main.screens br",
+     "button.cards-ibtn.cards-add.pressable ← main.screens tl",
+     "button.cards-ibtn.cards-add.pressable ← main.screens tr",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens bl",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens br",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens tl",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens tr",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens bl",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens br",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tl",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tr",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens bl",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens br",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tl",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tr",
+     "div.segmented.is-multi.pk-seg ← main.screens bl",
+     "div.segmented.is-multi.pk-seg ← main.screens br",
+     "div.segmented.is-multi.pk-seg ← main.screens tl",
+     "div.segmented.is-multi.pk-seg ← main.screens tr",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg bl",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg br",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tl",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tr",
+     "li.card-row ← main.screens bl",
+     "li.card-row ← main.screens br",
+     "li.card-row ← main.screens tl",
+     "li.card-row ← main.screens tr",
+     "span.card-row-ic.is-credit ← li.card-row bl",
+     "span.card-row-ic.is-credit ← li.card-row br",
+     "span.card-row-ic.is-credit ← li.card-row tl",
+     "span.card-row-ic.is-credit ← li.card-row tr",
+     "span.card-row-ic.is-loan ← li.card-row bl",
+     "span.card-row-ic.is-loan ← li.card-row br",
+     "span.card-row-ic.is-loan ← li.card-row tl",
+     "span.card-row-ic.is-loan ← li.card-row tr",
+     "span.card-row-ic.is-plain ← li.card-row bl",
+     "span.card-row-ic.is-plain ← li.card-row br",
+     "span.card-row-ic.is-plain ← li.card-row tl",
+     "span.card-row-ic.is-plain ← li.card-row tr",
+     "span.tabbar-pill ← span.tabbar-cap bl",
+     "span.tabbar-pill ← span.tabbar-cap br",
+     "span.tabbar-pill ← span.tabbar-cap tl",
+     "span.tabbar-pill ← span.tabbar-cap tr",
+     "svg ← button#tab-me.tabbar-item.tabbar-side bl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side br",
+     "svg ← button#tab-me.tabbar-item.tabbar-side tl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side tr",
+     "svg ← button.cards-ibtn.cards-add.pressable bl",
+     "svg ← button.cards-ibtn.cards-add.pressable br",
+     "svg ← button.cards-ibtn.cards-add.pressable tl",
+     "svg ← button.cards-ibtn.cards-add.pressable tr",
+     "svg ← button.cards-ibtn.cards-eye.pressable bl",
+     "svg ← button.cards-ibtn.cards-eye.pressable br",
+     "svg ← button.cards-ibtn.cards-eye.pressable tl",
+     "svg ← button.cards-ibtn.cards-eye.pressable tr",
+     "svg ← li.card-row bl",
+     "svg ← li.card-row br",
+     "svg ← li.card-row tl",
+     "svg ← li.card-row tr",
+     "svg ← span.card-row-ic.is-credit bl",
+     "svg ← span.card-row-ic.is-credit br",
+     "svg ← span.card-row-ic.is-credit tl",
+     "svg ← span.card-row-ic.is-credit tr",
+     "svg ← span.card-row-ic.is-loan bl",
+     "svg ← span.card-row-ic.is-loan br",
+     "svg ← span.card-row-ic.is-loan tl",
+     "svg ← span.card-row-ic.is-loan tr",
+     "svg ← span.card-row-ic.is-plain bl",
+     "svg ← span.card-row-ic.is-plain br",
+     "svg ← span.card-row-ic.is-plain tl",
+     "svg ← span.card-row-ic.is-plain tr",
+     "svg ← span.tabbar-cap bl",
+     "svg ← span.tabbar-cap br",
+     "svg ← span.tabbar-cap tl",
+     "svg ← span.tabbar-cap tr",
+     "svg ← span.tabbar-pill bl",
+     "svg ← span.tabbar-pill br",
+     "svg ← span.tabbar-pill tl",
+     "svg ← span.tabbar-pill tr"
+    ]
+   },
+   "pressed": {
+    "390-浅,390-深,320-浅,320-深": [
+     "article.home-card.cards-hero ← main.screens bl",
+     "article.home-card.cards-hero ← main.screens br",
+     "article.home-card.cards-hero ← main.screens tl",
+     "article.home-card.cards-hero ← main.screens tr",
+     "button.card-row-pay.is-quiet ← li.card-row bl",
+     "button.card-row-pay.is-quiet ← li.card-row br",
+     "button.card-row-pay.is-quiet ← li.card-row tl",
+     "button.card-row-pay.is-quiet ← li.card-row tr",
+     "button.cards-ibtn.cards-add.pressable ← main.screens bl",
+     "button.cards-ibtn.cards-add.pressable ← main.screens br",
+     "button.cards-ibtn.cards-add.pressable ← main.screens tl",
+     "button.cards-ibtn.cards-add.pressable ← main.screens tr",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens bl",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens br",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens tl",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens tr",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens bl",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens br",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tl",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tr",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens bl",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens br",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tl",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tr",
+     "div.segmented.is-multi.pk-seg ← main.screens bl",
+     "div.segmented.is-multi.pk-seg ← main.screens br",
+     "div.segmented.is-multi.pk-seg ← main.screens tl",
+     "div.segmented.is-multi.pk-seg ← main.screens tr",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg bl",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg br",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tl",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tr",
+     "li.card-row ← main.screens bl",
+     "li.card-row ← main.screens br",
+     "li.card-row ← main.screens tl",
+     "li.card-row ← main.screens tr",
+     "li.card-row::after ← li.card-row bl",
+     "li.card-row::after ← li.card-row br",
+     "li.card-row::after ← li.card-row tl",
+     "li.card-row::after ← li.card-row tr",
+     "span.card-row-ic.is-credit ← li.card-row bl",
+     "span.card-row-ic.is-credit ← li.card-row br",
+     "span.card-row-ic.is-credit ← li.card-row tl",
+     "span.card-row-ic.is-credit ← li.card-row tr",
+     "span.card-row-ic.is-loan ← li.card-row bl",
+     "span.card-row-ic.is-loan ← li.card-row br",
+     "span.card-row-ic.is-loan ← li.card-row tl",
+     "span.card-row-ic.is-loan ← li.card-row tr",
+     "span.card-row-ic.is-plain ← li.card-row bl",
+     "span.card-row-ic.is-plain ← li.card-row br",
+     "span.card-row-ic.is-plain ← li.card-row tl",
+     "span.card-row-ic.is-plain ← li.card-row tr",
+     "span.tabbar-pill ← span.tabbar-cap bl",
+     "span.tabbar-pill ← span.tabbar-cap br",
+     "span.tabbar-pill ← span.tabbar-cap tl",
+     "span.tabbar-pill ← span.tabbar-cap tr",
+     "svg ← button#tab-me.tabbar-item.tabbar-side bl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side br",
+     "svg ← button#tab-me.tabbar-item.tabbar-side tl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side tr",
+     "svg ← button.cards-ibtn.cards-add.pressable bl",
+     "svg ← button.cards-ibtn.cards-add.pressable br",
+     "svg ← button.cards-ibtn.cards-add.pressable tl",
+     "svg ← button.cards-ibtn.cards-add.pressable tr",
+     "svg ← button.cards-ibtn.cards-eye.pressable bl",
+     "svg ← button.cards-ibtn.cards-eye.pressable br",
+     "svg ← button.cards-ibtn.cards-eye.pressable tl",
+     "svg ← button.cards-ibtn.cards-eye.pressable tr",
+     "svg ← li.card-row bl",
+     "svg ← li.card-row br",
+     "svg ← li.card-row tl",
+     "svg ← li.card-row tr",
+     "svg ← span.card-row-ic.is-credit bl",
+     "svg ← span.card-row-ic.is-credit br",
+     "svg ← span.card-row-ic.is-credit tl",
+     "svg ← span.card-row-ic.is-credit tr",
+     "svg ← span.card-row-ic.is-loan bl",
+     "svg ← span.card-row-ic.is-loan br",
+     "svg ← span.card-row-ic.is-loan tl",
+     "svg ← span.card-row-ic.is-loan tr",
+     "svg ← span.card-row-ic.is-plain bl",
+     "svg ← span.card-row-ic.is-plain br",
+     "svg ← span.card-row-ic.is-plain tl",
+     "svg ← span.card-row-ic.is-plain tr",
+     "svg ← span.tabbar-cap bl",
+     "svg ← span.tabbar-cap br",
+     "svg ← span.tabbar-cap tl",
+     "svg ← span.tabbar-cap tr",
+     "svg ← span.tabbar-pill bl",
+     "svg ← span.tabbar-pill br",
+     "svg ← span.tabbar-pill tl",
+     "svg ← span.tabbar-pill tr"
+    ]
+   },
+   "pressed-reduced": {
+    "390-浅,390-深,320-浅,320-深": [
+     "article.home-card.cards-hero ← main.screens bl",
+     "article.home-card.cards-hero ← main.screens br",
+     "article.home-card.cards-hero ← main.screens tl",
+     "article.home-card.cards-hero ← main.screens tr",
+     "article.home-card.cards-hero::after ← article.home-card.cards-hero bl",
+     "article.home-card.cards-hero::after ← article.home-card.cards-hero br",
+     "article.home-card.cards-hero::after ← article.home-card.cards-hero tl",
+     "article.home-card.cards-hero::after ← article.home-card.cards-hero tr",
+     "button.card-row-pay.is-quiet ← li.card-row bl",
+     "button.card-row-pay.is-quiet ← li.card-row br",
+     "button.card-row-pay.is-quiet ← li.card-row tl",
+     "button.card-row-pay.is-quiet ← li.card-row tr",
+     "button.cards-ibtn.cards-add.pressable ← main.screens bl",
+     "button.cards-ibtn.cards-add.pressable ← main.screens br",
+     "button.cards-ibtn.cards-add.pressable ← main.screens tl",
+     "button.cards-ibtn.cards-add.pressable ← main.screens tr",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens bl",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens br",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens tl",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens tr",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens bl",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens br",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tl",
+     "div.home-card-wrap.cards-hero-wrap::after ← main.screens tr",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens bl",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens br",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tl",
+     "div.home-card-wrap.cards-hero-wrap::before ← main.screens tr",
+     "div.segmented.is-multi.pk-seg ← main.screens bl",
+     "div.segmented.is-multi.pk-seg ← main.screens br",
+     "div.segmented.is-multi.pk-seg ← main.screens tl",
+     "div.segmented.is-multi.pk-seg ← main.screens tr",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg bl",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg br",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tl",
+     "div.segmented.is-multi.pk-seg::before ← div.segmented.is-multi.pk-seg tr",
+     "li.card-row ← main.screens bl",
+     "li.card-row ← main.screens br",
+     "li.card-row ← main.screens tl",
+     "li.card-row ← main.screens tr",
+     "li.card-row::after ← li.card-row bl",
+     "li.card-row::after ← li.card-row br",
+     "li.card-row::after ← li.card-row tl",
+     "li.card-row::after ← li.card-row tr",
+     "span.card-row-ic.is-credit ← li.card-row bl",
+     "span.card-row-ic.is-credit ← li.card-row br",
+     "span.card-row-ic.is-credit ← li.card-row tl",
+     "span.card-row-ic.is-credit ← li.card-row tr",
+     "span.card-row-ic.is-loan ← li.card-row bl",
+     "span.card-row-ic.is-loan ← li.card-row br",
+     "span.card-row-ic.is-loan ← li.card-row tl",
+     "span.card-row-ic.is-loan ← li.card-row tr",
+     "span.card-row-ic.is-plain ← li.card-row bl",
+     "span.card-row-ic.is-plain ← li.card-row br",
+     "span.card-row-ic.is-plain ← li.card-row tl",
+     "span.card-row-ic.is-plain ← li.card-row tr",
+     "span.tabbar-pill ← span.tabbar-cap bl",
+     "span.tabbar-pill ← span.tabbar-cap br",
+     "span.tabbar-pill ← span.tabbar-cap tl",
+     "span.tabbar-pill ← span.tabbar-cap tr",
+     "svg ← button#tab-me.tabbar-item.tabbar-side bl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side br",
+     "svg ← button#tab-me.tabbar-item.tabbar-side tl",
+     "svg ← button#tab-me.tabbar-item.tabbar-side tr",
+     "svg ← button.cards-ibtn.cards-add.pressable bl",
+     "svg ← button.cards-ibtn.cards-add.pressable br",
+     "svg ← button.cards-ibtn.cards-add.pressable tl",
+     "svg ← button.cards-ibtn.cards-add.pressable tr",
+     "svg ← button.cards-ibtn.cards-eye.pressable bl",
+     "svg ← button.cards-ibtn.cards-eye.pressable br",
+     "svg ← button.cards-ibtn.cards-eye.pressable tl",
+     "svg ← button.cards-ibtn.cards-eye.pressable tr",
+     "svg ← li.card-row bl",
+     "svg ← li.card-row br",
+     "svg ← li.card-row tl",
+     "svg ← li.card-row tr",
+     "svg ← span.card-row-ic.is-credit bl",
+     "svg ← span.card-row-ic.is-credit br",
+     "svg ← span.card-row-ic.is-credit tl",
+     "svg ← span.card-row-ic.is-credit tr",
+     "svg ← span.card-row-ic.is-loan bl",
+     "svg ← span.card-row-ic.is-loan br",
+     "svg ← span.card-row-ic.is-loan tl",
+     "svg ← span.card-row-ic.is-loan tr",
+     "svg ← span.card-row-ic.is-plain bl",
+     "svg ← span.card-row-ic.is-plain br",
+     "svg ← span.card-row-ic.is-plain tl",
+     "svg ← span.card-row-ic.is-plain tr",
+     "svg ← span.tabbar-cap bl",
+     "svg ← span.tabbar-cap br",
+     "svg ← span.tabbar-cap tl",
+     "svg ← span.tabbar-cap tr",
+     "svg ← span.tabbar-pill bl",
+     "svg ← span.tabbar-pill br",
+     "svg ← span.tabbar-pill tl",
+     "svg ← span.tabbar-pill tr"
+    ]
+   },
+   "focus": {
+    "390-浅,390-深,320-浅,320-深": [
+     "button#tab-cards.tabbar-item ← span.tabbar-pill bl",
+     "button#tab-cards.tabbar-item ← span.tabbar-pill br",
+     "button#tab-cards.tabbar-item ← span.tabbar-pill tl",
+     "button#tab-cards.tabbar-item ← span.tabbar-pill tr",
+     "button#tab-home.tabbar-item ← span.tabbar-cap bl",
+     "button#tab-home.tabbar-item ← span.tabbar-cap br",
+     "button#tab-home.tabbar-item ← span.tabbar-cap tl",
+     "button#tab-home.tabbar-item ← span.tabbar-cap tr",
+     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side bl",
+     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side br",
+     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side tl",
+     "button#tab-me.tabbar-item.tabbar-side ← button#tab-me.tabbar-item.tabbar-side tr",
+     "button#tab-settings.tabbar-item ← span.tabbar-cap bl",
+     "button#tab-settings.tabbar-item ← span.tabbar-cap br",
+     "button#tab-settings.tabbar-item ← span.tabbar-cap tl",
+     "button#tab-settings.tabbar-item ← span.tabbar-cap tr",
+     "button#tab-stats.tabbar-item ← span.tabbar-cap bl",
+     "button#tab-stats.tabbar-item ← span.tabbar-cap br",
+     "button#tab-stats.tabbar-item ← span.tabbar-cap tl",
+     "button#tab-stats.tabbar-item ← span.tabbar-cap tr",
+     "button.card-row-main ← li.card-row bl",
+     "button.card-row-main ← li.card-row br",
+     "button.card-row-main ← li.card-row tl",
+     "button.card-row-main ← li.card-row tr",
+     "button.card-row-pay.is-quiet ← li.card-row bl",
+     "button.card-row-pay.is-quiet ← li.card-row br",
+     "button.card-row-pay.is-quiet ← li.card-row tl",
+     "button.card-row-pay.is-quiet ← li.card-row tr",
+     "button.cards-ibtn.cards-add.pressable ← main.screens bl",
+     "button.cards-ibtn.cards-add.pressable ← main.screens br",
+     "button.cards-ibtn.cards-add.pressable ← main.screens tl",
+     "button.cards-ibtn.cards-add.pressable ← main.screens tr",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens bl",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens br",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens tl",
+     "button.cards-ibtn.cards-eye.pressable ← main.screens tr",
+     "button.segment ← div.segmented.is-multi.pk-seg bl",
+     "button.segment ← div.segmented.is-multi.pk-seg br",
+     "button.segment ← div.segmented.is-multi.pk-seg tl",
+     "button.segment ← div.segmented.is-multi.pk-seg tr",
+     "button.toast-action.pressable ← div.toast bl",
+     "button.toast-action.pressable ← div.toast br",
+     "button.toast-action.pressable ← div.toast tl",
+     "button.toast-action.pressable ← div.toast tr"
     ]
    }
   }
