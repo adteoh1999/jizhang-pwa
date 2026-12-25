@@ -3172,7 +3172,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   const PAY_NOTES = [
     [PAY2, 1640, 'FAKE KOPI SDN BHD', 'fakekopisdnbhd'], [PAY1, 6042, 'FAKESHOP', 'fakeshop'], [REMIT, 2600, 'FAKE PERSON', 'fakeperson'],
     [QR, 2430, 'FAKECHA', 'fakecha'], [RFID, 90, 'RFID 通行费', 'rfid通行费'], [TOPUP, 5000, '话费充值', '话费充值'],
-    [PAY_TELCO, 10000, 'FAKE TELCO', 'faketelco'],
+    [PAY_TELCO, 10000, 'FAKE TELCO', 'faketelco'], [`${PAY_TELCO}点击此处查看交易详情。`, 10000, 'FAKE TELCO', 'faketelco'],
   ];
   const pdTxRes = () => jsonRes(200, PD_TX);
 
@@ -3379,6 +3379,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       ['AH FAKE 012-345 6789已转账 RM 300.00 给您。', 'transfer_in', 'xxx已转账 RM 300.00 给您。', true],
       [XFER2, 'transfer_in', 'xxx已转账RM300.00 给您。点击此处查看交易详情。', true],
       ['AH FAKE已转账RM300.00 给您。以后多的话', 'unknown', 'xxx已转账RM300.00 给您。以后多的话', true],
+      [REMIT, 'pay', 'RM 26.00已成功汇款到 xxx。', true],
+      [`提醒：${REMIT}`, 'unknown', '提醒：RM 26.00已成功汇款到 xxx。', true],
     ];
     for (const [t, result, saved, hashed] of cases) {
       const f = routes({ begin: beginWith({ keep_samples: true }) });
@@ -3396,6 +3398,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes();
     await run(note('您已支付了RM16.40给 FAKE 012-345 6789。'), f);
     assert.equal(rec1(f).p_note, 'FAKE 012-345 6789');
+    // 汇款：存的字遮了名字，记账写的名字照旧；最后面多那一句，店名不带着它、去重照整则原文（用户 2026-12-25）
+    for (const [t, name] of [[REMIT, 'FAKE PERSON'], [`${REMIT}点击此处查看交易详情。`, 'FAKE PERSON'], [`${PAY2}点击此处查看交易详情。`, 'FAKE KOPI SDN BHD']]) {
+      const fr = routes({ begin: beginWith({ keep_samples: true }) });
+      await run(note(t), fr);
+      assert.deepEqual([rec1(fr).p_note, rec1(fr).p_hash, rec1(fr).p_mode], [name, hashOf(t, AT_SEC), 'auto'], t);
+    }
     // 对照：AI 照原文——认不出、有钱字眼与金额、同意 AI → ai_unknown 的 text 是正规化后的原文；样本是打码后的字
     const ta = 'You paid RM16.40 to FAKE 012-345 6789';
     const fa = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });

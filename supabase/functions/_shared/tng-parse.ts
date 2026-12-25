@@ -118,8 +118,11 @@ const TNG_PAY_RFID = new RegExp(String.raw`^于\s?\d{1,2}-(?:Jan|Feb|Mar|Apr|May
 const TNG_TOPUP_PHONE = String.raw`\+?\d[\d -]{4,24}\d`;
 const TNG_PAY_TOPUP = new RegExp(String.raw`^已从您的\s?TNG\s?eWallet\s?中扣除\s?RM\s?` + TNG_AMT
   + String.raw`[。.]?\s?如果您在\s?\d{1,3}\s?分钟内未收到充值款[,，]?\s?请致电服务热线\s?` + TNG_TOPUP_PHONE + String.raw`[。.]?$`);
-// 收到转账：〈名字〉已转账 RM〈金额〉 给您。后面可以多一句「点击此处查看交易详情。」（用户 2026-12-25），别的尾巴照旧认不出
-const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?(?:\s?点击此处查看交易详情[。.]?)?$`);
+// 通知最后面刚好是这一句 → 先拿掉再认（用户 2026-12-25），店名、名字才不会带着它。要自成一句（前面是句号或空白），
+// 「请点击…」、黏在店名后面、写在中间的都不动；只拿掉一次。去重、存的原文、送 AI 的字都不经过这里
+const TNG_TAIL = /(?<=[。.\s])点击此处查看交易详情[。.]?$/;
+// 收到转账：〈名字〉已转账 RM〈金额〉 给您。别的尾巴照旧认不出
+const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
 // 付款④（汇款，只认往外付，2026-12-02）：RM〈金额〉已成功汇款到〈名字〉。只认「到」，不猜「至／给」（没有样本）。
 const TNG_REMIT_OUT = new RegExp(String.raw`^RM\s?` + TNG_AMT + String.raw`\s?已成功汇款到\s?(.+)$`);
 // 汇款的名字（正规化、去掉结尾一个「。」「.」之后）有下面任何一种 → 不算付款、退回认不出（多半是钱进来、或自己口袋之间移动）。
@@ -363,7 +366,7 @@ export function tngRmAmounts(normText: string): number[] {
 }
 
 export function tngParse(text: string): TngResult {
-  const t = tngNormalize(text);
+  const t = tngNormalize(text).replace(TNG_TAIL, '').trim();
   const whole = tngWholeSentence(t);
   if (whole) return whole;
   if (TNG_OTP_WORD_FIRST.test(t) || TNG_OTP_DIGITS_FIRST.test(t)) return { type: 'otp' };
@@ -457,7 +460,7 @@ export function tngSafeNote(s: string): string {
 //    退得回去才退；退不回去（① 号码是一串纯数字、② 每个 7 位以上的结尾都被挡）就整串照打（修正第 2 轮 N-1）：
 //    「0312345678，24小时」→「xxx，24小时」、「012-345 6789,24小时」→「xxx,24小时」、「0123456789:5」→「xxx:5」、
 //    「账户号码 00000,2笔」→「账户号码 xxx,2笔」。
-// 先 ③（转账人的名字，在档尾）再 ① 后 ②。不是字串 → 空字串（不 throw）。
+// 先 ③④（转账人、收款人的名字，在档尾）再 ① 后 ②。不是字串 → 空字串（不 throw）。
 // 已知限制（用户 12-20 知道；修正第 1、2 轮补齐）：日期（例「2099-01-01」）连字号连起来 8 位会打码；前面不是 RM／MYR 的 7 位以上
 // 没千分位数字（Apple Pay 外币 IDR 1500000、JPY 1500000）整个变 xxx；括号隔开的电话「(03) 1234 5678」只打掉 8 位那段；
 // 点、斜线隔开的电话（012.345.6789、012/345/6789）原样存；U+2065（看不见字元表区段里的未分配码位）不算连接；
@@ -499,12 +502,17 @@ const TNG_SAMPLE_PHONE = new RegExp(
   'gu');
 
 // ③ 转账人的名字（用户 2026-12-25）：有「已…转账…给您」→ 那句话前面的字全部换成 xxx（宁可多遮）。认得的、看不懂的（后面多了别的话）都遮得到；
-// 「给张三」这种自己转出去的不动。吃原文，所以字中间可以夹空白、看不见的字（判断时会拿掉，换行等于空格，名字可能在上一行）。
-// 没见过的写法遮不到：不是「已…转账…给您」的（例如「收到来自〈名字〉的转账」「〈名字〉向您转账」）、繁体、英文；汇款出去的「已成功汇款到〈名字〉」照旧不遮
+// 吃原文，所以字中间可以夹空白、看不见的字（判断时会拿掉，换行等于空格，名字可能在上一行）。
+// 没见过的写法遮不到：不是「已…转账…给您」的（例如「收到来自〈名字〉的转账」「〈名字〉向您转账」）、繁体、英文
 const TNG_SAMPLE_GAP = String.raw`[\s\p{Cf}\p{Cc}]*`;
 const TNG_SAMPLE_FROM = new RegExp(String.raw`[\s\S]+?(已[^。]{0,6}?转` + TNG_SAMPLE_GAP + '账[^。]{0,60}?[给至]' + TNG_SAMPLE_GAP + '[您你])', 'guy');   // y：对不到就停，不从下一个字重来（不然长的坏输入会很慢）
+// ④ 收款人的名字（用户 2026-12-25）：「已…汇款／转账…到／给／至」后面的字换成 xxx，到「。」、「点击此处」或整则完为止（逗号、换行不停，名字里可能有）。
+// 「给您」「到您的…」不是别人，不动；付款的店名不遮。宁可多遮：「汇款到账」的「账」、「…给您,请到〈别的字〉」、店名开头刚好是「转账给」的付款也会遮掉。
+// 没见过的写法遮不到：名字在前面的（「已向〈名字〉汇款」）、用「予」的、繁体、英文
+const TNG_SAMPLE_TO = new RegExp('(已[^。]{0,6}?(?:转' + TNG_SAMPLE_GAP + '账|汇' + TNG_SAMPLE_GAP + '款)[^。]{0,60}?[到给至]' + TNG_SAMPLE_GAP + ')'
+  + String.raw`(?![\s\p{Cf}\p{Cc}您你])(?:(?!点击此处)[^。｡])+`, 'gu');
 
 export function tngSampleMask(s: string): string {
   if (typeof s !== 'string') return '';
-  return s.replace(TNG_SAMPLE_FROM, 'xxx$1').replace(TNG_SAMPLE_ACCT, (_m, head: string) => head + 'xxx').replace(TNG_SAMPLE_PHONE, 'xxx');
+  return s.replace(TNG_SAMPLE_FROM, 'xxx$1').replace(TNG_SAMPLE_TO, '$1xxx').replace(TNG_SAMPLE_ACCT, (_m, head: string) => head + 'xxx').replace(TNG_SAMPLE_PHONE, 'xxx');
 }

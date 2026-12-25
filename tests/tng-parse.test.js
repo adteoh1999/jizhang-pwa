@@ -186,13 +186,36 @@ test('转账：后面多一句「点击此处查看交易详情。」→ 照样�
   assert.deepEqual(tngParse('FAKE PERSON 账户号码 0000000000 已转账 RM100.00 给您。点击此处查看交易详情。'), { type: 'has_number', amountMinor: 10000 });
 });
 
-test('转账：只放行那一句，别的尾巴照旧看不懂；付款、汇款后面接这句的判断也不变', () => {
+test('转账：只放行那一句，别的尾巴照旧看不懂', () => {
   for (const tail of ['点击此处查看。', '点击此处查看交易详情。优惠多多', '点击此处查看交易详情。。', '请点击此处查看交易详情。', '点击此处查看交易详情。点击此处查看交易详情。', '，点击此处查看交易详情。', '更多详情，请前往交易记录页面。']) {
     assert.equal(tngParse(`张三已转账 RM 300.00 给您。${tail}`).type, 'unknown', tail);
   }
   assert.equal(tngParse('您已转账 RM 300.00 给张三。点击此处查看交易详情。').type, 'unknown');
+  assert.equal(tngParse('张三已转账 RM 300.00 给您点击此处查看交易详情。').type, 'unknown', '黏着的不拿');
   assert.equal(tngParse('张三已转账 RM 0 给您。点击此处查看交易详情。').type, 'unknown');
-  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI。点击此处查看交易详情。'), pay(1640, 'FAKE KOPI。点击此处查看交易详情'));
+});
+
+// 用户 2026-12-25：别的通知最后面刚好是这一句，也先拿掉再认（不然店名会带着它）；不是刚好这一句的一个字都不动
+test('最后面刚好是「点击此处查看交易详情。」→ 店名、对方的名字不带着它；每一种写法的结果都跟没有这句一样', () => {
+  const tail = '点击此处查看交易详情';
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI。点击此处查看交易详情。'), pay(1640, 'FAKE KOPI'));
+  assert.deepEqual(tngParse('RM 26.00已成功汇款到 FAKE PERSON。点击此处查看交易详情。'), pay(2600, 'FAKE PERSON'));
+  for (const s of ['您已支付了FAKESHOP RM60.42。', '您已支付了RM16.40给 FAKE KOPI SDN BHD。', '您已经支付了 RM52.35 至 FAKE SDN. BHD.', '您已支付了RM5.00给 FAKE KOP…',
+    'RM 26.00已成功汇款到 FAKE PERSON。', `${QR}。`, `${RFID}。`, TOPUP, pendText('FAKE TELCO', { name: 'X' }), CANCEL_TEXT, '张三已转账 RM 300.00 给您。', '您已支付了RM100.00给 FAKE 账户号码 00000。']) {
+    const want = tngParse(s);
+    assert.notEqual(want.type, 'unknown', s);
+    for (const end of [` ${tail}。`, `\n${tail}。`, ` ${tail}`, ` ${tail}.`]) assert.deepEqual(tngParse(s + end), want, JSON.stringify(s + end));
+    if (/[。.]$/.test(s)) assert.deepEqual(tngParse(`${s}${tail}。`), want, `${s} 紧接着`);
+  }
+});
+
+test('不是刚好这一句 → 一个字都不动：多一个字、少几个字、在中间、写了两次、黏在店名后面、整则只有这句', () => {
+  for (const name of ['FAKE KOPI。请点击此处查看交易详情', 'FAKE KOPI。点击此处查看', 'FAKE KOPI。点击此处查看交易详情。谢谢', '点击此处查看交易详情。FAKE KOPI', 'FAKE KOPI点击此处查看交易详情', 'FAKE KOPI。点击此处查看详情']) {
+    assert.deepEqual(tngParse(`您已支付了RM16.40给 ${name}。`), pay(1640, name), name);
+  }
+  assert.deepEqual(tngParse('您已支付了RM16.40给 FAKE KOPI。点击此处查看交易详情。点击此处查看交易详情。'), pay(1640, 'FAKE KOPI。点击此处查看交易详情'), '只拿掉最后那一次');
+  assert.deepEqual(tngParse('点击此处查看交易详情。'), unknown(null, false));
+  assert.equal(tngNormalize('您已支付了RM16.40给 FAKE KOPI。点击此处查看交易详情。'), '您已支付了RM16.40给 FAKE KOPI。点击此处查看交易详情。', '去重、送 AI 用的整句照旧');
 });
 
 // ---------- 要丢的 ----------
@@ -1951,8 +1974,28 @@ test('样本打码 ③：「〈名字〉已转账 RM… 给您」前面的名字
   ]) assert.equal(sampleMask(s), want, JSON.stringify(s));
 });
 
-test('样本打码 ③：不是别人转进来的不动——自己转出去、汇款、没说给谁、名字里刚好有「转账」', () => {
-  for (const s of ['您已转账 RM5 给张三。', '您已转账 RM5 给张三。谢谢您', 'RM 100.00已成功汇款到 FAKE PERSON。', '张三已转账 RM5。', '转账 RM5 给您', '您已支付了RM16.40给 转账小店。', '已转账 RM 300.00 给您。', '张三已转账 RM5。这笔钱已经给您存好了']) {
+// 用户 2026-12-25：钱给别人时，收款人的名字也遮（到「。」、那一句、或整则完为止；逗号、换行不停，名字里可能有）
+test('样本打码 ④：「已…汇款到〈名字〉」「已…转账…给〈名字〉」→ 名字换成 xxx，前后照留；看不懂的也遮得到', () => {
+  for (const [s, want] of [
+    ['RM 100.00已成功汇款到 FAKE PERSON。', 'RM 100.00已成功汇款到 xxx。'],
+    ['RM26.00已成功汇款到FAKE SDN. BHD.', 'RM26.00已成功汇款到xxx'],
+    ['RM 26.00已成功汇款到 FAKE PERSON NAM…', 'RM 26.00已成功汇款到 xxx'],
+    ['RM 26.00已成功汇款到 FAKE PERSON。点击此处查看交易详情。', 'RM 26.00已成功汇款到 xxx。点击此处查看交易详情。'],
+    ['RM 26.00已成功汇款到 FAKE PERSON 点击此处查看交易详情。', 'RM 26.00已成功汇款到 xxx点击此处查看交易详情。'],
+    ['RM 26.00已成功汇款到 LIM, AH FAKE，余额 RM 5.00', 'RM 26.00已成功汇款到 xxx'],
+    ['RM 26.00已成功汇款到\nFAKE\nPERSON。余额 RM 5.00', 'RM 26.00已成功汇款到\nxxx。余额 RM 5.00'],
+    ['提醒：RM 26.00已成功汇款到 FAKE PERSON 012-345 6789。以后多的话', '提醒：RM 26.00已成功汇款到 xxx。以后多的话'],
+    [`RM 26.00已成功汇款到 FAKE PERSON${String.fromCharCode(0xff61)}好`, `RM 26.00已成功汇款到 xxx${String.fromCharCode(0xff61)}好`],   // 半形的「。」
+    ['您已转账 RM5 给张三。谢谢您', '您已转账 RM5 给xxx。谢谢您'],
+    ['您已汇款 RM5 至 张三', '您已汇款 RM5 至 xxx'],
+    [`RM5已成功汇${SM_ZWSP}款到${SM_NBSP}张三。`, `RM5已成功汇${SM_ZWSP}款到${SM_NBSP}xxx。`],
+    ['张三已转账 RM5 给您。RM6已成功汇款到 李四。RM7已成功汇款到 王五。', 'xxx已转账 RM5 给您。RM6已成功汇款到 xxx。RM7已成功汇款到 xxx。'],
+  ]) assert.equal(sampleMask(s), want, JSON.stringify(s));
+});
+
+test('样本打码 ③④：没有别人名字的不动——汇款到您自己、名字是空的、没说给谁、付款、名字里刚好有「转账」', () => {
+  for (const s of ['RM 26.00已成功汇款到您的账户。', 'RM 26.00已成功汇款到 您的账户。', 'RM 26.00已成功汇款到你的钱包。', 'RM 26.00已成功汇款到 。', 'RM 26.00已成功汇款到', '您已收到 RM 26.00 汇款', '您已支付了RM16.40给 张三。',
+    '您已成功汇款 RM5。请把收据交给柜台', '现在转账给朋友免手续费', '您已支付了RM16.40给 FAKE 转账给力小店。', '张三已转账 RM5。', '转账 RM5 给您', '您已支付了RM16.40给 转账小店。', '已转账 RM 300.00 给您。', '张三已转账 RM5。这笔钱已经给您存好了']) {
     assert.equal(sampleMask(s), s, s);
   }
 });
@@ -1984,6 +2027,9 @@ test('效能：样本打码的刁难输入（500 字：很长的数字＋空白�
     fit('账户号码 A-'),
     fit('已转账 '),
     fit('已转账RM5给'),
+    '已汇款' + '到 '.repeat(248) + '。',
+    '已转账' + '给'.repeat(30) + ' '.repeat(467),
+    '已汇款到' + 'a'.repeat(496),
     fit(`已${SM_ZWSP}`),
     fit('已转账 RM5 给您'),
     '已' + SM_ZWSP.repeat(499),
