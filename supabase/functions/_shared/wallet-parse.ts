@@ -217,6 +217,17 @@ export function wpFuelHold(name: string, amountMinor: number): boolean {
   return amountMinor === WP_FUEL_HOLD_MINOR && WP_FUEL.test(name);
 }
 
+// 先问的（unsure）为什么问，只给 App 写小字用：'declined'＝有被拒、失败的字；'card'＝三行排法对、但卡名或店名那行是外币或没有字母；
+// 其他、或根本不是先问的 → null
+export function wpUnsureWhy(f: WpFields): 'declined' | 'card' | null {
+  if (wpParse(f).type !== 'unsure') return null;
+  const lines = wpLines(f);
+  const lower = lines.join('\n').toLowerCase();
+  if (WP_DECLINE_WORDS.some((w) => lower.includes(w))) return 'declined';
+  const found = wpAmounts(lines);
+  return lines.length === 3 && found.length === 1 && found[0].whole && found[0].line === 2 ? 'card' : null;
+}
+
 export function wpParse(f: WpFields): WpResult {
   const lines = wpLines(f);
   const found = wpAmounts(lines);

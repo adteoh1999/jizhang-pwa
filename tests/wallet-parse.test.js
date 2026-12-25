@@ -581,3 +581,36 @@ test('wpSplitPlace：店名最后多出来的逗号（半形、全形，一个�
     [',,', '', ''],
   ]) assert.deepEqual(WP.wpSplitPlace(s), place(name, p), s);
 });
+
+// ---------- wpUnsureWhy：先问的，为什么问（v5.1 付款通知；只给 App 写小字用，记不记照旧看 wpParse）----------
+test('wpUnsureWhy：有被拒、失败的字 → declined；三行排法对、卡名或店名那行是外币或没有字母 → card；其他先问的 → null', () => {
+  for (const [f, why] of [
+    [{ ti: 'FAKEBANK', st: 'FAKE MART', t: 'Declined MYR 43.15' }, 'declined'],
+    [{ ti: 'Payment failed', st: 'FAKE MART', t: 'MYR 43.15' }, 'declined'],
+    [{ ti: '1234', st: '余额不足', t: 'MYR 43.15' }, 'declined'],            // 两样都有：先说没付成
+    [{ ti: 'SGD 10.00', st: 'FAKE MART', t: 'MYR 43.15' }, 'card'],
+    [{ ti: 'FAKEBANK', st: '1234', t: 'MYR 43.15' }, 'card'],
+    [{ ti: 'FAKEBANK', t: 'MYR 43.15 FAKE MART' }, null],
+    [{ ti: '1234', t: 'MYR 43.15' }, null],                                  // 只有两行：是少了一行，不是卡名怪
+    [{ ti: '1234', st: 'FAKE MART', t: 'paid MYR 43.15' }, null],            // 金额不是自己一行
+    [{ ti: 'MYR 1.00', st: 'FAKE MART', t: 'MYR 43.15' }, null],             // 两个金额
+    [{ ti: 'MYR 43.15', st: '1234', t: 'FAKE MART' }, null],                 // 金额不在第三行
+    [{ ti: '1234', st: 'FAKE MART', t: 'MYR 43.15\nFAKE EXTRA' }, null],     // 四行：多了一行，不是卡名怪
+  ]) {
+    assert.equal(wpParse(f).type, 'unsure', JSON.stringify(f));
+    assert.equal(WP.wpUnsureWhy(f), why, JSON.stringify(f));
+  }
+});
+
+test('wpUnsureWhy：不是先问的（直接记、退款、外币、看不懂、没有）→ null', () => {
+  for (const [f, type] of [
+    [{ ti: 'FAKEBANK', st: 'FAKE MART', t: 'MYR 43.15' }, 'pay'],
+    [{ ti: 'FAKEBANK', st: 'Refund failed', t: 'MYR 43.15' }, 'refund'],
+    [{ ti: 'FAKEBANK', st: 'Declined', t: 'SGD 10.00' }, 'foreign'],
+    [{ ti: 'Declined', t: '43.15' }, 'unclear'],
+    [{ t: 'Declined' }, 'none'],
+  ]) {
+    assert.equal(wpParse(f).type, type, JSON.stringify(f));
+    assert.equal(WP.wpUnsureWhy(f), null, JSON.stringify(f));
+  }
+});
