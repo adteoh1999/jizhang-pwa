@@ -82,7 +82,7 @@ test('看不到的那一层整个藏起来（读屏、键盘到不了）', () =>
   assert.match(rule('.sc-see.is-gone'), /visibility:\s*hidden/);
 });
 
-test('动效的时间和曲线照 chart.json；只动 transform、opacity（和藏起来）', () => {
+test('动效的时间和曲线照 chart.json；只动 transform、opacity（和藏起来、字色）', () => {
   assert.match(rule('.sc-tile'), /transition:\s*transform 420ms cubic-bezier\(0\.4, 0, 0\.15, 1\)/);
   assert.match(css, /\.sc-card:not\(\[data-wait\]\) \.sc-day\[aria-pressed="true"\] \{[^}]*color:\s*var\(--sc-tile-ink\)[^}]*transition:\s*color 160ms 200ms/);
   assert.match(rule('.sc-fil'), /transition:\s*transform 580ms cubic-bezier\(0\.25, 1\.35, 0\.4, 1\)/);
@@ -101,12 +101,14 @@ test('减少动态效果：过渡全关；增加对比度：卡、有账的格�
   assert.match(hc, /^\.home-add, \.sc-card, \.inset-group, \.info-card \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/);
   assert.match(hc, /\.sc-day\[class\*="lv"\]::before, \.sc-trk::after, \.sc-q, \.sc-see \{ box-shadow: inset 0 0 0 1px var\(--ink-2\); \}/);
   assert.match(hc, /\.sc-x \.bot-edge \{ stroke: var\(--ink-2\); \}/);
+  assert.match(hc, /\.sc-bar\.is-next \.sc-bar-m \{ opacity: 1; \}/, '还没到的月份：字不再淡');
 });
 
 test('第二行：左 58、右 42、隔 10；字很大放不下就分两行', () => {
   assert.match(rule('.stats-segs'), /display:\s*flex[^}]*flex-wrap:\s*wrap[^}]*gap:\s*10px[^}]*margin:\s*16px 0 0/s);
   assert.match(rule('.stats-segs > .segmented'), /flex:\s*42 1 5\.88rem[^}]*margin:\s*0/s);
   assert.match(rule('.stats-segs > .segmented:first-child'), /flex:\s*58 1 8\.12rem/);
+  assert.match(rule('.stats-segs .segment'), /line-height: 1\.2;/, '两组的字一样高（不然差 1px）');
 });
 
 // ---------------- 行为（假 DOM） ----------------
@@ -138,7 +140,7 @@ async function play(t, fn, { width = 372, root = 17, reduced = false, data = {},
   const api = { root };
   Object.assign(globalThis, {
     document: dom.doc, Node: FakeNode, matchMedia: () => ({ matches: reduced }),
-    requestAnimationFrame: (fn) => fn(),
+    requestAnimationFrame: (fn) => fn(),   // 提示条要用
     getComputedStyle: () => ({ fontSize: `${api.root}px` }),
     ResizeObserver: class { constructor(cb) { this.cb = cb; observers.push(this); } observe(el) { this.el = el; } },
   });
@@ -258,6 +260,7 @@ test('点别的月份：交给统计页换整页；点正在看的那根不做�
   c.tap(c.bars()[2]);
   assert.deepEqual(c.calls.month, ['2026-11']);
   assert.match(c.dom.doc.body.textContent, /1 月还没到/);
+  assert.deepEqual(c.bars().map((b) => b.getAttribute('aria-disabled')), ['false', 'false', 'true', 'true', 'true', 'true'], '读屏知道还不能选（按了还是有提示）');
 }));
 
 test('换月份：每月——圆扣跳到那根、两根的头尾换色；每天——格子重弹、选中最后有账的那天', (t) => play(t, (c) => {
@@ -279,6 +282,7 @@ test('换月份：每月——圆扣跳到那根、两根的头尾换色；每�
   const pops = c.anims.filter((a) => a.el.classList.contains('sc-day'));
   assert.equal(pops.length, 31);
   assert.deepEqual([pops[0].duration, pops[0].delay, pops[9].delay], [460, 0, 90]);
+  assert.equal(c.chart.card.getAttribute('data-wait'), 'tile', '黑块等格子弹好才出现；圆扣一直看得到');
 }));
 
 test('换收入：没有那种账就跳到最后有的那天；不写平均一天；每月的柱子换成收入', (t) => play(t, (c) => {
@@ -316,6 +320,7 @@ test('整个月没有账：不选哪天、没有圆扣黑块、没有「看这�
   c.show('month');
   assert.deepEqual(c.bars().map((b) => b.querySelector('.sc-bar-v').textContent).slice(0, 4), ['50', '0', '742', '1,530']);
   assert.ok(c.bars()[1].classList.contains('is-zero'));
+  assert.deepEqual(c.bars().map((b) => b.getAttribute('aria-disabled')), ['false', 'false', 'false', 'false', 'true', 'true'], '过去没账的月份照样能选');
   assert.equal(c.at('.sc-y'), 12 + 206 - 48);
 }));
 
@@ -347,6 +352,8 @@ test('会不会打断动效：正在播的时候来了新资料，不关过渡�
   c.chart.card.classList.add = (...n) => { seen.push(...n); add(...n); };
   c.show('month');
   c.update({ txs: [...SAMPLE, tx(day(12, 9), 44)] });
+  t.mock.timers.tick(950);   // 第 7 根晚 360 才开始长、长 580：940 才到
+  c.update({ txs: [...SAMPLE, tx(day(12, 9), 45)] });
   assert.ok(!seen.includes('sc-still'), '柱子还在长：让它自己长到新的高度');
   c.settle();
   c.update({ txs: SAMPLE });
@@ -372,6 +379,9 @@ test('回「每天」：隔天、离开超过 10 分钟——切换回到每天�
 }));
 
 test('这一页藏着时只写字；进来才量宽度、排位置、播进场；每次进来都播，第一次慢一点', (t) => play(t, (c) => {
+  const waits = [];
+  const set = c.chart.card.setAttribute.bind(c.chart.card);
+  c.chart.card.setAttribute = (k, v) => { if (k === 'data-wait') waits.push([v, c.chart.card.classList.contains('sc-still')]); set(k, v); };
   assert.equal(c.anims.length, 0);
   assert.equal(c.sum(), 'RM 86.80');
   assert.ok(!c.body.style.height);
@@ -381,6 +391,7 @@ test('这一页藏着时只写字；进来才量宽度、排位置、播进场�
   let pops = c.anims.filter((a) => a.el.classList.contains('sc-day'));
   assert.deepEqual([pops.length, pops[5].delay], [31, 100]);
   assert.equal(c.chart.card.getAttribute('data-wait'), 'all', '黑块、圆扣最后才出现');
+  assert.deepEqual(waits, [['all', true]], '马上不见，不是 160 毫秒淡掉（不然一进来先闪一下）');
   t.mock.timers.tick(899);
   assert.ok(c.chart.card.hasAttribute('data-wait'));
   t.mock.timers.tick(1);
@@ -392,6 +403,21 @@ test('这一页藏着时只写字；进来才量宽度、排位置、播进场�
   c.tap(c.cell(9));
   assert.ok(!c.chart.card.hasAttribute('data-wait'), '还没等到就点了：马上出现');
 }, { width: 0, enter: false }));
+
+test('在别的页时来了新账：先写字，进来才照新的排（圆扣、黑块、几行都对）', (t) => play(t, (c) => {
+  c.resize(0);
+  c.update({ month: '2026-08', txs: [...SAMPLE, tx('2026-08-30', 62)] });
+  assert.equal(c.sum(), 'RM 62.00');
+  assert.equal(c.body.style.height, '266px', '看不到：还没排');
+  c.anims.length = 0;
+  c.update({ month: '2026-12' }, 'pop');
+  assert.equal(c.anims.length, 0, '看不到：不播');
+  c.update({ month: '2026-08' });
+  c.body.clientWidth = 372;
+  c.chart.enter();
+  assert.equal(c.body.style.height, '314px', '六行');
+  assert.deepEqual(c.at('.sc-tile'), [0, 5 * 48]);
+}));
 
 test('在「每月」进来：柱子一根一根从下面长出来，圆扣等柱子长得差不多才出现', (t) => play(t, (c) => {
   c.show('month');
@@ -434,12 +460,13 @@ test('超过 6 个月：可以滑、一打开停在最右边；换到画面外�
   assert.deepEqual(roll.scrolls, [{ left: 58 - 34, behavior: 'smooth' }]);
   roll.scrollLeft = 0;
   fire(roll, 'scroll');
-  assert.equal(c.chart.card.style['--fade'], '0px');
+  assert.equal(roll.style['--fade'], '0px');
+  assert.ok(!('--fade' in c.chart.card.style), '只设在会滑的那层：滑的时候不用整张卡重算');
   roll.scrollLeft = 200;
   c.resize(372);
   assert.equal(roll.scrollLeft, 200, '只是高度变了：不动他滑到的地方');
   fire(roll, 'scroll');
-  assert.equal(c.chart.card.style['--fade'], '34px');
+  assert.equal(roll.style['--fade'], '34px');
   c.body.style.height = '没动';
   fire(roll, 'scroll');
   assert.equal(c.body.style.height, '没动', '看每月时滑来滑去：不重排');

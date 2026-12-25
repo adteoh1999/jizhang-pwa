@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { summarizeMonth } from '../js/stats.js';
-import { monthBars, monthDays, dayLevel, pickDay, wholeRM, fitAmount, chartGeo, barHeights, rollTo, dayLine, monthLine, dayLabel, barLabel } from '../js/spend-chart.js';
+import { monthBars, monthDays, dayLevel, pickDay, wholeRM, fitAmount, chartGeo, barHeights, rollSpot, dayLine, monthLine, dayLabel, barLabel } from '../js/spend-chart.js';
 
 const T = '2026-12-25';
 const tx = (occurred_on, rm, kind = 'expense') => ({ kind, amount_minor: Math.round(rm * 100), occurred_on });
@@ -36,7 +36,7 @@ test('平均一天：这个月算到今天、以前的月份算整个月、最�
   assert.equal(avg([tx(T, 40)], '2026-12'), 4000, '今天才开始记：除以 1 天');
   // 先记好的未来的账：不算进平均（它还没花）
   assert.equal(avg([tx('2026-12-01', 250), tx('2026-12-31', 999)], '2026-12'), 1000);
-  assert.equal(avg([tx('2026-12-31', 999)], '2026-12'), 99900, '只有未来的账：从那天算到月底');
+  assert.equal(avg([tx('2026-12-31', 999)], '2026-12'), 0, '只有先记好的账：还没花，没有平均');
   assert.equal(avg([tx('2026-12-01', 0, 'income'), tx('2026-12-31', 999)], '2026-12'), 0);
   assert.equal(avg([tx('2026-11-01', 1), tx('2027-01-10', 310)], '2027-01'), 1000, '还没到的月份算整个月');
 });
@@ -66,19 +66,22 @@ function many(seed, n) {
     return { kind: ['expense', 'expense', 'expense', 'income'][r(4)], amount_minor: 1 + r(32768) * 300, occurred_on: `${month}-${String(day).padStart(2, '0')}` };
   });
 }
-test('数字对得上：日历每天加起来＝柠檬卡＝「每月」那根（200 份乱排的账，每个月、收支都比）', () => {
+test('数字对得上：日历每天加起来＝柠檬卡＝「每月」那根（200 份乱排的账，14 个月、收支都比）', () => {
+  const months = Array.from({ length: 14 }, (_, i) => (i < 12 ? `2026-${String(i + 1).padStart(2, '0')}` : `2027-0${i - 11}`));
   let compared = 0;
   for (let seed = 1; seed <= 200; seed++) {
     const txs = many(seed, 60);
     for (const kind of ['expense', 'income']) {
-      const bars = monthBars(txs, kind, '2027-02');
-      for (const { month, total, count } of bars) {
+      const bars = new Map(monthBars(txs, kind, '2027-02').map((b) => [b.month, b]));
+      assert.equal(bars.size, 12);
+      for (const month of months) {
         const card = summarizeMonth(txs, month)[kind];
         const m = monthDays(txs, month, kind, T);
         assert.equal(m.days.reduce((a, x) => a + x.total, 0), card, `${seed} ${month} ${kind} 日历`);
         assert.equal(m.total, card);
-        assert.equal(total, card, `${seed} ${month} ${kind} 每月`);
-        assert.equal(m.days.reduce((a, x) => a + x.count, 0), count);
+        assert.equal(m.days.reduce((a, x) => a + x.count, 0), txs.filter((x) => x.kind === kind && x.occurred_on.startsWith(month)).length);
+        const bar = bars.get(month);   // 柱子只画最近 12 个月
+        if (bar) assert.deepEqual([bar.total, bar.count], [card, m.count], `${seed} ${month} ${kind} 每月`);
         compared += card > 0 ? 1 : 0;
       }
     }
@@ -191,15 +194,15 @@ test('月份的字：平常 13；字大跟着放大，但手机窄、柱子挤�
 
 test('滑到哪：选中的那根看得到就不动；在左边（或被淡掉的那 34 里）、右边画面外才滑；没有选中的就停着', () => {
   const g = chartGeo(372, 17, 5, 12);   // 整排 692，最多滑 320
-  assert.equal(rollTo(g, 11, 372, Infinity), 320, '一打开：最右边');
-  assert.equal(rollTo(g, 6, 372, 320), 58 * 6 - 34, '被淡掉的也算看不清楚');
-  assert.equal(rollTo(g, 7, 372, 320), 320);
-  assert.equal(rollTo(g, 0, 372, 320), 0);
-  assert.equal(rollTo(g, 11, 372, 0), 320);
-  assert.equal(rollTo(g, 6, 372, 0), 58 * 6 + 54 - 372);
-  assert.equal(rollTo(g, 5, 372, 0), 0);
-  assert.equal(rollTo(g, -1, 372, 100), 100);
-  assert.equal(rollTo(chartGeo(372, 17, 5, 6), 3, 372, Infinity), 0, '不用滑的');
+  assert.equal(rollSpot(g, 11, 372, Infinity), 320, '一打开：最右边');
+  assert.equal(rollSpot(g, 6, 372, 320), 58 * 6 - 34, '被淡掉的也算看不清楚');
+  assert.equal(rollSpot(g, 7, 372, 320), 320);
+  assert.equal(rollSpot(g, 0, 372, 320), 0);
+  assert.equal(rollSpot(g, 11, 372, 0), 320);
+  assert.equal(rollSpot(g, 6, 372, 0), 58 * 6 + 54 - 372);
+  assert.equal(rollSpot(g, 5, 372, 0), 0);
+  assert.equal(rollSpot(g, -1, 372, 100), 100);
+  assert.equal(rollSpot(chartGeo(372, 17, 5, 6), 3, 372, Infinity), 0, '不用滑的');
 });
 
 test('柱子多高：最多的那个月是满的；最矮一颗圆扣；没账是 0，但选中的那根要放得下圆扣；全部是 0 不会除以 0', () => {

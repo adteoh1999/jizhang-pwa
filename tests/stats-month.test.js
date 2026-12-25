@@ -80,8 +80,8 @@ test('首页说「回今天」（离开超过 10 分钟）→ 图也回每天、
   assert.match(sv, /viewMonth\.subscribe\(\(m, src, back\) => \{ if \(back\) chart\.toDay\(\); \}\);/);
 });
 
-test('「看这天」：首页换成那天、从最上面开始看、切到首页（走导航同一条路）', () => {
-  assert.match(slice(app, 'const seeDay = (day) => {', '\n  };\n'), /viewMonth\.setDay\(day, 'stats'\);\s*scrollPos\.delete\('home'\);[^\n]*\n\s*tabbar\.select\('home'\);/);
+test('「看这天」：首页换成那天、从最上面开始看、切到首页（走导航同一条路）；键盘按的，焦点跟到首页那颗', () => {
+  assert.match(slice(app, 'const seeDay = (day) => {', '\n  };\n'), /const had = screens\.get\('stats'\)\.contains\(document\.activeElement\);[^\n]*\n\s*viewMonth\.setDay\(day, 'stats'\);\s*scrollPos\.delete\('home'\);[^\n]*\n\s*tabbar\.select\('home'\);\s*if \(had\) document\.getElementById\('tab-home'\)\.focus\(\{ preventScroll: true \}\);/);
   const bar = readFileSync(new URL('../js/ui/tabbar.js', import.meta.url), 'utf8');
   assert.match(bar, /return \{ setSelected, setBadge, select: onSelect, element: bar \};/);
 });

@@ -12,11 +12,12 @@ import { haptic } from '../tg-chrome.js';
 import { formatRM, rmParts } from '../money.js';
 import { dayNumber, shiftMonth } from '../dates.js';
 import {
-  monthBars, monthDays, dayLevel, pickDay, fitAmount, chartGeo, barHeights, rollTo, dayLine, monthLine, dayLabel, barLabel,
+  monthBars, monthDays, dayLevel, pickDay, fitAmount, chartGeo, barHeights, rollSpot, dayLine, monthLine, dayLabel, barLabel,
 } from '../spend-chart.js';
 
 const BOT = 48;                 // 圆扣画多大（日历里缩成 22）
 const DAY_BOT = 22 / BOT;
+const BUSY = 1000;              // 一次动效最久多少毫秒：第 7 根柱子晚 360 才开始长、长 580
 const SLIDE = 'sc-slide';
 const POP = 'sc-pop';
 const px = (n) => `${Math.round(n * 1000) / 1000}px`;
@@ -99,7 +100,7 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
   const quiet = (fn) => (Date.now() < busy ? fn() : jump(card, fn));
   /** 他按的：要播动效；下面那块从原来的位置滑过来。 */
   function lively(fn) {
-    busy = Date.now() + 900;
+    busy = Date.now() + BUSY;
     const from = below.getBoundingClientRect().top;
     cancelAnims(below, { id: SLIDE });
     fn();
@@ -108,7 +109,7 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
       animate(below, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 360, easing: EASE_STAGGER, id: SLIDE });
     }
   }
-  const fadeEdge = () => card.style.setProperty('--fade', px(Math.min(34, roll.scrollLeft)));   // 滑到最左边就没有更早的了：不淡
+  const fadeEdge = () => roll.style.setProperty('--fade', px(Math.min(34, roll.scrollLeft)));   // 滑到最左边就没有更早的了：不淡
   roll.addEventListener('scroll', () => {
     fadeEdge();
     if (view === 'day') place();   // 滑到一半按「每天」：那层停下来之前还会动一点，圆扣补上
@@ -155,6 +156,7 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
       if (!b) return;
       el.className = `sc-bar${b.next ? ' is-next' : b.total ? '' : ' is-zero'}`;
       el.setAttribute('aria-pressed', String(i === now));
+      el.setAttribute('aria-disabled', String(!!b.next));   // 还按得到：会说「1 月还没到」
       el.setAttribute('aria-label', barLabel(b, kind, today));
       name.textContent = `${Number(b.month.slice(5))} 月`;
     });
@@ -236,11 +238,12 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
     animate(pills[bar].trk, [{ transform: 'scale(1, 1)' }, { transform: 'scale(1.07, 0.955)', offset: 0.32 }, { transform: 'scale(1, 1)' }],
       { duration: 500, delay: 140, easing: 'cubic-bezier(0.3, 1.6, 0.5, 1)', id: POP });
   }
-  /** 黑块（all：连圆扣）等日子弹得差不多了才出现。 */
+  /** 黑块（all：刚进来，连圆扣，马上不见）等日子弹得差不多了才出现。 */
   function wait(ms, all) {
     if (reducedMotion()) return;
     clearTimeout(late);
-    card.setAttribute('data-wait', all ? 'all' : 'tile');
+    if (all) jump(card, () => card.setAttribute('data-wait', 'all'));
+    else card.setAttribute('data-wait', 'tile');
     late = setTimeout(reveal, ms);
   }
   function reveal() {
@@ -273,7 +276,7 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
     else if (b.month !== data.month) { haptic('selection'); onMonth(b.month); }
   }
   /** 会滑的那层停在哪：选中的那根要看得到。 */
-  const spotFor = (from) => rollTo(geo, nowBar(), width, from);
+  const spotFor = (from) => rollSpot(geo, nowBar(), width, from);
   function show(id) {
     if (id === view) return;
     reveal();
@@ -338,7 +341,7 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
     measure();
     bot.start();
     if (!width) return;
-    busy = Date.now() + 900;
+    busy = Date.now() + BUSY;
     if (view === 'day') {
       popDays(entered ? 10 : 20);
       wait(entered ? 325 : 900, true);

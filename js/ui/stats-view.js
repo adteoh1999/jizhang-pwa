@@ -155,7 +155,7 @@ export function mountStats(root, store, { viewMonth, onSeeDay }) {
 
   store.subscribe(render);
   viewMonth.subscribe((m, src) => { if (src !== 'stats') render(); });   // 首页改了月份 → 背景照新月份重画（不播动画）
-  viewMonth.subscribe((m, src, back) => { if (back) chart.toDay(); });   // 离开超过 10 分钟再回来（home.js）
+  viewMonth.subscribe((m, src, back) => { if (back) chart.toDay(); });   // 离开超过 10 分钟再回来（home.js）；要排在上面那句后面：用的是刚重画的资料
   const onWake = () => { if (document.visibilityState === 'visible') render(); };
   document.addEventListener('visibilitychange', onWake);
   window.addEventListener('pageshow', onWake);

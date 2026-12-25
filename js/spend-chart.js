@@ -50,8 +50,7 @@ export function monthDays(txs, month, kind, today) {
     out.count += 1;
   }
   const from = first > days[0].date ? first : days[0].date;
-  let to = monthOf(today) === month ? today : days[n - 1].date;
-  if (from > to) to = days[n - 1].date;
+  const to = monthOf(today) === month ? today : days[n - 1].date;
   const seen = days.filter((d) => d.date >= from && d.date <= to);
   if (seen.length) out.avg = seen.reduce((sum, d) => sum + d.total, 0) / seen.length;
   return out;
@@ -115,7 +114,7 @@ export function chartGeo(width, root, rows, count) {
 }
 
 /** 超过 6 根时滑到哪（px）：第 i 根看得到就停在 from，不然滑到刚好看得到（左边 34 会淡掉，不算看得到）。i 是 -1 就停着。 */
-export function rollTo({ step, pill, inner }, i, width, from) {
+export function rollSpot({ step, pill, inner }, i, width, from) {
   const most = inner - width;
   let to = Math.min(most, from);
   if (i >= 0) to = Math.max(step * i + pill + 6 - width, Math.min(to, step * i - 34));

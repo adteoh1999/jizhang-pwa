@@ -210,9 +210,11 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth, openAi, asks, openPay });
   // 统计页「看这天」：首页换成那天，切过去
   const seeDay = (day) => {
+    const had = screens.get('stats').contains(document.activeElement);   // 键盘按的：这一页藏起来以后焦点会掉
     viewMonth.setDay(day, 'stats');
     scrollPos.delete('home');   // 从最上面开始看（同一个月不会通知，上面那句清不到）
     tabbar.select('home');
+    if (had) document.getElementById('tab-home').focus({ preventScroll: true });
   };
   const stats = mountStats(screens.get('stats').querySelector('.screen-content'), store, { viewMonth, onSeeDay: seeDay });
   // Realtime 门铃（2e-3）：服务器上自己的资料有改动 → 跑一轮同步。同步引擎在这些状态时不连
