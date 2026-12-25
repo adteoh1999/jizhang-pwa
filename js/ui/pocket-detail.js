@@ -87,6 +87,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   let leaving = false;  // 自己按了退出、删掉：不用再说「不在了」
   let closed = false;
   let lastTry = -Infinity;
+  let cols = 1; // 圆环下面一排想放几个人
   let lastRing = null;
   let view = null;      // 翻到哪一期；null＝现在这一期（跨了月会自己换）
   let lastKey = null;   // 上次画的是哪一期
@@ -112,8 +113,9 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   const count = h('span', { class: 'home-drawer-count', role: 'status' });
   const list = h('div', { class: 'pk-days' });
   const moreBtn = h('button', { type: 'button', class: 'home-more', on: { click: () => { older(); } } });
+  const head = h('div', { class: 'home-drawer-head pk-dhead' }, h('h3', { class: 'home-drawer-title' }, '明细'), count);
   const body = h('div', { class: 'nav-page-body' }, stale.el, bar.el, h('div', { class: 'home-card-wrap pk-wrap' }, card), inviteBox, nextBox,
-    h('div', { class: 'home-drawer-head pk-dhead' }, h('h3', { class: 'home-drawer-title' }, '明细'), count), list, moreBtn);
+    head, list, moreBtn);
   const foot = h('div', { class: 'pk-foot' },
     h('button', { type: 'button', class: 'home-add pressable', on: { click: () => add() } }, icon('plus', 20), '记一笔'));
   const page = h('div', { class: 'nav-page pk-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` }, top.bar, body, foot);
@@ -189,13 +191,25 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     lastRing = ringNow;
     card.classList.toggle('is-over', over);
     sum.textContent = hidden ? '金额和花掉多少已隐藏' : `${word} ${formatRM(Math.abs(left))}，额度 ${formatRM(limit)}，已花 ${formatRM(spent)}，${ringNow.label}`;
-    const cols = people.length <= 4 ? people.length : Math.min(4, Math.ceil(people.length / 2)); // 一排几个
-    whoEl.style.setProperty('--n', String(cols));
+    cols = people.length <= 4 ? people.length : Math.min(4, Math.ceil(people.length / 2)); // 一排几个
     whoEl.classList.toggle('is-4', cols === 4);
+    // 最长的金额：每一格都照它留位子（css 的 ::after），才会一样宽、上下对齐
+    whoEl.style.setProperty('--w', JSON.stringify(hidden ? HIDDEN_AMOUNT : people.map((m) => formatRM(m.spent)).reduce((a, b) => (b.length > a.length ? b : a))));
     whoEl.replaceChildren(...people.map((m) => h('li', null, face(m, 'is-lg'),
       h('span', { class: 'pk-who-n' }, h('span', { class: 't' }, m.name), m.left && h('span', { class: 'pk-who-left' }, '已退出')),
       h('span', { class: 'pk-who-v' }, money(m.spent)))));
+    fitWho();
   }
+
+  /** 放不下、自己换了排：照真的一排几个平均分开，才不会挤在中间。 */
+  function fitWho() {
+    whoEl.style.setProperty('--n', String(cols));
+    const top = whoEl.children[0]?.offsetTop;
+    const n = [...whoEl.children].findIndex((e) => e.offsetTop > top);
+    if (n > 0) whoEl.style.setProperty('--n', String(n));
+  }
+  // 刚放上画面、转向、改字的大小。盯「明细」那条：whoEl 换排时自己会变高，盯它会来回叫
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fitWho).observe(head);
 
   function row(t, who) {
     // 别人的分类只有名字和图示；来源标记（tng、applepay、bot）换成首页那一列认得的 via、source

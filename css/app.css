@@ -3166,6 +3166,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
   font: 700 11.44px/1 var(--font-family);
 }
 .pk-av.is-me { --in: inset 0 0 0 1.5px #E7FE54; }   /* 柠檬细线：深色的列上才看得到边 */
+.pk-av.is-me.is-sm { --in: inset 0 0 0 1.5px var(--sel-bg); }   /* 明细右下角：浅色跟底同一个颜色＝没有线，只留白边；深色照旧柠檬 */
 /* 外面一圈 2.5 的边（样稿是阴影，两块接起来会有一条缝、透出后面的颜色）：整颗先铺 --rim 到最外面，里面再盖颜色 */
 .pk-av.is-lg, .pk-av.is-md, .pk-av.is-sm { border: 2.5px solid transparent; background: linear-gradient(var(--who), var(--who)) padding-box, var(--rim) border-box; }
 .pk-av.is-lg { --rim: var(--pk-rim); width: 45px; height: 45px; margin: -2.5px; box-shadow: none; font: 650 17px/1 var(--font-family); }   /* 圆环下面那排：40＋边 */
@@ -3282,15 +3283,16 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-mid-v b { font: 650 var(--fs)/1.16 var(--font-family); letter-spacing: -0.045em; }
 .pk-mid-v s { font: 600 calc(var(--fs) * 0.55)/1 var(--font-family); text-decoration: none; }
 .pk-ringcard.is-over .pk-mid-v, .pk-ringcard.is-over .pk-mid-v i, .pk-ringcard.is-over .pk-mid-k:first-child { color: var(--over-text); }
-/* 谁花了多少：头像、名字、金额，一排 --n 个平均排开；金额太长、字太大放不下就自己换行 */
-.pk-who { align-self: stretch; display: flex; flex-wrap: wrap; gap: 14px 6px; margin: 32px 0 0; padding: 0; list-style: none; }
-.pk-who li { flex: 1 0 auto; min-width: calc(100% / var(--n) - 6px); display: flex; flex-direction: column; align-items: center; }
+/* 谁花了多少：头像、名字、金额，一排 --n 个，每一格一样宽；金额太长、字太大放不下就自己换行，人少的那排放中间 */
+.pk-who { --vs: min(0.8824rem, 34px, 8.5vw); align-self: stretch; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 9px; margin: 32px 0 0; padding: 0; list-style: none; }
+.pk-who li { flex: none; min-width: calc(100% / var(--n) - 9px); display: flex; flex-direction: column; align-items: center; }
 /* 名字不撑宽格子：太长收成「…」 */
 .pk-who-n { display: flex; justify-content: center; gap: 4px; width: 0; min-width: 100%; margin-top: 6px; font: 400 min(0.7647rem, 30px)/1.385 var(--font-family); color: var(--tone-ink-2); }
 .pk-who-n .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-who-left { flex: none; }
-.pk-who-v { font: 600 min(0.8824rem, 34px, 8.5vw)/1.333 var(--font-family); color: var(--card-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pk-who.is-4 .pk-who-v { font-size: min(0.8235rem, 34px, 8.5vw); }   /* 4 个一排：RM 100.00 在 390 宽也排得下 */
+.pk-who-v, .pk-who li::after { font: 600 var(--vs)/1.333 var(--font-family); color: var(--card-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-who li::after { content: var(--w); height: 0; visibility: hidden; }   /* --w＝最长的那个金额：看不见、不占高，只把每一格撑成一样宽 */
+.pk-who.is-4 { --vs: min(0.8235rem, 34px, 8.5vw); }   /* 4 个一排：RM 100.00 在 390 宽也排得下 */
 .pk-invite { position: relative; z-index: 1; }   /* 圆环那张卡的影子不盖到它 */
 /* 底色同明细卡片：一页只有「记一笔」一颗主要的 */
 .pk-invite > button { width: 100%; margin-top: 14px; background: var(--drawer); color: var(--ink); box-shadow: var(--row-shadow); }

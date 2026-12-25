@@ -7,8 +7,8 @@ import * as nav from '../js/ui/nav.js';
 import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
 import { setHiddenAll } from '../js/ui/hidden-sync.js';
 import { whenToastIdle } from '../js/ui/toast.js';
-import { fire } from './helpers/fake-dom.js';
-import { css, blockAfter, light, attrDark } from './helpers/css-tokens.js';
+import { FakeNode, fire } from './helpers/fake-dom.js';
+import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 import { TONES } from '../js/pocket.js';
 import { tintTop } from '../js/appearance.js';
 import { A, P1, P2, member, pocket, own, flush, makeStore, said, withDom } from './helpers/pocket-ui.js';
@@ -230,6 +230,49 @@ test('圆环下面几个人一排：4 个人以内一排，5 个人以上排两�
       const box = p.one('.pk-who');
       assert.deepEqual([p.who().length, box.style['--n'], box.classList.contains('is-4')], [n + left, String(cols), cols === 4], `${n}＋${left}`);
     });
+  }
+});
+
+test('圆环下面几个人：每一格都照最长的那个金额留位子，才会一样宽、上下对齐；关着眼睛也一样', async (t) => {
+  const first = two({ members: [null, 550, 123450, 88000, 0].map((spent, i) => member(i + 1, { me: i === 0, spent, name: `丙${i}` })) });
+  await page(t, { first, rows: [got({ pocket: first, rows: [] })] }, async (p) => {
+    await flush();
+    const w = () => JSON.parse(p.one('.pk-who').style['--w']);
+    assert.equal(w(), 'RM 1,234.50');
+    assert.ok(p.who().some((x) => x.endsWith(w())), '跟画面上写的一字不差');
+  });
+  await page(t, { hidden: true, first, rows: [got({ pocket: first, rows: [] })] }, async (p) => {
+    await flush();
+    assert.equal(JSON.parse(p.one('.pk-who').style['--w']), 'RM ••••');
+  });
+});
+
+test('圆环下面几个人：放不下、自己换排以后，照真的一排几个平均分开，不会挤在中间；转向、改字的大小、金额换了都重算', async (t) => {
+  const keep = globalThis.ResizeObserver;
+  const seen = [];
+  let fits = 3; // 这么宽、这么大的字，一排放得下几个
+  globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe(el) { seen.push([el, this.cb]); } };
+  Object.defineProperty(FakeNode.prototype, 'offsetTop', { configurable: true, get() {
+    return Math.floor(this.parent.children.indexOf(this) / Math.min(fits, Number(this.parent.style['--n']))) * 96;
+  } });
+  const make = (spent) => two({ members: Array.from({ length: 8 }, (_, i) => member(i + 1, { me: i === 0, spent: i === 0 ? null : spent, name: `丙${i}` })) });
+  try {
+    await page(t, { first: make(123450), rows: [got({ pocket: make(123450), rows: [] }), got({ pocket: make(100), rows: [] })] }, async (p) => {
+      await flush();
+      const box = p.one('.pk-who');
+      assert.deepEqual(seen.map(([el]) => el.className), ['home-drawer-head pk-dhead'], '盯「明细」那条：盯头像那块的话，换排会改到它自己的高度，浏览器会报错');
+      const turn = (n) => { fits = n; seen[0][1](); return box.style['--n']; };
+      assert.equal(box.style['--n'], '3', '一打开');
+      assert.deepEqual([turn(2), turn(3), turn(4), turn(9)], ['2', '3', '4', '4'], '变窄、变宽；再宽也照原来的 4 个');
+      turn(2);
+      fits = 3;
+      await p.wait(30_000);
+      assert.ok(p.who()[1].endsWith('RM 1.00'), '金额换了');
+      assert.equal(box.style['--n'], '3', '金额短了，一排多放一个');
+    });
+  } finally {
+    delete FakeNode.prototype.offsetTop;
+    if (keep === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = keep;
   }
 });
 
@@ -1527,6 +1570,21 @@ test('样式：6 个颜色的渐层照样稿；大卡、后面两张、最上面
   assert.match(line('.pk-parts'), /transform: rotate\(-90deg\);/, '从正上方开始');
   assert.match(line('.pk-av.is-lg'), /--rim: var\(--pk-rim\);\s*width: 45px;\s*height: 45px;\s*margin: -2\.5px;\s*box-shadow: none;/);
   assert.match(line('.pk-av.is-sm'), /--rim: var\(--drawer\);\s*position: absolute;\s*right: -7\.5px;\s*bottom: -6\.5px;\s*width: 25px;\s*height: 25px;\s*box-shadow: var\(--in\);/);
+});
+
+test('样式：圆环下面那排每一格一样宽——最窄是平均分，再照最长的金额（看不见、不占高）撑开；人少的那排放中间；那份字跟真的金额一样大', () => {
+  assert.match(line('.pk-who'), /flex-wrap: wrap;\s*justify-content: center;\s*gap: 14px 9px;/);
+  assert.match(line('.pk-who li'), /flex: none;\s*min-width: calc\(100% \/ var\(--n\) - 9px\);/, '不能自己长大：长大了就上下对不齐');
+  assert.match(line('.pk-who li::after'), /content: var\(--w\);\s*height: 0;\s*visibility: hidden;/);
+  assert.match(line('.pk-who-v, .pk-who li::after'), /font: 600 var\(--vs\)\/1\.333 [^;]+;[^}]*font-variant-numeric: tabular-nums;\s*white-space: nowrap;/);
+  assert.match(line('.pk-who'), /--vs: min\(0\.8824rem, 34px, 8\.5vw\);/);
+  assert.equal(line('.pk-who.is-4').trim(), '--vs: min(0.8235rem, 34px, 8.5vw);');
+});
+
+test('样式：明细右下角「我」的小头像——浅色只有白边（那圈跟底同一个颜色，看不到），深色照旧一圈柠檬', () => {
+  assert.equal(line('.pk-av.is-me.is-sm').trim(), '--in: inset 0 0 0 1.5px var(--sel-bg);');
+  assert.match(line('.pk-c.is-me'), new RegExp(`--who: ${light['--sel-bg']};`));
+  assert.deepEqual([mediaDark, attrDark].map((x) => x['--sel-bg']), ['#E7FE54', '#E7FE54']);
 });
 
 test('样式：增加对比度——大卡没有白光、一圈实线；圆环白底里外各一条线、每一段有边；头像有边；都排在后面', () => {
