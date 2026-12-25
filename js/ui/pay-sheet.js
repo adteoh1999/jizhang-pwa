@@ -274,7 +274,7 @@ export function openPaySheet(store, { asks, sync, link = null, homeBot, onAddCat
         if (categoryId !== tx.category_id) change(() => store.recategorize(id, { kind: tx.kind, categoryId, ifUpdatedAt: tx.updated_at }));
       }));
     });
-    scroll.scrollTop += two.getBoundingClientRect().top - scroll.getBoundingClientRect().top; // 字很大时格子在画面外：按钮那排捲到最上面
+    scroll.scrollTop += two.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16; // 字很大时格子在画面外：按钮那排捲到最上面（淡掉那 16 下面）
   }
   function closePick() {
     editBtn.setAttribute('aria-expanded', 'false');

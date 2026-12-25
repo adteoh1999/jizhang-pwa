@@ -1928,7 +1928,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .modal-sheet.is-pay::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 60vh; background: var(--sky-top); }   /* 变矮时面板先高一截再滑下来：下面不要露出后面那页 */
 .modal-sheet.is-pay .modal-sheet-body { display: flex; flex-direction: column; overflow: visible; padding-bottom: 0; }
 .pay { min-height: 0; display: flex; flex-direction: column; }
-.pay-face { flex: none; display: flex; justify-content: center; padding: 3px 0 16px; }
+.pay-face { flex: none; display: flex; justify-content: center; padding: 3px 0 0; }
 .pay-bot { --s: 84px; }
 .pay-scroll {
   position: relative;
@@ -1938,7 +1938,10 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   margin: 0 calc(-1 * var(--margin));   /* 卡片的影子不要被裁 */
-  padding: 0 var(--margin) max(51px, calc(var(--safe-bottom) + 17px));
+  padding: 16px var(--margin) max(51px, calc(var(--safe-bottom) + 17px));
+  scroll-padding-top: 16px;
+  -webkit-mask-image: linear-gradient(transparent, #000 16px);   /* 捲上去的在圆扣下面慢慢淡掉（同 .ai-log）；没捲时那 16 是空的 */
+  mask-image: linear-gradient(transparent, #000 16px);
 }
 .pay-scroll::-webkit-scrollbar { display: none; }
 .pay-q { padding: 0 8px; text-align: center; outline: none; }

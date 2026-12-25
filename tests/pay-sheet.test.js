@@ -856,6 +856,15 @@ test('样式照设计档：面板高度照内容、不超过画面；圆扣 84�
   assert.match(b('button.pay-rest'), /min-height: var\(--hit\);/);
 });
 
+test('样式：捲上去的东西在圆扣下面 16 慢慢淡掉（同 AI 记账），没捲时那 16 是空的', () => {
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  const [, scroll] = css.match(/\n\.pay-scroll \{([^}]*)\}/);
+  for (const p of ['-webkit-mask-image', 'mask-image']) assert.ok(scroll.includes(`\n  ${p}: linear-gradient(transparent, #000 16px);`), p);
+  assert.match(scroll, /padding: 16px var\(--margin\) max\(51px, calc\(var\(--safe-bottom\) \+ 17px\)\);/);
+  assert.match(scroll, /scroll-padding-top: 16px;/, '用键盘跳到的钮不停在淡掉那截');
+  assert.match(css, /\n\.pay-face \{[^}]*padding: 3px 0 0;/);
+});
+
 test('sw.js 的离线清单有 pay-sheet.js', () => {
   assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^ {2}'\.\/js\/ui\/pay-sheet\.js',$/m);
 });
@@ -873,7 +882,7 @@ test('字很大要捲的时候：换了那句话就回到最上面看得到；�
   scroll.scrollTop = 0;
   s.q('.ai-two')[0].getBoundingClientRect = () => ({ top: 64 });
   await s.press('改分类');
-  assert.equal(scroll.scrollTop, 64);
+  assert.equal(scroll.scrollTop, 48, '停在淡掉那 16 下面');
   await s.press('撤销');
   assert.equal(scroll.scrollTop, 0);
 }, { local: [row(1)], link: tx1 }));
