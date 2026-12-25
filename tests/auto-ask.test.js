@@ -23,10 +23,13 @@ const FAIL = { error: '暂时无法连接，请稍后再试' };
 const BAD = { error: '看不懂这个请求' };
 const LOGIN = { error: '请重新登录后再试' };
 const TX = { id: PID, kind: 'expense', amount_minor: 1640, category_id: 'mine', occurred_on: '2026-12-01', note: 'FAKE KOPI', deleted: false };
-const ASK = { id: PID, src: 'tng', reason: 'big', kind: 'expense', amount_minor: 120000, category_id: 'auto_tng', occurred_on: '2026-12-01', note: 'FAKE MART', created_at: '2026-12-01T03:59:00+00:00', similar: null };
+const ASK = { id: PID, ask: 'add', src: 'tng', reason: 'big', kind: 'expense', amount_minor: 120000, category_id: 'auto_tng', occurred_on: '2026-12-01', note: 'FAKE MART', created_at: '2026-12-01T03:59:00+00:00', similar: null };
 const CATS = [{ id: 'mine', kind: 'expense', name: '假分类', sort: 1, deleted: false }];
-const yes = { action: 'answer', id: PID, yes: true };
-const no = { action: 'answer', id: PID, yes: false };
+const yes = { action: 'answer', id: PID, ask: 'add', yes: true };
+const no = { action: 'answer', id: PID, ask: 'add', yes: false };
+const undo = { action: 'answer', id: PID, ask: 'undo', yes: true };
+const keep = { action: 'answer', id: PID, ask: 'undo', yes: false };
+const GONE_TX = { ...TX, deleted: true };
 const ans = (state, tx = null, o = {}) => () => jsonRes(200, { state, tx, telegram_id: TG, message_id: MID, ...o });
 
 const routes = (o = {}) => fakeFetch([
@@ -82,8 +85,8 @@ for (const [label, mod] of await loadBoth('auto-ask')) {
     for (const [body, o, status, want] of [
       [null, { method: 'OPTIONS' }, 204, null], [null, { method: 'GET' }, 405, { error: '只接受 POST' }], [yes, { token: null }, 401, LOGIN],
       ['不是 JSON', {}, 400, BAD], ['null', {}, 400, BAD], ['[]', {}, 400, BAD], [{}, {}, 400, BAD], [{ action: 'constructor' }, {}, 400, BAD],
-      [{ action: 'answer', id: PID }, {}, 400, BAD], [{ action: 'answer', id: PID, yes: 'true' }, {}, 400, BAD], [{ action: 'answer', id: PID, yes: 1 }, {}, 400, BAD],
-      [{ action: 'answer', id: 'x', yes: true }, {}, 400, BAD], [{ action: 'answer', id: PID + 'g', yes: true }, {}, 400, BAD], [{ action: 'answer', id: 'g' + PID, yes: true }, {}, 400, BAD], [{ action: 'answer', id: 'ABCDEF66' + PID.slice(8), yes: true }, {}, 400, BAD], [{ action: 'answer', yes: true }, {}, 400, BAD],
+      ...[{ yes: undefined }, { yes: 'true' }, { yes: 1 }, { id: 'x' }, { id: PID + 'g' }, { id: 'g' + PID }, { id: 'ABCDEF66' + PID.slice(8) }, { id: undefined }, { id: [PID] },
+        { ask: undefined }, { ask: 'Add' }, { ask: ['add'] }, { ask: 'constructor' }, { again: 'true' }, { again: 1 }, { again: null }, { again: true, yes: false }, { again: true, ask: 'undo' }].map((o) => [{ ...yes, ...o }, {}, 400, BAD]),
     ]) {
       const f = routes();
       const r = await run(f, body, o);
@@ -118,18 +121,21 @@ for (const [label, mod] of await loadBoth('auto-ask')) {
     assert.equal(r.waits.length, 0);
   });
 
-  test(`${label}：按「要记」「不用」——身份用查到的；回给 App 的没有 Telegram 编号、讯息编号`, async () => {
-    for (const [body, state, tx] of [[yes, 'yes', TX], [no, 'no', null], [yes, 'gone', null], [yes, 'open', null], [no, 'yes', TX]]) {
+  test(`${label}：按下去——身份用查到的；哪一种问句、要不要、是不是「还是要记」原样交给资料库；回给 App 的没有 Telegram 编号、讯息编号`, async () => {
+    for (const [body, state, tx] of [
+      [yes, 'yes', TX], [no, 'no', null], [yes, 'gone', null], [yes, 'open', null], [no, 'yes', TX], [{ ...yes, again: true }, 'yes', TX], [{ ...yes, again: false }, 'no', null],
+      [undo, 'yes', GONE_TX], [keep, 'no', TX], [keep, 'open', TX], [undo, 'gone', null], [undo, 'gone', TX],
+    ]) {
       const f = routes({ answer: ans(state, tx) });
       const r = await run(f, { ...body, p_user: OTHER });
       assert.equal(r.status, 200);
       assert.deepEqual(r.body, { state, tx });
-      assert.deepEqual(f.callsTo('svc_auto_ask_answer').map((c) => c.body), [{ p_user: UID, p_pending: PID, p_yes: body.yes }]);
+      assert.deepEqual(f.callsTo('svc_auto_ask_answer').map((c) => c.body), [{ p_user: UID, p_id: PID, p_ask: body.ask, p_yes: body.yes, p_again: body.again === true }]);
     }
   });
 
   test(`${label}：回应 App 之后才改 Telegram；字和按钮跟在 Telegram 按的一模一样`, async () => {
-    for (const [body, state, tx, op] of [[yes, 'yes', TX, 'y'], [no, 'no', null, 'n']]) {
+    for (const [body, state, tx, op] of [[yes, 'yes', TX, 'y'], [no, 'no', null, 'n'], [undo, 'yes', GONE_TX, 'u'], [keep, 'no', TX, 'k']]) {
       const f = routes({ answer: ans(state, tx) });
       const r = await run(f, body);
       assert.equal(r.before, 0, '回应那一刻还没碰 Telegram');
@@ -137,6 +143,7 @@ for (const [label, mod] of await loadBoth('auto-ask')) {
         ['/rpc/svc_bot_claim', () => jsonRes(200, { do: 'go', ai_ok: false })],
         ['/rpc/svc_bot_confirm', () => jsonRes(200, { status: 'recorded', tx: TX })],
         ['/rpc/svc_bot_discard', () => jsonRes(200, true)],
+        ['/rpc/svc_bot_undo', () => jsonRes(200, { status: 'done', tx: GONE_TX })],
         ['/rpc/svc_bot_categories', () => jsonRes(200, CATS)],
         ['api.telegram.org', () => jsonRes(200, { ok: true, result: {} })],
       ]);
@@ -154,7 +161,8 @@ for (const [label, mod] of await loadBoth('auto-ask')) {
   test(`${label}：什么时候不改 Telegram 那则——没按成、太久、没有讯息编号、没连 Telegram`, async () => {
     for (const [what, body, answer] of [
       ['太久', yes, ans('gone')], ['太久不用', no, ans('gone')],
-      ['没按成', yes, ans('open')], ['没编号', yes, ans('yes', TX, { message_id: null })], ['没连接', no, ans('no', null, { telegram_id: null })],
+      ['没按成', yes, ans('open')], ['没按成（撤销）', undo, ans('open', TX)], ['那笔不见了', undo, ans('gone')], ['没编号', yes, ans('yes', TX, { message_id: null })], ['没连接', no, ans('no', null, { telegram_id: null })],
+      ['讯息编号不是数字', yes, ans('yes', TX, { message_id: '77' })], ['Telegram 编号怪', yes, ans('yes', TX, { telegram_id: 1.5 })],
     ]) {
       const f = routes({ answer });
       const r = await run(f, body);
@@ -165,11 +173,12 @@ for (const [label, mod] of await loadBoth('auto-ask')) {
   });
 
   test(`${label}：另一边先按过了（结果跟我按的不一样）→ 照实回给 App，Telegram 那则改成真正的结果（可能它上次没改成）`, async () => {
-    for (const [body, answer, text] of [[no, ans('yes', TX), '✅ 已记：假分类 RM 16.40（FAKE KOPI）'], [yes, ans('no'), '好，这笔不记。']]) {
+    for (const [body, answer, text] of [[no, ans('yes', TX), '✅ 已记：假分类 RM 16.40（FAKE KOPI）'], [yes, ans('no'), '好，这笔不记。'],
+      [keep, ans('yes', GONE_TX), '↩️ 已撤销：假分类 RM 16.40（FAKE KOPI）'], [undo, ans('no', TX), '好，不撤销。']]) {
       const f = routes({ answer });
       const r = await run(f, body);
       assert.equal(r.body.state, body.yes ? 'no' : 'yes');
-      assert.deepEqual(edits(f).map((e) => e.text), [text]);
+      assert.deepEqual(edits(f).map((e) => [e.text, 'reply_markup' in e]), [[text, text.startsWith('✅')]]);
     }
   });
 
@@ -207,7 +216,7 @@ for (const [label, mod] of await loadBoth('auto-ask')) {
   });
 
   test(`${label}：记了又删掉的 →「这笔已经删除了。」、没有按钮、不用读分类`, async () => {
-    const f = routes({ answer: ans('yes', { ...TX, deleted: true }) });
+    const f = routes({ answer: ans('yes', GONE_TX) });
     const r = await run(f, yes);
     assert.equal(r.body.tx.deleted, true);
     assert.deepEqual(edits(f), [{ chat_id: TG, message_id: MID, text: '这笔已经删除了。', link_preview_options: { is_disabled: true } }]);
@@ -251,7 +260,7 @@ for (const [label, mod] of await loadBoth('auto-ask')) {
         cleanLogs(r.logs, `${body.action} ${i}`);
       }
     }
-    for (const answer of [ans('maybe'), ans('yes', null), ans('yes', { id: PID }), ans('yes', 'x'), ans('no', TX), ans('gone', TX), ans('open', TX),
+    for (const answer of [ans('maybe'), ans('yes', null), ans('yes', { id: PID }), ans('yes', 'x'), ans('no', 'x'), ans('no', { id: PID }), ans('open', null, { tx: undefined }),
       ...[{ id: 1 }, { kind: 'x' }, { amount_minor: 1.5 }, { category_id: null }, { occurred_on: null }, { note: null }, { deleted: 'no' }].map((o) => ans('yes', { ...TX, ...o }))]) {
       assert.equal((await run(routes({ answer }), yes)).status, 503);
     }

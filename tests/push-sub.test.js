@@ -108,6 +108,9 @@ function routes({
   get = () => jsonRes(200, SUB_ROW),
   results = empty(),
   chat = () => jsonRes(200, CHAT),
+  autoPush = () => jsonRes(200, { channel: 'app', subs: [SUB_ROW] }),   // 付款通知（v5.1）的三个
+  autoSet = empty(),
+  autoSubscribe = () => jsonRes(200, 'app'),
   tg = () => jsonRes(200, { ok: true, result: { message_id: 1 } }),
   push = empty(201),   // 假推送一律回真的 Response（pushSend 会叫 body.cancel()）
 } = {}) {
@@ -121,6 +124,9 @@ function routes({
     [RPC('svc_push_sub_get'), get],
     [RPC('svc_push_results'), results],
     [RPC('svc_tg_chat'), chat],
+    [RPC('svc_auto_push'), autoPush],
+    [RPC('svc_auto_push_set'), autoSet],
+    [RPC('svc_auto_push_subscribe'), autoSubscribe],
     [`https://api.telegram.org/bot${BOT}/sendMessage`, tg],
     [EP, push],
   ]);
@@ -987,6 +993,109 @@ for (const [label, mod] of await loadBoth('push-sub')) {
   });
 
   // ---------- 意外错误 ----------
+
+  // ---------- 付款通知（v5.1）：同一个函数，多认 topic: 'auto'。没带 topic 的上面全部不变 ----------
+
+  test(`${label}：topic auto 的 status → 这台、几台、有没有 Telegram 照旧问；只有选哪里用付款通知的；订阅的金钥不外流`, async () => {
+    for (const [endpoint, channel] of [[EP, 'app'], [undefined, 'telegram'], [EP, 'both']]) {
+      const f = routes({ status: () => jsonRes(200, { ...ST, channel: null }), autoPush: () => jsonRes(200, { channel, subs: [SUB_ROW] }) });
+      const r = await run({ action: 'status', topic: 'auto', endpoint }, f);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { channel, tg: true, device: 'mine', subs: 2 });
+      assert.deepEqual(f.names(), ['user', 'push_status', 'auto_push']);
+      assert.deepEqual(bodyOf(f, 'svc_push_status'), { p_user: UID, p_topic: 'card_remind', p_endpoint: endpoint ?? null });
+      assert.deepEqual(bodyOf(f, 'svc_auto_push'), { p_user: UID });
+    }
+  });
+
+  test(`${label}：topic auto 的 status 两个同时问（App 等不会变久）；哪一个失败、回的不对都是 503`, async () => {
+    let seen = 0;
+    let open;
+    const both = new Promise((resolve) => { open = resolve; });
+    const meet = (o) => async () => { seen += 1; if (seen === 2) open(); const t = setTimeout(open, 200); await both; clearTimeout(t); return jsonRes(seen === 2 ? 200 : 500, o); };
+    const f = routes({ status: meet(ST), autoPush: meet({ channel: 'app', subs: [] }) });
+    assert.equal((await run({ action: 'status', topic: 'auto' }, f)).status, 200);
+    const bad = [() => jsonRes(500, {}), () => { throw new TypeError('net'); }, empty(200), () => jsonRes(200, null), () => jsonRes(200, 'app'),
+      () => jsonRes(200, { subs: [] }), () => jsonRes(200, { channel: null, subs: [] }), () => jsonRes(200, { channel: 'sms', subs: [] })];
+    for (const [i, autoPush] of bad.entries()) {
+      const r = await run({ action: 'status', topic: 'auto', endpoint: EP }, routes({ autoPush }));
+      assert.equal(r.status, 503, String(i));
+      assert.deepEqual(r.body, FAIL);
+      assert.match(r.logs.join('\n'), /status/);
+      assertCleanLogs(r.logs, 'auto status');
+    }
+    assert.equal((await run({ action: 'status', topic: 'auto' }, routes({ status: () => jsonRes(200, { ...ST, device: 'x' }) }))).status, 503);
+  });
+
+  test(`${label}：topic auto 的 subscribe → 只叫付款通知那个函数（四个键）；检查照旧；失败、回的不对 → 503`, async () => {
+    for (const ch of ['both', 'app', 'telegram']) {
+      const f = routes({ autoSubscribe: () => jsonRes(200, ch) });
+      const r = await run(SUBSCRIBE({ topic: 'auto' }), f);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { ok: true, channel: ch });
+      assert.deepEqual(f.names(), ['user', 'auto_push_subscribe']);
+      assert.deepEqual(bodyOf(f, 'svc_auto_push_subscribe'), { p_user: UID, p_endpoint: EP, p_p256dh: P256, p_auth: AUTH });
+    }
+    const f = routes();
+    assert.equal((await run(SUBSCRIBE({ topic: 'auto', endpoint: 'https://evil.com/QFAKE' }), f)).status, 400);
+    assert.deepEqual(f.names(), ['user']);
+    for (const autoSubscribe of [() => jsonRes(500, {}), () => jsonRes(409, {}), () => jsonRes(200, null), () => jsonRes(200, 'sms'), empty(200)]) {
+      const r = await run(SUBSCRIBE({ topic: 'auto' }), routes({ autoSubscribe }));
+      assert.ok(!r.logs.join('\n').includes('svc_push_subscribe'), '日志写的是真的叫的那个');
+      assert.equal(r.status, 503);
+      assert.deepEqual(r.body, FAIL);
+      assertCleanLogs(r.logs, 'auto subscribe');
+    }
+  });
+
+  test(`${label}：topic auto 的 set-channel → 只存付款通知的，不碰卡包提醒的；channel 不对 → 400；失败 → 503`, async () => {
+    for (const channel of ['telegram', 'app', 'both']) {
+      const f = routes();
+      const r = await run({ action: 'set-channel', topic: 'auto', channel }, f);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { ok: true });
+      assert.deepEqual(f.names(), ['user', 'auto_push_set']);
+      assert.deepEqual(bodyOf(f, 'svc_auto_push_set'), { p_user: UID, p_channel: channel });
+    }
+    for (const channel of [undefined, null, 'sms', ['app']]) {
+      const f = routes();
+      assert.equal((await run({ action: 'set-channel', topic: 'auto', channel }, f)).status, 400);
+      assert.equal(f.calls.length, 0);
+    }
+    const r = await run({ action: 'set-channel', topic: 'auto', channel: 'app' }, routes({ autoSet: () => jsonRes(500, {}) }));
+    assert.equal(r.status, 503);
+    assertCleanLogs(r.logs, 'auto set-channel');
+  });
+
+  test(`${label}：topic auto 的 test → 第二句说的是付款、点了开首页；Telegram 收到一样的两句；次数、回应照旧`, async () => {
+    const f = routes();
+    const r = await run({ action: 'test', topic: 'auto', endpoint: EP, telegram: true }, f);
+    assert.deepEqual([r.status, r.body], [200, { app: 'ok', tg: 'ok' }]);
+    const n = JSON.parse(wpDecrypt(f.callsTo(EP)[0].body)).notification;
+    assert.deepEqual([n.title, n.body, n.navigate], ['通知开好了 ✓', '付了款会在这里告诉你。', 'https://jizhang.adteoh.com/']);
+    assert.equal(f.callsTo('/sendMessage')[0].body.text, '通知开好了 ✓\n付了款会在这里告诉你。');
+    assert.equal(f.callsTo('svc_push_test_take').length, 1);
+    const g = await run({ action: 'test', topic: 'auto', endpoint: EP }, routes());
+    assert.deepEqual([g.status, g.body], [200, { ok: true }]);
+  });
+
+  test(`${label}：topic 写 card_remind 跟没写逐个请求一样；写别的 → 400、一个服务器都不叫`, async () => {
+    for (const b of [{ action: 'status', endpoint: EP }, SUBSCRIBE(), { action: 'unsubscribe', endpoint: EP }, { action: 'test', endpoint: EP }, { action: 'test', endpoint: null, telegram: true }]) {
+      const [f, g] = [routes(), routes()];
+      const [x, y] = [await run(b, f), await run({ ...b, topic: 'card_remind' }, g)];
+      assert.deepEqual([x.status, x.text, f.names()], [y.status, y.text, g.names()], b.action);
+      for (const topic of [null, '', 'AUTO', 'other', 1, ['auto'], {}]) {
+        const h = routes();
+        const r = await run({ ...b, topic }, h);
+        assert.equal(r.status, 400, `${b.action} ${JSON.stringify(topic)}`);
+        assert.deepEqual(r.body, BAD);
+        assert.equal(h.calls.length, 0);
+      }
+    }
+    const f = routes();
+    assert.equal((await run({ action: 'unsubscribe', topic: 'auto', endpoint: EP }, f)).status, 200, '关掉这台手机：两页同一件事');
+    assert.deepEqual(f.names(), ['user', 'push_unsubscribe']);
+  });
 
   test(`${label}：意外错误（注入的 now 丢错，test 推送前会叫到）→ 500 暂时无法连接、带 CORS 与 no-store，日志只有一行意外错误`, async () => {
     const f = routes();

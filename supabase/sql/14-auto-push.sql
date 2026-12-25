@@ -206,22 +206,23 @@ $$;
 --   才用自己的草稿、同一个编号写，on conflict do nothing，所以怎么按都只有一笔，删掉的也不会变回来。
 --   再看一次变成 no ＝同一瞬间 Telegram 按了［不用］，先按的算。写完把过期的旧问句丢掉，不然 Telegram 那边再按［不用］会说「不记」。
 -- 撤销：跟 svc_bot_undo 同一句（时间一定往后，别的手机才收得到）。
--- 回 auto_app_state ＋ telegram_id、message_id（给 Edge Function 改那则讯息，不回给 App）。
+-- 回 auto_app_state ＋ telegram_id、message_id（给 Edge Function 改那则讯息，不回给 App）。问了以后才连的 Telegram（换了一个）→ 编号是 null：那则不在这里。
 create or replace function svc.svc_auto_ask_answer(p_user uuid, p_id uuid, p_ask text, p_yes boolean, p_again boolean) returns jsonb
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
 declare
   q       private.auto_app_asks;
   v_tg    bigint;
+  v_since timestamptz;
   v_state text;
 begin
   if p_user is null or p_id is null or coalesce(p_ask, '') not in ('add', 'undo') or p_yes is null or p_again is null then raise exception '参数不合格'; end if;
   perform private.bot_lock_user(p_user);
   perform private.auto_app_sync(p_user);
   select * into q from private.auto_app_asks x where x.user_id = p_user and x.id = p_id;
-  select l.telegram_id into v_tg from private.telegram_links l where l.user_id = p_user;
+  select l.telegram_id, l.linked_at into v_tg, v_since from private.telegram_links l where l.user_id = p_user;
   v_state := private.auto_app_state(p_user, p_id)->>'state';
   if q.ask <> p_ask then
-    return jsonb_build_object('state', case when p_ask = 'add' then 'yes' else 'gone' end, 'tx', private.bot_tx_json(p_user, p_id),
+    return jsonb_build_object('state', case when p_ask = 'add' and private.bot_tx_json(p_user, p_id) is not null then 'yes' else 'gone' end, 'tx', private.bot_tx_json(p_user, p_id),
                               'telegram_id', v_tg, 'message_id', null);
   end if;
   if q.ask = 'add' and p_yes and (v_state = 'open' or p_again) then
@@ -246,7 +247,7 @@ begin
     end if;
     update private.auto_app_asks x set said_no = true where x.user_id = p_user and x.id = p_id;
   end if;
-  return private.auto_app_state(p_user, p_id) || jsonb_build_object('telegram_id', v_tg, 'message_id', q.message_id);
+  return private.auto_app_state(p_user, p_id) || jsonb_build_object('telegram_id', v_tg, 'message_id', case when v_since <= q.created_at then q.message_id end);
 end;
 $$;
 

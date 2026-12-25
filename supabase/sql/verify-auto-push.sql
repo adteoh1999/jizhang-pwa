@@ -284,6 +284,10 @@ begin
     -- 解除以后又连（比问的时间晚）：没按过的不能当成「Telegram 按了不用」
     insert into private.telegram_links (telegram_id, user_id, kind, linked_at) values (tgc, c, 'email', now() + interval '1 second');
     if jsonb_array_length(svc.svc_auto_asks(c)) <> 1 then v := v || '重连以后不见了 '; end if;
+    -- 那则讯息在旧的 Telegram 里：编号不能拿去改新的那个
+    update private.auto_app_asks set message_id = 5 where id = k;
+    j := svc.svc_auto_ask_answer(c, k, 'add', true, false);
+    if j->>'state' is distinct from 'yes' or (j->>'telegram_id')::bigint is distinct from tgc or (j->'message_id') is distinct from 'null'::jsonb then v := v || format('重连以后的编号 %s ', j); end if;
     update private.auto_app_asks set created_at = now() - interval '13 days 23 hours' where id = k2;
     if jsonb_array_length(svc.svc_auto_asks(c)) <> 1 then v := v || '不到 14 天就不见了 '; end if;
     update private.auto_app_asks set created_at = now() - interval '14 days 1 second' where id = k2;
@@ -435,6 +439,8 @@ begin
     delete from public.transactions where id = k3;
     j := svc.svc_auto_ask_answer(a, k3, 'undo', true, false);
     if j->>'state' is distinct from 'gone' or svc.svc_auto_asks(a) is distinct from '[]'::jsonb then v := v || format('账没了 %s ', j); end if;
+    j := svc.svc_auto_ask_answer(a, k3, 'add', true, true);
+    if j->>'state' is distinct from 'gone' or exists (select 1 from public.transactions t where t.id = k3) then v := v || format('账没了、旧画面 %s ', j); end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, 'AP12 要撤销吗:' || v); end if;
   exception when others then fails := array_append(fails, 'AP12:' || sqlerrm);
   end;

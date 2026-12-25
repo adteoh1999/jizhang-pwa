@@ -3,13 +3,16 @@
 //                 （channel：卡包提醒选的管道，没选过是 null；device：这台的订阅是这个人的 mine／别人的 other／没有 none）
 //   subscribe   ：{ endpoint, keys: { p256dh, auth } } → 200 { ok: true, channel }（服务器照规则改偏好，回现在的 channel）
 //   unsubscribe ：{ endpoint } → 200 { ok: true }（照订阅网址删，不管是谁的：拿得到订阅网址＝拿着那台手机）
-//   set-channel ：{ topic: 'card_remind', channel: 'telegram'／'app'／'both' } → 200 { ok: true }
+//   set-channel ：{ topic（一定要写）, channel: 'telegram'／'app'／'both' } → 200 { ok: true }
 //   test        ：{ endpoint } → 推一则测试通知到这台：200 { ok: true }／404 { code: 'none' }（不是这个人的订阅）／
 //                 410 { code: 'gone' }（推送服务说失效，已删）／502 { code: 'push' }（其他失败）／429（一小时 5 次）／
 //                 503（没有推送金钥或资料库失败）
 //                 { endpoint: 网址或 null, telegram: true }（v4.9：选哪边测哪边）→ 200 { app, tg }，同时送、一边失败不影响另一边，只算一次：
 //                 app：ok／none／gone／push（其他失败，含没有推送金钥）／null（没要）；tg：ok／none（没连 Telegram）／fail。
 //                 429 照旧；限次出错 503。没写 telegram（或 false）的回应跟以前一字不差（v4.8 的手机还在用）
+// topic（v5.1）：'card_remind' 卡包提醒（没写也是）；'auto' 付款通知——选哪里分开存，订阅和测试次数两边共用：
+//   status 的 channel 是付款通知现在会用的（没选过也算好，不会是 null）、subscribe 不动卡包的选择、set-channel 只存付款通知的、test 的第二句和网址不同。
+//   没写 topic 的请求，叫的函数和回应跟以前一字不差（卡包提醒页、v5.0 的手机在用）。
 // 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；action 或参数形状不对 → 400（一个服务器都不叫）；
 //   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；
 //   subscribe 的主机、标准写法、金钥格式、试加密不合格 → 400（查身份之后才查：只叫过查身份，记一行固定文字日志）；
@@ -31,7 +34,7 @@ type PsDeps = {
   jwts?: Map<string, { jwt: string; exp: number }>;   // 只给测试注入（每条测试一个新的）；预设模组层的 PS_JWTS
 };
 type PsReply = (status: number, obj: unknown) => Response;
-type PsArgs = { endpoint: string | null; p256dh: string; auth: string; channel: string; telegram: boolean };
+type PsArgs = { auto: boolean; endpoint: string | null; p256dh: string; auth: string; channel: string; telegram: boolean };
 type PsCall = (name: string, body: unknown, emptyOk: boolean) => Promise<unknown>;
 type PsVapid = Awaited<ReturnType<typeof pushVapidLoad>>;
 type PsSub = { id: string; endpoint: string; p256dh: string; auth: string };
@@ -49,6 +52,9 @@ const PS_TEST_TTL = 600;         // 测试通知 10 分钟内送不到就不送�
 const PS_TEST_URL = 'https://jizhang.adteoh.com/?tab=cards';
 const PS_TEST_TAG = 'push-test';
 const PS_TOPIC = 'card_remind';
+const PS_AUTO = 'auto';
+const PS_AUTO_BODY = '付了款会在这里告诉你。';
+const PS_AUTO_URL = 'https://jizhang.adteoh.com/';
 const PS_ACTIONS = ['status', 'subscribe', 'unsubscribe', 'set-channel', 'test'];
 const PS_CHANNELS = ['telegram', 'app', 'both'];
 const PS_DEVICES = ['mine', 'other', 'none'];
@@ -123,13 +129,20 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
   switch (action) {
     case 'status': {
       let s: any;
+      let channel: unknown;
       try {
-        s = await call('svc_push_status', { p_user: user.id, p_topic: PS_TOPIC, p_endpoint: args.endpoint }, false);
+        const [st, auto] = await Promise.all([
+          call('svc_push_status', { p_user: user.id, p_topic: PS_TOPIC, p_endpoint: args.endpoint }, false),
+          args.auto ? call('svc_auto_push', { p_user: user.id }, false) : null,
+        ]) as any[];
+        s = st;
         if (!psStatusOk(s)) throw new Error('rpc svc_push_status 失败：回传格式不对');
+        channel = args.auto ? auto?.channel : s.channel;
+        if (args.auto && !PS_CHANNELS.includes(channel as string)) throw new Error('rpc svc_auto_push 失败：回传格式不对');
       } catch (e) {
         return fail('status', e);
       }
-      return reply(200, { channel: s.channel, tg: s.tg, device: s.device, subs: s.subs });
+      return reply(200, { channel, tg: s.tg, device: s.device, subs: s.subs });
     }
 
     case 'subscribe': {
@@ -141,9 +154,10 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
       }
       let ch: unknown;
       try {
-        ch = await call('svc_push_subscribe',
-          { p_user: user.id, p_endpoint: args.endpoint, p_p256dh: args.p256dh, p_auth: args.auth, p_topic: PS_TOPIC }, false);
-        if (typeof ch !== 'string' || !PS_CHANNELS.includes(ch)) throw new Error('rpc svc_push_subscribe 失败：回传格式不对');
+        const body = { p_user: user.id, p_endpoint: args.endpoint, p_p256dh: args.p256dh, p_auth: args.auth };
+        ch = args.auto ? await call('svc_auto_push_subscribe', body, false)
+          : await call('svc_push_subscribe', { ...body, p_topic: PS_TOPIC }, false);
+        if (typeof ch !== 'string' || !PS_CHANNELS.includes(ch)) throw new Error(`rpc ${args.auto ? 'svc_auto_push_subscribe' : 'svc_push_subscribe'} 失败：回传格式不对`);
       } catch (e) {
         // 两个账号同时存同一个网址会撞 unique（PostgREST 回 409）：也算资料库失败，App 照「连不上」处理、再按一次就好
         return fail('subscribe', e);
@@ -163,7 +177,8 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
 
     case 'set-channel': {
       try {
-        await call('svc_notify_pref_set', { p_user: user.id, p_topic: PS_TOPIC, p_channel: args.channel }, true);
+        if (args.auto) await call('svc_auto_push_set', { p_user: user.id, p_channel: args.channel }, true);
+        else await call('svc_notify_pref_set', { p_user: user.id, p_topic: PS_TOPIC, p_channel: args.channel }, true);
       } catch (e) {
         return fail('set-channel', e);
       }
@@ -179,7 +194,7 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
 // 测试通知：金钥 → 限次 → 要哪边送哪边（两边同时）。
 // 金钥放在限次之前：只要推送、又没有金钥（正式环境金钥那一步之前）不扣测试次数、一个请求都不送。
 async function psTest(
-  deps: PsDeps, userId: string, { endpoint, telegram }: PsArgs,
+  deps: PsDeps, userId: string, { auto, endpoint, telegram }: PsArgs,
   call: PsCall, fail: (step: string, e: unknown) => Response, reply: PsReply,
 ): Promise<Response> {
   let vapid: PsVapid = null;
@@ -205,8 +220,8 @@ async function psTest(
   if (!took) return reply(429, { error: PS_TEXT.limited });
 
   const [app, tg] = await Promise.all([
-    endpoint ? psTestApp(deps, userId, endpoint, vapid, call) : null,
-    telegram ? psTestTg(deps, userId, call) : null,
+    endpoint ? psTestApp(deps, userId, endpoint, vapid, call, auto) : null,
+    telegram ? psTestTg(deps, userId, call, auto) : null,
   ]);
   if (telegram) return reply(200, { app: app === 'db' ? 'push' : app, tg });
   if (app === 'ok') return reply(200, { ok: true });
@@ -218,7 +233,7 @@ async function psTest(
 
 // 推到这台：取订阅 → 推送 → 写结果。none：不是这个人的订阅；gone：推送服务说失效，已删；db：取订阅失败；push：其他没送成
 async function psTestApp(
-  deps: PsDeps, userId: string, endpoint: string, vapid: PsVapid, call: PsCall,
+  deps: PsDeps, userId: string, endpoint: string, vapid: PsVapid, call: PsCall, auto: boolean,
 ): Promise<'ok' | 'none' | 'gone' | 'push' | 'db'> {
   if (!vapid) return 'push';
   let sub: unknown;
@@ -234,7 +249,7 @@ async function psTestApp(
 
   const now = deps.now ?? (() => new Date());
   const nowSec = Math.floor(now().getTime() / 1000);
-  const payload = pushDeclarative(PS_TEXT.testTitle, PS_TEXT.testBody, PS_TEST_URL, PS_TEST_TAG);
+  const payload = pushDeclarative(PS_TEXT.testTitle, auto ? PS_AUTO_BODY : PS_TEXT.testBody, auto ? PS_AUTO_URL : PS_TEST_URL, PS_TEST_TAG);
   const status = await pushSend(deps.fetch, { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth }, payload, vapid,
     { ttl: PS_TEST_TTL, urgency: 'high', timeoutMs: PS_PUSH_MS, nowSec, jwts: deps.jwts ?? PS_JWTS });
   const r = pushResult(status);
@@ -250,7 +265,7 @@ async function psTestApp(
 }
 
 // 送到 Telegram：查编号 → 送一则。none：没连 Telegram；fail：查不到、被封锁、逾时……
-async function psTestTg(deps: PsDeps, userId: string, call: PsCall): Promise<'ok' | 'none' | 'fail'> {
+async function psTestTg(deps: PsDeps, userId: string, call: PsCall, auto: boolean): Promise<'ok' | 'none' | 'fail'> {
   let chat: unknown;
   try {
     chat = await call('svc_tg_chat', { p_user: userId }, false);
@@ -261,7 +276,7 @@ async function psTestTg(deps: PsDeps, userId: string, call: PsCall): Promise<'ok
   }
   if (chat === null) return 'none';
   const r = await tgBotCallResult(deps.fetch, deps.env('TELEGRAM_BOT_TOKEN'), 'sendMessage',
-    { chat_id: chat, text: `${PS_TEXT.testTitle}\n${PS_TEXT.testBody}` }, PS_TG_MS);
+    { chat_id: chat, text: `${PS_TEXT.testTitle}\n${auto ? PS_AUTO_BODY : PS_TEXT.testBody}` }, PS_TG_MS);
   if (r.ok) return 'ok';
   psLog('test Telegram', `HTTP ${r.status}`);   // 0＝连不上、逾时、没有 bot token
   return 'fail';
@@ -269,7 +284,9 @@ async function psTestTg(deps: PsDeps, userId: string, call: PsCall): Promise<'ok
 
 // 各 action 的参数形状（不连网，查身份之前）；不合格回 null。subscribe 这里只查形状，深层检查在 psSubWhy
 function psArgs(action: string, input: Record<string, any>): PsArgs | null {
-  const none: PsArgs = { endpoint: null, p256dh: '', auth: '', channel: '', telegram: false };
+  const { topic = PS_TOPIC } = input;
+  if (topic !== PS_TOPIC && topic !== PS_AUTO) return null;
+  const none: PsArgs = { auto: topic === PS_AUTO, endpoint: null, p256dh: '', auth: '', channel: '', telegram: false };
   switch (action) {
     case 'status': {
       const ep = input.endpoint;
@@ -284,7 +301,7 @@ function psArgs(action: string, input: Record<string, any>): PsArgs | null {
     case 'unsubscribe':
       return psEndpointOk(input.endpoint) ? { ...none, endpoint: input.endpoint } : null;
     case 'set-channel':
-      if (input.topic !== PS_TOPIC || typeof input.channel !== 'string' || !PS_CHANNELS.includes(input.channel)) return null;
+      if (input.topic === undefined || typeof input.channel !== 'string' || !PS_CHANNELS.includes(input.channel)) return null;
       return { ...none, channel: input.channel };
     case 'subscribe': {
       const ep = input.endpoint;
