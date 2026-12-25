@@ -43,7 +43,7 @@ declare
   t0  timestamptz := now() - interval '1 hour';
   tbs  text[] := array['private.pockets', 'private.pocket_members', 'private.pocket_frozen', 'private.pocket_tries'];
   inns text[] := array['private.pocket_shown(uuid)', 'private.pocket_json(uuid,uuid)', 'private.pocket_out(uuid,uuid)'];
-  svcs text[] := array['svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int,text,date)', 'svc.svc_pocket_create(uuid,uuid,text,bigint,text,text,date,date)', 'svc.svc_pocket_edit(uuid,uuid,text,bigint,text,date,date,text)', 'svc.svc_pocket_delete(uuid,uuid)', 'svc.svc_pocket_invite_new(uuid,uuid)', 'svc.svc_pocket_invite_revoke(uuid,uuid)', 'svc.svc_pocket_join(uuid,text,text)', 'svc.svc_pocket_leave(uuid,uuid)', 'svc.svc_pocket_remove(uuid,uuid,int)', 'svc.svc_pocket_rename_me(uuid,uuid,text)'];
+  svcs text[] := array['svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int,text,date)', 'svc.svc_pocket_create(uuid,uuid,text,bigint,text,text,date,date,text)', 'svc.svc_pocket_edit(uuid,uuid,text,bigint,text,date,date,text,text)', 'svc.svc_pocket_delete(uuid,uuid)', 'svc.svc_pocket_invite_new(uuid,uuid)', 'svc.svc_pocket_invite_revoke(uuid,uuid)', 'svc.svc_pocket_join(uuid,text,text)', 'svc.svc_pocket_leave(uuid,uuid)', 'svc.svc_pocket_remove(uuid,uuid,int)', 'svc.svc_pocket_rename_me(uuid,uuid,text)'];
   ros  text[] := array['private.pocket_shown(uuid)', 'private.pocket_json(uuid,uuid)', 'svc.svc_pocket_list(uuid)', 'svc.svc_pocket_rows(uuid,uuid,int,text,date)'];
   pass  int := 0;
   total int := 0;

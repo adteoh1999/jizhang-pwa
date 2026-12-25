@@ -421,10 +421,12 @@ test('verify：每个 svc 函数都真的叫过；一般登录与未登录两种
   const i0 = item('PK0');
   at1(s, `tbs text[] := array[${T.map((t) => `'${t}'`).join(', ')}];`);
   at1(s, `inns text[] := array[${Object.values(INNER).map((f) => `'${f[1].replace(/, /g, ',')}'`).join(', ')}];`);
-  // 12（多久重新算）把三个函数的参数变多了：检查档查的是跑过 12 以后的样子
+  // 12（多久重新算）把三个函数的参数变多了，15（颜色）又给建、改各多一个：检查档查的是全部跑过以后的样子
   const now = { 'svc.svc_pocket_rows(uuid, uuid, int)': 'svc.svc_pocket_rows(uuid,uuid,int,text,date)', 'svc.svc_pocket_create(uuid, uuid, text, bigint, text)': 'svc.svc_pocket_create(uuid,uuid,text,bigint,text,text,date,date)', 'svc.svc_pocket_edit(uuid, uuid, text, bigint)': 'svc.svc_pocket_edit(uuid,uuid,text,bigint,text,date,date,text)' };
   const s12 = norm('supabase/sql/12-pocket-period.sql');
   for (const [old, sig] of Object.entries(now)) { at1(s12, `drop function if exists ${old};`); at1(s12, `grant execute on function ${sig.replace(/,/g, ', ')} to service_role;`); }
+  const s15 = norm('supabase/sql/15-pocket-color.sql');
+  for (const k of Object.keys(now).slice(1)) { at1(s15, `drop function if exists ${now[k].replace(/,/g, ', ')};`); now[k] = now[k].replace(/\)$/, ',text)'); at1(s15, `grant execute on function ${now[k].replace(/,/g, ', ')} to service_role;`); }
   at1(s, `svcs text[] := array[${Object.values(SVC).map((f) => `'${now[f[1]] ?? f[1].replace(/, /g, ',')}'`).join(', ')}];`);
   has(i0, ['unnest(tbs) t(tb)', 'unnest(svcs || inns) f(sig)', "is distinct from array['own_insert', 'own_select', 'own_update']"], 'PK0');
   const i12 = item('PK12');

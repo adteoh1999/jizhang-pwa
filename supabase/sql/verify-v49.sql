@@ -19,7 +19,7 @@ declare
   p3  uuid := '00000000-0000-4000-8000-000000000c13';
   tx  uuid[] := array['00000000-0000-4000-8000-000000000c21', '00000000-0000-4000-8000-000000000c22', '00000000-0000-4000-8000-000000000c23', '00000000-0000-4000-8000-000000000c24']::uuid[];
   fns text[] := array['private.pocket_day(timestamptz)', 'private.pocket_key(uuid,date)', 'private.pocket_json(uuid,uuid)', 'svc.svc_pocket_rows(uuid,uuid,int,text,date)', 'svc.svc_tg_chat(uuid)',
-                      'private.pocket_rule_set(uuid,text,date,date,bigint,text,date)', 'svc.svc_pocket_create(uuid,uuid,text,bigint,text,text,date,date)', 'svc.svc_pocket_edit(uuid,uuid,text,bigint,text,date,date,text)'];
+                      'private.pocket_rule_set(uuid,text,date,date,bigint,text,date)', 'svc.svc_pocket_create(uuid,uuid,text,bigint,text,text,date,date,text)', 'svc.svc_pocket_edit(uuid,uuid,text,bigint,text,date,date,text,text)'];
   t0  timestamptz := now() - interval '1 hour';
   tdy date := '2026-12-10';                            -- 检查里的「今天」
   pass  int := 0;
