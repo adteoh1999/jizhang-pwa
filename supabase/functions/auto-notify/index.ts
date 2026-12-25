@@ -77,8 +77,8 @@ export type AnCtx = {
   cats: BotCat[]; today: string; nowSec: () => number; user: string; tg: number | null; src: string; sleep: (ms: number) => Promise<void>;
   push?: AnPush;   // 服务器有推送金钥才有；没有＝跟 v5.0 一样，只发 Telegram
 };
-// after＝回应快捷指令之后才放行；route＝选哪边、有哪些手机（查不到是 null）；going＝正在送的推送（永不 reject），anBackground 最后才等它们
-type AnPush = { key: string; pub: string; after: Promise<void>; route: Promise<AnRoute | null>; going: Promise<unknown>[] };
+// after＝回应快捷指令之后才放行；route＝选哪边、有哪些手机（查不到是 null）；going＝正在送的推送（永不 reject），anBackground 最后才等它们；asked＝推送前先存「为什么问」那次（永不 reject），存讯息编号要排在它后面
+type AnPush = { key: string; pub: string; after: Promise<void>; route: Promise<AnRoute | null>; going: Promise<unknown>[]; asked?: Promise<unknown> };
 type AnRoute = { channel: 'telegram' | 'app' | 'both'; subs: (PushTarget & { id: string })[] };
 // 要在 App 里也能按的问句：要记吗（add，id＝问句）／要撤销吗（undo，id＝那笔账）、为什么问（只给 App 写小字）、像哪一笔
 type AnAsk = { id: string; ask: 'add' | 'undo'; reason: string; similar: string | null };
@@ -169,6 +169,7 @@ const AN_NOTICE_MAX = 3;         // 「认不出」这类提醒每人 24 小时�
 const AN_TAIL = ' · TNG 自动';
 const AN_PUSH_MS = 5000;         // 每一台的推送（同卡包提醒）
 const AN_PUSH_TTL = 86400;       // 手机没开机：推送服务替我们留 24 小时
+const AN_JWTS: Map<string, { jwt: string; exp: number }> = new Map(); // 推送签章留着重用（Apple：一小时内不要重签）；同一个实例只有一把金钥
 const AN_APP_URL = 'https://jizhang.adteoh.com/';
 const AN_NAME_SHOW = 30;         // 问句里的商家／名字最多显示几个字（同 bot 显示备注）
 const AN_CANCEL_WAIT_MS = 10000; // 商家取消（第二批 Task 16）：第一次找之前等（付款那则可能晚 1 秒才到、才记好）
@@ -1343,6 +1344,7 @@ async function anSendAsk(ctx: AnCtx, eventId: number | null, text: string, marku
   const { ok, mid } = await anSend(ctx, text, anAppAsk(ctx, t, ask), markup);
   if (eventId !== null) await anNotified(ctx, eventId, ok);
   if (!ctx.push || mid === null) return;
+  await ctx.push.asked; // 最多等 AN_READ_MS
   let r = await anAskSave(ctx, ask, mid);
   if (r === null) {
     await ctx.sleep(AN_SEND_GAP_MS);
@@ -1429,9 +1431,9 @@ function anPush(ctx: AnCtx, app: AnApp, route: AnRoute | null): Promise<boolean>
 }
 
 async function anPushRun(ctx: AnCtx, push: AnPush, app: AnApp, route: AnRoute | null): Promise<boolean> {
-  await push.after;
   // 先存：点通知进来时 App 已经写得出为什么问。选哪边都存：不然在 App 按了，Telegram 那则不会变
-  if (app.ask) await anAskSave(ctx, app.ask, null);
+  push.asked = push.after.then(() => app.ask && anAskSave(ctx, app.ask, null));
+  await push.asked;
   if (route === null || route.subs.length === 0 || (route.channel === 'telegram' && ctx.tg !== null)) return false;
   const vapid = await pushVapidLoad(push.key, push.pub);
   if (vapid === null) {
@@ -1440,7 +1442,7 @@ async function anPushRun(ctx: AnCtx, push: AnPush, app: AnApp, route: AnRoute | 
   }
   const payload = pushDeclarative(app.title, app.body, AN_APP_URL + app.to, app.tag ?? crypto.randomUUID());
   // 签章用真的时钟（推送服务拿真的时间比）
-  const opts = { ttl: AN_PUSH_TTL, urgency: 'high' as const, timeoutMs: AN_PUSH_MS, nowSec: Date.now() / 1000, jwts: new Map() };
+  const opts = { ttl: AN_PUSH_TTL, urgency: 'high' as const, timeoutMs: AN_PUSH_MS, nowSec: Date.now() / 1000, jwts: AN_JWTS };
   const results = await Promise.all(route.subs.map(async (s) => {
     const status = await pushSend(ctx.fetch, s, payload, vapid, opts);
     const r = pushResult(status);

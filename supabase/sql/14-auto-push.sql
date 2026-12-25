@@ -16,6 +16,7 @@ set local lock_timeout = '3s';
 --   ask：add＝要记吗（id＝问句编号＝之后那笔账的编号）；undo＝要撤销吗（id＝那笔账的编号）。
 --   bot：Telegram 那边也问了（bot_pending 有同一个编号）。reason：为什么问（App 写小字用）。message_id：Telegram 那则的编号，还没送到是 null。
 --   said_no：按了「不用」（App 按的，或 auto_app_sync 看出 Telegram 按了）。按了「要记」不用另外存：账在就是记了。
+--            在 App 按了「撤销」也记：账删着时照样算 yes，之后他按「放回去」就算「不用」，不会再问一次。
 --   满 14 天的，下次读或写的时候顺手删（只删这个人的）。reason 有哪些，svc_auto_ask_save 检查。
 create table if not exists private.auto_app_asks (
   user_id       uuid        not null references auth.users (id) on delete cascade,
@@ -151,7 +152,7 @@ $$;
 -- ---------- 4. 等他决定的 ----------
 -- 存「为什么问」和 Telegram 讯息编号；回现在怎样（auto_app_state）。会叫两次：推送前（编号 null）、Telegram 送到以后（带编号；null 不会洗掉旧的）。
 --   add：问句要在清单里（auto_app_sync 从 bot_pending 补、svc_auto_record_app 直接存），没有就回 gone、不存。
---   undo：那笔账要在、没删、是自动记的。原本是「要记吗」的那列改成问撤销；已经问过撤销的只更新，按过的不会再问。
+--   undo：那笔账要在、没删、是自动记的。原本是「要记吗」的那列改成问撤销；已经问过撤销的只更新：推送前那次（编号 null）＝又来一则取消，按过的重新问；存编号那次照按过的回。
 -- 跟 answer 拿同一把人锁，所以「刚存好编号」和「App 刚按」一定有先后：先存好 → answer 拿得到编号；先按了 → 这里回 yes／no，由 auto-notify 自己去改那则讯息。
 create or replace function svc.svc_auto_ask_save(p_user uuid, p_id uuid, p_ask text, p_reason text, p_similar uuid, p_message_id bigint) returns jsonb
 language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
@@ -175,7 +176,7 @@ begin
       ask = 'undo', bot = false, reason = excluded.reason, kind = excluded.kind, amount_minor = excluded.amount_minor,
       category_id = excluded.category_id, occurred_on = excluded.occurred_on, note = excluded.note, similar_tx_id = null,
       message_id = case when q.ask = 'undo' then coalesce(excluded.message_id, q.message_id) else excluded.message_id end,
-      said_no = q.ask = 'undo' and q.said_no,
+      said_no = q.ask = 'undo' and q.said_no and p_message_id is not null,
       created_at = case when q.ask = 'undo' then q.created_at else now() end;
   end if;
   return private.auto_app_state(p_user, p_id);
@@ -241,6 +242,7 @@ begin
   elsif q.ask = 'undo' and p_yes and v_state = 'open' then
     update public.transactions t set deleted = true, updated_at = greatest(t.updated_at + interval '1 millisecond', now())
      where t.user_id = p_user and t.id = p_id;
+    update private.auto_app_asks x set said_no = true where x.user_id = p_user and x.id = p_id;
   elsif not p_yes and v_state = 'open' then
     if q.bot and v_tg is not null then
       perform svc.svc_bot_discard(v_tg, p_id);

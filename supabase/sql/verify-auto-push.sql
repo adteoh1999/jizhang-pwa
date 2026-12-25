@@ -379,7 +379,7 @@ begin
   end;
 
   -- AP12. 要撤销吗：手动的、没有的、别人的、已经删掉的不问；撤销 → 账删掉、时间往后；不用 → 账还在、不再问；
-  --       同一笔再存一次不会把按过的洗掉；「要记吗」问过的那笔又取消 → 改成问要不要撤销；别处先删了 → 收起来
+  --       同一笔再存编号不会把按过的洗掉；又来一则取消（推送前那次、没有编号）才重新问；「要记吗」问过的那笔又取消 → 改成问要不要撤销；别处先删了 → 收起来
   total := total + 1;
   begin
     v := '';
@@ -398,6 +398,9 @@ begin
     if svc.svc_auto_ask_save(a, k, 'undo', 'cancelled', null, 92)->>'state' is distinct from 'no' or svc.svc_auto_asks(a) is distinct from '[]'::jsonb then v := v || '按过又问 '; end if;
     j := svc.svc_auto_ask_answer(a, k, 'undo', true, false);
     if j->>'state' is distinct from 'no' or (select t.deleted from public.transactions t where t.id = k) then v := v || '晚按的撤销 '; end if;
+    if svc.svc_auto_ask_save(a, k, 'undo', 'topup_failed', null, null)->>'state' is distinct from 'open' or svc.svc_auto_asks(a)->0->>'reason' is distinct from 'topup_failed' then v := v || '又取消没再问 '; end if;
+    j := svc.svc_auto_ask_answer(a, k, 'undo', false, false);
+    if j->>'state' is distinct from 'no' or svc.svc_auto_ask_save(a, k, 'undo', 'topup_failed', null, 97)->>'state' is distinct from 'no' then v := v || '第二次按了又问 '; end if;
     -- 「要记吗」→ 记了 → 又取消
     k2 := (svc.svc_auto_record(a, tga, 'tng', null, 30, 'ask', 'expense', 902, 'auto_tng', '2026-12-25', '假店十一', 100000)->'pending'->>'id')::uuid;
     perform svc.svc_auto_ask_save(a, k2, 'add', 'big', null, 93);
@@ -414,6 +417,10 @@ begin
     j := svc.svc_auto_ask_answer(a, k2, 'undo', false, false);
     if j->>'state' is distinct from 'yes' or not (select t.deleted from public.transactions t where t.id = k2) then v := v || '撤销以后按不用又变回来 '; end if;
     if svc.svc_auto_ask_save(a, k2, 'undo', 'cancelled', null, 94)->>'state' is distinct from 'yes' then v := v || '撤销以后存编号 '; end if;
+    -- 按了撤销、又按「放回去」（App 在手机上改回来再同步）：回答过了，不再问
+    update public.transactions set deleted = false, updated_at = updated_at + interval '1 millisecond' where id = k2;
+    if svc.svc_auto_asks(a) is distinct from '[]'::jsonb or svc.svc_auto_ask_answer(a, k2, 'undo', true, false)->>'state' is distinct from 'no'
+       or (select t.deleted from public.transactions t where t.id = k2) then v := v || '放回去又问 '; end if;
     k3 := (svc.svc_auto_record(a, tga, 'tng', null, 30, 'auto', 'expense', 904, 'auto_tng', '2026-12-25', '假店十三', 100000)->'tx'->>'id')::uuid;
     perform svc.svc_bot_undo(tga, k3);
     j := svc.svc_auto_ask_save(a, k3, 'undo', 'cancelled', null, 95);

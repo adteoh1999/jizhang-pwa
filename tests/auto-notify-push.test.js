@@ -167,6 +167,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(c.init.headers.Urgency, 'high');
   });
 
+  test(`${label}：隔一会儿又来一则 → 用同一张签章（Apple：一小时内不要重签）`, async () => {
+    const auth = [];
+    for (const t of [PAY, XFER]) {
+      const f = net({ svc_auto_push: route('both', [SUBS[0]]) });
+      await run(f, t);
+      auth.push(...f.calls.filter((c) => c.name === 'push').map((c) => c.init.headers.Authorization));
+    }
+    assert.equal(auth.length, 2);
+    assert.match(auth[0], /^vapid t=/);
+    assert.equal(auth[1], auth[0]);
+  });
+
   test(`${label}：回应快捷指令那一刻，账已经写好、推送和存问句的请求是 0 个；选哪边在写账之前就先问了`, async () => {
     for (const t of [PAY, XFER]) {
       const f = net();
@@ -442,6 +454,19 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.equal(f.bodies('push')[0].navigate, `${APP}#ask=${id}`, reason);
       assert.equal(f.bodies('editMessageText').length, 0, reason);
     }
+  });
+
+  test(`${label}：推送前那次存得慢 → 讯息编号等它存完才存（反过来的话，同一笔又取消会被当成按过了）`, async () => {
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    const f = net({ svc_auto_ask_save: async (b) => { if (b.p_message_id === null) await gate; return jsonRes(200, { state: 'open', tx: null }); } });
+    const done = bg(f, askJob());
+    await until(() => f.names().includes('svc_auto_notified'), 'Telegram 不等它');
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(f.bodies('svc_auto_ask_save').map((b) => b.p_message_id), [null]);
+    open();
+    await done;
+    assert.deepEqual(f.bodies('svc_auto_ask_save').map((b) => b.p_message_id), [null, 77]);
   });
 
   test(`${label}：讯息编号存进去才发现 App 已经按了 → 把那则改成按过的样子；其他情况一律不碰那则`, async () => {
