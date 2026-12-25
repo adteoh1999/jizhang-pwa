@@ -78,7 +78,7 @@ test('离开超过 10 分钟再回来 → 回今天；记一笔面板开着就�
   inOrder(js.slice(js.indexOf('let leftAt = Infinity;')),
     "document.addEventListener('visibilitychange', () => {", "if (document.visibilityState !== 'visible') { leftAt = Date.now(); return; }",
     'const long = Date.now() - leftAt > AWAY_MS;', 'leftAt = Infinity;', "if (!long || document.querySelector('.modal-sheet .entry, .modal-sheet.is-ai')) return;",
-    "viewMonth.setDay(todayLocal(), 'home');", "requestRender('wake');", '});');
+    "viewMonth.toToday('home');", "requestRender('wake');", '});');
   // 上面那个选择器真的对得到「记一笔」面板（改了 class 名，守门会悄悄失效）
   assert.match(srcOf('sheet.js'), /class: 'modal-sheet[ ']/);
   assert.match(srcOf('entry-sheet.js'), /h\('div', \{ class: 'entry' \},/);

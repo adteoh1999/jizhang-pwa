@@ -1,14 +1,13 @@
-// 统计页（改版 C）：月份切换器、柠檬摘要卡（收入｜支出｜结余，一行三格）、支出／收入切换、每月面积图、
+// 统计页（改版 C）：月份切换器、柠檬摘要卡（收入｜支出｜结余，一行三格）、支出／收入切换、图（每天｜每月，spend-chart.js）、
 // 青色分类卡（每列：小圆环包分类图示 → 名称＋百分比 → 金额；圆环只是装饰，读屏念列上的字）。
 // 选中的类型只存在记忆体（切换分页时保留）；月份用与首页共用的 viewMonth（v3.8，用户 2026-12-01 选 A：两页连动）。
 import { h } from './dom.js';
 import { icon, rowIconAttr } from './icons.js';
 import { kindSegmented } from './components.js';
-import { mountMonthTrend } from './month-trend.js';
+import { mountSpendChart } from './spend-chart.js';
 import { summarizeMonth, byCategory, formatPercent, summaryIsLong, monthEmptyText } from '../stats.js';
-import { monthlySeries } from '../chart.js';
 import { formatRM, rmParts } from '../money.js';
-import { shiftMonth } from '../dates.js';
+import { shiftMonth, todayLocal } from '../dates.js';
 import { fade } from './motion.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 import { mountRing } from './ring.js';
@@ -41,7 +40,7 @@ export function staggerTargets(rows, emptyEl) {
   return visibleTargets(items, 0, window.innerHeight);
 }
 
-export function mountStats(root, store, { viewMonth }) {
+export function mountStats(root, store, { viewMonth, onSeeDay }) {
   let kind = 'expense';
   let lastMonth = null;   // 上次画的月份（进入统计页时判断要不要先重画）
 
@@ -78,14 +77,13 @@ export function mountStats(root, store, { viewMonth }) {
   function setKind(k) {
     if (k === kind) return;
     kind = k;
+    paintChart('pop');
     render();
-    chart.playDraw();   // 换支出／收入：面积图重画进场（设计 §6.4）
     fade(list, 'in');   // 分类列整块淡入（列表或空状态那句）
     fade(drawerEmpty, 'in');
     playRings(catRows);
   }
 
-  const chartSlot = h('div', { class: 'stats-chart' });
   const list = h('ul', { class: 'stats-group', role: 'list' });
   const drawerTotal = h('span', { class: 'home-drawer-count' }); // 整个月该类合计（可能含今天之后的记录）
   const drawerEmpty = h('p', { class: 'stats-empty' });           // 这个月这一类没有记录时的一句
@@ -93,10 +91,10 @@ export function mountStats(root, store, { viewMonth }) {
     h('div', { class: 'home-drawer-head' },
       h('h2', { class: 'home-drawer-title', id: 'stats-drawer-title' }, '分类'), drawerTotal),
     list, drawerEmpty);
-  // 月份列以下的内容；换月份时只有分类列（list）淡出再错开进场，摘要、切换、面积图、合计、空白提示那句留在原地
-  const body = h('div', { class: 'stats-body' }, summary, seg.element, chartSlot, drawer);
+  const chart = mountSpendChart({ onMonth: (m) => goToMonth(m), onSeeDay, below: drawer });
+  // 月份列以下的内容；换月份时只有分类列（list）淡出再错开进场，摘要、切换、图、合计、空白提示那句留在原地
+  const body = h('div', { class: 'stats-body' }, summary, h('div', { class: 'stats-segs' }, seg.element, chart.switcher), chart.card, drawer);
   root.replaceChildren(switcher.element, body);
-  const chart = mountMonthTrend(chartSlot, { onPick: (m) => goToMonth(m) });
 
   let catRows = [];   // 目前画着的分类列 [{ el, ring, view }]（playRings 用）
   // 一列：小圆环（占比，aria-hidden）包分类图示 → 名称＋百分比 → 金额（看得到的拆小 RM、aria-hidden；读屏读 sr-only 完整金额）
@@ -120,6 +118,13 @@ export function mountStats(root, store, { viewMonth }) {
     return { el, ring, view };
   }
 
+  /** how：'pop'＝他换了月份或收支，播动效；没给＝直接换成新的数字。 */
+  function paintChart(how) {
+    const all = store.transactions();
+    const { month, max } = viewMonth.resolve(all);
+    chart.update({ txs: all, month, max, kind, today: todayLocal() }, how);
+  }
+
   function render() {
     const all = store.transactions();
     // 跨月：原本看着本月 → 跟到新的本月；超过上限（本月与最晚记录月份取大）→ 拉回
@@ -136,13 +141,10 @@ export function mountStats(root, store, { viewMonth }) {
 
     seg.set(kind);
 
-    // 每月面积图：窗口的最后一个月＝切换器能到的最晚月份 max（设计 §5.6）。
-    // 这一类从来没记录 → 图卡只写一句，分类区整个藏起来（不重复）；
-    // 这个月这一类没记录（byCategory 没有列）→ 分类区照样显示，写一句定稿字。
+    paintChart();
+    // 这一类从来没记录 → 分类区整个藏起来；这个月这一类没记录（byCategory 没有列）→ 分类区照样显示，写一句定稿字
     const rows = byCategory(all, month, kind);
-    const series = monthlySeries(all, kind, max);
-    chart.update({ series, month, kind });
-    drawer.hidden = series.length === 0;
+    drawer.hidden = !all.some((t) => t.kind === kind);
     drawerEmpty.hidden = rows.length > 0;
     drawerEmpty.textContent = monthEmptyText(kind);
     drawerTotal.hidden = rows.length === 0;   // 没记录时下面那句已经说了，不再写「共 RM 0.00」
@@ -153,6 +155,7 @@ export function mountStats(root, store, { viewMonth }) {
 
   store.subscribe(render);
   viewMonth.subscribe((m, src) => { if (src !== 'stats') render(); });   // 首页改了月份 → 背景照新月份重画（不播动画）
+  viewMonth.subscribe((m, src, back) => { if (back) chart.toDay(); });   // 离开超过 10 分钟再回来（home.js）
   const onWake = () => { if (document.visibilityState === 'visible') render(); };
   document.addEventListener('visibilitychange', onWake);
   window.addEventListener('pageshow', onWake);
@@ -171,22 +174,25 @@ export function mountStats(root, store, { viewMonth }) {
   function goMonth(delta) {
     goToMonth(shiftMonth(viewMonth.get(), delta));
   }
-  // ‹ › 与点面积图上的月份都走这里：设月份（来源 stats，首页跟着变；统计页自己的订阅会略过，所以要自己淡出重画）、
-  // 标题马上更新、分类列淡出换资料。点到正在看的月份不做事；隔几个月也一样（不再分方向）
+  // ‹ › 与点「每月」的柱子都走这里：设月份（来源 stats，首页跟着变；统计页自己的订阅会略过，所以要自己淡出重画）、
+  // 标题和图马上更新、分类列淡出换资料。点到正在看的月份不做事；隔几个月也一样（不再分方向）
   function goToMonth(next) {
     const from = viewMonth.get();
     if (next === from) return;
     viewMonth.set(next, 'stats');
     const { month, max } = viewMonth.resolve(store.transactions());
     switcher.set(month, month >= max);
+    paintChart('pop');
     monthSlide.slide();
   }
 
-  // 进入统计页（app.js 切分页时呼叫）：面积图从左画到右、看得到的小圆环从 0 转、看得到的分类列错开进场（§6.4）。
-  // 资料更新、别页改月份、背景回来只重画、不播。月份过期（例如 App 开着跨过午夜、首页已跟到新月份）就先重画（审核 Minor 1）
+  // 进入统计页（app.js 切分页时呼叫）：图进场、看得到的小圆环从 0 转、看得到的分类列错开进场（§6.4）。
+  // 资料更新、别页改月份、背景回来只重画、不播。月份过期（例如 App 开着跨过午夜、首页已跟到新月份）就先重画（审核 Minor 1）；
+  // 同一个月里过了一夜也要让图换成新的今天
   function enter() {
     if (viewMonth.resolve(store.transactions()).month !== lastMonth) render();
-    chart.playDraw();
+    paintChart();
+    chart.enter();
     playRings(catRows);
     playStagger(staggerTargets(catRows, drawerEmpty));
   }

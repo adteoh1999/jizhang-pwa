@@ -1,4 +1,4 @@
-// 改版 C Task 20-2：增加对比度时圆环、走势线改单色、底圈 .2（设计 §4.3；主控裁定 R2-5），以及图形对比 ≥ 3 四组（R2-6）。
+// 改版 C Task 20-2：增加对比度时圆环改单色、底圈 .2（设计 §4.3；主控裁定 R2-5），以及图形对比 ≥ 3 四组（R2-6）。
 // 单色用现成 token 转手（不写 [data-theme]、不写深色 @media）：渐变起点换成头端那个 token；底圈换新 token --ring-track-hc／--ring-s-track-hc。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,15 +72,8 @@ test('R2-5 增加对比度：欢迎页示意卡的静态小圆环一起单色、
   assert.equal(hcOne('.wl-card::after', '--ring-track').v, 'var(--ring-track-hc)');
 });
 
-test('R2-5 增加对比度：走势线单色（起点 stop 换成 var(--trend-to)），排在基础规则之后', () => {
-  const lg = hcOne('.trend-lg0', 'stop-color');
-  assert.equal(lg.v, 'var(--trend-to)');
-  assert.ok(lg.at > baseAt('.trend-lg0'));
-});
-
-// ---------- R2-6 图形对比 ≥ 3（设计 §4.3：圆环头端对卡底、走势线最深处对页面底） ----------
+// ---------- R2-6 图形对比 ≥ 3（设计 §4.3：圆环头端对卡底） ----------
 const LEMON_DARKEST = '#DFF645';   // 柠檬渐变最暗的一站（green-card.test.js 核对过）
-const SKIES = ['--sky-top', '--sky-mid', '--sky-low', '--sky-bottom'];
 for (const theme of ['light', 'dark']) {
   for (const head of ['--ring-to', '--over-to']) {
     test(`R2-6 ${theme} 圆环头端 ${head} 压柠檬卡最暗处 ${LEMON_DARKEST} ≥ 3`, () => {
@@ -94,10 +87,4 @@ for (const theme of ['light', 'dark']) {
       assert.ok(r >= 3, `${r.toFixed(2)} < 3`);
     });
   }
-  test(`R2-6 ${theme} 走势线最深处 --trend-to 压四个页面底色（${SKIES.join('、')}）都 ≥ 3`, () => {
-    for (const sky of SKIES) {
-      const r = contrast(color(theme, '--trend-to'), stackBg(theme, [sky]));
-      assert.ok(r >= 3, `${sky}：${r.toFixed(2)} < 3`);
-    }
-  });
 }

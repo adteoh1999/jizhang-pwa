@@ -1,5 +1,5 @@
 // 底部导航（方向 C，设计 §4.1）：mountTabBar(root, { tabs: [{id,label,icon}], onSelect(id), selected, sideTab = 'me' })
-// → { setSelected, setBadge, element }
+// → { setSelected, setBadge, select（跟按那颗一样）, element }
 // nav.tabbar 是透明的排版容器（role="tablist"）：子元素依序 span.tabbar-cap（胶囊底）、span.tabbar-pill（选中格的底色）、
 // 每个分页一颗按钮（都是 nav 的直接子元素）。sideTab 那颗是胶囊旁边的圆钮（className 多 tabbar-side、只有图示没有字），排在最后。
 // 换分页只设属性（按钮的 aria-selected、选中格后面那几格的 data-after、选圆钮时 nav 的 data-side-on、nav 的 --i）；
@@ -89,5 +89,5 @@ export function mountTabBar(root, { tabs, onSelect, selected = tabs[0].id, sideT
 
   setSelected(selected);
   root.append(bar);
-  return { setSelected, setBadge, element: bar };
+  return { setSelected, setBadge, select: onSelect, element: bar };
 }

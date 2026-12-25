@@ -70,6 +70,12 @@ test('会左右滑的那层：上面多留 40（圆扣跳起来不会被切掉�
   assert.match(rule('.sc-x'), /pointer-events:\s*none/);
 });
 
+test('圆扣盖在黑块上面：黑块、选中那格的层级只在日历里算，不会漏出去盖住后面那层的圆扣', () => {
+  assert.match(rule('.sc-days'), /isolation: isolate;/);
+  assert.match(rule('.sc-tile'), /z-index: 1;/);
+  assert.doesNotMatch(rule('.sc-roll') + rule('.sc-x'), /z-index/);
+});
+
 test('看不到的那一层整个藏起来（读屏、键盘到不了）', () => {
   assert.match(rule('.sc-card.is-month .sc-days'), /visibility:\s*hidden/);
   assert.match(rule('.sc-card:not(.is-month) .sc-bars'), /visibility:\s*hidden/);

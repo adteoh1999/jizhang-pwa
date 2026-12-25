@@ -160,6 +160,25 @@ test('App 一直开着过了午夜，还没重画就按 ‹ 或点一天 → 照
   }
 });
 
+// 用户 2026-12-25：统计页的图离开超过 10 分钟再回来，也回每天、今天（跟首页同一个时机）
+test('toToday：回今天、这个月；本来就在这个月、这一天也一定通知，第三个参数是 true（set、setDay 的通知没有）', () => {
+  const txs = [tx('2026-11-28'), tx('2026-12-08')];
+  const { vm, now } = vmAt('2026-12-22', txs);
+  const got = [];
+  vm.subscribe((...a) => got.push([...a, vm.getDay()]));
+  vm.toToday('home');
+  assert.deepEqual(got.pop(), ['2026-12', 'home', true, '2026-12-22']);
+  vm.set('2026-11', 'home');
+  assert.ok(!got.pop()[2], '翻月份不是回今天');
+  vm.toToday('home');
+  assert.deepEqual(got.pop(), ['2026-12', 'home', true, '2026-12-22']);
+  vm.setDay('2026-12-08', 'home');
+  now.day = '2027-01-02';
+  vm.toToday('home');
+  assert.deepEqual(got.pop(), ['2027-01', 'home', true, '2027-01-02'], '隔天回来：新的今天');
+  assert.equal(vm.resolve(txs).month, '2027-01');
+});
+
 test('在看 8 日再翻月份、翻回来 → 今天', () => {
   const txs = [tx('2026-11-28'), tx('2026-12-08')];
   const { vm } = vmAt('2026-12-22', txs);

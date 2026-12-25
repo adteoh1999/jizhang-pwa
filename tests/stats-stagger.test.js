@@ -47,9 +47,9 @@ test('staggerTargets（纯函数）：这个月这一类没记录 → 只排那�
   assert.deepEqual(withWindow(110, () => staggerTargets(rows, emptyEl)).map((el) => el.i), [1, 2]);
 });
 
-test('进入统计页：（月份过期先重画）→ 面积图进场 → 小圆环转 → 分类列错开进场（先让圆环量位置再动列，裁定 13）', () => {
+test('进入统计页：（月份过期先重画）→ 图进场（先换成今天的）→ 小圆环转 → 分类列错开进场（先让圆环量位置再动列，裁定 13）', () => {
   const en = fnOf('function enter() {');
-  assert.match(en, /^function enter\(\) \{\n {4}if \(viewMonth\.resolve\(store\.transactions\(\)\)\.month !== lastMonth\) render\(\);\n {4}chart\.playDraw\(\);\n {4}playRings\(catRows\);\n {4}playStagger\(staggerTargets\(catRows, drawerEmpty\)\);$/);
+  assert.match(en, /^function enter\(\) \{\n {4}if \(viewMonth\.resolve\(store\.transactions\(\)\)\.month !== lastMonth\) render\(\);\n {4}paintChart\(\);\n {4}chart\.enter\(\);\n {4}playRings\(catRows\);\n {4}playStagger\(staggerTargets\(catRows, drawerEmpty\)\);$/);
 });
 
 test('错开进场只在换月份（swap 之后）与进入统计页跑：切换支出／收入照旧整块淡入、资料更新与背景被首页换月只重画（裁定 13、14）', () => {
@@ -62,12 +62,12 @@ test('错开进场只在换月份（swap 之后）与进入统计页跑：切换
   assert.match(code, /\n {2}viewMonth\.subscribe\(\(m, src\) => \{ if \(src !== 'stats'\) render\(\); \}\);/);
 });
 
-test('换月份的退场对象是分类列（ul.stats-group），DOM 不动；摘要、切换、面积图、合计、空白提示都不在里面；方向拿掉（裁定 2、3）', () => {
+test('换月份的退场对象是分类列（ul.stats-group），DOM 不动；摘要、切换、图、合计、空白提示都不在里面；方向拿掉（裁定 2、3）', () => {
   assert.match(code, /\n {2}const list = h\('ul', \{ class: 'stats-group', role: 'list' \}\);/);
   assert.match(code, /\n {2}const monthSlide = createMonthSlide\(list, swapMonth\);/);
   assert.equal((code.match(/createMonthSlide\(/g) || []).length, 1);
   assert.match(code, /h\('section', \{ class: 'stats-drawer', 'aria-labelledby': 'stats-drawer-title' \},\s*h\('div', \{ class: 'home-drawer-head' \},\s*h\('h2', \{ class: 'home-drawer-title', id: 'stats-drawer-title' \}, '分类'\), drawerTotal\),\s*list, drawerEmpty\);/);
-  assert.match(code, /const body = h\('div', \{ class: 'stats-body' \}, summary, seg\.element, chartSlot, drawer\);/);
+  assert.match(code, /const body = h\('div', \{ class: 'stats-body' \}, summary, h\('div', \{ class: 'stats-segs' \}, seg\.element, chart\.switcher\), chart\.card, drawer\);/);
   const go = fnOf('function goToMonth(next) {');
   assert.doesNotMatch(go, /\bdelta\b/, '点图换月不再算方向（设计 §6.4「不再整块横滑」）');
   assert.match(go, /\n {4}monthSlide\.slide\(\);$/);

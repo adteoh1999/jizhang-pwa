@@ -104,13 +104,13 @@ test('playRings：视窗里看得到的前 8 个小圆环从 0 转（每个 760m
 test('playRings 时机（审核 S2）：进页面、切换支出／收入、换月份（新列画好之后）才转；资料更新、别页改月份、背景回来只重画', () => {
   assert.equal((statsJs.match(/playRings\(catRows\)/g) || []).length, 3, '刚好三处');
   const code = (s) => s.replace(/\/\/[^\n]*/g, '');   // 只比语句顺序：行尾注释拿掉
-  // 切换支出／收入：重画 → 面积图重画进场 → 分类列整块淡入（现有 fade，200ms）→ 小圆环转
-  assert.match(code(fnSrc('  function setKind(k) {')), /render\(\);\s*chart\.playDraw\(\);\s*fade\(list, 'in'\);\s*fade\(drawerEmpty, 'in'\);\s*playRings\(catRows\);/);
+  // 切换支出／收入：图先换（播动效）→ 重画 → 分类列整块淡入（现有 fade，200ms）→ 小圆环转
+  assert.match(code(fnSrc('  function setKind(k) {')), /paintChart\('pop'\);\s*render\(\);\s*fade\(list, 'in'\);\s*fade\(drawerEmpty, 'in'\);\s*playRings\(catRows\);/);
   // 换月份（Task 18，裁定 13）：分类列淡出后换资料 → 新列画好 → 回到不透明 → 小圆环转（新列画好之后才转）→
   // 错开进场（先让圆环量位置再动列：错开进场一开始就把列往下移 12px）
   assert.match(code(fnSrc('  function swapMonth() {')), /render\(\);\s*monthSlide\.reveal\(\);\s*playRings\(catRows\);\s*playStagger\(staggerTargets\(catRows, drawerEmpty\)\);/);
   assert.match(statsJs, /const monthSlide = createMonthSlide\(list, swapMonth\);/);
-  assert.match(code(fnSrc('  function enter() {')), /chart\.playDraw\(\);\s*playRings\(catRows\);/);
+  assert.match(code(fnSrc('  function enter() {')), /chart\.enter\(\);\s*playRings\(catRows\);/);
   assert.doesNotMatch(fnSrc('  function render() {'), /playRings/);
   assert.match(statsJs, /store\.subscribe\(render\);/);
   assert.match(statsJs, /viewMonth\.subscribe\(\(m, src\) => \{ if \(src !== 'stats'\) render\(\); \}\);/);

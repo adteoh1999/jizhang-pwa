@@ -44,7 +44,7 @@
   --hairline: rgba(40, 40, 40, 0.08);
   --btn-bg: #282828;               /* 主按钮：浅色深底米白字、深色柠檬底深字 */
   --btn-fg: #FAFBF5;
-  --toast-bg: #282828;             /* 提示条、走势图数字泡泡：深色胶囊（深色模式浅底） */
+  --toast-bg: #282828;             /* 提示条：深色胶囊（深色模式浅底） */
   --toast-fg: #FAFBF5;             /* 字色照改版定稿（浅米白、深 #282828；cmp7 第 49 项） */
   --on-red: #FFFFFF;                /* 红底上的字（滑动删除等），各主题都是白 */
   --red-text: #D70015;              /* 红字专用（底色为抽屉 / ink-tint 时 ≥4.5:1） */
@@ -94,9 +94,6 @@
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5);
   --aqua-row: rgba(255, 255, 255, 0.5);
   --ring-s-from: #9AA7A8; --ring-s-to: #282828; --ring-s-track: rgba(40, 40, 40, 0.1); --ring-s-icon: rgba(255, 255, 255, 0.72);
-  /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
-     面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
-  --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
   /* 统计页的图（2026-12-25，照设计 chart.json）：日历底色 4 级、几号多浓（第 4 级另给）、选中那格；柱子的空底（还没到的更淡）、青色、选中那根的细边；圆扣在日历里的细边 */
   --sc-1: #E9F5F4; --sc-2: #CFECEF; --sc-3: #A5DAE0; --sc-4: #6FC0C9; --sc-num: 0.82; --sc-num-4: 0.82;
   --sc-tile: linear-gradient(180deg, #3A3A35, #1F1F1D); --sc-tile-ink: #E7FE54; --sc-tile-shadow: 0 8px 14px -8px rgba(30, 32, 16, 0.7);
@@ -183,7 +180,6 @@
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
     --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
-    --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
     --sc-1: #1E2A2A; --sc-2: #213E41; --sc-3: #28555B; --sc-4: #32717A; --sc-num: 0.9; --sc-num-4: 1;
     --sc-tile: linear-gradient(180deg, #E7FE54, #E7FE54); --sc-tile-ink: #282828; --sc-tile-shadow: none;
     --sc-track: rgba(241, 243, 230, 0.055); --sc-track-next: rgba(241, 243, 230, 0.035); --sc-bar: linear-gradient(180deg, #3F868D, #2F6B72 40%, #24565C);
@@ -232,7 +228,6 @@
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
   --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
-  --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
   --sc-1: #1E2A2A; --sc-2: #213E41; --sc-3: #28555B; --sc-4: #32717A; --sc-num: 0.9; --sc-num-4: 1;
   --sc-tile: linear-gradient(180deg, #E7FE54, #E7FE54); --sc-tile-ink: #282828; --sc-tile-shadow: none;
   --sc-track: rgba(241, 243, 230, 0.055); --sc-track-next: rgba(241, 243, 230, 0.035); --sc-bar: linear-gradient(180deg, #3F868D, #2F6B72 40%, #24565C);
@@ -2425,11 +2420,11 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
 }
 
 /* =====================================================================
-   15. Stats 统计页 — js/ui/stats-view.js、js/ui/month-trend.js
-   - 顺序：月份切换 → 柠檬摘要卡（一行三格）→ 分段控件 → 每月面积图卡 → 青色分类卡（改版 C Task 13）。
-   - [dataviz] 面积图一条线（渐层只分深浅，不分类别）＋淡填；每个月的金额有泡泡与读屏按钮。分类列每列都有名称 + 百分比 + 金额文字，小圆环本身 aria-hidden。
+   15. Stats 统计页 — js/ui/stats-view.js、js/ui/spend-chart.js
+   - 顺序：月份切换 → 柠檬摘要卡（一行三格）→ 两个分段控件（支出｜收入、每天｜每月）→ 图 → 青色分类卡（改版 C Task 13）。
+   - [dataviz] 图只用一种颜色的深浅；每天、每个月都有写出来的金额与读屏按钮。分类列每列都有名称 + 百分比 + 金额文字，小圆环本身 aria-hidden。
    - [hig-components-status] 小圆环是单圈、自己的颜色、中间放分类图示，不做成 Activity 三圈的样子。
-   - 效能：摘要卡、面积图卡、分类卡全是静态底色与阴影（无 backdrop-filter）；小圆环只转 transform；面积图换月只动标记的 transform。
+   - 效能：摘要卡、图、分类卡全是静态底色与阴影（无 backdrop-filter）；小圆环、柱子、圆扣只动 transform。
    ===================================================================== */
 .month-switch {
   display: flex;
@@ -2502,7 +2497,6 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
   .screen .me-card { padding: 20px 18px 18px; gap: 12px; }
 }
 
-.stats-summary + .segmented { margin: 16px 0 0; }
 /* 统计页的图（花钱日历＋每月，2026-12-25）——js/ui/spend-chart.js；数字照设计 chart.json。
    大小由 JS 给：--k（图里的字放大几倍，最多 1.3）、--ch 格高、--step 柱子隔多远、--pill 柱宽、--label 月份的字、--h 那根多高。
    - 两层叠着：.sc-days（日历）和 .sc-roll（会左右滑：柱子＋唯一的圆扣）。圆扣一直在会滑的那层里，不用程式追着滑动跑。
@@ -2555,7 +2549,7 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
 .sc-see.is-gone { opacity: 0; visibility: hidden; transform: translateX(8px); transition: opacity 200ms ease, transform 300ms cubic-bezier(0.23, 1, 0.32, 1), visibility 0s 200ms; }
 
 .sc-body { position: relative; }
-.sc-days { position: absolute; inset: 0; transition: opacity 240ms ease, transform 360ms cubic-bezier(0.23, 1, 0.32, 1); }
+.sc-days { position: absolute; inset: 0; isolation: isolate; transition: opacity 240ms ease, transform 360ms cubic-bezier(0.23, 1, 0.32, 1); }
 .sc-card.is-month .sc-days { opacity: 0; visibility: hidden; transform: scale(0.95); transition: opacity 160ms ease, transform 200ms ease, visibility 0s 160ms; }
 .sc-week, .sc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); column-gap: 6px; }
 .sc-week { padding-top: 8px; font-size: calc(12px * var(--k, 1)); line-height: calc(18px * var(--k, 1)); text-align: center; color: var(--ink-2); }
@@ -2651,128 +2645,8 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
   .sc-card *, .sc-card *::before { transition: none !important; }
 }
 
-/* 每月面积图卡（改版 C Task 12，设计 §5.6；样子照样品 v3 .trend-card）——js/ui/month-trend.js
-   - 线与面积是固定座标的 SVG（viewBox 340×156、preserveAspectRatio none）：横向跟着卡片伸缩、直向 1:1（.trend-box 高＝viewBox 高 156）；
-     线用 non-scaling-stroke，横向拉伸也不会变粗。
-   - 圆点、虚线、泡泡、带路点各包在跟图一样大的 .trend-at 里，用百分比 translate 定位（不量宽度）；换月只动 transform。
-   - [hig-components-content] 图是一个 group（一句摘要），每个月一个按钮（选中的 aria-current）；不挡页面上下捲动。 */
-.trend-card {
-  margin-top: 16px;
-  padding: 16px 12px 10px;
-  border-radius: 28px;
-  background: var(--drawer);
-  box-shadow: var(--row-shadow);
-}
-.trend-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 12px;
-  margin: 0 8px 4px;
-}
-/* 标题行高 20（样品 .trend-title 15px/20px）：token 的 1.333 只有 19.996，字会被取整往上 1px；副标跟着标题基线走（cmp7 第 45 项，token 不动） */
-.trend-title { margin: 0; font: var(--font-subhead); font-weight: 600; line-height: calc(1rem * 20 / 17); }
-.trend-sub { font: var(--font-footnote); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.trend-box { position: relative; height: 156px; }
-/* 进场：窗口（裁切）从左边外面推进来、里层反向补正 → 线由左往右露出（两层同大小，百分比才相等） */
-.trend-win, .trend-inner { position: absolute; inset: 0; }
-.trend-win { overflow: hidden; }
-.trend-svg { display: block; width: 100%; height: 100%; }
-.trend-base { stroke: var(--hairline); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.trend-area { stroke: none; }
-.trend-line {
-  fill: none;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.trend-lg0 { stop-color: var(--trend-from); }
-.trend-lg1 { stop-color: var(--trend-to); }
-.trend-ag0 { stop-color: var(--trend-fill); }
-.trend-ag1 { stop-color: var(--trend-fill); stop-opacity: 0; }
-/* 标记层：四边比图多 12px（卡片左右内距）再裁切——.trend-at 移到右边时不会把页面撑出横向捲动，圆点的投影也不会被切到 */
-.trend-marks { position: absolute; inset: -12px; overflow: hidden; pointer-events: none; }
-.trend-at { position: absolute; inset: 12px; }
-.trend-focus-at, .trend-guide-at, .trend-tip-at, .trend-tip {
-  transition: transform 460ms cubic-bezier(0.3, 1.15, 0.5, 1), opacity 200ms ease;
-}
-/* 第一次定位、从窗口外回来（month-trend.js 在标记层加 is-placing）：位置直接跳过去、只淡入，不从旧位置或左上角飞过来（Task 18 C7） */
-.trend-marks.is-placing .trend-focus-at, .trend-marks.is-placing .trend-guide-at, .trend-marks.is-placing .trend-tip-at, .trend-marks.is-placing .trend-tip { transition: opacity 200ms ease; }
-.trend-focus {
-  position: absolute;
-  left: -7px;
-  top: -7px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--trend-to);
-  box-shadow: 0 0 0 3px var(--drawer), 0 3px 8px rgba(0, 0, 0, 0.25);
-}
-.trend-pen, .trend-single {
-  position: absolute;
-  left: -5px;
-  top: -5px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--trend-to);
-  box-shadow: 0 0 0 3px var(--drawer);
-}
-.trend-pen-at { opacity: 0; }   /* 带路点只在进场动画里出现 */
-/* 虚线：从泡泡下面到底线（bottom＝CHART.PB）。3px 线、3px 空（同样品 v3）；
-   用一格 6px 的渐层重复铺，不用 repeating-gradient（tests/green-card 锁整份 CSS 没有细纹写法） */
-.trend-guide {
-  position: absolute;
-  top: 30px;
-  bottom: 10px;
-  left: -0.5px;
-  width: 1px;
-  background: linear-gradient(to bottom, var(--ink-3) 50%, transparent 50%) 0 0 / 1px 6px;
-}
-/* 金额泡泡：固定在最上面一排（不压到曲线）；靠左／置中／靠右由 JS 给百分比 translate */
-.trend-tip {
-  position: absolute;
-  left: 0;
-  top: 2px;
-  padding: 5px 10px;
-  border-radius: 12px;
-  background: var(--toast-bg);
-  color: var(--toast-fg);
-  font: 600 min(0.7647rem, 13px)/16px var(--font-family);   /* 13/17；大字级不放大（泡泡要放得进图里） */
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* 每个月一个按钮：盖满整个图高，左右连成一片 */
-.trend-hit { position: absolute; inset: 0; }
-.trend-hit button { position: absolute; top: 0; bottom: 0; border-radius: 12px; }
-.trend-hit button:active { background: var(--ink-tint); }   /* 按下的淡底走 token（Task 20-2，Task 12 审核 Minor 5） */
-.trend-hit button:focus-visible { outline-offset: -2px; }
-.trend-axis { position: relative; height: 20px; }
-.trend-axis span {
-  position: absolute;
-  top: 3px;
-  width: 32px;
-  margin-left: -16px;
-  text-align: center;
-  font: 500 min(0.6471rem, 11px)/14px var(--font-family);   /* 11/17；大字级不放大（12 个月要排得下） */
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-}
-.trend-axis span.on { color: var(--ink); font-weight: 700; }
-/* 说明句行高 1.3（样品 .trend-note 继承 body 的 1.3 → 16.9；token 的 1.385 是 18，图卡会高 1.09px；cmp7 第 48 项，token 不动） */
-.trend-note { margin: 2px 8px 4px; font: var(--font-footnote); line-height: 1.3; color: var(--ink-2); }
-.trend-empty {
-  margin: 0;
-  padding: 26px 8px 30px;
-  text-align: center;
-  font: var(--font-subhead);
-  color: var(--ink-2);
-}
 @media (prefers-reduced-motion: reduce) {
-  .trend-focus-at, .trend-guide-at, .trend-tip-at, .trend-tip { transition: opacity 200ms ease; }
-  /* 月份 ‹ › 按下不缩（Task 19）：基础规则在这一节开头，覆盖要写在它后面才盖得过；这是之后最近的减少动态效果区块 */
+  /* 月份 ‹ › 按下不缩（Task 19）：基础规则在这一节开头，覆盖要写在它后面才盖得过 */
   .month-switch-btn:not([aria-disabled="true"]):active { transform: none; }
 }
 
@@ -4108,7 +3982,6 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .home-row-tag { box-shadow: 0 0 0 2px var(--drawer), inset 0 0 0 1px var(--card-ink); }
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
   .home-add, .sc-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
-  .trend-card { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 统计页的图：有账的格子、每根柱子的空底和里面那截都加一圈 */
   .sc-day[class*="lv"]::before, .sc-trk::after, .sc-q { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .sc-trk::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
@@ -4157,12 +4030,11 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .entry-amount.has-error .entry-amount-row { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
   /* 统计小圆环中间的分类圆底：加一圈实线（同账单列的分类圆标；已删除／未分类的灰圆照旧不加） */
   .rg-stats:not(.is-muted) .rg-mid { box-shadow: 0 0 0 1px var(--ink-2); }
-  /* 圆环、走势线改单色（设计 §4.3）：渐变起点换成头端那个 token（首页 #282828、超支 #C42B41、统计浅 #282828／深 #E7FE54），底圈 .2。
+  /* 圆环改单色（设计 §4.3）：渐变起点换成头端那个 token（首页 #282828、超支 #C42B41、统计浅 #282828／深 #E7FE54），底圈 .2。
      超支那个写在红层 .rg-over 上（红色只能出现在红层，隐藏金额不露超支）；统计那条要排在 .rg 后面 */
   .rg, .wl-card::after { --ring-from: var(--ring-to); --ring-track: var(--ring-track-hc); }
   .rg-stats { --ring-track: var(--ring-s-track-hc); }
   .rg-over { --over-from: var(--over-to); }
-  .trend-lg0 { stop-color: var(--trend-to); }
 }
 /* 增加对比度时 TNG 图标不要框（Task 20-2）：上面那块的分类圆标内框（0,3,0）也套到 TNG 图标，图片盖不住四个圆角的边缘。
    这个类名不能写进 @media（tests/home-tng.test.js），所以写在那块 @media 后面、同优先度的最外层规则，靠顺序赢；一般模式本来就没有框 */

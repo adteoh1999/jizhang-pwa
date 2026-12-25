@@ -1339,14 +1339,14 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
   });
 
   // 离开 App 超过 10 分钟再回来 → 回今天（用户 2026-12-22：不能记错天）。「记一笔」、编辑面板开着就不动。
-  // 统计页跟首页看同一个月，会一起回这个月
+  // 统计页跟首页看同一个月，会一起回这个月；图也回每天、今天
   let leftAt = Infinity;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') { leftAt = Date.now(); return; }
     const long = Date.now() - leftAt > AWAY_MS;
     leftAt = Infinity;
     if (!long || document.querySelector('.modal-sheet .entry, .modal-sheet.is-ai')) return;
-    viewMonth.setDay(todayLocal(), 'home');
+    viewMonth.toToday('home');
     requestRender('wake');
   });
 

@@ -177,7 +177,7 @@ test('M-2／M-3：增加对比度时，图示框、白面板、柠檬卡都加�
   for (let i = css.indexOf(marker); i >= 0; i = css.indexOf(marker, i + 1)) blocks.push({ at: i, body: blockAfter(css, marker, i) });
   const find = (selRe, declRe) => blocks.find((b) => [...b.body.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .some((m) => selRe.test(m[1]) && declRe.test(m[2])));
-  for (const [sel, base] of [['.wl-tx-ic', '\n.wl-tx-ic {'], ['.home-add', '\n.home-add {'], ['.trend-card', '\n.trend-card {'], ['.inset-group', '\n.inset-group {']]) {
+  for (const [sel, base] of [['.wl-tx-ic', '\n.wl-tx-ic {'], ['.home-add', '\n.home-add {'], ['.sc-card', '\n.sc-card {'], ['.inset-group', '\n.inset-group {']]) {
     const esc = sel.replace(/[.]/g, '\\.');
     const b = find(new RegExp(`(^|,|\\s)${esc}(\\s|,|$)`), /0 0 0 1px var\(--ink-2\)/);
     assert.ok(b, `${sel} 高对比加框`);

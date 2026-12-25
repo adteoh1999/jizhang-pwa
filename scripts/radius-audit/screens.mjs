@@ -129,10 +129,10 @@ export const SCENARIOS = [
       // 「显示更多」要一个月超过 200 笔才出现（home.js:30 PAGE）；直接把按钮显示出来量外观
       { id: 'more', apply: async (S) => { await S.run(`(() => { const m = document.querySelector('.home-more'); if (!m) throw new Error('找不到 .home-more'); m.hidden = false; m.scrollIntoView({ block: 'center' }); return 1; })()`); } },
     ] },
-  { id: 'stats', covers: ['js/ui/stats-view.js#mountStats', 'js/ui/month-trend.js#mountMonthTrend'], open: tab('stats'),
+  { id: 'stats', covers: ['js/ui/stats-view.js#mountStats', 'js/ui/spend-chart.js#mountSpendChart'], open: tab('stats'),
     states: [
       { id: 'income', apply: async (S) => { await S.click('#screen-stats .segment', '收入'); } },
-      { id: 'trend-pick', apply: async (S) => { await S.click('#screen-stats .trend-hit button'); } },
+      { id: 'month', apply: async (S) => { await S.click('#screen-stats .segment', '每月', 1200); } },
     ] },
   { id: 'cards', covers: ['js/ui/cards-page.js#mountCards', 'js/ui/cards-list.js#mountCardsList'], open: tab('cards') },
   { id: 'pocket', covers: ['js/ui/pocket-page.js#mountPocketPage'], open: openPocketTab,

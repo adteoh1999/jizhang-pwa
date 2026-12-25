@@ -21,8 +21,8 @@ const PAIRS = [
   ['--accent-text', '--drawer', 4.5], ['--icon-ink', '--drawer', 3],
   // 改版 C 统计分类卡（Task 13）：「共 RM x」、空状态那句等次要字压在青色卡上（设计 §4 量过 浅 5.12、深 6.39）
   ['--ink-2', '--aqua', 4.5],
-  // 改版 C 每月面积图（Task 12）：线的最深处与选中圆点 --trend-to 压在卡底（非文字 ≥3）；金额泡泡的字压泡泡底
-  ['--trend-to', '--drawer', 3], ['--toast-fg', '--toast-bg', 4.5],
+  // 提示条的字压提示条底
+  ['--toast-fg', '--toast-bg', 4.5],
   // T1 墨绿小岛：选中深色字压薄荷胶囊
   ['--tab-on', '--tab-pill', 4.5],
 ];

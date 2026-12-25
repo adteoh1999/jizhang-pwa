@@ -26,8 +26,9 @@ function lastDayIn(txs, month) {
  *   还没有「那一天」或它不在这个月份 → 这个月是今天，别的月份是最后有记账的那天。
  *   会改内部状态，不通知（两页各自 render 都会 resolve）。
  * getDay()：首页列表正在看的那一天（先 resolve 才准）；null＝那个月整个没账。那天的账删光也不动。
- * set(month, source)：改月份并通知所有订阅者 fn(month, source)；同一个月份不做事。各页忽略自己发出的通知。
+ * set(month, source)：改月份并通知所有订阅者 fn(month, source, back)；同一个月份不做事。各页忽略自己发出的通知。
  * setDay(day, source)：改那一天；换到别的月份才通知（同一个月也通知的话，app.js 会清掉统计页的捲动位置）。
+ * toToday(source)：回今天、这个月；一定通知，back＝true（统计页的图也要回每天、今天）。
  */
 export function createViewMonth({ today = todayLocal } = {}) {
   let now = today();
@@ -42,10 +43,10 @@ export function createViewMonth({ today = todayLocal } = {}) {
     now = day = t;
     month = cur = monthOf(t);
   }
-  function change(nextMonth, nextDay, source) {
+  function change(nextMonth, nextDay, source, back) {
     month = nextMonth;
     day = nextDay;
-    for (const fn of [...subs]) fn(month, source);
+    for (const fn of [...subs]) fn(month, source, back);
   }
   return {
     resolve(txs) {
@@ -65,6 +66,10 @@ export function createViewMonth({ today = todayLocal } = {}) {
       rollover();
       if (monthOf(next) === month) day = next;
       else change(monthOf(next), next, source);
+    },
+    toToday(source) {
+      rollover();
+      change(cur, now, source, true);
     },
     subscribe(fn) {
       subs.add(fn);
