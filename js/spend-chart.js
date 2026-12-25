@@ -107,8 +107,17 @@ export function chartGeo(width, root, rows, count) {
   return {
     k, cw, ch, gridY, colStep: cw + 6, rowStep: ch + 5, dayH: gridY + rows * (ch + 5) - 5,
     many, pill, step, pillH, barY: 12, inner: many ? 54 + 58 * (count - 1) : width, monthH: 12 + pillH + 8 + 36 * k + 4,
+    label: Math.min(13 * k, (step - 4) / 2.6),        // 「12 月」最多 2.6 个字宽
     center: (i) => pill / 2 + 3 + step * i,
   };
+}
+
+/** 超过 6 根时滑到哪（px）：第 i 根看得到就停在 from，不然滑到刚好看得到（左边 34 会淡掉，不算看得到）。i 是 -1 就停着。 */
+export function rollTo({ step, pill, inner }, i, width, from) {
+  const most = inner - width;
+  let to = Math.min(most, from);
+  if (i >= 0) to = Math.max(step * i + pill + 6 - width, Math.min(to, step * i - 34));
+  return Math.min(most, Math.max(0, to));
 }
 
 /** 每根柱子多高：最多的那个月是满的；最矮一颗圆扣；没账是 0（选中的要放得下圆扣）。 */

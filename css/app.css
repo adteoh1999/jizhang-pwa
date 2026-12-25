@@ -97,6 +97,11 @@
   /* 改版 C 每月面积图（设计 §5.6，照样品 v3）：线 浅 ink 32% → ink、深 青 → 柠檬（尾端＝选中圆点，压卡底 ≥3）；
      面积青色淡填（往下淡到透明，CSS 用 stop-opacity 0） */
   --trend-from: rgba(40, 40, 40, 0.32); --trend-to: #282828; --trend-fill: rgba(191, 232, 236, 0.85);
+  /* 统计页的图（2026-12-25，照设计 chart.json）：日历底色 4 级、几号多浓（第 4 级另给）、选中那格；柱子的空底（还没到的更淡）、青色、选中那根的细边；圆扣在日历里的细边 */
+  --sc-1: #E9F5F4; --sc-2: #CFECEF; --sc-3: #A5DAE0; --sc-4: #6FC0C9; --sc-num: 0.82; --sc-num-4: 0.82;
+  --sc-tile: linear-gradient(180deg, #3A3A35, #1F1F1D); --sc-tile-ink: #E7FE54; --sc-tile-shadow: 0 8px 14px -8px rgba(30, 32, 16, 0.7);
+  --sc-track: rgba(40, 40, 40, 0.05); --sc-track-next: rgba(40, 40, 40, 0.032); --sc-bar: linear-gradient(180deg, #CFF0F3, #BFE8EC 40%, #A6DBE1);
+  --sc-line: rgba(231, 254, 84, 0); --sc-edge: rgba(231, 254, 84, 0);
   /* 中性元件：单色线条图示＋淡框（分类管理页、关键词页还没改圆形）、分类圆底、分段控件滑块、「储存」等强调字 */
   --icon-ink: #282828;   /* 照 C 预览 cfull.css:17（用户 2026-12-10） */
   --icon-line: rgba(10, 12, 18, 0.1);
@@ -179,6 +184,10 @@
     --aqua-row: rgba(255, 255, 255, 0.05);
     --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
     --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
+    --sc-1: #1E2A2A; --sc-2: #213E41; --sc-3: #28555B; --sc-4: #32717A; --sc-num: 0.9; --sc-num-4: 1;
+    --sc-tile: linear-gradient(180deg, #E7FE54, #E7FE54); --sc-tile-ink: #282828; --sc-tile-shadow: none;
+    --sc-track: rgba(241, 243, 230, 0.055); --sc-track-next: rgba(241, 243, 230, 0.035); --sc-bar: linear-gradient(180deg, #3F868D, #2F6B72 40%, #24565C);
+    --sc-line: rgba(231, 254, 84, 0.62); --sc-edge: rgba(231, 254, 84, 0.7);
     --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
@@ -224,6 +233,10 @@
   --aqua-row: rgba(255, 255, 255, 0.05);
   --ring-s-from: #BFE8EC; --ring-s-to: #E7FE54; --ring-s-track: rgba(191, 232, 236, 0.16); --ring-s-icon: rgba(255, 255, 255, 0.07);
   --trend-from: #BFE8EC; --trend-to: #E7FE54; --trend-fill: rgba(191, 232, 236, 0.22);
+  --sc-1: #1E2A2A; --sc-2: #213E41; --sc-3: #28555B; --sc-4: #32717A; --sc-num: 0.9; --sc-num-4: 1;
+  --sc-tile: linear-gradient(180deg, #E7FE54, #E7FE54); --sc-tile-ink: #282828; --sc-tile-shadow: none;
+  --sc-track: rgba(241, 243, 230, 0.055); --sc-track-next: rgba(241, 243, 230, 0.035); --sc-bar: linear-gradient(180deg, #3F868D, #2F6B72 40%, #24565C);
+  --sc-line: rgba(231, 254, 84, 0.62); --sc-edge: rgba(231, 254, 84, 0.7);
   --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
@@ -2490,6 +2503,154 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
 }
 
 .stats-summary + .segmented { margin: 16px 0 0; }
+/* 统计页的图（花钱日历＋每月，2026-12-25）——js/ui/spend-chart.js；数字照设计 chart.json。
+   大小由 JS 给：--k（图里的字放大几倍，最多 1.3）、--ch 格高、--step 柱子隔多远、--pill 柱宽、--label 月份的字、--h 那根多高。
+   - 两层叠着：.sc-days（日历）和 .sc-roll（会左右滑：柱子＋唯一的圆扣）。圆扣一直在会滑的那层里，不用程式追着滑动跑。
+   - 只动 transform、opacity；.sc-still 是「直接换成结果、不要过渡」。 */
+.stats-segs { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; }
+.stats-segs > .segmented { flex: 42 1 5.88rem; margin: 0; }
+.stats-segs > .segmented:first-child { flex: 58 1 8.12rem; }
+.sc-card {
+  margin-top: 16px;
+  padding: 18px 18px 14px;
+  border-radius: 28px;
+  background: var(--drawer);
+  box-shadow: var(--row-shadow);
+  font-variant-numeric: tabular-nums;
+}
+.sc-head { min-height: 62px; }
+.sc-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0 4px; font: var(--font-footnote); font-variant-numeric: inherit; color: var(--ink-2); }
+/* 大字在左、「看这天」在右；字很大时自动两行（基准写死，换哪天都不会忽然多一行） */
+.sc-sum { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 8px; margin: 5px 0 0 4px; }
+.sc-amt {
+  flex: 1 1 9rem;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  font-size: min(1.8824rem, 44px);   /* 32 */
+  font-weight: 650;
+  line-height: 1.125;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+.sc-amt small { font-size: 0.4375em; font-weight: 600; letter-spacing: 0; margin-right: 0.36em; color: var(--ink-2); }
+.sc-amt i { font-size: 0.594em; font-style: normal; font-weight: 600; letter-spacing: 0; opacity: 0.66; }
+.sc-see {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  margin-top: 2px;
+  padding: 0 9px 0 14px;
+  border-radius: 18px;
+  background: var(--seg-track);
+  font-size: min(0.8235rem, 24px);   /* 14 */
+  font-weight: 600;
+  transition: opacity 200ms ease, transform 300ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.sc-see::after { content: ""; position: absolute; inset: -4px 0; }
+.sc-see svg { stroke-width: 2.4; opacity: 0.7; }
+.sc-see:active { opacity: 0.7; }
+.sc-see.is-gone { opacity: 0; visibility: hidden; transform: translateX(8px); transition: opacity 200ms ease, transform 300ms cubic-bezier(0.23, 1, 0.32, 1), visibility 0s 200ms; }
+
+.sc-body { position: relative; }
+.sc-days { position: absolute; inset: 0; transition: opacity 240ms ease, transform 360ms cubic-bezier(0.23, 1, 0.32, 1); }
+.sc-card.is-month .sc-days { opacity: 0; visibility: hidden; transform: scale(0.95); transition: opacity 160ms ease, transform 200ms ease, visibility 0s 160ms; }
+.sc-week, .sc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); column-gap: 6px; }
+.sc-week { padding-top: 8px; font-size: calc(12px * var(--k, 1)); line-height: calc(18px * var(--k, 1)); text-align: center; color: var(--ink-2); }
+.sc-grid { position: relative; row-gap: 5px; margin-top: 5px; grid-auto-rows: var(--ch, 43px); }
+.sc-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: calc(5px * var(--k, 1));
+  border-radius: 14px;
+  white-space: nowrap;
+  transition: color 120ms ease;
+}
+.sc-day::before, .sc-tile { border-radius: 14px; }   /* 卡 28 − 内距 14 */
+.sc-day::before { content: ""; position: absolute; inset: 0; transition: opacity 100ms ease; }
+.sc-day::after { content: ""; position: absolute; inset: -2.5px -3px; }   /* 缝也点得到、补到 48 高 */
+.sc-day.lv1::before { background: var(--sc-1); }
+.sc-day.lv2::before { background: var(--sc-2); }
+.sc-day.lv3::before { background: var(--sc-3); }
+.sc-day.lv4::before { background: var(--sc-4); }
+.sc-day span { position: relative; font-size: calc(12.5px * var(--k, 1)); line-height: calc(33px * var(--k, 1)); opacity: 0.72; }
+.sc-day[class*="lv"] span { font-size: calc(11px * var(--k, 1)); line-height: calc(14px * var(--k, 1)); opacity: var(--sc-num); }
+.sc-day.lv4 span { opacity: var(--sc-num-4); }
+.sc-day b { position: relative; margin-top: 1px; font-size: calc(13.5px * var(--k, 1)); line-height: calc(17px * var(--k, 1)); font-weight: 650; letter-spacing: -0.02em; }
+.sc-day:disabled span { opacity: 0.4; }
+.sc-day:active { opacity: 0.7; }
+.sc-tile {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  width: calc((100% - 36px) / 7);
+  height: var(--ch, 43px);
+  background: var(--sc-tile);
+  box-shadow: var(--sc-tile-shadow);
+  pointer-events: none;
+  transition: transform 420ms cubic-bezier(0.4, 0, 0.15, 1), opacity 160ms ease;
+}
+.sc-tile.is-gone, .sc-card[data-wait] .sc-tile { opacity: 0; }
+/* 选中：黑块滑到了数字才变色。data-wait：黑块还没出现，先照平常的样子 */
+.sc-card:not([data-wait]) .sc-day[aria-pressed="true"] { z-index: 2; color: var(--sc-tile-ink); transition: color 160ms 200ms; }
+.sc-card:not([data-wait]) .sc-day[aria-pressed="true"]::before { opacity: 0; transition: opacity 160ms 220ms; }
+.sc-card:not([data-wait]) .sc-day[aria-pressed="true"] span { opacity: 1; }
+
+/* 会左右滑的那层：往外多留（上 40、左右 18、下 14），圆扣跳起来、柱子右边凸出去才不会被切掉 */
+.sc-roll { position: absolute; inset: -40px -18px -14px; overflow: hidden; pointer-events: none; overscroll-behavior-x: contain; scrollbar-width: none; }
+.sc-roll::-webkit-scrollbar { display: none; }
+.sc-card.is-month .sc-roll { pointer-events: auto; }
+.sc-card.is-month.is-many .sc-roll {
+  overflow-x: auto;
+  -webkit-mask-image: linear-gradient(90deg, transparent 18px, #000 calc(18px + var(--fade, 34px)));
+  mask-image: linear-gradient(90deg, transparent 18px, #000 calc(18px + var(--fade, 34px)));
+}
+.sc-strip { position: relative; height: 100%; }
+.sc-lane { position: absolute; left: 18px; top: 40px; }
+.sc-bars { transition: opacity 240ms ease; }
+.sc-card:not(.is-month) .sc-bars { opacity: 0; visibility: hidden; transition: opacity 160ms ease, visibility 0s 200ms; }
+.sc-bar { position: absolute; top: 0; width: var(--step); padding: 12px 0 4px; border-radius: 14px; white-space: nowrap; }
+.sc-bar:active { opacity: 0.7; }
+.sc-bar:focus-visible { outline-offset: -2px; }
+.sc-bar span { display: block; }
+.sc-trk { position: relative; width: var(--pill); height: 206px; margin: 0 auto; border-radius: 24px; overflow: hidden; isolation: isolate; background: var(--sc-track); transform-origin: 50% 100%; }
+.sc-bar.is-next .sc-trk { background: var(--sc-track-next); }
+.sc-fil { position: absolute; inset: 0 0 -34px; transition: transform 580ms cubic-bezier(0.25, 1.35, 0.4, 1); }   /* 多 34：长出来会弹过头，下面不能露空 */
+.sc-card:not(.is-month) .sc-fil { transition: transform 200ms ease-in; }
+.sc-q, .sc-k { position: absolute; inset: 0; border-radius: 24px; }
+.sc-q { background: var(--sc-bar); }
+.sc-k { background: linear-gradient(180deg, #43433D 0, #2A2A28 26px, #1A1A18 54px); opacity: 0; transition: opacity 200ms ease; }
+.sc-k::after { content: ""; position: absolute; inset: 0 0 auto; height: var(--h); border-radius: 24px; box-shadow: inset 0 0 0 1.6px var(--sc-line); }
+.sc-bar[aria-pressed="true"] .sc-k { opacity: 1; transition: opacity 200ms 100ms ease; }
+.sc-bar-m { margin-top: 8px; font-size: var(--label); line-height: calc(18px * var(--k, 1)); color: var(--ink-2); }
+.sc-bar[aria-pressed="true"] .sc-bar-m { color: var(--ink); font-weight: 650; }
+.sc-bar.is-next .sc-bar-m { opacity: 0.62; }
+.sc-bar-v { font-size: calc(13.5px * var(--k, 1)); line-height: calc(18px * var(--k, 1)); font-weight: 650; letter-spacing: -0.02em; }
+.sc-bar.is-zero .sc-bar-v { font-weight: 500; opacity: 0.66; }
+/* 圆扣（.bot）：外面四层各管一件——左右、上下、跳、大小；画 48，日历里缩成 22（缩小不会糊） */
+.sc-x, .sc-y, .sc-hop, .sc-size { display: block; width: 48px; height: 48px; }
+.sc-x { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform 420ms cubic-bezier(0.4, 0, 0.15, 1), opacity 160ms ease; }
+.sc-y { transition: transform 420ms cubic-bezier(0.4, 0, 0.15, 1); }
+.sc-card.is-month .sc-x { transition: transform 460ms cubic-bezier(0.35, 0.1, 0.45, 1), opacity 160ms ease; }
+.sc-card.is-month .sc-y { transition: transform 460ms cubic-bezier(0.4, 0, 0.35, 1); }
+.sc-card.is-month .sc-hop { transform-origin: 50% 100%; }
+.sc-size { transition: transform 460ms cubic-bezier(0.3, 1.3, 0.5, 1); }
+.sc-x.is-gone, .sc-card[data-wait="all"] .sc-x { opacity: 0; }
+.sc-x .bot { --s: 48px; }
+.sc-x .bot-shadow { display: none; }
+.sc-x .bot-edge { stroke: var(--sc-edge); stroke-width: 3; }
+.sc-card.is-month .sc-x .bot-edge { stroke: transparent; }
+.sc-card.is-month .sc-x .bot-skin { opacity: 0.92; }   /* 融进那根黑色的柱子 */
+.sc-still, .sc-still *, .sc-still *::before { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .sc-card *, .sc-card *::before { transition: none !important; }
+}
+
 /* 每月面积图卡（改版 C Task 12，设计 §5.6；样子照样品 v3 .trend-card）——js/ui/month-trend.js
    - 线与面积是固定座标的 SVG（viewBox 340×156、preserveAspectRatio none）：横向跟着卡片伸缩、直向 1:1（.trend-box 高＝viewBox 高 156）；
      线用 non-scaling-stroke，横向拉伸也不会变粗。
@@ -3946,7 +4107,12 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   /* 账单列图标上的小标签：淡淡的内线换成实线 */
   .home-row-tag { box-shadow: 0 0 0 2px var(--drawer), inset 0 0 0 1px var(--card-ink); }
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
-  .home-add, .trend-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
+  .home-add, .sc-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
+  .trend-card { box-shadow: 0 0 0 1px var(--ink-2); }
+  /* 统计页的图：有账的格子、每根柱子的空底和里面那截都加一圈 */
+  .sc-day[class*="lv"]::before, .sc-trk::after, .sc-q { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  .sc-trk::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+  .sc-x .bot-edge { stroke: var(--ink-2); }
   .bot-edge { stroke: var(--ink-2); }
   .ai-bar, .ai-card, .ai-ask, .ai-say { box-shadow: 0 0 0 1px var(--ink-2); }
   .ai-bar:focus-within { box-shadow: 0 0 0 2px var(--ink); }

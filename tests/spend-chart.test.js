@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { summarizeMonth } from '../js/stats.js';
-import { monthBars, monthDays, dayLevel, pickDay, wholeRM, fitAmount, chartGeo, barHeights, dayLine, monthLine, dayLabel, barLabel } from '../js/spend-chart.js';
+import { monthBars, monthDays, dayLevel, pickDay, wholeRM, fitAmount, chartGeo, barHeights, rollTo, dayLine, monthLine, dayLabel, barLabel } from '../js/spend-chart.js';
 
 const T = '2026-12-25';
 const tx = (occurred_on, rm, kind = 'expense') => ({ kind, amount_minor: Math.round(rm * 100), occurred_on });
@@ -159,6 +159,26 @@ test('大小：440 宽、平常的字，跟设计的数字一样；窄的手机�
   assert.deepEqual([14, 17, 20, 53].map((r) => Math.round(chartGeo(372, r, 5, 6).k * 1000) / 1000), [1, 1, 1.176, 1.3]);
   const big = chartGeo(372, 53, 5, 6);
   assert.ok(big.ch > 55 && big.ch < 56.5 && big.dayH > g.dayH && big.monthH > g.monthH);
+});
+
+test('月份的字：平常 13；字大跟着放大，但手机窄、柱子挤的时候要放得进自己那格', () => {
+  assert.equal(chartGeo(372, 17, 5, 6).label, 13);
+  assert.ok(Math.abs(chartGeo(372, 53, 5, 6).label - 16.9) < 1e-9);
+  const slim = chartGeo(252, 53, 5, 6);
+  assert.ok(slim.label * 2.6 <= slim.step - 4 + 1e-9 && slim.label > 13);
+});
+
+test('滑到哪：选中的那根看得到就不动；在左边（或被淡掉的那 34 里）、右边画面外才滑；没有选中的就停着', () => {
+  const g = chartGeo(372, 17, 5, 12);   // 整排 692，最多滑 320
+  assert.equal(rollTo(g, 11, 372, Infinity), 320, '一打开：最右边');
+  assert.equal(rollTo(g, 6, 372, 320), 58 * 6 - 34, '被淡掉的也算看不清楚');
+  assert.equal(rollTo(g, 7, 372, 320), 320);
+  assert.equal(rollTo(g, 0, 372, 320), 0);
+  assert.equal(rollTo(g, 11, 372, 0), 320);
+  assert.equal(rollTo(g, 6, 372, 0), 58 * 6 + 54 - 372);
+  assert.equal(rollTo(g, 5, 372, 0), 0);
+  assert.equal(rollTo(g, -1, 372, 100), 100);
+  assert.equal(rollTo(chartGeo(372, 17, 5, 6), 3, 372, Infinity), 0, '不用滑的');
 });
 
 test('柱子多高：最多的那个月是满的；最矮一颗圆扣；没账是 0，但选中的那根要放得下圆扣；全部是 0 不会除以 0', () => {

@@ -105,6 +105,7 @@ const ASSETS = [
   './js/ui/tabbar.js',
   './js/ui/toast.js',
   './js/ui/month-trend.js',
+  './js/ui/spend-chart.js',
   './js/update.js',
   './js/uuid.js',
   './js/version.js',
