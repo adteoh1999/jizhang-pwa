@@ -82,14 +82,14 @@ export function wholeRM(minor) {
 const MIN_SIZE = 11;
 // 每个字几个 em 宽：系统字、粗 650、等宽数字、字距 -0.02em，真浏览器在 11px 量的（越大越窄，所以不会算少）
 const em = (text) => [...text].reduce((w, c) => w + (c === '万' ? 0.98 : c === ',' || c === '.' ? 0.325 : 0.65), 0);
-/** 金额放进 width（px）：先缩小（最小 11）；还放不下写「1.2万」；再不行 → null（只留颜色）。 */
+/** 金额放进 width（px）：左右各留 1，先缩小（最小 11）；还放不下写「1.2万」；再不行 → null（只留颜色）。 */
 export function fitAmount(minor, width, size) {
   const wan = minor / 1000000;
   const texts = [wholeRM(minor)];
   if (wan >= 1) texts.push(`${Math.round(wan * 10) / 10}万`, `${Math.round(wan)}万`);
   for (const text of texts) {
-    const fit = Math.min(size, (width + 1.5) / em(text)); // 1.5：头尾两个字自己的空白可以凸出去
-    if (fit >= MIN_SIZE) return { text, size: fit };
+    const w = em(text);
+    if ((width + 1.5) / w >= MIN_SIZE) return { text, size: Math.min(size, Math.max(MIN_SIZE, (width - 2) / w)) }; // 1.5：最小的字还可以把头尾自己的空白凸出去
   }
   return null;
 }
@@ -109,6 +109,8 @@ export function chartGeo(width, root, rows, count) {
     many, pill, step, pillH, barY: 12, inner: many ? 54 + 58 * (count - 1) : width, monthH: 12 + pillH + 8 + 36 * k + 4,
     label: Math.min(13 * k, (step - 4) / 2.6),        // 「12 月」最多 2.6 个字宽
     center: (i) => pill / 2 + 3 + step * i,
+    // 小圆扣（22）的中心：右边界左 4；格子窄就往右让，不压到几号（两位数 13 宽），最多坐在两格中间
+    botX: Math.min(cw + 3, Math.max(cw - 4, cw / 2 + 6.5 * k + 11.5)),
   };
 }
 

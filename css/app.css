@@ -3982,8 +3982,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .home-row-tag { box-shadow: 0 0 0 2px var(--drawer), inset 0 0 0 1px var(--card-ink); }
   /* 分组卡、说明页卡片：浮起阴影（含上缘亮边）换成一圈实线（设计 §4.3） */
   .home-add, .sc-card, .inset-group, .info-card { box-shadow: 0 0 0 1px var(--ink-2); }
-  /* 统计页的图：有账的格子、每根柱子的空底和里面那截都加一圈 */
-  .sc-day[class*="lv"]::before, .sc-trk::after, .sc-q { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  /* 统计页的图：有账的格子、每根柱子的空底和里面那截、「看这天」都加一圈 */
+  .sc-day[class*="lv"]::before, .sc-trk::after, .sc-q, .sc-see { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .sc-trk::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
   .sc-x .bot-edge { stroke: var(--ink-2); }
   .bot-edge { stroke: var(--ink-2); }

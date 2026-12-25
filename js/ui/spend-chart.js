@@ -109,7 +109,10 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
     }
   }
   const fadeEdge = () => card.style.setProperty('--fade', px(Math.min(34, roll.scrollLeft)));   // 滑到最左边就没有更早的了：不淡
-  roll.addEventListener('scroll', fadeEdge, { passive: true });
+  roll.addEventListener('scroll', () => {
+    fadeEdge();
+    if (view === 'day') place();   // 滑到一半按「每天」：那层停下来之前还会动一点，圆扣补上
+  }, { passive: true });
   const nowBar = () => bars.findIndex((b) => b.month === data.month && !b.next);
 
   // ---------- 画 ----------
@@ -203,7 +206,7 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
 
     const bar = nowBar();
     const goal = view === 'day'
-      ? spot >= 0 && [col * colStep + cw - 4 + roll.scrollLeft, gridY + row * rowStep + 2, DAY_BOT]
+      ? spot >= 0 && [col * colStep + geo.botX + roll.scrollLeft, gridY + row * rowStep + 2, DAY_BOT]
       : bar >= 0 && [geo.center(bar), geo.barY + geo.pillH - hs[bar] + pill / 2, pill / BOT];
     const was = !x.classList.contains('is-gone');
     if (goal) seat(x, () => {
@@ -353,7 +356,7 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
     entered = true;
   }
   if (typeof ResizeObserver === 'function') {
-    new ResizeObserver(() => { if (body.clientWidth !== width || (width && rootSize() !== root)) measure(); }).observe(body);
+    new ResizeObserver(() => { if (body.clientWidth !== width || (width && rootSize() !== root)) measure(); }).observe(card);   // 整张卡：只改字级时宽度不变，是上面那块变高
   }
 
   return {

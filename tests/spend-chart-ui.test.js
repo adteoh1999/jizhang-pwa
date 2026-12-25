@@ -94,12 +94,12 @@ test('动效的时间和曲线照 chart.json；只动 transform、opacity（和�
   assert.deepEqual(bad, []);
 });
 
-test('减少动态效果：过渡全关；增加对比度：卡、有账的格子、柱子、圆扣都有实线边', () => {
+test('减少动态效果：过渡全关；增加对比度：卡、有账的格子、柱子、圆扣、「看这天」都有实线边', () => {
   const calm = css.slice(css.indexOf('\n.sc-card {'));
   assert.match(blockAfter(calm, '@media (prefers-reduced-motion: reduce)'), /\.sc-card \*, \.sc-card \*::before \{ transition: none !important; \}/);
   const hc = css.slice(css.lastIndexOf('.home-add, .sc-card, .inset-group'));
   assert.match(hc, /^\.home-add, \.sc-card, \.inset-group, \.info-card \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/);
-  assert.match(hc, /\.sc-day\[class\*="lv"\]::before, \.sc-trk::after, \.sc-q \{ box-shadow: inset 0 0 0 1px var\(--ink-2\); \}/);
+  assert.match(hc, /\.sc-day\[class\*="lv"\]::before, \.sc-trk::after, \.sc-q, \.sc-see \{ box-shadow: inset 0 0 0 1px var\(--ink-2\); \}/);
   assert.match(hc, /\.sc-x \.bot-edge \{ stroke: var\(--ink-2\); \}/);
 });
 
@@ -166,7 +166,7 @@ async function play(t, fn, { width = 372, root = 17, reduced = false, data = {},
       sum: () => $('.sc-sum .sr-only').textContent,
       picked: () => $$('.sc-day').filter((c) => !c.hidden && c.getAttribute('aria-pressed') === 'true').map((c) => $$('.sc-day').indexOf(c) + 1),
       at: (sel) => { const m = [.../-?[\d.]+(?:e-?\d+)?/g[Symbol.matchAll]($(sel).style.transform)].map((x) => Math.round(Number(x[0]) * 1000) / 1000); return m.length > 1 ? m : m[0]; },
-      resize: (w) => { body.clientWidth = w; for (const o of observers) if (o.el === body) o.cb(); },
+      resize: (w) => { body.clientWidth = w; for (const o of observers) if (o.el === chart.card) o.cb(); },   // 盯整张卡：只改字级时宽度不变，是上面那块变高
       settle: () => t.mock.timers.tick(3000),
     });
     api.update();
@@ -410,6 +410,7 @@ test('没经过「进来」就看得到（宽度变了、转向、改字级）�
   c.resize(252);
   assert.equal(c.at('.sc-tile')[1], 3 * 48);
   assert.ok(Math.abs(c.at('.sc-tile')[0] - 5 * (216 / 7 + 6)) < 0.01);
+  assert.ok(Math.abs(c.at('.sc-x') - (5 * (216 / 7 + 6) + 108 / 7 + 18 - 24)) < 0.01, '格子窄：小圆扣往右让，不压到几号');
   c.root = 34;
   c.resize(252);
   assert.equal(c.chart.card.style['--k'], '1.3', '只改了字级');
@@ -439,8 +440,14 @@ test('超过 6 个月：可以滑、一打开停在最右边；换到画面外�
   assert.equal(roll.scrollLeft, 200, '只是高度变了：不动他滑到的地方');
   fire(roll, 'scroll');
   assert.equal(c.chart.card.style['--fade'], '34px');
+  c.body.style.height = '没动';
+  fire(roll, 'scroll');
+  assert.equal(c.body.style.height, '没动', '看每月时滑来滑去：不重排');
   c.show('day');
   assert.equal(c.at('.sc-x'), 4 * 54 + 20 + 200, '圆扣还在会滑的那层：要加上现在滑到哪');
+  roll.scrollLeft = 204;
+  fire(roll, 'scroll');
+  assert.equal(c.at('.sc-x'), 4 * 54 + 20 + 204, '滑到一半按的：那层停下来之前又动了一点，跟着补上');
 }, { data: { txs: YEAR } }));
 
 test('进来时停在最右边，不是停在选中那根刚好看得到的地方', (t) => play(t, (c) => {

@@ -143,6 +143,27 @@ test('格子里的金额：四舍五入到整数、有逗号；不到 RM 1 写�
   for (let w = 25; w <= 90; w += 1) for (const v of [50, 900, 99900, 999900, 9999900, 99999900, 999999900]) { const f = fitAmount(v, w, 17.5); if (f) assert.ok(f.size >= 11 && f.size <= 17.5, `${w} ${v}`); }
 });
 
+test('金额放得下时左右各留 1px，不顶到格子的边；四位数在最窄的手机照样写得出来（缩到 11）', () => {
+  for (const [v, digits] of [[12600, 1.95], [99900, 1.95], [8700, 1.3]]) {
+    const f = fitAmount(v, 30.86, 17.55);
+    assert.ok(f.size * digits <= 28.87, `${f.text} ${f.size}`);
+    assert.ok(f.size > 13.5, '够大');
+  }
+  assert.deepEqual(fitAmount(123400, 30.86, 17.55), { text: '1,234', size: 11 });
+  assert.equal(fitAmount(8700, 30.86, 13.5).size, 13.5, '放得下就不缩');
+});
+
+test('小圆扣：平常照设计（右边界左 4）；手机窄、字大时往右让开，不压到几号，最多坐在两格中间', () => {
+  assert.equal(chartGeo(372, 17, 5, 6).botX, 44);
+  for (const [w, root] of [[334, 17], [307, 17], [252, 17], [372, 22], [334, 53]]) {
+    const g = chartGeo(w, root, 5, 6);
+    assert.ok(g.botX - 11 >= g.cw / 2 + 6.5 * g.k || g.botX === g.cw + 3, `${w} ${root} ${g.botX}`);   // 几号两位数 13 宽
+    assert.ok(g.botX >= g.cw - 4 && g.botX <= g.cw + 3);
+  }
+  assert.ok(chartGeo(252, 17, 5, 6).botX < 216 / 7 + 3, '最窄、平常的字：让得开，不用坐到中间');
+  assert.equal(chartGeo(252, 53, 5, 6).botX, 216 / 7 + 3);
+});
+
 test('大小：440 宽、平常的字，跟设计的数字一样；窄的手机照宽度缩；字大最多放大 1.3 倍', () => {
   const g = chartGeo(372, 17, 5, 6);
   assert.deepEqual([g.cw, g.ch, g.colStep, g.rowStep, g.dayH, g.monthH, g.pill, g.pillH, g.inner, g.many], [48, 43, 54, 48, 26 + 5 * 48, 266, 48, 206, 372, false]);
