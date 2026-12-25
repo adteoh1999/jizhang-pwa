@@ -4,7 +4,7 @@
 // import 时不碰 document／window（Node 测试会 import 这一串）：只在函数里用，默认参数用 globalThis.document?.… 的写法。
 // 只准 import tg-chrome.js；tg-chrome.js 不准 import 这里（避免互相 import）。这里的函数都不丢错。
 // 第一帧由 index.html 内嵌 script 先套一次（它不能 import，键名与颜色是抄过去的，tests/appearance-inline 检查）。
-import { TG_SKY_TOP, setTgAppearance, tgScheme } from './tg-chrome.js';
+import { TG_SKY_TOP, setTgAppearance, setTopTint, tgScheme } from './tg-chrome.js';
 
 export const APPEARANCE_KEYS = { pwa: 'jz_appearance', telegram: 'jz_appearance_tg' };
 
@@ -77,6 +77,8 @@ export function appearanceLabel(pref, platform) {
 export const SPLASH_BAR = '#1C1C1B';
 export const SPLASH_BAR_LIT = '#F2FC85';
 
+let topTint = null; // Pocket 明细开着：最上面跟着它的颜色 { light, dark }；平常 null
+
 // 两个 theme-color：开场还在（bar 是开场的颜色）→ 两个都是它；选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；其他 → 各回自己 media 的颜色。
 // media 用 getAttribute 读：旧浏览器的 meta 元素可能没有 media 这个 DOM 属性（审核 Minor 1）。
 function applyThemeColor(doc, forced, follows, bar) {
@@ -85,7 +87,7 @@ function applyThemeColor(doc, forced, follows, bar) {
     const m = metas[i];
     attempt(() => {
       const own = /dark/.test(String(m.getAttribute('media') ?? '')) ? 'dark' : 'light';
-      m.setAttribute('content', bar || TG_SKY_TOP[forced && follows ? forced : own]);
+      m.setAttribute('content', bar || (topTint || TG_SKY_TOP)[forced && follows ? forced : own]);
     });
   }
 }
@@ -105,6 +107,34 @@ export function syncThemeColor(pref, {
   attempt(() => applyThemeColor(doc, forcedOf(pref), themeColorFollowsChoice === true, bar));
 }
 
+/** <html> 现在选的（data-theme）；没有、怪值、读不到 → 'system'。 */
+function prefOn(root) {
+  try { return forcedOf(root.dataset.theme) ?? 'system'; } catch { return 'system'; }
+}
+
+const WASH = { light: 0.55, dark: 0.12 }; // 同 css 的 --pk-wash（tests/appearance 对照）
+/** 底色淡淡盖在页面最上面的颜色上 → '#RRGGBB'。 */
+const washed = (base, mode) => `#${[1, 3, 5].map((i) => {
+  const [a, b] = [base, TG_SKY_TOP[mode]].map((hex) => parseInt(hex.slice(i, i + 2), 16));
+  return Math.round(a * WASH[mode] + b * (1 - WASH[mode])).toString(16).padStart(2, '0');
+}).join('').toUpperCase()}`;
+
+/**
+ * 最上面（状态栏、Telegram 顶栏）跟着 Pocket 的颜色。base＝'#RRGGBB'；null＝还原。不丢错。
+ * .top-strip（iOS 26 起状态栏看它）浓淡、变暗由 css 算，这里只给颜色；theme-color 和 Telegram 要自己算好。
+ */
+export function tintTop(base, {
+  root = globalThis.document?.documentElement, doc = globalThis.document, win = globalThis.window,
+} = {}) {
+  topTint = base ? { light: washed(base, 'light'), dark: washed(base, 'dark') } : null;
+  attempt(() => {
+    const { style } = doc.querySelector('.top-strip');
+    if (base) style.setProperty('--pk-tone', base); else style.removeProperty('--pk-tone');
+  });
+  setTopTint(topTint);
+  syncThemeColor(prefOn(root), { root, doc, win });
+}
+
 /**
  * 开场开始退的那一刻（Task 11 呼叫）：拿掉 <html> 的 splash-bar、splash-lit，两个 theme-color 照 <html> 现在的 data-theme
  * （'light'／'dark'；没有或怪值就当 'system'）写回去；#splash 的底色换成首页最上面的颜色（画布盖着看不到，iOS 26 起状态栏看它）。不丢错。
@@ -113,9 +143,7 @@ export function endSplashBar({
   root = globalThis.document?.documentElement, doc = globalThis.document, win = globalThis.window,
 } = {}) {
   attempt(() => root.classList.remove('splash-bar', 'splash-lit'));
-  let pref = 'system';
-  attempt(() => { pref = forcedOf(root.dataset.theme) ?? 'system'; });
-  attempt(() => syncThemeColor(pref, { root, doc, win }));
+  attempt(() => syncThemeColor(prefOn(root), { root, doc, win }));
   attempt(() => {
     const css = doc.getElementById('splash').style;
     const home = () => { css.backgroundColor = 'var(--sky-top)'; };

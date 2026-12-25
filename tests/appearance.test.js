@@ -4,9 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   APPEARANCE_KEYS, THEME_COLOR_FOLLOWS_CHOICE, readAppearance, writeAppearance, systemPrefersDark, followDark,
-  effectiveTheme, shownTheme, appearanceLabel, applyAppearance, setAppearance,
+  effectiveTheme, shownTheme, appearanceLabel, applyAppearance, setAppearance, syncThemeColor, tintTop,
 } from '../js/appearance.js';
 import { TG_SKY_TOP } from '../js/tg-chrome.js';
+import { light, attrDark } from './helpers/css-tokens.js';
+import { TONES } from '../js/pocket.js';
 
 function fakeStorage(init = {}, { throws = false } = {}) {
   const m = new Map(Object.entries(init));
@@ -276,4 +278,46 @@ test("shownTheme：getComputedStyle 回 colorScheme 'dark' → 'dark'；丢错 �
   assert.equal(shownTheme(root, {}), 'light');
   assert.equal(shownTheme(root, null), 'light');
   assert.equal(shownTheme(), 'light', 'Node 没有 document／window');
+});
+
+// ---------- Pocket 明细：最上面跟着它的颜色 ----------
+/** 底色淡淡盖在页面最上面的颜色上：浓淡同 css 的 --pk-wash。 */
+const washed = (base, t) => `#${[1, 3, 5].map((i) => {
+  const [a, b] = [base, t['--sky-top']].map((h) => parseInt(h.slice(i, i + 2), 16));
+  const w = Number(t['--pk-wash']);
+  return Math.round(a * w + b * (1 - w)).toString(16).padStart(2, '0');
+}).join('').toUpperCase()}`;
+test('tintTop：两个 theme-color、最上面那条换成 Pocket 的颜色；跟随、选浅、选深都对；中途再套外观不会盖掉；null 还原', () => {
+  for (const { base } of TONES) {
+    const [l, d] = [washed(base, light), washed(base, attrDark)];
+    const x = fakeDom();
+    const props = {};
+    const strip = { style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } } };
+    x.doc.querySelector = (sel) => (sel === '.top-strip' ? strip : null);
+    try {
+      tintTop(base, x.deps);
+      assert.deepEqual([contents(x.metas), props], [[l, d], { '--pk-tone': base }], '跟随：各照各的');
+      applyAppearance('dark', x.deps);
+      assert.deepEqual(contents(x.metas), THEME_COLOR_FOLLOWS_CHOICE ? [d, d] : [l, d], '中途改成深色');
+      tintTop(base, x.deps);
+      assert.deepEqual(contents(x.metas), THEME_COLOR_FOLLOWS_CHOICE ? [d, d] : [l, d], '照 <html> 现在选的');
+      syncThemeColor('light', x.deps);
+      assert.deepEqual(contents(x.metas), THEME_COLOR_FOLLOWS_CHOICE ? [l, l] : [l, d]);
+      delete x.root.dataset.theme;
+      tintTop(null, x.deps);
+      assert.deepEqual([contents(x.metas), props], [[LIGHT, DARK], {}]);
+      applyAppearance('dark', x.deps);
+      assert.deepEqual(contents(x.metas), chosenMetas('dark'), '还原以后不会再跑出来');
+    } finally { tintTop(null, x.deps); }
+  }
+});
+
+test('tintTop：没有那条、没有 document 都不丢错', () => {
+  const x = fakeDom();
+  try {
+    assert.doesNotThrow(() => tintTop('#BFE8EC', x.deps));
+    assert.equal(contents(x.metas)[0], washed('#BFE8EC', light));
+    assert.doesNotThrow(() => tintTop('#BFE8EC'));
+    assert.doesNotThrow(() => tintTop('#BFE8EC', { root: null, doc: null, win: null }));
+  } finally { tintTop(null, x.deps); }
 });

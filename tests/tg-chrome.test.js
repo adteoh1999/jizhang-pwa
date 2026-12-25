@@ -2,9 +2,10 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  installTgChrome, setPageBack, clearPageBack, haptic, themeOf, insetPx, TG_SKY_TOP, _resetTgChrome, tgActive,
+  installTgChrome, setPageBack, clearPageBack, haptic, themeOf, insetPx, setTopTint, TG_SKY_TOP, _resetTgChrome, tgActive,
 } from '../js/tg-chrome.js';
 import { pushLayer, popLayer, depth, canPop, onDepthChange } from '../js/ui/nav.js';
+import { tintTop } from '../js/appearance.js';
 import { light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
 const NAV = { depth, canPop, popLayer, onDepthChange };
@@ -131,6 +132,27 @@ test('主题：版本 6.0 只设 data-theme；6.1–6.9 只设底色；7.0 起�
   _resetTgChrome();
   const c = setup({ version: '7.0' });
   assert.deepEqual(names(c.calls, 'header'), [['header', '#F1F3E6']]);
+});
+
+test('顶栏跟着 Pocket 的颜色：设了马上换（底色不动）、Telegram 换深浅也跟着、还原；6.9 以前、没装都不做事', () => {
+  const tint = { light: '#AABBCC', dark: '#112233' };
+  assert.doesNotThrow(() => { setTopTint(tint); setTopTint(null); });
+  const s = setup({ colorScheme: 'light' });
+  const seen = () => [names(s.calls, 'header').map((c) => c[1]), names(s.calls, 'bg').map((c) => c[1])];
+  setTopTint(tint);
+  assert.deepEqual(seen(), [['#F1F3E6', '#AABBCC'], ['#F1F3E6']]);
+  s.wa.colorScheme = 'dark';
+  s.emit('themeChanged');
+  assert.deepEqual(seen(), [['#F1F3E6', '#AABBCC', '#112233'], ['#F1F3E6', '#121310']]);
+  setTopTint(null);
+  assert.equal(seen()[0].at(-1), '#121310');
+  _resetTgChrome();
+  const old = setup({ version: '6.9' });
+  setTopTint(tint);
+  assert.deepEqual([names(old.calls, 'header').length, names(old.calls, 'bg').length], [0, 1]);
+  _resetTgChrome();
+  const next = setup();
+  assert.deepEqual(names(next.calls, 'header'), [['header', '#F1F3E6']], '拆掉单例就没有了');
 });
 
 // ---------- 竖向滑动 ----------
@@ -473,4 +495,14 @@ test('tgActive：装上前 false、装上后 true、reset 后 false', () => {
   assert.equal(tgActive(), true);
   _resetTgChrome();
   assert.equal(tgActive(), false);
+});
+
+test('tintTop：Telegram 顶栏也跟着 Pocket 的颜色，null 还原；底色不变', () => {
+  const s = setup({ colorScheme: 'light' });
+  const none = { root: null, doc: null, win: null };
+  try {
+    tintTop('#BFE8EC', none);
+    assert.deepEqual([names(s.calls, 'header').at(-1)[1], names(s.calls, 'bg').length], ['#D6EDE9', 1]);
+  } finally { tintTop(null, none); }
+  assert.equal(names(s.calls, 'header').at(-1)[1], TG_SKY_TOP.light);
 });

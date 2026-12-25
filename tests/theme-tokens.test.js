@@ -105,7 +105,7 @@ function blurSelectors(src) {
   const out = [];
   const re = /([^{}]+)\{([^{}]*)\}/g;
   for (const m of src.matchAll(re)) {
-    if (/(^|[^-])backdrop-filter\s*:/.test(m[2])) out.push(m[1].trim().split('\n').pop().trim());
+    if (/(^|[^-])backdrop-filter\s*:(?!\s*none;)/.test(m[2])) out.push(m[1].trim().split('\n').pop().trim());
   }
   return out;
 }

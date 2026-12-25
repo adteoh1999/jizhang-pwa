@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { pushLayer, popLayer, depth, onDepthChange, whenIdle, trackExit, isIdle, canPop } from '../js/ui/nav.js';
+import { pushLayer, popLayer, depth, onDepthChange, whenIdle, trackExit, isIdle, canPop, topPage } from '../js/ui/nav.js';
 
 // nav.js 是模块级单例：每个测试后清空堆叠。
 // 有 onDismiss 的层 popLayer 不会关闭，所以设上限，避免无限循环（剩下的层由测试自己 close）
@@ -242,4 +242,19 @@ test('popLayer：最上层 locked → 不做事（连 onDismiss 也不叫）', (
   assert.equal(closed, 0);
   assert.equal(depth(), 2);
   lock.close();
+});
+
+test('topPage：最上面的那个整页（面板、选单不算）；没有 → null', () => {
+  const el = (...cls) => ({ classList: { contains: (c) => cls.includes(c) } });
+  assert.equal(topPage(), null);
+  const [a, b] = [el('nav-page', 'pk-page'), el('nav-page')];
+  pushLayer({ element: a });
+  pushLayer({ element: el('overlay') });
+  pushLayer({});
+  assert.equal(topPage(), a);
+  const on = pushLayer({ element: b });
+  pushLayer({ element: el('overlay') });
+  assert.equal(topPage(), b);
+  on.close();
+  assert.equal(topPage(), a);
 });

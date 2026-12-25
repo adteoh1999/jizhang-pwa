@@ -46,8 +46,10 @@ const BUTTONS = { create: '建立', join: '加入', edit: '储存', next: '开�
 /** 拿资料没成功的原因：要他重新登录、重新整理的照实说，其他都是「连不上」。 */
 export const failText = (reason) => (reason === 'relogin' || reason === 'switched' ? REASON[reason] : REASON.net);
 
-/** 头像：第一个字＋颜色（is-me、is-0…is-6）。 */
-export const avatar = (m, me) => h('span', { class: `pk-av is-${memberColor(m, me)}`, 'aria-hidden': 'true' }, m.me ? '我' : [...m.name][0]);
+/** 头像：第一个字＋颜色（is-me、is-0…is-6；退出的多一个 is-left 变浅）。吃 pocketPeople 的一个人；size：''、is-sm、is-lg。 */
+export const face = ({ name, color, left }, size = '') => h('span', { class: ['pk-av pk-c', `is-${color}`, left && 'is-left', size].filter(Boolean).join(' '), 'aria-hidden': 'true' }, [...name][0]);
+/** 成员的头像。 */
+export const avatar = (m, me) => face({ name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left });
 
 /** 资料是几点拿的：今天只写几点；不是今天就写日期，昨天也写（用户 2026-12-22）。 */
 function asOf(at, now) {

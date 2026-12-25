@@ -87,6 +87,8 @@ export function popLayer() {
 }
 
 export const depth = () => stack.length;
+/** 最上面的那个整页（.nav-page）的元素，不管上面开了几个面板；没有 → null。 */
+export const topPage = () => stack.map((l) => l.element).filter((el) => el?.classList?.contains('nav-page')).pop() ?? null;
 /** 有浮层、而且最上层不是 locked（popLayer 会做事）。 */
 export const canPop = () => stack.length > 0 && !stack[stack.length - 1].locked;
 /** 没有浮层、退场也播完（whenIdle 会马上执行）。 */

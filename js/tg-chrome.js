@@ -27,6 +27,7 @@ let pageBack = null; // 登录页（邮箱／验证码）给的返回；没装�
 // App 的外观设定（第 6 件 Task 2）：'system' | 'light' | 'dark'。由 app.js 读好传进来（这里不 import appearance.js）；
 // 没装也记着，装上时用。
 let appearancePref = 'system';
+let topTint = null; // 顶栏暂时换的颜色 { light, dark }（Pocket 明细开着时）；平常 null
 
 function backWanted() {
   if (!st || st.blocked) return false;
@@ -69,15 +70,16 @@ function read(key) {
   try { return st.wa[key]; } catch { return undefined; }
 }
 
+const paintHeader = () => { if (st.caps.header) attempt(() => st.wa.setHeaderColor((topTint || TG_SKY_TOP)[st.scheme])); };
+
 // 设定是 light／dark 就用设定；「跟随」才照 Telegram 的 colorScheme（设计 §5）。appearancePref 已在 setTgAppearance 归一。
 function applyTheme() {
   const scheme = appearancePref === 'system' ? themeOf(read('colorScheme')) : appearancePref;
   if (scheme === st.scheme) return; // 颜色只跟深浅有关：没变就跳过
   st.scheme = scheme;
   st.root.dataset.theme = scheme;
-  const color = TG_SKY_TOP[scheme];
-  if (st.caps.bg) attempt(() => st.wa.setBackgroundColor(color));
-  if (st.caps.header) attempt(() => st.wa.setHeaderColor(color));
+  if (st.caps.bg) attempt(() => st.wa.setBackgroundColor(TG_SKY_TOP[scheme]));
+  paintHeader();
   // 颜色真的变了：设完以后通知（外观页重画圈框等）
   const { win } = st;
   if (win && typeof win.dispatchEvent === 'function') attempt(() => win.dispatchEvent(new Event('jizhang:theme-changed')));
@@ -168,6 +170,12 @@ export function setTgAppearance(pref) {
   if (st) attempt(applyTheme);
 }
 
+/** 顶栏换成别的颜色（js/appearance.js 的 tintTop 用）；null＝还原。没装只记着。 */
+export function setTopTint(tint) {
+  topTint = tint;
+  if (st) paintHeader();
+}
+
 /** Telegram 自己现在的深浅（不管 App 的设定；「跟随 Telegram」与动效判断用）。没装 → null。 */
 export function tgScheme() {
   return st ? themeOf(read('colorScheme')) : null;
@@ -211,5 +219,6 @@ export function _resetTgChrome() {
   if (st) for (const off of st.offs) attempt(off);
   st = null;
   pageBack = null;
+  topTint = null;
   appearancePref = 'system';
 }

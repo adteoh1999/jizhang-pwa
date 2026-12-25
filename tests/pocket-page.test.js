@@ -121,7 +121,7 @@ test('每一列：还有多少、额度、已花（我的从这台算）、头�
     assert.deepEqual(['.pk-gleft', '.rg-mid b'].map((s) => part(b, s)), ['超出 RM 42.00', '240%']);
     assert.deepEqual([a, b].map((li) => li.querySelector('.pk-gleft').classList.contains('is-over')), [false, true]);
     // 我排第一个（比我早加入的也排后面）；已经退出的不列
-    assert.deepEqual(a.querySelectorAll('.pk-av').map((e) => [e.className, p.dom.textOf(e)]), [['pk-av is-me', '我'], ['pk-av is-0', 'B']]);
+    assert.deepEqual(a.querySelectorAll('.pk-av').map((e) => [e.className, p.dom.textOf(e)]), [['pk-av pk-c is-me', '我'], ['pk-av pk-c is-0', 'B']]);
     assert.equal(a.querySelector('.pk-gmain').getAttribute('aria-label'), '假旅行，还有 RM 960.00，额度 RM 1,000.00，已花 RM 40.00，一起记的有：我、Bo');
     assert.equal(b.querySelector('.pk-gmain').getAttribute('aria-label'), '假礼物，超出 RM 42.00，额度 RM 30.00，已花 RM 72.00，一起记的有：我、假名2');
     fire(b.querySelector('.pk-gmain'), 'click');
@@ -591,22 +591,47 @@ test('有一个 Pocket 的资料坏掉：只跳过那一列，其他照样看得
 
 // ---------- 样式 ----------
 const css = read('../css/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
-const ruleOf = (sel) => { const all = [...css.matchAll(/(?<=^|[{}])\s*([^{}@]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === sel); assert.equal(all.length, 1, `${sel} 要刚好一条（现在 ${all.length}）`); return all[0][2]; };
+const plain = css.replace(/@media \(prefers-contrast: more\) \{(?:[^{}]*\{[^{}]*\})*\s*\}/g, ''); // 增加对比度的另外查
+const ruleOf = (sel) => { const all = [...plain.matchAll(/(?<=^|[{}])\s*([^{}@]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === sel); assert.equal(all.length, 1, `${sel} 要刚好一条（现在 ${all.length}）`); return all[0][2]; };
 const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const RIM = '#FBFCF6'; // 圆环、横条的白底，头像外面那圈
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-// 头像、明细的长条、图例圆点同一条规则（第 4b 段）
-const colorOf = (k) => ruleOf(`.pk-av.is-${k}, .pk-split .is-${k}, .pk-dot.is-${k}`);
+// 头像、圆环每一段、清单横条都用 .pk-c 给的 --who
+const colorOf = (k) => ruleOf(`.pk-c.is-${k}`);
+const who = (r, k = '') => new RegExp(`--who${k}: (#[0-9A-F]{6});`).exec(r)?.[1];
 test('成员颜色：用户挑的甲，每个颜色上面的字都看得清（≥ 4.5）；0–6 跟 memberColor 回的一样多', () => {
-  const want = { 0: '#2396A9', 1: '#E06600', 2: '#982DEC', 3: '#057558', 4: '#7A7AF5', 5: '#2B9F4A', 6: '#1A67C2', left: '#7F8175', me: '#282828' };
+  const want = { 0: '#2396A9', 1: '#E06600', 2: '#982DEC', 3: '#057558', 4: '#7A7AF5', 5: '#2B9F4A', 6: '#1A67C2', me: '#282828' };
   for (const [k, bg] of Object.entries(want)) {
     const r = colorOf(k);
-    assert.ok(r.includes(`background: ${bg}`), `${k}：${r}`);
-    const ink = / color: (#[0-9A-F]{6})/.exec(r)[1];
-    assert.ok(contrast(bg, ink) >= 4.5, `${k}：${contrast(bg, ink)}`);
+    assert.deepEqual([who(r), contrast(bg, who(r, '-ink')) >= 4.5, contrast(bg, RIM) >= 3], [bg, true, true], `${k}：${r}`);
   }
-  assert.ok(/ color: #E7FE54/.test(colorOf('me')));
-  assert.equal((css.match(/\.pk-av\.is-\d,/g) || []).length, 7);
+  assert.equal(who(colorOf('me'), '-ink'), '#E7FE54');
+  assert.equal((css.match(/\n\.pk-c\.is-\d \{/g) || []).length, 7);
+  assert.match(ruleOf('.pk-av'), /background: var\(--who\);\s*color: var\(--who-ink\);/);
+});
+
+test('退出的人：同一个颜色混一半白（不变灰），字一律深色、看得清；写在每个人的颜色后面', () => {
+  for (let k = 0; k < 7; k += 1) {
+    const r = colorOf(k);
+    const half = `#${[1, 3, 5].map((i) => Math.round((parseInt(who(r).slice(i, i + 2), 16) + 255) / 2).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+    assert.equal(who(r, '-pale'), half, String(k));
+    assert.ok(contrast(half, '#141414') >= 4.5, String(k));
+  }
+  assert.equal(colorOf('left').trim(), '--who: var(--who-pale); --who-ink: #141414;');
+  assert.ok(css.indexOf('\n.pk-c.is-left {') > css.indexOf('\n.pk-c.is-6 {'));
+});
+
+test('Pocket 卡上的次要字压在 6 个颜色最暗的那一站都看得清；圆环白底三块一样', () => {
+  const RGB = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const a = Number(/--tone-ink-2: rgba\(40, 40, 40, (0\.\d+)\)/.exec(ruleOf('.pk-tone'))[1]);
+  const tones = [...css.matchAll(/\n\.tone-\w+ \{[^}]*--tone-3: (#[0-9A-F]{6});/g)].map((m) => m[1]);
+  assert.equal(tones.length, 6);
+  for (const bg of tones) {
+    const ink = `#${RGB(bg).map((c) => Math.round(40 * a + c * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
+    assert.ok(contrast(ink, bg) >= 4.5, `${bg}：${contrast(ink, bg)}`);
+  }
+  assert.deepEqual([...css.matchAll(/--pk-rim: ([^;]+);/g)].map((m) => m[1]), [RIM, RIM, RIM]);
 });
 
 test('样式：超出的字在浅色、两块深色都有颜色；一行放不下时「·」不会留在行尾；清单不会被长名字撑宽；增加对比度有线', () => {

@@ -85,6 +85,8 @@
   --row-over-dot: var(--over-text);
   --pk-over: var(--over-text);   /* Pocket 超出额度的字：压在列底上，深色两块用 --red-text */
   --pk-name: #0B6070;            /* 首页那一列的 Pocket 名字（用户 2026-12-22 挑甲：青色的字） */
+  /* Pocket 颜色：圆环、横条的白底（也是头像外面那圈）；页面最上面那层底色多浓（js/appearance.js 的 WASH 同一组）；卡后面叠的柠檬、绿（青用 --aqua） */
+  --pk-rim: #FBFCF6; --pk-wash: 0.55; --pk-back-lemon: #E7FE54; --pk-back-mint: #C4EFB0;
   /* 增加对比度时圆环底圈加深到 .2（设计 §4.3；规则在档尾增加对比度区，Task 20-2）：首页圆环、欢迎页小圆环在柠檬卡上，三块同值；
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
@@ -135,7 +137,7 @@
   --alert-material: rgba(250, 251, 245, 0.94);
   --sheet-material: rgba(250, 251, 245, 0.94);
   --sheet-cancel-bg: #FAFBF5;   /* 底部选单「取消」钮：实色米白（照 cfull） */
-  --dim: rgba(28, 30, 18, 0.26);
+  --dim: rgba(28, 30, 18, 0.26); --dim-mix: #1C1E12 26%;   /* 同一个颜色，--dim-mix 给 color-mix 用（Pocket 明细的状态栏） */
   --sky-dim-1: #BABCAF; --sky-dim-2: #919386;   /* --sky-top 盖上一层、两层 --dim（状态栏用，见 .top-strip）；改 --sky-top 或 --dim 要一起重算 */
   --seg-track: rgba(40, 40, 40, 0.07);   /* 分段控件轨道、日期灰胶囊、步进器按钮 */
   --grabber: rgba(40, 40, 40, 0.22);
@@ -174,6 +176,7 @@
     --row-over-dot: var(--red);
     --pk-over: var(--red-text);
     --pk-name: #BFE8EC;
+    --pk-rim: #FBFCF6; --pk-wash: 0.12; --pk-back-lemon: #3B3F1E; --pk-back-mint: #25401F;
     --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
@@ -191,7 +194,7 @@
     --press-bg: #23241F; --separator: rgba(241, 243, 230, 0.12);
     --bar-material: rgba(18, 19, 16, 0.94);
     --alert-material: rgba(38, 39, 34, 0.94); --sheet-material: rgba(38, 39, 34, 0.94);
-    --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5); --sky-dim-1: #090A08; --sky-dim-2: #050504;
+    --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5); --dim-mix: #000000 50%; --sky-dim-1: #090A08; --sky-dim-2: #050504;
     --seg-track: rgba(241, 243, 230, 0.08);
     --grabber: rgba(241, 243, 230, 0.25);
     --thumb-edge: rgba(241, 243, 230, 0.22);
@@ -219,6 +222,7 @@
   --row-over-dot: var(--red);
   --pk-over: var(--red-text);
   --pk-name: #BFE8EC;
+  --pk-rim: #FBFCF6; --pk-wash: 0.12; --pk-back-lemon: #3B3F1E; --pk-back-mint: #25401F;
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
@@ -236,7 +240,7 @@
   --press-bg: #23241F; --separator: rgba(241, 243, 230, 0.12);
   --bar-material: rgba(18, 19, 16, 0.94);
   --alert-material: rgba(38, 39, 34, 0.94); --sheet-material: rgba(38, 39, 34, 0.94);
-  --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5); --sky-dim-1: #090A08; --sky-dim-2: #050504;
+  --sheet-cancel-bg: #26271F; --dim: rgba(0, 0, 0, 0.5); --dim-mix: #000000 50%; --sky-dim-1: #090A08; --sky-dim-2: #050504;
   --seg-track: rgba(241, 243, 230, 0.08);
   --grabber: rgba(241, 243, 230, 0.25);
   --thumb-edge: rgba(241, 243, 230, 0.22);
@@ -934,6 +938,11 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
    以后要是叠到三层，或「面板 → 整页 → 面板 → 整页」，这里要再加 */
 :where(body:has(> .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
 :where(body:has(> .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-2); }
+/* Pocket 明细（--pk-tone 由 js/appearance.js 的 tintTop 给）：它的颜色淡淡一层，同 .pk-page::before 最上缘；上面开了面板一样跟着变暗。
+   没给颜色就退回平常的：透明的话系统那层糊会回来 */
+:where(body:has(> .pk-page.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top)); }
+:where(body:has(> .pk-page.is-visible ~ .overlay.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top))); }
+:where(body:has(> .pk-page.is-visible ~ .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--dim-mix), color-mix(in srgb, var(--pk-tone, var(--sky-top)) calc(var(--pk-wash) * 100%), var(--sky-top)))); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible)) .top-strip { background-color: var(--sky-top); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-2); }
@@ -2960,13 +2969,20 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* 三格、日期格一直这么宽：字最大时照画面宽度封顶，「不重新算」不会直排、「2026年12月24日」不会被切掉 */
 .pk-form .segment { font-size: min(0.8824rem, 6.5vw); }
 .pk-form .segmented + .pk-dates { margin-top: 8px; }   /* 「多久重新算」选自定义才有的两个日期 */
-/* Pocket 的 6 个颜色（js/pocket.js 的 TONES）。浅色、深色都是同一组，所以写死、不进 token */
-.tone-lemon { --tone-2: #E7FE54; }
-.tone-aqua { --tone-2: #BFE8EC; }
-.tone-orange { --tone-2: #FFC87F; }
-.tone-lilac { --tone-2: #D6CBFF; }
-.tone-mint { --tone-2: #C4EFB0; }
-.tone-sky { --tone-2: #C0D7FF; }
+/* Pocket 的 6 个颜色（js/pocket.js 的 TONES）：渐层上、中、下三站，影子的颜色。浅色、深色都是同一组，所以写死、不进 token */
+.tone-lemon { --tone-1: #ECFF6E; --tone-2: #E7FE54; --tone-3: #DFF645; --tone-sh: 70, 84, 0; }
+.tone-aqua { --tone-1: #D6F3F5; --tone-2: #BFE8EC; --tone-3: #A8DDE3; --tone-sh: 20, 80, 90; }
+.tone-orange { --tone-1: #FFDCA8; --tone-2: #FFC87F; --tone-3: #FFB95E; --tone-sh: 120, 70, 0; }
+.tone-lilac { --tone-1: #E6DEFF; --tone-2: #D6CBFF; --tone-3: #C4B5FB; --tone-sh: 60, 40, 130; }
+.tone-mint { --tone-1: #DAF7CB; --tone-2: #C4EFB0; --tone-3: #AFE498; --tone-sh: 40, 90, 30; }
+.tone-sky { --tone-1: #D9E7FF; --tone-2: #C0D7FF; --tone-3: #A8C6FC; --tone-sh: 30, 60, 140; }
+/* 用那个颜色的卡（卡或外层要有 tone-xxx）。次要字比柠檬卡深一点（.78）：压在紫、蓝、橘最暗那站，.72 不到 4.5 */
+.pk-tone {
+  --tone-ink-2: rgba(40, 40, 40, 0.78);
+  color: var(--card-ink);
+  background: radial-gradient(120% 80% at 100% 0, rgba(255, 255, 255, 0.5), transparent 60%), linear-gradient(170deg, var(--tone-1), var(--tone-2) 46%, var(--tone-3));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 4px rgba(var(--tone-sh), 0.12), 0 22px 30px -22px rgba(var(--tone-sh), 0.5);
+}
 /* 选颜色：一排 6 颗；窄到一颗不到 44、或字大到名字放不下（两个字约 1.7rem），就一起变成一排 3 颗。第一行是后备：旧手机不认得下面那个算式就排 3 颗 */
 .pk-tones {
   display: grid;
@@ -2994,6 +3010,16 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-stale { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 10px; }
 .pk-note { margin: 0; font: var(--font-footnote); color: var(--secondary-label); }
 .pk-retry { flex: none; min-width: var(--hit); min-height: var(--hit); margin: -8px 0; font: var(--font-footnote); font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--ink-3); }
+/* 每个人的颜色：头像、圆环每一段、清单横条共用。退出的人同一个颜色混一半白（--who-pale），不变灰 */
+.pk-c.is-0 { --who: #2396A9; --who-ink: #141414; --who-pale: #91CBD4; }
+.pk-c.is-1 { --who: #E06600; --who-ink: #141414; --who-pale: #F0B380; }
+.pk-c.is-2 { --who: #982DEC; --who-ink: #FFFFFF; --who-pale: #CC96F6; }
+.pk-c.is-3 { --who: #057558; --who-ink: #FFFFFF; --who-pale: #82BAAC; }
+.pk-c.is-4 { --who: #7A7AF5; --who-ink: #141414; --who-pale: #BDBDFA; }
+.pk-c.is-5 { --who: #2B9F4A; --who-ink: #141414; --who-pale: #95CFA5; }
+.pk-c.is-6 { --who: #1A67C2; --who-ink: #FFFFFF; --who-pale: #8DB3E1; }
+.pk-c.is-me { --who: #282828; --who-ink: #E7FE54; }
+.pk-c.is-left { --who: var(--who-pale); --who-ink: #141414; }
 .pk-av {
   --in: 0 0 0 0 transparent;
   flex: none;
@@ -3002,18 +3028,14 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
   width: 26px;
   height: 26px;
   border-radius: 50%;
+  background: var(--who);
+  color: var(--who-ink);
   box-shadow: var(--in), 0 0 0 2px var(--drawer);   /* 外圈同列底：叠在一起时分得开 */
   font: 700 11.44px/1 var(--font-family);
 }
-.pk-av.is-0, .pk-split .is-0, .pk-dot.is-0 { background: #2396A9; color: #141414; }
-.pk-av.is-1, .pk-split .is-1, .pk-dot.is-1 { background: #E06600; color: #141414; }
-.pk-av.is-2, .pk-split .is-2, .pk-dot.is-2 { background: #982DEC; color: #FFFFFF; }
-.pk-av.is-3, .pk-split .is-3, .pk-dot.is-3 { background: #057558; color: #FFFFFF; }
-.pk-av.is-4, .pk-split .is-4, .pk-dot.is-4 { background: #7A7AF5; color: #141414; }
-.pk-av.is-5, .pk-split .is-5, .pk-dot.is-5 { background: #2B9F4A; color: #141414; }
-.pk-av.is-6, .pk-split .is-6, .pk-dot.is-6 { background: #1A67C2; color: #FFFFFF; }
-.pk-av.is-left, .pk-split .is-left, .pk-dot.is-left { background: #7F8175; color: #141414; }
-.pk-av.is-me, .pk-split .is-me, .pk-dot.is-me { --in: inset 0 0 0 1.5px #E7FE54; background: #282828; color: #E7FE54; }   /* 柠檬细线：深色的列上才看得到边 */
+.pk-av.is-me { --in: inset 0 0 0 1.5px #E7FE54; }   /* 柠檬细线：深色的列上才看得到边 */
+.pk-av.is-lg { width: 40px; height: 40px; box-shadow: 0 0 0 2.5px var(--pk-rim); font: 650 17px/1 var(--font-family); }   /* 圆环下面那排 */
+.pk-av.is-sm { position: absolute; right: -5px; bottom: -4px; width: 20px; height: 20px; box-shadow: var(--in), 0 0 0 2.5px var(--drawer); font: 650 8px/1 var(--font-family); }   /* 明细图示的右下角 */
 .pk-av.is-more { background: var(--icon-bg); color: var(--ink); font-size: 10.4px; }
 .pk-stack { flex: none; display: inline-flex; }
 .pk-stack .pk-av + .pk-av { margin-left: -2.6px; }
@@ -3075,7 +3097,20 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-pick-sel:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 .pk-pick svg { position: absolute; right: 0; top: 50%; margin-top: -8px; color: var(--ink-3); transform: rotate(90deg); pointer-events: none; }
 
-/* 明细页 */
+/* 明细页：最上面淡淡一层这个 Pocket 的颜色（页面底色照旧，状态栏那条同一个颜色）；导航条透明才不会断一截，内容捲不到它底下 */
+.pk-page::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(421px + var(--safe-top));
+  background: linear-gradient(var(--tone-2), transparent);
+  opacity: var(--pk-wash);
+  z-index: -1;
+  pointer-events: none;
+}
+.pk-page .nav-page-bar { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .pk-page .nav-back, .pk-page .nav-page-title { font-size: min(1rem, 28px); }   /* 再大名字就只剩一个字 */
 .pk-page .nav-page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 明细在「记一笔」上面慢慢淡掉，不是整齐切断；捲到底时最后一列停在淡掉那截的上面 */
@@ -3093,27 +3128,37 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* 上限：再大，320 宽要折成好几行（同上面那排的名字） */
 .pk-period .month-switch-title { margin: 0; font-size: min(1rem, 28px); line-height: min(calc(1rem * 22 / 17), 36px); }
 .pk-period-sub { font: var(--font-footnote); font-size: min(0.7647rem, 22px); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.pk-ringcard.home-card { align-items: center; min-height: auto; margin-top: 6px; padding: 22px 22px 20px; border-radius: 30px; }
+/* 大卡后面叠的两张（位置照首页）：柠檬、青；这个 Pocket 自己就是柠檬 → 第一张用青，自己是青 → 第二张用绿。上缘暗一点才看得出叠着 */
+.tone-lemon > .nav-page-body { --pk-back-1: var(--aqua); }
+.tone-aqua > .nav-page-body { --pk-back-2: var(--pk-back-mint); }
+.pk-wrap { margin-top: 0; margin-bottom: 58px; }
+.pk-wrap::before { background: linear-gradient(rgba(40, 40, 40, 0.16), transparent 70%), var(--pk-back-1, var(--pk-back-lemon)); }
+.pk-wrap::after { background: linear-gradient(rgba(40, 40, 40, 0.2), transparent 90%), var(--pk-back-2, var(--aqua)); }
+.pk-ringcard.home-card { align-items: center; min-height: auto; padding: 20px 14px; border-radius: 30px; }
 .pk-ringcard > .sr-only { position: absolute; }   /* .home-card > * 会把它变成 relative，占掉 1px */
-.pk-mid { display: grid; justify-items: center; gap: 4px; color: var(--card-ink); }
-.pk-mid-k { font: 500 min(0.7647rem, var(--fs, 15px), 15px)/1.2 var(--font-family); color: var(--card-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pk-mid-v { display: flex; align-items: baseline; font-variant-numeric: tabular-nums; letter-spacing: -0.035em; }
-.pk-mid-v i { margin-right: 4px; font: 600 14px/1 var(--font-family); letter-spacing: 0; color: var(--card-ink-2); }
-.pk-mid-v b { font: 700 var(--fs)/1.05 var(--font-family); }
-.pk-mid-v s { font: 600 calc(var(--fs) * 0.54)/1 var(--font-family); text-decoration: none; }
+/* 圆环：白底 19、每个人那一段 13、超支整圈红也是 13（往里 3）。首页那种会转的填色不画 */
+.rg-pkbig .rg-track { --rg-w: 19px; background: var(--pk-rim); }
+.rg-pkbig .rg-fill { display: none; }
+.rg-pkbig .rg-over { inset: 3px; }
+.pk-parts { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.rg.is-over .pk-parts { opacity: 0; transition: opacity 0s 300ms; }   /* 等红色淡进来（ring.js 的 OVER_FADE）才藏 */
+.pk-parts circle { fill: none; stroke: var(--who); stroke-width: 13px; stroke-linecap: round; }
+.pk-mid { display: grid; justify-items: center; color: var(--card-ink); }
+.pk-mid-k { font: 400 min(0.7647rem, var(--fs, 15px), 15px)/1.385 var(--font-family); color: var(--tone-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-mid-v { display: flex; align-items: baseline; margin: 1px 0 2px; font-variant-numeric: tabular-nums; }
+.pk-mid-v i { margin-right: 4px; font: 600 13px/1 var(--font-family); color: var(--tone-ink-2); }
+.pk-mid-v b { font: 650 var(--fs)/1.16 var(--font-family); letter-spacing: -0.045em; }
+.pk-mid-v s { font: 600 calc(var(--fs) * 0.55)/1 var(--font-family); text-decoration: none; }
 .pk-ringcard.is-over .pk-mid-v, .pk-ringcard.is-over .pk-mid-v i, .pk-ringcard.is-over .pk-mid-k:first-child { color: var(--over-text); }
-.pk-split-h { align-self: stretch; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 18px 0 0; font: var(--font-footnote); font-size: min(0.7647rem, 30px); color: var(--card-ink-2); font-variant-numeric: tabular-nums; }
-.pk-split { align-self: stretch; display: flex; gap: 2px; height: 12px; margin-top: 8px; border-radius: 6px; overflow: hidden; }
-.pk-split:empty { background: var(--ring-track); }   /* 还没有人花、眼睛关着 */
-.pk-split > span { flex: 0 1 0px; min-width: 4px; }   /* 长短：flex-grow＝花了多少（pocket-detail.js） */
-.pk-legend { align-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(5.4rem, 100%), 1fr)); gap: 10px 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.pk-legend.is-wide { grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); }
-.pk-legend li { display: grid; gap: 2px; min-width: 0; }
-.pk-legend-n { display: flex; align-items: center; gap: 6px; min-width: 0; font: var(--font-footnote); color: var(--card-ink-2); }
-.pk-legend-n .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pk-legend-left { flex: none; }
-.pk-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; }
-.pk-legend-v { font: 600 min(0.8824rem, 34px)/1.2 var(--font-family); color: var(--card-ink); font-variant-numeric: tabular-nums; }
+/* 谁花了多少：头像、名字、金额，一排 --n 个平均排开；金额太长、字太大放不下就自己换行 */
+.pk-who { align-self: stretch; display: flex; flex-wrap: wrap; gap: 14px 6px; margin: 32px 0 0; padding: 0; list-style: none; }
+.pk-who li { flex: 1 0 auto; min-width: calc(100% / var(--n) - 6px); display: flex; flex-direction: column; align-items: center; }
+/* 名字不撑宽格子：太长收成「…」 */
+.pk-who-n { display: flex; justify-content: center; gap: 4px; width: 0; min-width: 100%; margin-top: 6px; font: 400 min(0.7647rem, 30px)/1.385 var(--font-family); color: var(--tone-ink-2); }
+.pk-who-n .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-who-left { flex: none; }
+.pk-who-v { font: 600 min(0.8824rem, 34px, 8.5vw)/1.333 var(--font-family); color: var(--card-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-who.is-4 .pk-who-v { font-size: min(0.8235rem, 34px, 8.5vw); }   /* 4 个一排：RM 100.00 在 390 宽也排得下 */
 .pk-invite { position: relative; z-index: 1; }   /* 圆环那张卡的影子不盖到它 */
 /* 底色同明细卡片：一页只有「记一笔」一颗主要的 */
 .pk-invite > button { width: 100%; margin-top: 14px; background: var(--drawer); color: var(--ink); box-shadow: var(--row-shadow); }
@@ -3925,6 +3970,13 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-gcard { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-sw { box-shadow: 0 0 0 1px var(--ink-2); }
+  /* Pocket 颜色：大卡没有白光、换成一圈实线；圆环白底里外各一条线、每个人那段有边；头像一圈线 */
+  .pk-tone { background: linear-gradient(170deg, var(--tone-1), var(--tone-2) 46%, var(--tone-3)); box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .rg-pkbig { border-radius: 50%; box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .rg-pkbig .rg-mid { inset: 19px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--card-ink-2); }
+  .pk-parts { filter: drop-shadow(1px 0 0 var(--card-ink)) drop-shadow(-1px 0 0 var(--card-ink)) drop-shadow(0 1px 0 var(--card-ink)) drop-shadow(0 -1px 0 var(--card-ink)); }
+  .pk-av, .pk-av.is-sm { box-shadow: 0 0 0 1px var(--ink-2); }
+  .pk-av.is-lg { box-shadow: 0 0 0 1px var(--card-ink-2); }
   .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */
   .card-row-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }

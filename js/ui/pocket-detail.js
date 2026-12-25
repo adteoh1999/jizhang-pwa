@@ -4,25 +4,27 @@
 // 停在这一页：每 30 秒、回到 App、关掉上面的面板时去拿；锁屏、开着面板时不拿。日志只记错误种类，不记名字、金额。
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { depth, onDepthChange, pushLayer } from './nav.js';
+import { DUR, animate, reducedMotion } from './motion.js';
+import { depth, onDepthChange, pushLayer, topPage } from './nav.js';
 import { actionSheet, messageDialog, trapFocus } from './dialogs.js';
 import { focusPageStart, pageBar } from './page-bar.js';
 import { openEntrySheet } from './entry-sheet.js';
 import { onHiddenChange } from './hidden-sync.js';
 import { rowParts } from './home.js';
 import { keepFocus } from './invites-page.js';
-import { mountRing, ringAnimMode } from './ring.js';
+import { mountRing, ringAnimMode, ringFrames } from './ring.js';
 import { HIDDEN_AMOUNT, showToastLater } from './toast.js';
 import {
-  confirmRed, openPocketEdit, openPocketInvite, openPocketMembers, openPocketNext, openPocketRename, perform, REASON, staleLine,
+  confirmRed, face, openPocketEdit, openPocketInvite, openPocketMembers, openPocketNext, openPocketRename, perform, REASON, staleLine,
 } from './pocket-sheets.js';
 import { periodBar } from './pocket-period-ui.js';
+import { tintTop } from '../appearance.js';
 import { haptic } from '../tg-chrome.js';
 import { todayMY } from '../card-periods.js';
 import { formatDayHeader, toLocalDateString } from '../dates.js';
 import { formatRM } from '../money.js';
 import {
-  byline, memberColor, memberSpent, myPocketTxs, periodTxs, pocketDays, pocketKeys, pocketMembers, pocketMore, pocketRing, pocketTotals, waitLine,
+  TONES, byline, memberColor, myPocketTxs, periodTxs, pocketDays, pocketKeys, pocketMembers, pocketMore, pocketPeople, pocketRing, pocketTotals, ringEnds, toneOf, waitLine,
 } from '../pocket.js';
 import { currentKey, dayMark, entryDate, entryNote, periodKey, periodList, periodSpan, periodState, periodTitle, rulesOf } from '../pocket-period.js';
 import { normalizeTs } from '../timefmt.js';
@@ -36,7 +38,39 @@ let seq = 0;
 
 const srOnly = (text) => h('span', { class: 'sr-only' }, text);
 /** 圆环中间的大数字：整数越长字越小，99,999,999 也放得进去。 */
-const midSize = (int) => (int.length <= 3 ? 38 : int.length <= 5 ? 32 : int.length <= 7 ? 25 : 18);
+const midSize = (int) => (int.length <= 5 ? 31 : int.length <= 7 ? 24 : 17);
+
+const LOOP = 2 * Math.PI * 84.5; // 一圈多长。不用 pathLength：旧的 Safari 不一定认
+/**
+ * 圆环上每个人那一段：一人一个圆，都从正上方画到自己的结尾；后面的人先画、我最上面，看起来就是一段接一段。
+ * set(people, anim)：people＝[{ no, color, left, end }]，我第一；anim：none、from0、fromOld（从上一次的结尾接着转，一样就不动）。
+ */
+function mountParts() {
+  const svg = (tag, attrs) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
+  const el = svg('svg', { class: 'pk-parts', viewBox: '0 0 188 188' });
+  let arcs = new Map(); // no → { arc, end }
+  function set(people, anim) {
+    const old = arcs;
+    arcs = new Map();
+    for (const { no, color, left, end } of [...people].reverse()) {
+      const arc = old.get(no)?.arc ?? svg('circle', { cx: 94, cy: 94, r: 84.5, 'stroke-dasharray': LOOP });
+      arc.setAttribute('class', `pk-c is-${color}${left ? ' is-left' : ''}`);
+      arc.setAttribute('stroke-dashoffset', LOOP * (1 - end));
+      arcs.set(no, { arc, end });
+    }
+    el.replaceChildren(...[...arcs.values()].map((x) => x.arc));
+    if (anim === 'none' || reducedMotion()) return;
+    for (const [no, { arc, end }] of arcs) {
+      const from = anim === 'fromOld' ? old.get(no)?.end ?? 0 : 0;
+      if (from !== end) animate(arc, ringFrames(from, end).map((x) => ({ strokeDashoffset: `${LOOP * (1 - x)}px` })), { duration: DUR.ring, easing: 'linear', id: 'ring' });
+    }
+  }
+  return { el, set };
+}
 
 /**
  * openPocketDetail(store, id, { api, refresh, sync, retry, hidden, onAddCategory, onClosed, now }) → { close }
@@ -57,6 +91,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   let view = null;      // 翻到哪一期；null＝现在这一期（跨了月会自己换）
   let lastKey = null;   // 上次画的是哪一期
   let loaded = false;   // 画面上这一期，别人的账拿到过没有
+  let tone = null;      // 画面上是什么颜色
   const old = new Map(); // 翻过的别期 → { rows, more, at }
 
   // ---------- 骨架 ----------
@@ -65,20 +100,19 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   const stale = staleLine(() => { pull(); }, () => focusPageStart(top));
   const bar = periodBar({ onStep: go });
   const mid = h('span', { class: 'pk-mid' });
-  const ring = mountRing({ size: 184, stroke: 15, variant: 'pkbig', center: mid });
+  const ring = mountRing({ size: 188, stroke: 13, variant: 'pkbig', center: mid });
+  const parts = mountParts();
+  ring.el.insertBefore(parts.el, ring.el.children[1]); // 白底上面、超支那圈红下面
   const sum = h('p', { class: 'sr-only' });
-  const spentEl = h('span');
-  const split = h('div', { class: 'pk-split', 'aria-hidden': 'true' });
-  const legend = h('ul', { class: 'pk-legend', role: 'list' });
-  const card = h('article', { class: 'home-card pk-ringcard' }, ring.el, sum,
-    h('p', { class: 'pk-split-h' }, h('span', null, '谁花了多少'), spentEl), split, legend);
+  const whoEl = h('ul', { class: 'pk-who', role: 'list', 'aria-label': '谁花了多少' });
+  const card = h('article', { class: 'home-card pk-ringcard pk-tone' }, ring.el, sum, whoEl);
   const wide = (label, onClick) => h('div', { class: 'pk-invite', hidden: true }, h('button', { type: 'button', class: 'info-action pressable', on: { click: onClick } }, label));
   const inviteBox = wide('邀请朋友', () => { invite(); });
   const nextBox = wide('开始新的一期', () => openPocketNext({ pocket: store.pocketById(id), act, today: todayMY(now()) }));
   const count = h('span', { class: 'home-drawer-count', role: 'status' });
   const list = h('div', { class: 'pk-days' });
   const moreBtn = h('button', { type: 'button', class: 'home-more', on: { click: () => { older(); } } });
-  const body = h('div', { class: 'nav-page-body' }, stale.el, bar.el, card, inviteBox, nextBox,
+  const body = h('div', { class: 'nav-page-body' }, stale.el, bar.el, h('div', { class: 'home-card-wrap pk-wrap' }, card), inviteBox, nextBox,
     h('div', { class: 'home-drawer-head pk-dhead' }, h('h3', { class: 'home-drawer-title' }, '明细'), count), list, moreBtn);
   const foot = h('div', { class: 'pk-foot' },
     h('button', { type: 'button', class: 'home-add pressable', on: { click: () => add() } }, icon('plus', 20), '记一笔'));
@@ -130,6 +164,12 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     draw(value);
   }
 
+  /** 状态栏跟着这个 Pocket 的颜色；上面盖了别的整页（分类页）、关掉了就还原。面板不算（变暗由 css 管）。 */
+  function tint() {
+    if (closed) return; // 晚到的资料：可能已经开了别的 Pocket
+    tintTop(tone && topPage() === page ? TONES.find((t) => t.key === tone).base : null);
+  }
+
   function drawCard({ limit, spent, left, people, ended }, reason, moved) {
     const over = !hidden && left < 0; // 关着眼睛就不说有没有超出
     const word = over ? '超出' : ended ? '剩下' : '还有';
@@ -137,23 +177,24 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     const num = h('span', { class: 'pk-mid-v' }, h('i', null, 'RM'), h('b', null, int), dec && h('s', null, `.${dec}`));
     num.style.setProperty('--fs', `${midSize(int)}px`);
     const quota = h('span', { class: 'pk-mid-k' }, `额度 ${hidden ? HIDDEN_AMOUNT : formatRM(limit)}`);
-    quota.style.setProperty('--fs', `${210 / quota.textContent.length}px`); // 这行靠近圆环下缘，太长会碰到
+    quota.style.setProperty('--fs', `${205 / quota.textContent.length}px`); // 这行靠近圆环下缘，太长会碰到
     mid.replaceChildren(h('span', { class: 'pk-mid-k' }, word), num, quota);
     const ringNow = pocketRing(limit, spent, hidden);
-    ring.set(ringNow, { anim: reason === 'eye' ? 'none' : ringAnimMode({ first: !lastRing, reason, moved, hidden, prev: lastRing, next: ringNow }) });
+    const anim = reason === 'eye' ? 'none' : ringAnimMode({ first: !lastRing, reason, moved, hidden, prev: lastRing, next: ringNow });
+    ring.set(ringNow, { anim });
+    const ends = hidden ? [] : ringEnds(people.map((m) => m.spent), limit);
+    // ring.set 会先取消圈里的动画，所以在它后面。合计没变、只是谁花多少变了，它不动、每个人的还是要动
+    // 超支不动它：留到红色盖上来才由 css 藏，中间才不会闪一下白
+    if (!over) parts.set(people.map((m, i) => ({ ...m, end: ends[i] })).filter((m) => m.end && m.spent > 0), reason !== 'eye' && anim === 'none' ? 'fromOld' : anim);
     lastRing = ringNow;
     card.classList.toggle('is-over', over);
-    sum.textContent = hidden ? '金额和花掉多少已隐藏' : `${word} ${formatRM(Math.abs(left))}，额度 ${formatRM(limit)}，${ringNow.label}`;
-    spentEl.replaceChildren('已花 ', ...[money(spent)].flat());
-    split.replaceChildren(...people.filter((m) => !hidden && m.spent > 0).map((m) => {
-      const bar = h('span', { class: `is-${m.color}` });
-      bar.style.flexGrow = String(m.spent);
-      return bar;
-    }));
-    legend.classList.toggle('is-wide', !hidden && people.some((m) => m.spent >= 1_000_000)); // RM 10,000.00 起一栏放不下
-    legend.replaceChildren(...people.map((m) => h('li', null,
-      h('span', { class: 'pk-legend-n' }, h('span', { class: `pk-dot is-${m.color}`, 'aria-hidden': 'true' }), h('span', { class: 't' }, m.name), m.left && h('span', { class: 'pk-legend-left' }, '已退出')),
-      h('span', { class: 'pk-legend-v' }, money(m.spent)))));
+    sum.textContent = hidden ? '金额和花掉多少已隐藏' : `${word} ${formatRM(Math.abs(left))}，额度 ${formatRM(limit)}，已花 ${formatRM(spent)}，${ringNow.label}`;
+    const cols = people.length <= 4 ? people.length : Math.min(4, Math.ceil(people.length / 2)); // 一排几个
+    whoEl.style.setProperty('--n', String(cols));
+    whoEl.classList.toggle('is-4', cols === 4);
+    whoEl.replaceChildren(...people.map((m) => h('li', null, face(m, 'is-lg'),
+      h('span', { class: 'pk-who-n' }, h('span', { class: 't' }, m.name), m.left && h('span', { class: 'pk-who-left' }, '已退出')),
+      h('span', { class: 'pk-who-v' }, money(m.spent)))));
   }
 
   function row(t, who) {
@@ -161,8 +202,12 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     const tx = t.mine ? t : { via: t.mark === 'bot' ? null : t.mark, source: t.mark };
     const cat = t.mine ? store.categoryById(t.category_id) : t.cat_name && { name: t.cat_name, icon: t.cat_icon, deleted: t.cat_icon === null };
     const parts = rowParts(tx, cat);
-    const by = byline(who.get(t.no));
-    const inner = [parts.mark,
+    const m = who.get(t.no);
+    const by = byline(m.name);
+    // 图示右下角放那个人的头像；没有小标签的图示外面没有那层，补一个
+    const mark = parts.mark.classList.contains('home-row-mark') ? parts.mark : h('span', { class: 'home-row-mark' }, parts.mark);
+    mark.append(face(m, 'is-sm'));
+    const inner = [mark,
       h('span', { class: 'home-row-text' }, parts.sr, h('span', { class: 'home-row-name' }, t.note || parts.title),
         h('span', { class: 'pk-by' }, t.note && [h('span', { class: 'pk-by-c' }, parts.title), h('span', { class: 'pk-by-dot' }, ' · ')], h('span', { class: 'pk-by-n' }, by))),
       h('span', { class: 'home-row-amount' }, money(t.amount_minor))];
@@ -171,9 +216,9 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
       : h('div', { class: 'home-row-content' }, inner));
   }
 
-  function drawList({ days, names, today, marks, cut, none }) {
+  function drawList({ days, faces, today, marks, cut, none }) {
     const at = list.contains(document.activeElement) ? document.activeElement.closest('[data-key]').getAttribute('data-key') : null;
-    const who = new Map(names);
+    const who = new Map(faces.map((m) => [m.no, m]));
     list.replaceChildren(...days.map((d, i) => h('section', { class: 'home-day' },
       h('h4', { class: 'home-day-header' }, h('span', null, [formatDayHeader(d.date, today), marks[i]].filter(Boolean).join(' · ')),
         // 还有更早的：最后那天可能没列完，不写合计
@@ -196,13 +241,18 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     const [mine, rows] = [s.mine, got ? got.rows : []].map((txs) => periodTxs(txs, rules, key, s.later));
     const me = p.members.find((m) => m.me);
     const total = pocketTotals(p, s.mine, key);
-    const people = [...pocketMembers(p), ...p.members.filter((m) => m.left && memberSpent(m, key) > 0)]
-      .map((m) => ({ name: m.me ? '我' : m.name, color: m.left ? 'left' : memberColor(m, me), left: m.left, spent: m.me ? total.mine : memberSpent(m, key) }));
+    const people = pocketPeople(p, s.mine, key, hidden);
     const state = periodState(rules, key, today);
     const sub = state.waiting && !p.owner ? `${state.text} · ${waitLine(p.members.find((m) => m.owner).name)}` : state.text;
     const alone = pocketMembers(p).length === 1; // 只剩一个人的一定是建的人
     const had = page.contains(document.activeElement);
 
+    when('tone', toneOf(p), (to) => {
+      page.classList.remove(`tone-${tone}`);
+      page.classList.add(`tone-${to}`);
+      tone = to;
+      tint();
+    });
     when('title', p.name, () => { top.titleEl.textContent = p.name; });
     when('bar', key === 'all' ? null : { title: periodTitle(rules, key, today), sub, prev: s.at > 0, next: s.at < s.periods.length - 1, solo: s.periods.length === 1 }, (v) => {
       bar.el.hidden = !v;
@@ -217,7 +267,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     const cut = pocketMore(mine, rows, !!got && got.more, shown);
     when('list', {
       days, today: toLocalDateString(now()), marks: days.map((d) => dayMark(rules, key, d.date, today)), cut, none: !!got && items === 0, hidden,
-      names: p.members.map((m) => [m.no, m.me ? '我' : m.name]), cats: mine.map((t) => store.categoryById(t.category_id)),
+      faces: p.members.map((m) => ({ no: m.no, name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left })), cats: mine.map((t) => store.categoryById(t.category_id)),
     }, drawList);
     when('count', got ? (items === 0 ? '' : cut ? `最近 ${items} 笔` : `${items} 笔`) : (fail ? '' : '正在读取…'), (text) => { count.textContent = text; });
     when('more', !cut || shown >= MAX ? null : moreState, (s) => {
@@ -408,6 +458,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   const offs = [
     store.subscribe(() => { render(); settle(); }),
     onHiddenChange((next) => { hidden = next; render('eye'); }),
+    onDepthChange(tint),
     onDepthChange(() => queueMicrotask(back)), // 等面板自己的 onClose（还原焦点、开下一个）跑完
   ];
   const handle = pushLayer({
