@@ -14,7 +14,7 @@ import { createAiNote } from './ai-note.js';
 import { openPayLink, openPaySheet } from './ui/pay-sheet.js';
 import { createAutoAsks, followSync } from './auto-asks.js';
 import { watchPayLinks } from './pay-link.js';
-import { readOwnerFlag } from './owner-check.js';
+import { usesAuto } from './owner-check.js';
 import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
@@ -203,7 +203,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   let fromPush = false;
   const asks = createAutoAsks({
     store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id,
-    enabled: async () => fromPush || await readOwnerFlag(store, session.user_id) || store.transactions().some((t) => t.via),
+    enabled: async () => fromPush || await usesAuto(store, session.user_id),
   });
   followSync(asks, sync);
   const openPay = (o) => openPaySheet(store, { asks, sync, onAddCategory, ...o });   // 首页「1 笔等你决定」

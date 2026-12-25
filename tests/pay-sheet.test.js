@@ -774,7 +774,7 @@ test('点通知：记好的、要问的开小面板；没记到的开「记一�
 
 test('app.js 接线：问句层只问用自动记账的人（从通知进来的一定问）、跟着同步；点通知那个最后才挂；小面板的圆扣是首页那颗；阻挡画面出现过不开', () => {
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\s+/g, ' ');
-  assert.ok(app.includes('enabled: async () => fromPush || await readOwnerFlag(store, session.user_id) || store.transactions().some((t) => t.via),'));
+  assert.ok(app.includes('enabled: async () => fromPush || await usesAuto(store, session.user_id),'));
   assert.ok(app.includes('followSync(asks, sync);'));
   assert.ok(app.includes("watchPayLinks({ stopped: () => blockingShown, open: (link) => { fromPush = true; openPayLink(store, { link, asks, sync, homeBot: homeView.homeBot, onAddCategory }); }, });"));
   const at = (s) => { assert.equal(app.split(s).length, 2, s); return app.indexOf(s); };

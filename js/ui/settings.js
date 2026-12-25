@@ -22,7 +22,7 @@ import { runTgUnlinkPwa, runTgUnlinkMiniApp, TG_UNLINK_TEXT } from './tg-unlink.
 import { formatRM } from '../money.js';
 import { createExporter } from './export-csv.js';
 import { runDeleteAccount, dangerRows, busyRowHandler } from './delete-account.js';
-import { refreshOwnerFlag, readOwnerFlag } from '../owner-check.js';
+import { refreshOwnerFlag, readOwnerFlag, usesAuto } from '../owner-check.js';
 import { openInvitesPage } from './invites-page.js';
 import { runSignOut, SIGNOUT_TEXT } from './sign-out.js';
 import { openInfoPage } from './info-page.js';
@@ -30,7 +30,7 @@ import { openTngPage } from './tng-page.js';
 import { openApplePayPage } from './applepay-page.js';
 import { openAppearancePage } from './appearance-page.js';
 import { openTgBotPage } from './tg-bot-page.js';
-import { openRemindPage, REMIND_TEXT } from './remind-page.js';
+import { openRemindPage, REMIND_TEXT, PAY_TEXT } from './remind-page.js';
 import { readAppearance, appearanceLabel } from '../appearance.js';
 import { cardLabel } from '../cards.js';
 
@@ -705,6 +705,10 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     const owner = session ? await readOwnerFlag(store, session.user_id) : false;
     adminSection.hidden = !adminRows(owner).length;
     autoSection.hidden = !autoRows(owner).length;
+    if (!session) return;
+    const show = await usesAuto(store, session.user_id);
+    if (!show) payRow.remove();
+    else if (!remindSection.contains(payRow)) remindSection.querySelector('.inset-group').append(payRow); // 已经在了不重放：会掉焦点
   };
   const enter = () => {
     if (!session) return Promise.resolve();
@@ -762,10 +766,10 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     appearanceDetail,
     h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
 
-  // ---------- 提醒（第二批 Task 7）：有登录才有（不限管理的人；Telegram 里也有），只有一列「卡包到期提醒 ›」----------
-  const remindSection = session ? section(REMIND_TEXT.section, [
-    buttonRow(REMIND_TEXT.row, () => openRemindPage(store, session, { telegram: !!telegram, fetchFn }), { chevron: true }),
-  ]) : null;
+  // ---------- 提醒（第二批 Task 7）：有登录才有（不限管理的人；Telegram 里也有）：「卡包到期提醒 ›」；在用自动记账的人多一列「付款通知 ›」（v5.1，renderAdmin 放进去）----------
+  const remindRow = (text, topic) => buttonRow(text.row, () => openRemindPage(store, session, { topic, telegram: !!telegram, fetchFn }), { chevron: true });
+  const remindSection = session ? section(REMIND_TEXT.section, [remindRow(REMIND_TEXT)]) : null;
+  const payRow = remindRow(PAY_TEXT, 'auto');
 
   // ---------- AI 记账（v5.0）：有登录才有。开关＝「可以问 AI」，跟面板里的［可以］是同一个；面板可能改过，每次进设置都重读 ----------
   const aiSwitch = h('button', {

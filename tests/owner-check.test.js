@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
-import { refreshOwnerFlag, readOwnerFlag, OWNER_CHECK_MS, OWNER_FLAG_KEY } from '../js/owner-check.js';
+import { refreshOwnerFlag, readOwnerFlag, usesAuto, OWNER_CHECK_MS, OWNER_FLAG_KEY } from '../js/owner-check.js';
 import { adminRows } from '../js/ui/settings.js';
 import { SUPABASE_URL } from '../js/config.js';
 
@@ -138,4 +138,13 @@ test('readOwnerFlag：没有快取、value 不是 true → false', async () => {
 test('adminRows：只有站主才有管理用的 5 列（TNG 自动记账、邀请朋友、设定／检查／暂停 Telegram bot；由画的地方分到设置页、个人页、bot 子页面）', () => {
   assert.deepEqual(adminRows(false), []);
   assert.deepEqual(adminRows(true), [{ kind: 'tng-auto', label: 'TNG 自动记账' }, { kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定' }, { kind: 'tg-status', label: '检查' }, { kind: 'tg-pause', label: '暂停' }]);
+});
+
+test('usesAuto（在用自动记账的人，v5.1）：站主，或本机有自动记的账；自己记的、别的账号的站主快取都不算', async () => {
+  const flag = (value, userId = 'u-A') => ({ userId, value, checkedAt: NOW });
+  const mine = { id: '1', via: null };
+  for (const [f, rows, want] of [
+    [flag(true), [], true], [flag(false), [], false], [null, [], false], [flag(true, 'u-B'), [mine], false],
+    [flag(false), [mine], false], [flag(false), [mine, { id: '2', via: 'tng' }], true], [null, [{ id: '3', via: 'applepay' }], true],
+  ]) assert.equal(await usesAuto({ getMeta: async () => f, transactions: () => rows }, 'u-A'), want, JSON.stringify([f, rows]));
 });

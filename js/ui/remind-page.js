@@ -1,4 +1,4 @@
-// 第二批 Task 7：卡包到期提醒子页面（设置 ›「提醒」›「卡包到期提醒」）。两区：
+// 第二批 Task 7：卡包到期提醒子页面（设置 ›「提醒」›「卡包到期提醒」）；v5.1「付款通知」同一页两用（topic），两页的选择分开存。两区：
 //   「发到哪里」：三个选项 Telegram／这个 App／两个都要（选择跟着账号走：Telegram 小程序里也能选），选了马上叫 push-sub set-channel；
 //     下面「发一则测试通知」（v4.9）：选哪边就测哪边，两个都要就两边都发；两边都发不了（这台没开、没连 Telegram）就不放按钮；
 //   「这台手机」：开启这台手机的通知（只有主屏幕 App 有）、已开时「关掉这台手机的通知」。
@@ -74,6 +74,7 @@ export const REMIND_TEXT = Object.freeze({
   testGone: '这台手机的通知失效了，再开一次就好。',
   appInTg: '主屏幕的记账 App',
   noDevice: '还没有手机开通知，App 收不到提醒。',
+  pick: '还没选发到哪里，选一个才会提醒你。', // 在「付款通知」那页开了手机、这边还没选（v5.1）
   loading: '正在读取…',
   relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。',
   switched: '账号已更换，请重新整理。',
@@ -82,7 +83,10 @@ export const REMIND_TEXT = Object.freeze({
   enabled: '这台手机的通知开好了。',
   disabled: '这台手机的通知关掉了。',
 });
-const T = REMIND_TEXT;
+/** 「付款通知」那页（v5.1）：只有这四句不一样。 */
+export const PAY_TEXT = Object.freeze({
+  ...REMIND_TEXT, row: '付款通知', title: '付款通知', noDevice: '还没有手机开通知，App 收不到付款通知。', picked: '付款通知改好了。',
+});
 
 const REMIND_CHANNELS = ['telegram', 'app', 'both'];
 const REMIND_DEVICES = ['mine', 'other', 'none'];
@@ -97,16 +101,17 @@ const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
 // 开页序号：每开一次这页 +1（也拿来做元素 id）。关页后才做完的成功那句，轮到要出时拿来比（修正 1 I-2）
 let seq = 0;
+const lastOpen = {}; // 「发到哪里」那句分开记：卡包和付款通知是两页，开另一页看不到这页改了什么（v5.1）
 
 // 关页专用（第二批 Task 14）：页已经关了才做完 → 用底部提示条说结果。交给 toast.js 的 showToastLater（修正 1 I-1）：
 // 等浮层都关了才出（提示条有浮层时是 inert、又被子页面盖住；关页后马上又开了别的页，直接出会压在底下，方案审核必须改 4），
 // 再等现在没有提示条（不取代别处删一笔的「撤销」）。代价：在别页待很久，回来才看到。成功用提示条预设的 4 秒；失败（fail）8 秒。
 // openSeq（修正 1 I-2）：成功那三句（picked、enabled、disabled）带开这页时的序号；轮到要出时这页之后又开过（序号变了）就丢掉——
 // 新开的那页可能已经改过（例如旧的「开好了」在新页按了关掉之后才冒出来）。失败的照出（那件事还是没做成）
-function toastClosed(text, { fail = false, openSeq = null } = {}) {
+function toastClosed(text, { fail = false, openSeq = null, topic = null } = {}) {
   showToastLater(text, {
     ...(fail ? { duration: REMIND_FAIL_TOAST_MS } : {}),
-    ...(openSeq === null ? {} : { skipIf: () => seq !== openSeq }),
+    ...(openSeq === null ? {} : { skipIf: () => (topic ? lastOpen[topic] : seq) !== openSeq }),
   });
 }
 
@@ -123,7 +128,7 @@ function statusOk(s) {
  * 回 { checked, disabled, note, device, test }：
  *   status 不是物件（读取中、读不到）→ 三个都停用、都不勾；
  *   checked：channel 有值就勾它（Telegram 解除连接后存的 telegram／both 也照勾）；channel null → 有 Telegram 勾 telegram、没有都不勾；
- *   disabled：没 Telegram → telegram、both；note：勾 app／both 而且 subs 是 0 → 'noDevice'；
+ *   disabled：没 Telegram → telegram、both；note：勾 app／both 而且 subs 是 0 → 'noDevice'；都没勾、但有手机开了 → 'pick'；
  *   device 照顺序第一个成立的（复审 S5）：① env telegram／browser → needHome，env 其他不是 ok → unsupported
  *   ② 权限 denied → denied ③ 读取中 → loading、读不到 → fail ④ device mine＋本机有订阅＋权限 granted → on
  *   ⑤ 注册还没好 → loading ⑥ 其他 → enable。
@@ -139,6 +144,7 @@ export function remindView({ env, permission, status, local = false, regReady = 
     else if (s.tg) checked = 'telegram';
     disabled = s.tg ? [] : ['telegram', 'both'];
     if ((checked === 'app' || checked === 'both') && s.subs === 0) note = 'noDevice';
+    else if (!checked && s.subs > 0) note = 'pick';
   }
   let device;
   if (env === 'telegram' || env === 'browser') device = 'needHome';
@@ -190,14 +196,17 @@ async function remindCall({ store, fetchFn, userId, win }, action, args = {}, op
 }
 
 /**
- * 推入卡包到期提醒页。telegram：在 Telegram 小程序里（「这个 App」那项改叫「主屏幕的记账 App」、这台手机那区只写 needHome）；
+ * 推入卡包到期提醒页（topic 'auto'＝付款通知页）。telegram：在 Telegram 小程序里（「这个 App」那项改叫「主屏幕的记账 App」、这台手机那区只写 needHome）；
  * fetchFn：叫服务器用；win：推送相关的全域（预设 globalThis，测试注入假的）；publicKey：VAPID 公钥（预设 config 的，给测试注入）。
  * 回 { close }。
  */
-export function openRemindPage(store, session, { telegram = false, fetchFn, win = globalThis, publicKey = VAPID_PUBLIC_KEY } = {}) {
+export function openRemindPage(store, session, { topic = REMIND_TOPIC, telegram = false, fetchFn, win = globalThis, publicKey = VAPID_PUBLIC_KEY } = {}) {
+  const T = topic === REMIND_TOPIC ? REMIND_TEXT : PAY_TEXT;
+  const which = topic === REMIND_TOPIC ? {} : { topic }; // 卡包那页的请求照旧不写
   const opener = document.activeElement;
   const uid = `remind-${++seq}`;
   const myOpen = seq; // 这页的开页序号（关页后才做完的成功那句要比，修正 1 I-2）
+  lastOpen[topic] = seq;
   const userId = session.user_id;
   const deps = { store, fetchFn, userId, win };
   const env = pushEnv({ telegram: telegram ? true : null, win });
@@ -317,7 +326,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     groupFoot.replaceChildren(...[
       msg && msg.where === 'group' ? msgEl : null,
       stateText ? footer(stateText, ' remind-msg') : null,
-      v.note === 'noDevice' ? footer(T.noDevice) : null,
+      v.note ? footer(T[v.note]) : null,
     ].filter(Boolean));
     // 测试按钮：没得测就藏起来（焦点在它上面的话，放到选着的那项）；做事时停用
     if (!v.test && stop && testBox.contains(document.activeElement)) stop.focus({ preventScroll: true });
@@ -400,9 +409,10 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
       }
     }
     const endpoint = nextSub && typeof nextSub.endpoint === 'string' && nextSub.endpoint ? nextSub.endpoint : null;
-    const r = await remindCall(deps, 'status', endpoint ? { endpoint } : {});
+    const r = await remindCall(deps, 'status', { ...which, ...(endpoint ? { endpoint } : {}) });
     if (closed || my !== loadSeq) return;
-    const got = !r.reason && r.status === 200 && statusOk(r.body);
+    // 付款通知：旧的 push-sub 不认得 topic，会回卡包的选择 → 当读不到
+    const got = !r.reason && r.status === 200 && statusOk(r.body) && r.body.topic === which.topic;
     if (quiet && (busy || status !== before || (!got && isObj(status)))) return;
     reg = nextReg;
     sub = nextSub;
@@ -438,18 +448,18 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     const prev = status.channel;
     status = { ...status, channel: ch };
     run('channel', async () => {
-      const r = await remindCall(deps, 'set-channel', { topic: REMIND_TOPIC, channel: ch });
+      const r = await remindCall(deps, 'set-channel', { topic, channel: ch });
       if (r.reason || r.status !== 200) {
         if (!closed && isObj(status)) status = { ...status, channel: prev };
         tell('group', r.reason ? T[r.reason] : T.saveFail, true);
-      } else if (closed) toastClosed(T.picked, { openSeq: myOpen }); // 页开着时打勾已经说明了，不另外说
+      } else if (closed) toastClosed(T.picked, { openSeq: myOpen, topic }); // 页开着时打勾已经说明了，不另外说
     });
   }
 
   // 开启：点按里直接叫 pushEnable（前面不能有 await：iPhone 要「用户刚按过」才会问权限）
   function onEnable() {
     if (closed || busy || view().device !== 'enable') return;
-    const p = pushEnable({ win, regPromise, fetchFn, getToken, publicKey });
+    const p = pushEnable({ win, regPromise, fetchFn, getToken, publicKey, which });
     run('enable', async () => {
       const r = await p;
       if (r === 'ok') {
@@ -475,7 +485,7 @@ export function openRemindPage(store, session, { telegram = false, fetchFn, win 
     const { subs } = status;
     const mine = app ? sub : null;
     run('test', async () => {
-      const r = await remindCall(deps, 'test', { endpoint: mine ? mine.endpoint : null, ...(tg ? { telegram: true } : {}) }, { timeoutMs: REMIND_TEST_MS });
+      const r = await remindCall(deps, 'test', { ...which, endpoint: mine ? mine.endpoint : null, ...(tg ? { telegram: true } : {}) }, { timeoutMs: REMIND_TEST_MS });
       if (r.reason) {
         tell('test', T[r.reason], true);
         return;

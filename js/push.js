@@ -156,10 +156,10 @@ export function pushSubJson(sub) {
  * 不是 granted → denied；granted 才等 regPromise（开页时就开始的 pushReady；没传就现在才等 pushReady）；
  * 回 null（多半只是冷启动慢）→ 再等一次 pushReady 10 秒，还是 null → error（不回 unsupported，免得对新手机说太旧）
  * → subscribe（subscribeMs，逾时 → error）→ getToken（tokenMs，逾时、丢错、null → error）→ push-sub subscribe → 200 才 ok。
- * 服务器失败时本机订阅留着（下次按 subscribe 会拿回同一个）。最坏约 20＋15＋15 秒（加上等注册）。
+ * which：{ topic: 'auto' }＝在付款通知那页开的（v5.1；没给＝卡包提醒，请求照旧）。服务器失败时本机订阅留着（下次按 subscribe 会拿回同一个）。最坏约 20＋15＋15 秒（加上等注册）。
  */
 export async function pushEnable({
-  win = globalThis, regPromise, fetchFn, getToken, publicKey = VAPID_PUBLIC_KEY,
+  win = globalThis, regPromise, fetchFn, getToken, publicKey = VAPID_PUBLIC_KEY, which = {},
   subscribeMs = PUSH_SUBSCRIBE_MS, tokenMs = PUSH_TOKEN_MS,
 } = {}) {
   const key = pushKeyBytes(publicKey);
@@ -183,7 +183,7 @@ export async function pushEnable({
     if (!s.ok || !s.value) return 'error';
     const t = await pushWithin(() => getToken(), tokenMs);
     if (!t.ok || !t.value) return 'error';
-    const r = await callPushSub(fetchFn, t.value, 'subscribe', pushSubJson(s.value));
+    const r = await callPushSub(fetchFn, t.value, 'subscribe', { ...pushSubJson(s.value), ...which });
     return r.status === 200 ? 'ok' : 'error';
   } catch {
     return 'error';

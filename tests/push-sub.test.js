@@ -1001,7 +1001,7 @@ for (const [label, mod] of await loadBoth('push-sub')) {
       const f = routes({ status: () => jsonRes(200, { ...ST, channel: null }), autoPush: () => jsonRes(200, { channel, subs: [SUB_ROW] }) });
       const r = await run({ action: 'status', topic: 'auto', endpoint }, f);
       assert.equal(r.status, 200);
-      assert.deepEqual(r.body, { channel, tg: true, device: 'mine', subs: 2 });
+      assert.deepEqual(r.body, { channel, tg: true, device: 'mine', subs: 2, topic: 'auto' }, '写明是付款通知的：App 才分得出旧函数');
       assert.deepEqual(f.names(), ['user', 'push_status', 'auto_push']);
       assert.deepEqual(bodyOf(f, 'svc_push_status'), { p_user: UID, p_topic: 'card_remind', p_endpoint: endpoint ?? null });
       assert.deepEqual(bodyOf(f, 'svc_auto_push'), { p_user: UID });

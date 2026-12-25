@@ -111,6 +111,7 @@ const TX = {
   testGone: '这台手机的通知失效了，再开一次就好。', // Task 10：用户 12-14 22:51 逐字定稿（测试回 404＋none／410＋gone）
   appInTg: '主屏幕的记账 App',
   noDevice: '还没有手机开通知，App 收不到提醒。',
+  pick: '还没选发到哪里，选一个才会提醒你。', // v5.1：只在「付款通知」那页开了这台手机、又没连 Telegram 的人才会看到
   loading: '正在读取…',
   relogin: '登录已过期，请先在「个人」页「同步」那一列重新登录。',
   switched: '账号已更换，请重新整理。',
@@ -613,7 +614,7 @@ function fakeNet(routes = {}, log = null) {
 // ---------------- 假资料 ----------------
 const S = { user_id: 'u-A', email: 'me@x.com' };
 // session 一小时后才到期（不会去换新）；invalid：登录已失效；userId：现在存的是谁（不是 u-A＝换了账号）
-function fakeStore({ invalid = false, userId = 'u-A', owner = false } = {}) {
+function fakeStore({ invalid = false, userId = 'u-A', owner = false, txs = [] } = {}) {
   const meta = new Map();
   meta.set('session', {
     access_token: 'tok-A', refresh_token: 'ref-A', expires_at: Date.now() + 3600_000, user_id: userId, email: 'me@x.com',
@@ -625,6 +626,7 @@ function fakeStore({ invalid = false, userId = 'u-A', owner = false } = {}) {
     getMeta: async (k) => meta.get(k) ?? null,
     setMeta: async (k, v) => { meta.set(k, v); return v; },
     keywords: () => [],
+    transactions: () => txs,
     subscribe: () => () => {},
   };
 }
@@ -682,8 +684,8 @@ async function withEnv(t, { tg = null } = {}, fn) {
 }
 
 // 开页：openRemindPage(store, S, …)，等它读完（settle）；回最上面那一页
-async function open(env, { pw, net, store = fakeStore(), telegram = false, publicKey = PUB, wait = true }) {
-  openRemindPage(store, S, { telegram, fetchFn: net.fetchFn, win: pw.win, publicKey });
+async function open(env, { pw, net, store = fakeStore(), telegram = false, publicKey = PUB, wait = true, topic }) {
+  openRemindPage(store, S, { ...(topic && { topic }), telegram, fetchFn: net.fetchFn, win: pw.win, publicKey });
   if (wait) await settle();
   return env.top();
 }
@@ -1396,13 +1398,13 @@ test('remind-page.js（Task 14 改，修正 1 再改）：晚到的结果只在�
 const sections = (root) => root.children.filter((c) => c instanceof FakeNode && c.tagName === 'SECTION');
 const secHeader = (sec) => { const hd = sec.querySelector('.settings-header'); return hd ? hd.textContent : ''; };
 const TG_ENV = { platform: 'ios', version: '9.1', webApp: {} };
-async function mountWith(env, { session = S, owner = false, telegram = null } = {}) {
+async function mountWith(env, { session = S, owner = false, telegram = null, txs = [] } = {}) {
   const root = env.dom.mk('div');
   const meRoot = env.dom.mk('div');
   env.doc.body.append(root, meRoot);
-  mountSettings(root, fakeStore({ owner }), { session, sync: null, telegram, meRoot });
+  const view = mountSettings(root, fakeStore({ owner, txs }), { session, sync: null, telegram, meRoot });
   await settle();
-  return root;
+  return Object.assign(root, { view });
 }
 
 test('设置页：一般人（没有自动记账区）、Telegram 里也一样——「提醒」区排在自动记账后、分类前，看得到；只有一列「卡包到期提醒 ›」（按钮、有箭头、没有小字）', async (t) => {
@@ -1427,7 +1429,9 @@ test('设置页：一般人（没有自动记账区）、Telegram 里也一样�
 
 test('设置页：没登录（没 session）→ 没有「提醒」区', async (t) => {
   await withEnv(t, {}, async (env) => {
+    const warn = t.mock.method(console, 'warn', () => {});
     const root = await mountWith(env, { session: null });
+    assert.equal(warn.mock.callCount(), 0);
     const heads = sections(root).map(secHeader);
     assert.ok(!heads.includes(TX.section), heads.join('、'));
     assert.ok(!root.querySelectorAll('.inset-row-label').map((l) => l.textContent).includes(TX.row));
@@ -1453,6 +1457,145 @@ test('设置页：按「卡包到期提醒」→ 推入卡包到期提醒页（�
     assert.equal(one(pg, '.nav-back').textContent, TX.back);
     assert.deepEqual(calls, [{ url: URL_PS, body: { action: 'status' } }]);
     assert.deepEqual(deviceLines(pg), [TX.needHome]);
+  });
+});
+
+// ================ 付款通知（v5.1 设计 §9）：同一页两用 ================
+const AUTO = (o) => ({ ...ST(o), topic: 'auto' }); // 新的 push-sub 才会写明这是付款通知的
+const PAY = { ...TX, row: '付款通知', title: '付款通知', noDevice: '还没有手机开通知，App 收不到付款通知。', picked: '付款通知改好了。' };
+
+test('付款通知的字：照卡包那页，只换掉四句「卡包」的说法', () => {
+  assert.deepEqual({ ...need('PAY_TEXT') }, PAY);
+  assert.equal(Object.isFrozen(mod.PAY_TEXT), true);
+});
+
+test('remindView：没选过、没连 Telegram、有手机开了通知 → pick（别让他以为已经会推了）；没开手机、有 Telegram → 照旧没有', () => {
+  assert.equal(view({ status: ST({ tg: false, subs: 1 }) }).note, 'pick');
+  assert.equal(view({ status: ST({ tg: false, subs: 0 }) }).note, null);
+  assert.equal(view({ status: ST({ tg: true, subs: 1 }) }).note, null);
+  assert.equal(view({ status: ST({ tg: false, subs: 1, channel: 'app' }) }).note, null);
+});
+
+test('卡包那页：在「付款通知」开了手机、卡包还没选 → 写一句；选了就不见', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const net = fakeNet({ status: [ok(ST({ tg: false, device: 'mine', subs: 1 }))], 'set-channel': [ok({ ok: true })] });
+    const pg = await open(env, { pw: pushWin(), net });
+    assert.deepEqual([checkedOf(pg), notesOf(groupSec(pg))], [[], [TX.pick]]);
+    fire(radios(pg)[OPTS.app], 'click');
+    await settle();
+    assert.deepEqual([checkedOf(pg), notesOf(groupSec(pg))], [[TX.app], []]);
+  });
+});
+
+test('付款通知那页：标题、小字换说法；读、选、开启、测试都写明 topic auto', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const pw = pushWin({ permission: 'default', hasSub: false, ask: 'granted' });
+    const net = fakeNet({
+      status: [ok(AUTO({ channel: 'both', subs: 0 })), ok(AUTO({ channel: 'both', device: 'mine', subs: 1 }))],
+      'set-channel': [ok({ ok: true })],
+      subscribe: [ok({ ok: true, channel: 'both' })],
+      test: [ok({ app: 'ok', tg: 'ok' })],
+    });
+    const pg = await open(env, { pw, net, topic: 'auto' });
+    assert.deepEqual([one(pg, '.nav-page-title').textContent, one(pg, '.nav-back').textContent, checkedOf(pg), notesOf(groupSec(pg))], [PAY.title, PAY.back, [PAY.both], [PAY.noDevice]]);
+    fire(radios(pg)[OPTS.app], 'click');
+    await settle();
+    fire(act(pg, 'enable'), 'click');
+    await settle();
+    fire(act(pg, 'test'), 'click');
+    await settle();
+    assert.deepEqual(net.calls.map((c) => c.body), [
+      { action: 'status', topic: 'auto' },
+      { action: 'set-channel', topic: 'auto', channel: 'app' },
+      { action: 'subscribe', topic: 'auto', endpoint: EP, keys: { p256dh: P256, auth: AUTH } },
+      { action: 'status', topic: 'auto', endpoint: EP },
+      { action: 'test', topic: 'auto', endpoint: EP, telegram: true },
+    ]);
+    assert.equal(msgOf(groupSec(pg)), PAY.testBoth);
+    assert.deepEqual(net.unexpected, []);
+  });
+});
+
+test('付款通知那页：关了页才存好 → 提示条写「付款通知改好了。」', async (t) => {
+  await withEnv(t, {}, async (env) => {
+    const net = fakeNet({ status: [ok(AUTO({ channel: 'telegram' }))], 'set-channel': [ok({ ok: true })] });
+    const pg = await open(env, { pw: pushWin({ permission: 'default', hasSub: false }), net, topic: 'auto' });
+    fire(radios(pg)[OPTS.app], 'click');
+    popLayer();
+    await settle();
+    expectToast(t, env, PAY.picked, OK_MS, '付款通知');
+  });
+});
+
+test('付款通知那页：服务器还是旧的（回的是卡包的选择、没写 topic）→ 当连不上：不勾、都停用、不能开启；卡包那页照旧', async (t) => {
+  for (const [topic, want] of [['auto', { checked: [], off: 3, enable: false }], [undefined, { checked: [TX.both], off: 0, enable: true }]]) {
+    await withEnv(t, {}, async (env) => {
+      const net = fakeNet({ status: [ok(ST({ channel: 'both', subs: 1 }))] });
+      const pg = await open(env, { pw: pushWin({ permission: 'default', hasSub: false }), net, ...(topic ? { topic } : {}) });
+      assert.deepEqual(checkedOf(pg), want.checked);
+      assert.equal(radios(pg).filter((r) => r.getAttribute('aria-disabled') === 'true').length, want.off);
+      assert.equal(pg.querySelectorAll('.inset-row').some((r) => r.textContent.includes(TX.enable)), want.enable);
+      assert.equal(pg.textContent.includes(TX.loadFail), topic === 'auto');
+    });
+  }
+});
+
+test('在一页选了、还没存好就关、马上开另一页 → 存好了照样说一声（新开的那页不会画出这个）；重开同一页才不说', async (t) => {
+  for (const [first, second, want] of [[undefined, 'auto', TX.picked], ['auto', undefined, PAY.picked], ['auto', 'auto', null]]) {
+    await withEnv(t, {}, async (env) => {
+      let go;
+      const saved = new Promise((resolve) => { go = resolve; });
+      const st = (topic) => ok(topic ? AUTO({ channel: 'telegram' }) : ST({ channel: 'telegram' }));
+      const net = fakeNet({ status: [st(first), st(second)], 'set-channel': [() => saved] });
+      const pw = pushWin({ permission: 'default', hasSub: false });
+      const pg = await open(env, { pw, net, topic: first ?? 'card_remind' });
+      fire(radios(pg)[OPTS.app], 'click');
+      await settle();
+      popLayer();
+      await open(env, { pw, net, topic: second ?? 'card_remind' });
+      go({ status: 200, json: async () => ({ ok: true }) });
+      await settle();
+      popLayer();
+      await settle();
+      if (want) expectToast(t, env, want, OK_MS, `${first} → ${second}`);
+      else assert.deepEqual(toastTexts(env), []);
+    });
+  }
+});
+
+test('设置页「付款通知 ›」：站主、或已经有自动记的账才有，排在卡包到期提醒下面；按了开付款通知那页', async (t) => {
+  const VIA = [{ id: 't1', kind: 'expense', via: 'tng' }];
+  const names = (root) => sections(root).find((s) => secHeader(s) === TX.section).querySelectorAll('.inset-row-label').map((l) => l.textContent);
+  for (const [o, want] of [[{ owner: true }, [TX.row, PAY.row]], [{ txs: VIA }, [TX.row, PAY.row]], [{ txs: [{ id: 't2', kind: 'expense' }] }, [TX.row]], [{}, [TX.row]]]) {
+    await withEnv(t, {}, async (env) => assert.deepEqual(names(await mountWith(env, o)), want, JSON.stringify(o)));
+  }
+  await withEnv(t, {}, async (env) => {
+    const calls = [];
+    env.fetchSpy.mock.mockImplementation(async (url, init) => {
+      if (String(url) !== URL_PS) return { status: 503, json: async () => ({}) };
+      calls.push(JSON.parse(init.body));
+      return { status: 200, json: async () => AUTO({ channel: 'both' }) };
+    });
+    const txs = [];
+    const root = await mountWith(env, { txs });
+    txs.push(...VIA); // 第一笔自动记的账刚同步到：下次进设置就有
+    await root.view.enter();
+    assert.deepEqual(names(root), [TX.row, PAY.row]);
+    const group = sections(root).find((s) => secHeader(s) === TX.section).querySelector('.inset-group');
+    const append = group.append;
+    let moved = 0;
+    group.append = (...a) => { moved += 1; append.apply(group, a); };
+    await root.view.enter();
+    assert.equal(moved, 0, '已经在了就别重放：焦点会掉');
+    assert.deepEqual(names(root), [TX.row, PAY.row], '再进一次不会多一列');
+    fire(sections(root).find((s) => secHeader(s) === TX.section).querySelectorAll('.inset-row')[1], 'click');
+    await settle();
+    assert.equal(one(env.top(), '.nav-page-title').textContent, PAY.title);
+    assert.deepEqual(calls, [{ action: 'status', topic: 'auto' }]);
+    popLayer();
+    txs.length = 0; // 自动记的账都删了
+    await root.view.enter();
+    assert.deepEqual(names(root), [TX.row]);
   });
 });
 

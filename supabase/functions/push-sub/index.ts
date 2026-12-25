@@ -142,7 +142,7 @@ async function psFlow(req: Request, deps: PsDeps, reply: PsReply): Promise<Respo
       } catch (e) {
         return fail('status', e);
       }
-      return reply(200, { channel, tg: s.tg, device: s.device, subs: s.subs });
+      return reply(200, { channel, tg: s.tg, device: s.device, subs: s.subs, ...(args.auto ? { topic: PS_AUTO } : {}) });
     }
 
     case 'subscribe': {

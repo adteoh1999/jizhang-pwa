@@ -14,6 +14,9 @@ export async function readOwnerFlag(store, userId) {
   return !!f && f.userId === userId && f.value === true;
 }
 
+/** 在用自动记账的人（v5.1）：站主，或本机有自动记的账。要不要问服务器有没有等他按的、设置里有没有「付款通知」都看这个。 */
+export const usesAuto = async (store, userId) => await readOwnerFlag(store, userId) || store.transactions().some((t) => t.via);
+
 let inflight = null; // 回前景、打开设置页可能同时叫：共用同一次
 
 /**
