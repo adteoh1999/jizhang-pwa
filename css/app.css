@@ -2338,6 +2338,23 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
   color: var(--ink);
 }
 .home-row-amount.is-income { color: var(--income); }
+/* 几点记的（v5.1.1，用户 2026-12-25）：金额下面一行小字，字级、颜色、高低都跟备注那行一样。
+   时间自己不占高度，靠金额那格下面留的一行（间距 2＋行高 18）露出来；金额放得进店名旁边才留，会换到第二行就是 0、时间被裁掉（读屏照念）。
+   放不放得下：跟上面的保留宽同一组数，再加超过「−RM 9,999.99」的字（home.js 的 --long，一个字算宽一点的 12；量到最宽 10.75） */
+.home-row-content.has-time .home-row-amount {
+  overflow: hidden;
+  padding-bottom: clamp(0px, (100% - 40px - (218 + 12 * var(--long)) * 1rem / 17) * 1000, 2px + 18rem / 17);
+}
+.home-row-time {
+  display: block;
+  position: relative;
+  top: 2px;
+  height: 0;
+  font: var(--font-footnote);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
 
 .home-row-delete {
   position: absolute;

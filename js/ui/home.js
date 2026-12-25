@@ -21,7 +21,7 @@ import {
 } from './motion.js';
 import { summarizeMonth, groupByDate } from '../stats.js';
 import { formatRM } from '../money.js';
-import { todayLocal, monthOf, shiftMonth, formatDay } from '../dates.js';
+import { todayLocal, monthOf, shiftMonth, formatDay, recordedTime } from '../dates.js';
 import { mountMonthSwitch, createMonthSlide } from './month-switch.js';
 import { mountDayStrip } from './day-strip.js';
 import { ringView, mountRing, ringAnimMode } from './ring.js';
@@ -634,7 +634,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
 
   // ---------- 列 ----------
   function rowSig(tx, cat) {
-    return [tx.kind, tx.amount_minor, tx.note, tx.category_id, tx.via, tx.source, pocketNameOf(store, tx) ?? '',
+    return [tx.kind, tx.amount_minor, tx.note, tx.category_id, tx.via, tx.source, pocketNameOf(store, tx) ?? '', recordedTime(tx.created_at, tx.occurred_on) ?? '',
       cat ? `${cat.name}|${cat.icon}|${cat.deleted}` : '-'].join('\u0001');
   }
 
@@ -661,6 +661,9 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     return rec;
   }
 
+  // 看得到的金额比「−RM 9,999.99」（12 个字）长几个字：放不放得下时间照它算（css 的 .has-time）
+  const setLong = (el, text) => el.style.setProperty('--long', String(Math.max(0, text.length - 12)));
+
   function fillRow(rec, tx) {
     const cat = store.categoryById(tx.category_id);
     const sig = rowSig(tx, cat);
@@ -674,6 +677,10 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     const amtVis = h('span', { 'aria-hidden': 'true' }, a.text);
     const amtSr = h('span', { class: 'sr-only' }, a.sr);
     rec.amt = { el: h('span', { class: a.cls }, amtVis, amtSr), vis: amtVis, sr: amtSr };
+    setLong(rec.amt.el, a.text);
+    const time = recordedTime(tx.created_at, tx.occurred_on);
+    if (time) rec.amt.el.append(h('span', { class: 'home-row-time' }, time));
+    rec.content.classList.toggle('has-time', !!time);
     rec.name = row.name;
     rec.content.replaceChildren(
       row.mark,
@@ -689,6 +696,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     rec.amt.vis.textContent = a.text;
     rec.amt.sr.textContent = a.sr;
     rec.amt.el.className = a.cls;
+    setLong(rec.amt.el, a.text);
     rec.del.setAttribute('aria-label', rowDeleteLabel(rec.name, rowAmountView(rec.tx, false).text, hidden));
   }
   // 每天小计：d.netMinor 是原值（render 记的），d.net 存「画出来的字」（藏着时是遮住的字）；字一样就不动

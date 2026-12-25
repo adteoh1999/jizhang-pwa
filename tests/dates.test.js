@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toLocalDateString, todayLocal, monthOf, shiftMonth, shiftDay, formatMonthTitle, formatDay, formatDayHeader, isValidDateString } from '../js/dates.js';
+import { toLocalDateString, todayLocal, monthOf, shiftMonth, shiftDay, formatMonthTitle, formatDay, formatDayHeader, isValidDateString, recordedTime } from '../js/dates.js';
 
 test('晚上 11 点记账仍是当地当天', () => {
   const d = new Date(2026, 10, 20, 23, 30);
@@ -44,4 +44,14 @@ test('formatDay：一律写日期，今天、昨天也一样（首页列表、�
 test('formatDayHeader 昨天跨月/跨年', () => {
   assert.equal(formatDayHeader('2026-02-28', '2026-03-01'), '昨天');
   assert.equal(formatDayHeader('2025-12-31', '2026-01-01'), '昨天');
+});
+
+test('recordedTime：记的那天＝账的日期（当地时区，跟「今天」同一个）才写时间；一律上午／下午、数字前空一格、分钟两位', () => {
+  const at = (...a) => new Date(2026, 11, 25, ...a).toISOString();
+  for (const [t, want] of [[at(15, 56), '下午 3:56'], [at(9, 7), '上午 9:07'], [at(0, 5), '上午 12:05'], [at(12, 0), '下午 12:00'], [at(11, 59), '上午 11:59'], [at(23, 59, 59), '下午 11:59']]) {
+    assert.equal(recordedTime(t, '2026-12-25'), want);
+    assert.equal(recordedTime(t, '2026-12-24'), null, '补记的');
+    assert.equal(recordedTime(t, '2026-12-26'), null, '日期写成以后的');
+  }
+  for (const bad of [undefined, null, '', '乱写']) assert.equal(recordedTime(bad, '2026-12-25'), null);
 });

@@ -11,6 +11,14 @@ export function todayLocal(now = new Date()) {
   return toLocalDateString(now);
 }
 
+/** 几点记的（created_at）→「下午 3:56」。跟账的日期不是同一天（补记、导入的旧账、日期写成别天）、看不懂的 → null。时区同 todayLocal。 */
+export function recordedTime(createdAt, day) {
+  const d = new Date(createdAt);
+  if (toLocalDateString(d) !== day) return null;
+  const hour = d.getHours();
+  return `${hour < 12 ? '上午' : '下午'} ${hour % 12 || 12}:${pad(d.getMinutes())}`;
+}
+
 export function monthOf(dateStr) {
   return dateStr.slice(0, 7);
 }
