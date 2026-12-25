@@ -70,6 +70,7 @@ const ASSETS = [
   './js/ui/tg-bot-page.js',
   './js/ui/page-bar.js',
   './js/ui/pay-sheet.js',
+  './js/ui/pay-bar.js',
   './js/ui/month-switch.js',
   './js/ui/day-strip.js',
   './js/ui/ai-sheet.js',

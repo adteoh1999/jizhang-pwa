@@ -29,6 +29,7 @@ import { measureVisible, playStagger } from './stagger.js';
 import { attachSpotlight } from './spotlight.js';
 import { onHiddenChange, setHiddenAll } from './hidden-sync.js';
 import { createBot } from './bot.js';
+import { mountPayBar } from './pay-bar.js';
 
 const PAGE = 200;            // 一次显示的笔数
 const AWAY_MS = 10 * 60 * 1000;   // 离开 App 超过这么久，回来就回今天
@@ -437,7 +438,7 @@ export function takeStagger(flag, reason) {
 }
 
 /** openAi({ day, homeBot })：打开 AI 记账的面板，在点击里同步呼叫；没给就没有圆扣。 */
-export function mountHome(root, store, { viewMonth, storage = defaultStorage(), openAi = null } = {}) {
+export function mountHome(root, store, { viewMonth, storage = defaultStorage(), openAi = null, asks = null, openPay = null } = {}) {
   let today = todayLocal();
   let view = viewMonth.resolve(store.transactions());   // { month 正在看的月份, cur 本月, max › 的上限 }
   let lastMonth = null;   // 列表上次画的月份（判断月份变了没）
@@ -523,6 +524,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
   });
   const bot = aiBtn && createBot(aiBtn);
   let botAway = false;
+  let gaze = 0;       // 眼睛平常看哪：下面有「1 笔等你决定」就往下看它
   let owed = false;   // 圆扣不在的时候记了新的：放回来才笑
   const homeBot = {
     rect: () => aiBtn.getBoundingClientRect(),
@@ -538,6 +540,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
       botAway = false;
       aiBtn.classList.remove('is-away');
       bot.start();
+      bot.look(0, gaze);
       if (owed) { owed = false; bot.happy(); }
     },
   };
@@ -574,6 +577,13 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     onNext: () => { const { month, max } = viewMonth.resolve(store.transactions()); if (month < max) goMonth(1); },
   });
   const body = h('div', { class: 'home-body' }, cardWrap, addRow, drawer);
+  // 付款通知要他按的那几笔（v5.1）
+  const payBar = asks && mountPayBar({
+    asks, below: drawer,
+    onOpen() { closeOpenRow(); openPay({ homeBot }); haptic('light'); },
+    onToggle(on) { gaze = on ? 16 : 0; if (!botAway) bot?.look(0, gaze); },
+  });
+  if (payBar) drawer.before(payBar.el);
   root.replaceChildren(switcher.element, body);
 
   // 换月份：先关上滑开的列；改共用月份（统计页在背景跟着重画）、标题马上变；账单列表淡出 → 排队重画 →
@@ -821,6 +831,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     for (const el of [balanceEl, income.el, expense.el]) cancelAnims(el, { subtree: true });
     for (const f of summary.querySelectorAll('.home-float')) f.remove();
     paintCard(false);
+    payBar?.mask(next);
     // 账单列金额、每天小计、删除钮读屏名字也跟着换（第一批 Task 6e）：只换字，列表不重画、不重排
     paintAmounts();
   }
@@ -1305,6 +1316,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
       if (depth() === 0 && !list.closest('[hidden]') && !aiBtn.contains(e.target)) bot.lookAt(e.clientX, e.clientY);
     }, { passive: true });
   }
+  payBar?.mask(hidden); // 第一次画
 
   // ---------- 更新时机 ----------
   store.subscribe(() => requestRender('data'));

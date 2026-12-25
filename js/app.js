@@ -11,7 +11,7 @@ import { maybeShowInstallHint } from './ui/install-hint.js';
 import { mountHome, playStackIn } from './ui/home.js';
 import { openAiSheet } from './ui/ai-sheet.js';
 import { createAiNote } from './ai-note.js';
-import { openPayLink } from './ui/pay-sheet.js';
+import { openPayLink, openPaySheet } from './ui/pay-sheet.js';
 import { createAutoAsks, followSync } from './auto-asks.js';
 import { watchPayLinks } from './pay-link.js';
 import { readOwnerFlag } from './owner-check.js';
@@ -206,7 +206,8 @@ function mountShell(root, store, session, { telegram = null } = {}) {
     enabled: async () => fromPush || await readOwnerFlag(store, session.user_id) || store.transactions().some((t) => t.via),
   });
   followSync(asks, sync);
-  const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth, openAi });
+  const openPay = (o) => openPaySheet(store, { asks, sync, onAddCategory, ...o });   // 首页「1 笔等你决定」
+  const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth, openAi, asks, openPay });
   const stats = mountStats(screens.get('stats').querySelector('.screen-content'), store, { viewMonth });
   // Realtime 门铃（2e-3）：服务器上自己的资料有改动 → 跑一轮同步。同步引擎在这些状态时不连
   const realtime = createRealtime({

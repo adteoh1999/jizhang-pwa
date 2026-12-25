@@ -226,6 +226,6 @@ test('减少动态：不跳、不扫、不压扁，只换表情；写在圆扣�
 
 test('app.js 把打开面板的函数交给首页；bot.js 进离线清单', () => {
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /mountHome\(home\.querySelector\('\.screen-content'\), store, \{ viewMonth, openAi \}\);/);
+  assert.match(app, /mountHome\(home\.querySelector\('\.screen-content'\), store, \{ viewMonth, openAi, asks, openPay \}\);/);
   assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /'\.\/js\/ui\/bot\.js',/);
 });
