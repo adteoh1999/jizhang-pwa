@@ -108,7 +108,7 @@ const PERIODS = [
 ];
 const POCKETS = [
   { id: 'aaaaaaaa-0000-4000-8000-000000000001', name: '示例旅行', limit_minor: 100000, owner: true, invite: null, rules: PERIODS, members: [person(1, '甲'), person(2, '乙', 4500, { '2026-11': 2000, '2026-12-10': 1500, next: 3000 })] },
-  { id: 'aaaaaaaa-0000-4000-8000-000000000002', name: '示例聚餐', limit_minor: 10000, owner: true, invite: null, members: ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'].map((n, i) => person(i + 1, n, 2000)) },
+  { id: 'aaaaaaaa-0000-4000-8000-000000000002', name: '示例聚餐', limit_minor: 10000, color: 'sky', owner: true, invite: null, members: ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'].map((n, i) => person(i + 1, n, 2000)) },
 ];
 // 第一个 Pocket 里别人记的两笔（一笔自动记的）；more：true → 画得到「看更早的」
 const POCKET_ROWS = [

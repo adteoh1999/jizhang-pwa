@@ -56,6 +56,7 @@ export const NOT_SCREEN = {
   'js/ui/pocket-sheets.js#openPocketJoin': '跟 pocket-new 同一个小表单，只是两格',
   'js/ui/pocket-sheets.js#openPocketRename': '改我在这里的名字：跟 pocket-new 同一个小表单，只有一格',
   'js/ui/pocket-page.js#openDetail': '只是转去 openPocketDetail：在 pocket-detail 量',
+  'js/ui/pocket-detail.js#mountParts': '圆环里每个人一段：在 pocket-detail 量',
   'js/ui/month-switch.js#mountMonthSwitch': '月份切换：在 home、stats 量',
   'js/ui/day-strip.js#mountDayStrip': '选哪一天那排：在 home 量',
   'js/app.js#showLedgerChangedNotice': '跟 showDbClosedNotice 同一个阻挡画面（showBlockingNotice），只是字不同：在 blocking 量',
