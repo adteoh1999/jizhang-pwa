@@ -6,7 +6,9 @@ import { popLayer, depth } from '../js/ui/nav.js';
 import { MAX_MINOR } from '../js/money.js';
 import { pocketShareText } from '../js/invite-format.js';
 import { isLowerUuid } from '../js/timefmt.js';
+import { TONES } from '../js/pocket.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
+import { fire } from './helpers/fake-dom.js';
 import { A, P1, P2, P3, member, pocket, flush, makeStore, said, withDom } from './helpers/pocket-ui.js';
 
 /** acts、lists：依序的答案（函数就叫它）。lists 的一个＝阵列（拿到这份清单）或字串（失败的 reason）。 */
@@ -47,11 +49,11 @@ const OK = { ok: true, data: { id: P1 } };
 const mine = (o = {}) => pocket(P1, { name: '出去玩', limit_minor: 100000, ...o });
 
 // ---------- 建 ----------
-test('建：四格照顺序（名字、额度、多久重新算、你在这里叫什么）、每格的名字和说明都接得上；名字那格先有光标', async (t) => {
+test('建：五格照顺序（名字、颜色、额度、多久重新算、你在这里叫什么）、每格的名字和说明都接得上；名字那格先有光标', async (t) => {
   await create(t, {}, async (p) => {
     assert.deepEqual(p.live('.modal-sheet-bar button, .modal-sheet-title').map((e) => p.dom.textOf(e)), ['取消', '建一个 Pocket', '建立']);
     assert.equal(p.dom.doc.activeElement, p.inputs()[0]);
-    assert.deepEqual(p.live('.entry-section-label').map((e) => p.dom.textOf(e)), ['名字', '额度', '多久重新算', '你在这里叫什么']);
+    assert.deepEqual(p.live('.entry-section-label').map((e) => p.dom.textOf(e)), ['名字', '颜色', '额度', '多久重新算', '你在这里叫什么']);
     const by = (e, k) => (e.getAttribute(k) ?? '').split(' ').filter(Boolean).map((id) => { const x = p.dom.doc.querySelector(`#${id}`); assert.ok(x, `${k} 指到不存在的 ${id}`); return p.dom.textOf(x); }).join('');
     assert.deepEqual(p.inputs().map((e) => [by(e, 'aria-labelledby'), e.getAttribute('placeholder'), by(e, 'aria-describedby'), e.getAttribute('inputmode')]), [
       ['名字', '例如出去玩、家用', '', null],
@@ -77,13 +79,13 @@ test('标题列：标题左右不留空——320 宽、字最大（25px）时「
   assert.match(blockAfter(css, '\n.modal-sheet-title {'), /padding: 0;/);
 });
 
-test('建：送出整理过的名字、额度（仙）、我的名字；建好就关，清单跟着更新', async (t) => {
+test('建：送出整理过的名字、颜色、额度（仙）、我的名字；建好就关，清单跟着更新', async (t) => {
   await create(t, { acts: [OK], lists: [[mine()]] }, async (p) => {
     p.fill('  出去玩 ', '1,000', ' 甲 ');
     await p.send();
     const { id, ...rest } = p.sent[0][1];
     assert.ok(isLowerUuid(id), '编号由 App 带，服务器只收小写');
-    assert.deepEqual([p.sent[0][0], rest, p.sent[1], p.sent.length], ['create', { name: '出去玩', limit: 100000, me: '甲', mode: 'none' }, 'list', 2], '默认不重新算');
+    assert.deepEqual([p.sent[0][0], rest, p.sent[1], p.sent.length], ['create', { name: '出去玩', color: 'lemon', limit: 100000, me: '甲', mode: 'none' }, 'list', 2], '默认柠檬、不重新算');
     assert.ok(p.closed());
     assert.equal(p.store.pockets().length, 1);
     p.tick(1000);
@@ -102,11 +104,82 @@ test('建：选「自定义」→ 今天用马来西亚的日期、连两个日�
       p.click('.modal-sheet .segment', '自定义');
       await p.send();
       const { id, ...rest } = p.sent[0][1];
-      assert.deepEqual(rest, { name: '出去玩', limit: 100000, me: '甲', mode: 'custom', starts: '2026-12-23', ends: '2026-12-29' });
+      assert.deepEqual(rest, { name: '出去玩', color: 'lemon', limit: 100000, me: '甲', mode: 'custom', starts: '2026-12-23', ends: '2026-12-29' });
       p.tick(1000);
       assert.deepEqual([p.closed(), p.entered], good ? [true, [id]] : [false, []], JSON.stringify(list.rules));
     });
   }
+});
+
+// ---------- 颜色 ----------
+const tones = (p) => p.live('.modal-sheet .pk-tones [role="radio"]').map((e) => [p.dom.textOf(e), e.getAttribute('aria-checked')]);
+
+test('建：颜色 6 选 1，先选好柠檬；每颗都有名字（不靠颜色分）；说明接得上读屏；按一颗换一颗，送出去的就是那颗', async (t) => {
+  await create(t, { acts: [OK], lists: [[mine()]] }, async (p) => {
+    assert.deepEqual(tones(p), [['柠檬', 'true'], ['青', 'false'], ['橘', 'false'], ['紫', 'false'], ['绿', 'false'], ['蓝', 'false']]);
+    const group = p.one('.modal-sheet .pk-tones');
+    assert.deepEqual([group.getAttribute('role'), group.getAttribute('aria-label'), p.dom.textOf(p.dom.doc.querySelector(`#${group.getAttribute('aria-describedby')}`))], ['radiogroup', '颜色', '大家看到的都是这个颜色']);
+    assert.deepEqual(group.children.map((b) => [b.className, b.querySelectorAll('.pk-sw').map((e) => e.className), b.querySelectorAll('svg').length, b.getAttribute('aria-label')]), ['lemon', 'aqua', 'orange', 'lilac', 'mint', 'sky'].map((k) => ['pk-tone-opt', [`pk-sw tone-${k}`], 1, null]), '圆里都有勾（没选的用样式藏），名字就是画面上的字');
+    p.click('.modal-sheet .pk-tone-opt', '紫');
+    assert.deepEqual(tones(p).filter((x) => x[1] === 'true'), [['紫', 'true']]);
+    p.fill('出去玩', '1000', '甲');
+    await p.send();
+    assert.equal(p.sent[0][1].color, 'lilac');
+  });
+});
+
+test('建：颜色用方向键也能换，光标跟着走；按 Tab 只停在选好的那颗', async (t) => {
+  await create(t, {}, async (p) => {
+    const group = p.one('.modal-sheet .pk-tones');
+    const key = (k) => fire(group, 'keydown', { key: k });
+    key('ArrowRight');
+    assert.deepEqual([p.dom.textOf(p.dom.doc.activeElement), group.children.map((b) => b.tabIndex)], ['青', [-1, 0, -1, -1, -1, -1]]);
+    key('ArrowLeft');
+    key('ArrowLeft');
+    assert.equal(p.dom.textOf(p.dom.doc.activeElement), '蓝', '到头绕回来');
+    assert.deepEqual(tones(p).filter((x) => x[1] === 'true'), [['蓝', 'true']]);
+  });
+});
+
+test('建：只换了颜色也算动过，关掉会先问；换回来就不问', async (t) => {
+  await create(t, {}, async (p) => {
+    p.click('.modal-sheet .pk-tone-opt', '绿');
+    p.click('.modal-sheet-left');
+    await flush();
+    assert.ok(p.has('.action-sheet .sheet-title', '放弃这次修改？'));
+    p.click('.sheet-cancel');
+    await flush();
+    p.click('.modal-sheet .pk-tone-opt', '柠檬');
+    p.click('.modal-sheet-left');
+    assert.ok(p.closed());
+  });
+});
+
+test('建：没收到回应，清单里那个颜色不对 → 不算建好（第一次送的是别的颜色）；对了才算；服务器没有颜色当柠檬', async (t) => {
+  for (const [pick, color, good] of [['紫', 'lilac', true], ['紫', 'sky', false], ['紫', undefined, false], ['柠檬', undefined, true], ['柠檬', null, true]]) {
+    let made;
+    await create(t, { acts: ['net'], lists: [() => [{ ...mine({ color }), id: made() }]] }, async (p) => {
+      made = () => p.sent[0][1].id;
+      p.fill('出去玩', '1000', '甲');
+      if (pick !== '柠檬') p.click('.modal-sheet .pk-tone-opt', pick);
+      await p.send();
+      p.tick(1000);
+      assert.equal(p.closed(), good, `选${pick}、拿到 ${color}`);
+    });
+  }
+});
+
+test('加入：没有选颜色（建的人决定）', async (t) => {
+  await join(t, {}, async (p) => { assert.equal(p.has('.modal-sheet .pk-tones'), false); });
+});
+
+test('颜色那一格的样子：一排 6 颗、放不下自己换行，不写画面宽度；没选的那几颗勾藏起来；每颗至少 44 高', () => {
+  const grid = blockAfter(css, '\n.pk-tones {');
+  assert.match(grid, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);\s*grid-template-columns: repeat\(auto-fill, .*max\(44px, 1\.7rem\)/, '前面那行是后备：不认得长算式的旧手机排 3 颗，不会变成一直排');
+  for (const x of TONES) assert.match(css, new RegExp(`\\n\\.tone-${x.key} \\{[^}]*--tone-2: ${x.base};`), x.name);
+  assert.match(blockAfter(css, '\n.pk-tone-opt {'), /min-height: var\(--hit\);/);
+  assert.match(blockAfter(css, '\n.pk-sw {'), /background: var\(--tone-2\);/);
+  assert.match(css, /\n\.pk-tone-opt:not\(\[aria-checked="true"\]\) \.pk-sw svg \{ visibility: hidden; \}/);
 });
 
 test('建：我的名字先填上一个 Pocket 用的；没动过直接关，改过才问要不要放弃', async (t) => {

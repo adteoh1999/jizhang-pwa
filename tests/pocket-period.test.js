@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { todayMY } from '../js/card-periods.js';
 import {
-  currentKey, dayMark, dayText, entryDate, entryNote, periodKey, periodLimit, periodList, periodShort, periodSpan, periodState, periodTitle, ruleName, rulesOf,
+  currentKey, dayMark, dayText, entryDate, entryNote, periodKey, periodLimit, periodLine, periodList, periodShort, periodSpan, periodState, periodTitle, ruleName, rulesOf,
 } from '../js/pocket-period.js';
 
 const month = (from, limit_minor = 100000) => ({ from, mode: 'month', starts: null, ends: null, limit_minor });
@@ -101,6 +101,19 @@ test('periodTitle、periodShort：只有一种写法；整期都不是今年的�
     [at('2026-12-24', '2026-12-24'), '2026-12-24', '2027-01-10', '2026 年 12 月 24 日'],
     [at('2025-12-28', '2026-01-03'), '2025-12-28', '2027-01-10', '2025 年 12 月 28 日 – 2026 年 1 月 3 日'],
   ]) assert.deepEqual([periodTitle(rules, key, today), periodShort(rules, key, today)], [title, short], `${key}，今天 ${today}`);
+});
+
+test('periodLine：清单卡右边那几个字——不重新算没有、月份、几号到几号、还没开始写哪天开始、结束了写在后面', () => {
+  for (const [rules, key, today, want] of [
+    [NONE, 'all', '2026-12-18', ''],
+    [MONTH, '2026-12', '2026-12-18', '12 月'],
+    [TRIP, '2026-12-24', '2026-12-24', '12 月 24–28 日'], [TRIP, '2026-12-24', '2026-12-28', '12 月 24–28 日'],
+    [TRIP, '2026-12-24', '2026-12-23', '12 月 24 日开始'],
+    [TRIP, '2026-12-24', '2026-12-29', '12 月 24–28 日 · 结束了'],
+    [[custom(null, '2027-01-02', '2027-01-05')], '2027-01-02', '2026-12-18', '2027 年 1 月 2 日开始'],
+    [TRIP, '2026-12-24', '2027-01-05', '2026 年 12 月 24–28 日 · 结束了'],
+    [[custom(null, '2026-11-28', '2026-12-03')], '2026-11-28', '2026-12-18', '11 月 28 日 – 12 月 3 日 · 结束了'],
+  ]) assert.equal(periodLine(rules, key, today), want);
 });
 
 test('periodState：标题下面那行小字；结束了没有；是不是在等下一期', () => {

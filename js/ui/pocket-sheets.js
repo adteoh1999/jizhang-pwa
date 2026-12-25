@@ -5,8 +5,9 @@
 import { h } from './dom.js';
 import { openSheet } from './sheet.js';
 import { actionSheet, messageDialog, busyOverlay } from './dialogs.js';
-import { confirmDiscard } from './components.js';
+import { confirmDiscard, optionSegmented } from './components.js';
 import { announce } from './announce.js';
+import { icon } from './icons.js';
 import { bigCode, copyText, sendButtons, shareOut } from './invites-page.js';
 import { depth, whenIdle } from './nav.js';
 import { formSection, nextField, periodField } from './pocket-period-ui.js';
@@ -16,7 +17,7 @@ import { todayMY } from '../card-periods.js';
 import { formatDay, toLocalDateString } from '../dates.js';
 import { expiryTimeLabel, pocketShareText } from '../invite-format.js';
 import { minorToDecimalString, parseAmount } from '../money.js';
-import { cleanName, memberColor, pocketMembers } from '../pocket.js';
+import { TONES, cleanName, memberColor, pocketMembers, toneOf } from '../pocket.js';
 import { lastRule, ruleName, rulesOf } from '../pocket-period.js';
 import { uuid } from '../uuid.js';
 
@@ -209,6 +210,15 @@ const limitField = (value) => textField({
     return minor === null ? { error: '额度格式不对' } : { value: minor };
   },
 });
+/** 颜色 6 选 1：圆里打勾、下面写名字。 */
+function toneField(value) {
+  const seg = optionSegmented({
+    label: '颜色', value, cls: ['pk-tones', 'pk-tone-opt'], onChange: () => {},
+    options: TONES.map((t) => ({ id: t.key, label: [h('span', { class: `pk-sw tone-${t.key}` }, icon('check')), t.name] })),
+  });
+  const part = formSection({ id: `pk-form-${++seq}`, label: '颜色', hint: '大家看到的都是这个颜色', parts: [seg.element], shake: seg.element, controls: [seg.element] });
+  return { key: 'color', ...part, check: () => ({ value: seg.value() }), dirty: () => seg.value() !== value };
+}
 /** 「你在这里叫什么」：别人看得到，不能填邮箱；先填这个 Pocket（建、加入时是上一个）用的名字。 */
 const meField = (pocket) => textField({
   key: 'me', label: '你在这里叫什么', placeholder: '例如小明', hint: '一起记的人看得到这个名字，和你放进这个 Pocket 的账',
@@ -224,20 +234,20 @@ function samePeriod(p, { mode, starts, ends }) {
 /** 建一个。refresh()＝重新拿清单、画面跟着变（清单页给的），回 { ok } 或 { ok: false, reason }；onReady(id)：清单里有了、面板也收完才叫。 */
 export function openPocketCreate({ store, api, refresh, onReady, now = () => new Date() }) {
   const id = uuid(); // 打开时就决定编号：没收到回应再按一次，服务器认得是同一个，不会多建
-  async function send({ name, limit, period, me }) {
-    const r = await api.act('create', { id, name, limit, me, ...period });
+  async function send({ name, color, limit, period, me }) {
+    const r = await api.act('create', { id, name, color, limit, me, ...period });
     if (!r.ok && r.reason !== 'net') return r;
     const seen = (await refresh()).ok;
     const done = { ok: true, spoken: '建好了', after: () => onReady(id) };
     if (r.ok) return seen ? done : { ok: true, say: '建好了，连上网络就看得到' };
     // 没收到回应：刚拿到的清单里已经是这次的内容，就是建好了
     const p = seen && store.pocketById(id);
-    return p?.name === name && p.limit_minor === limit && samePeriod(p, period) && p.members?.some((m) => m.name === me) ? done : r;
+    return p?.name === name && toneOf(p) === color && p.limit_minor === limit && samePeriod(p, period) && p.members?.some((m) => m.name === me) ? done : r;
   }
 
   openForm({
     kind: 'create', busyText: '正在建立…', failTitle: '没建成', send,
-    fields: [nameField(''), limitField(''), periodField({ rules: [], keys: [], today: todayMY(now()) }), meField(store.pockets().pop())],
+    fields: [nameField(''), toneField('lemon'), limitField(''), periodField({ rules: [], keys: [], today: todayMY(now()) }), meField(store.pockets().pop())],
   });
 }
 
@@ -283,9 +293,11 @@ export function openPocketJoin({ store, api, refresh, onReady }) {
 
 // ---------- 从明细页打开的。act(动作, 内容, done(刚拿到的 pocket) → 已经是这样了吗)：做一件事，回 { ok } 或 { ok: false, reason } ----------
 const CHANGED = { ok: true, spoken: '改好了' };
+/** 没动过就不送（null）：另一台手机刚改的颜色、分期才不会被盖掉。 */
+const ifDirty = (field) => ({ ...field, check: () => (field.dirty() ? field.check() : { value: null }) });
 
 /**
- * Pocket 设置：名字、额度、多久重新算（只有建的人）。keys＝有账的期名（pocketKeys），today＝马来西亚今天；
+ * Pocket 设置：名字、颜色、额度、多久重新算（只有建的人）。keys＝有账的期名（pocketKeys），today＝马来西亚今天；
  * syncFirst()＝先把没传的账传上去：服务器才知道现在这一期里面有没有账（有才留）。传不上去也照存，账不会错。
  */
 export function openPocketEdit({ pocket, act, keys, today, syncFirst }) {
@@ -297,12 +309,12 @@ export function openPocketEdit({ pocket, act, keys, today, syncFirst }) {
   });
   openForm({
     kind: 'edit', busyText: '正在储存…', failTitle: '没改成',
-    // 没动过就不送：另一台手机改过的分期才不会被盖掉
-    fields: [nameField(pocket.name), limitRow, { ...period, check: () => (period.dirty() ? period.check() : { value: null }) }],
+    fields: [nameField(pocket.name), ifDirty(toneField(toneOf(pocket))), limitRow, ifDirty(period)],
     before: ({ period: want }) => want?.mode !== 'none' || confirmRed('改成不重新算？', '以前每一期会合在一起算，之后就分不回来了。账都还在。', '改成不重新算'),
-    send: async ({ name, limit, period: want }) => {
+    send: async ({ name, color, limit, period: want }) => {
       if (want) await syncFirst();
-      const r = await act('edit', { pocket: pocket.id, name, limit, ...(want && { ...want, was }) }, (p) => p.name === name && p.limit_minor === limit && (!want || samePeriod(p, want)));
+      const r = await act('edit', { pocket: pocket.id, name, limit, ...(color && { color }), ...(want && { ...want, was }) },
+        (p) => p.name === name && p.limit_minor === limit && (!color || toneOf(p) === color) && (!want || samePeriod(p, want)));
       return r.ok ? CHANGED : { ...r, field: r.reason === 'overlap' ? 'period' : undefined };
     },
   });

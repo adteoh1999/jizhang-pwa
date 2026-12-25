@@ -63,16 +63,16 @@ export function segmentStep(index, key, n) {
 
 /**
  * 2–4 个选项的分段控件（邀请码有效期用；外观同 kindSegmented，CSS 用 --n / --i 算底块宽度与位置）。
- * optionSegmented({ options: [{id, label}], value, onChange, label }) → { element, value(), set(id) }；set 只换显示，不叫 onChange
+ * optionSegmented({ options: [{id, label}], value, onChange, label, cls }) → { element, value(), set(id) }；set 只换显示，不叫 onChange；cls＝[整组, 每一颗] 的 class，不是分段控件的样子才给
  */
-export function optionSegmented({ options, value, onChange, label }) {
+export function optionSegmented({ options, value, onChange, label, cls = ['segmented is-multi', 'segment'] }) {
   let current = options.findIndex((o) => o.id === value);
   if (current < 0) current = 0;
   const buttons = options.map((o, i) => h('button', {
-    type: 'button', role: 'radio', class: 'segment', on: { click: () => change(i) },
+    type: 'button', role: 'radio', class: cls[1], on: { click: () => change(i) },
   }, o.label));
   const element = h('div', {
-    class: 'segmented is-multi', role: 'radiogroup', 'aria-label': label,
+    class: cls[0], role: 'radiogroup', 'aria-label': label,
     on: {
       keydown: (e) => {
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;

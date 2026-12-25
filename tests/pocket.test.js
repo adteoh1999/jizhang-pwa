@@ -3,7 +3,8 @@
 // 测试资料一律假店名、假名字、假 uuid。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byline, myPocketTxs, pocketTotals, pocketDays, pocketKeys, pocketMore, memberColor, periodTxs, pocketRing } from '../js/pocket.js';
+import { readFileSync } from 'node:fs';
+import { TONES, byline, myPocketTxs, pocketTotals, pocketDays, pocketKeys, pocketMore, memberColor, periodTxs, pocketPeople, pocketRing, ringEnds, toneOf } from '../js/pocket.js';
 import { createStore } from '../js/store.js';
 import { summarizeMonth } from '../js/stats.js';
 import { MAX_MINOR } from '../js/money.js';
@@ -150,14 +151,16 @@ test('pocketMore：合起来超过 n 笔、或服务器说还有 → true', () =
 });
 
 // ---------- 颜色、圆环 ----------
-test('memberColor：自己、已退出各一种；其他人 0–6 不重复，不管我是第几格', () => {
+test('memberColor：自己一种；其他人 0–6 不重复，不管我是第几格；退出的人留着原本那一格的颜色', () => {
   for (let mySlot = 0; mySlot < 8; mySlot++) {
     const all = Array.from({ length: 8 }, (_, s) => member(s + 1, { slot: s, me: s === mySlot }));
     const me = all[mySlot];
     assert.equal(memberColor(me, me), 'me');
     assert.deepEqual(all.filter((m) => !m.me).map((m) => memberColor(m, me)), [0, 1, 2, 3, 4, 5, 6]);
   }
-  assert.equal(memberColor(member(3, { left: true }), member(1, { me: true })), 'left');
+  const me = (slot) => member(1, { me: true, slot });
+  assert.deepEqual([0, 1, 6, 7].map((slot) => memberColor(member(3, { left: true, slot }), me(0))), [0, 0, 5, 6], '退出前那一格；他的格子后来给了我也有颜色');
+  assert.equal(memberColor(member(3, { left: true, slot: 7 }), me(7)), 0, '最后一格换我坐：不能跑出 0–6（没有 is-7 的颜色）');
 });
 
 test('pocketRing：跟首页圆环同一套数字，读屏说的是额度', () => {
@@ -170,6 +173,72 @@ test('pocketRing：跟首页圆环同一套数字，读屏说的是额度', () =
   const hidden = { mode: 'hidden', fill: 0, big: '••%', small: '已花', label: '花费比例已隐藏' };
   assert.deepEqual(pocketRing(100000, 142000, true), hidden);
   assert.deepEqual(pocketRing(100000, 1, true), hidden);
+});
+
+// ---------- Pocket 的颜色 ----------
+test('TONES：6 个颜色照用户给的顺序、名字、色码；跟服务器收的一样', () => {
+  assert.deepEqual(TONES.map((x) => [x.key, x.name, x.base]), [
+    ['lemon', '柠檬', '#E7FE54'], ['aqua', '青', '#BFE8EC'], ['orange', '橘', '#FFC87F'], ['lilac', '紫', '#D6CBFF'], ['mint', '绿', '#C4EFB0'], ['sky', '蓝', '#C0D7FF'],
+  ]);
+  const fn = readFileSync(new URL('../supabase/functions/pocket/index.ts', import.meta.url), 'utf8').match(/^const PK_TONES = \[(.+)\];/m);
+  assert.ok(fn);
+  assert.deepEqual(TONES.map((x) => x.key), fn[1].split(', ').map((s) => s.slice(1, -1)));
+});
+
+test('toneOf：没有颜色、空的、这一版不认得的 → 柠檬（旧资料、以后的新颜色都不会弄坏画面）', () => {
+  assert.deepEqual([{}, { color: null }, { color: 'red' }, { color: 'LILAC' }, { color: 'lilac' }, { color: 'sky' }].map(toneOf), ['lemon', 'lemon', 'lemon', 'lemon', 'lilac', 'sky']);
+});
+
+// ---------- 谁花了多少 ----------
+test('pocketPeople：我第一；其他照花最多的排、一样多照加入先后；退出而且花过的最后，没花过的不列', () => {
+  const p = pocket(P1, { members: [
+    member(4, { spent: 500 }), member(2, { me: true, spent: null }), member(3, { spent: 900 }), member(1, { spent: 500 }),
+    member(5, { left: true, spent: 100 }), member(6, { left: true, spent: 0 }), member(7, { spent: 0 }), member(8, { left: true, spent: 5000, slot: 1 }),
+  ] });
+  const got = pocketPeople(p, [own(1), own(2, { amount_minor: 50 })], 'all', false);
+  assert.deepEqual(got, [
+    { no: 2, name: '我', color: 'me', left: false, spent: 150 },
+    { no: 3, name: '假名3', color: 1, left: false, spent: 900 },
+    { no: 1, name: '假名1', color: 0, left: false, spent: 500 },
+    { no: 4, name: '假名4', color: 2, left: false, spent: 500 },
+    { no: 7, name: '假名7', color: 5, left: false, spent: 0 },
+    { no: 8, name: '假名8', color: 1, left: true, spent: 5000 },
+    { no: 5, name: '假名5', color: 3, left: true, spent: 100 },
+  ]);
+  assert.equal(got.reduce((n, m) => n + m.spent, 0), pocketTotals(p, [own(1), own(2, { amount_minor: 50 })]).spent, '加起来就是合计');
+  assert.deepEqual(p.members.map((m) => m.no), [4, 2, 3, 1, 5, 6, 7, 8], '不改传进来的');
+});
+
+test('pocketPeople：眼睛关着 → 其他人只照加入先后（看顺序也猜不到谁花最多）', () => {
+  const p = pocket(P1, { members: [member(1, { spent: 5 }), member(2, { me: true, spent: null }), member(3, { spent: 900 }), member(4, { left: true, spent: 1 }), member(5, { left: true, spent: 70 })] });
+  assert.deepEqual(pocketPeople(p, [], 'all', true).map((m) => m.no), [2, 1, 3, 4, 5]);
+  assert.deepEqual(pocketPeople(p, [], 'all', false).map((m) => m.no), [2, 3, 1, 5, 4]);
+});
+
+test('pocketPeople：只看那一期——我的照日期、别人的照服务器加好的；那一期没花过的退出者不列', () => {
+  const p = pocket(P1, { rules: MONTH, members: [member(1, { me: true, spent: null }), member(2, { spent: 900, by: { '2026-11': 900 } }), member(3, { left: true, spent: 7, by: { '2026-12': 7 } })] });
+  const txs = [on(1, '2026-11-02'), on(2, '2026-12-05', { amount_minor: 30 })];
+  assert.deepEqual(['2026-11', '2026-12'].map((k) => pocketPeople(p, txs, k, false).map((m) => [m.no, m.spent])), [[[1, 100], [2, 900]], [[1, 30], [2, 0], [3, 7]]]);
+});
+
+test('ringEnds：每个人那一段画到哪里；花过的都看得到一小段、加起来不超过一圈；超支不分段', () => {
+  const at = (spents, limit = 100000) => ringEnds(spents, limit).map((x) => Math.round(x * 1e6) / 1e6);
+  assert.deepEqual(at([30000, 20000, 0, 1]), [0.3, 0.5, 0.5, 0.508]);
+  assert.deepEqual(at([0, 0, 40000]), [0, 0, 0.4], '前面的人还没花');
+  assert.deepEqual(at([0, 0]), [0, 0]);
+  assert.deepEqual(at(Array(8).fill(1)), [0.008, 0.016, 0.024, 0.032, 0.04, 0.048, 0.056, 0.064]);
+  assert.deepEqual(at([99990, 1, 0, 1, 1]), [0.976, 0.984, 0.984, 0.992, 1], '快满了：最后一个刚好到一圈，每段都还在');
+  assert.deepEqual(at([60000, 40000]), [0.6, 1], '刚好花满');
+  assert.deepEqual(at([100000]), [1]);
+  assert.deepEqual(at([60000, 40001]), [], '超过 1 仙就是整圈红');
+  assert.deepEqual([ringEnds([1], 1), at([1, 1, 1], 3), ringEnds([], 100)], [[1], [0.333333, 0.666667, 1], []], '额度很小、没有人');
+  const many = ringEnds(Array(200).fill(1), 200);
+  assert.ok(many.every((x, i) => Math.abs(x - (i + 1) / 200) < 1e-9), '人再多也不会挤出一圈');
+  for (const spents of [[1, 99998, 1], [99999, 0, 1], [1, 1, 1, 1, 1, 1, 1, 99993], [5, 0, 0, 99995]]) {
+    const e = ringEnds(spents, 100000);
+    spents.forEach((n, i) => { const len = e[i] - (e[i - 1] ?? 0); assert.ok(n ? len >= 0.008 - 1e-9 : len === 0, `${spents} 第 ${i} 段 ${len}`); });
+    assert.ok(e[e.length - 1] <= 1 + 1e-12);
+  }
 });
 
 // ---------- 快取 ----------

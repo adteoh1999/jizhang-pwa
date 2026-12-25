@@ -2960,6 +2960,35 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* 三格、日期格一直这么宽：字最大时照画面宽度封顶，「不重新算」不会直排、「2026年12月24日」不会被切掉 */
 .pk-form .segment { font-size: min(0.8824rem, 6.5vw); }
 .pk-form .segmented + .pk-dates { margin-top: 8px; }   /* 「多久重新算」选自定义才有的两个日期 */
+/* Pocket 的 6 个颜色（js/pocket.js 的 TONES）。浅色、深色都是同一组，所以写死、不进 token */
+.tone-lemon { --tone-2: #E7FE54; }
+.tone-aqua { --tone-2: #BFE8EC; }
+.tone-orange { --tone-2: #FFC87F; }
+.tone-lilac { --tone-2: #D6CBFF; }
+.tone-mint { --tone-2: #C4EFB0; }
+.tone-sky { --tone-2: #C0D7FF; }
+/* 选颜色：一排 6 颗；窄到一颗不到 44、或字大到名字放不下（两个字约 1.7rem），就一起变成一排 3 颗。第一行是后备：旧手机不认得下面那个算式就排 3 颗 */
+.pk-tones {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(calc((100% - 21px) / 6), min(calc((100% - 9px) / 3), calc((6 * max(44px, 1.7rem) + 20px - 100%) * 999))), 1fr));
+  gap: 4px;
+}
+.pk-tone-opt { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; min-height: var(--hit); padding: 6px 0; border-radius: 14px; font: var(--font-footnote); color: var(--ink); }
+.pk-tone-opt:focus-visible { outline-offset: -1px; }
+.pk-sw {
+  --s: min(48px, 13.5vw);   /* 320 宽：43，圆跟圆之间还有空 */
+  display: grid;
+  place-items: center;
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  background: var(--tone-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 0 0 1px rgba(40, 40, 40, 0.08);
+  color: var(--card-ink);
+}
+.pk-sw svg { stroke-width: 2.6; }
+.pk-tone-opt:not([aria-checked="true"]) .pk-sw svg { visibility: hidden; }
 .entry.pk-form { gap: 24px; }   /* 说明那行离下一个标题远一点，不会看成同一段 */
 .pk-form .entry-amount-prefix { font: var(--font-body); font-weight: 600; }   /* 记一笔那个 20px 是配大金额的；这里跟旁边输入的字一样大，才对得齐 */
 .pk-stale { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 10px; }
@@ -3895,6 +3924,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   /* 卡包清单的每一列（Task 14）：跟账单卡一样，浮起阴影换成一圈实线 */
   .card-row { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-gcard { box-shadow: 0 0 0 1px var(--ink-2); }
+  .pk-sw { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
   /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */
   .card-row-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }

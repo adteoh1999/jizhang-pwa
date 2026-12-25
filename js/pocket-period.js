@@ -114,6 +114,14 @@ export function periodState(rules, key, today) {
   return { over, text, waiting: over && ruleName(rules) === key };
 }
 
+/** 清单卡右边那几个字：「12 月」「12 月 1–5 日」「1 月 2 日开始」「12 月 1–5 日 · 结束了」；不重新算 → ''。 */
+export function periodLine(rules, key, today) {
+  if (key === 'all') return '';
+  const c = customOf(rules, key);
+  if (c && c.starts > today) return `${dayText(c.starts, today)}开始`;
+  return `${periodShort(rules, key, today)}${c && c.ends < today ? ' · 结束了' : ''}`;
+}
+
 /** 从这一期里面按「记一笔」，日期先填哪天。today＝手机的今天（日期格用的那个）。 */
 export function entryDate(rules, key, today) {
   if (key === 'all' || periodKey(rules, today) === key) return today;

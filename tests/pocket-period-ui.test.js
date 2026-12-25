@@ -165,6 +165,57 @@ test('Pocket 设置：只改名字、额度 → 只送这两样，分期的一�
   });
 });
 
+test('Pocket 设置：颜色先选好现在的；没动不送（别的手机刚改的才不会被盖掉），动过才送；没收到回应时颜色也要对', async (t) => {
+  const on = (p) => p.live('.modal-sheet .pk-tone-opt').filter((e) => e.getAttribute('aria-checked') === 'true').map((e) => p.dom.textOf(e));
+  await edit(t, { p: { color: 'mint' } }, async (p) => {
+    assert.deepEqual([p.live('.entry-section-label').map((e) => p.dom.textOf(e)), on(p)], [['名字', '颜色', '额度', '多久重新算'], ['绿']]);
+    p.type(p.texts()[0], '新名字');
+    await p.send();
+    assert.deepEqual(p.sent, [['edit', { pocket: P1, name: '新名字', limit: 100000 }]]);
+  });
+  await edit(t, {}, async (p) => {
+    assert.deepEqual(on(p), ['柠檬'], '没选过的＝柠檬');
+    p.click('.modal-sheet .pk-tone-opt', '蓝');
+    await p.send();
+    assert.deepEqual(p.sent, [['edit', { pocket: P1, name: '出去玩', limit: 100000, color: 'sky' }]]);
+    assert.ok(p.closed());
+  });
+  await edit(t, { p: { color: 'sky' } }, async (p) => { // 换回柠檬也要送：不送就改不回来
+    p.click('.modal-sheet .pk-tone-opt', '柠檬');
+    await p.send();
+    assert.equal(p.sent[0][1].color, 'lemon');
+  });
+  for (const [seen, good] of [['sky', true], ['aqua', false], [undefined, false]]) {
+    await edit(t, { acts: [{ color: seen }] }, async (p) => {
+      p.click('.modal-sheet .pk-tone-opt', '蓝');
+      await p.send();
+      assert.equal(p.closed(), good, String(seen));
+    });
+  }
+  await edit(t, { acts: [{ name: '新名字', color: 'aqua' }] }, async (p) => { // 没动颜色：拿到的是什么颜色都不影响
+    p.type(p.texts()[0], '新名字');
+    await p.send();
+    assert.ok(p.closed());
+  });
+});
+
+test('Pocket 设置：只换颜色也算动过，关掉会先问', async (t) => {
+  await edit(t, {}, async (p) => {
+    p.click('.modal-sheet .pk-tone-opt', '橘');
+    p.click('.modal-sheet-left');
+    await flush();
+    assert.ok(p.has('.action-sheet .sheet-title', '放弃这次修改？'));
+  });
+});
+
+test('开始新的一期：没有选颜色，也不送', async (t) => {
+  await next(t, { p: { rules: OVER, color: 'sky' } }, async (p) => {
+    assert.equal(p.has('.modal-sheet .pk-tones'), false);
+    await p.send();
+    assert.equal('color' in p.sent.at(-1)[1], false);
+  });
+});
+
 test('Pocket 设置：动了「多久重新算」→ 先把还没传的账传上去，再连原本是什么一起送；没动过直接关、动过才问要不要放弃', async (t) => {
   await edit(t, { p: { rules: [] } }, async (p) => {
     p.pick('每个月');
@@ -188,13 +239,13 @@ test('Pocket 设置：动了「多久重新算」→ 先把还没传的账传上
 test('Pocket 设置：额度的说明——本来就是每个月、现在也选每个月，多一句从这个月起算', async (t) => {
   const [A, B] = ['大家加起来最多花多少', '大家加起来最多花多少。改了从这个月起算，之前的不变'];
   await edit(t, { p: { rules: [month(null)] } }, async (p) => {
-    assert.equal(p.hints()[0], B);
+    assert.equal(p.hints()[1], B);
     p.pick('自定义');
-    assert.equal(p.hints()[0], A);
+    assert.equal(p.hints()[1], A);
     p.pick('每个月');
-    assert.equal(p.hints()[0], B);
+    assert.equal(p.hints()[1], B);
   });
-  await edit(t, { p: { rules: [] } }, async (p) => { p.pick('每个月'); assert.equal(p.hints()[0], A, '本来不是每个月：每个月都用现在填的'); });
+  await edit(t, { p: { rules: [] } }, async (p) => { p.pick('每个月'); assert.equal(p.hints()[1], A, '本来不是每个月：每个月都用现在填的'); });
 });
 
 test('改成不重新算：先问一次；取消就留在面板、什么都没送；本来就不重新算的不问', async (t) => {

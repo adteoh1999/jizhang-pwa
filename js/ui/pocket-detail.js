@@ -197,7 +197,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     const me = p.members.find((m) => m.me);
     const total = pocketTotals(p, s.mine, key);
     const people = [...pocketMembers(p), ...p.members.filter((m) => m.left && memberSpent(m, key) > 0)]
-      .map((m) => ({ name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, spent: m.me ? total.mine : memberSpent(m, key) }));
+      .map((m) => ({ name: m.me ? '我' : m.name, color: m.left ? 'left' : memberColor(m, me), left: m.left, spent: m.me ? total.mine : memberSpent(m, key) }));
     const state = periodState(rules, key, today);
     const sub = state.waiting && !p.owner ? `${state.text} · ${waitLine(p.members.find((m) => m.owner).name)}` : state.text;
     const alone = pocketMembers(p).length === 1; // 只剩一个人的一定是建的人

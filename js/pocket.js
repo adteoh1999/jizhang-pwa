@@ -53,11 +53,53 @@ export function pocketDays(myTxs, rows, no, n) {
 /** 还有没有更早的。more＝服务器说别人的还有。 */
 export const pocketMore = (myTxs, rows, more, n) => more || myTxs.length + rows.length > n;
 
-/** 成员的颜色编号：'me' 自己、'left' 已退出、其他 0–6（照 slot，跳过我那一格，所以最多 7 种就够）。 */
+/** Pocket 的颜色（建的人选，大家看到同一个）。顺序＝画面上的顺序；base＝渐层中间那站。色码在 css 的 .tone-*；key 跟 supabase/sql/15-pocket-color.sql 收的一样。 */
+export const TONES = Object.freeze([
+  { key: 'lemon', name: '柠檬', base: '#E7FE54' },
+  { key: 'aqua', name: '青', base: '#BFE8EC' },
+  { key: 'orange', name: '橘', base: '#FFC87F' },
+  { key: 'lilac', name: '紫', base: '#D6CBFF' },
+  { key: 'mint', name: '绿', base: '#C4EFB0' },
+  { key: 'sky', name: '蓝', base: '#C0D7FF' },
+]);
+
+/** 这个 Pocket 是什么颜色：没选过、这一版不认得的 → 柠檬。 */
+export const toneOf = (pocket) => (TONES.some((t) => t.key === pocket.color) ? pocket.color : 'lemon');
+
+/** 成员的颜色编号：'me' 自己，其他 0–6（照 slot，跳过我那一格，所以最多 7 种就够）。退出的人留着原本那一格，画面另外变浅。 */
 export function memberColor(member, me) {
-  if (member.left) return 'left';
   if (member.no === me.no) return 'me';
-  return member.slot > me.slot ? member.slot - 1 : member.slot;
+  return (member.slot > me.slot ? member.slot - 1 : member.slot) % 7; // 退出的人那一格可能后来给了我，会算到 7
+}
+
+/** 那一期谁花了多少：我第一；其他照花最多的排，一样多照加入先后；退出而且花过的最后。hidden（眼睛关着）只照加入先后，不然看顺序就知道谁花最多。 */
+export function pocketPeople(pocket, myTxs, key, hidden) {
+  const me = pocket.members.find((m) => m.me);
+  const { mine } = pocketTotals(pocket, myTxs, key);
+  return pocket.members
+    .map((m) => ({ no: m.no, name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, spent: m.me ? mine : memberSpent(m, key) }))
+    .filter((m) => !m.left || m.spent > 0)
+    .sort((a, b) => a.left - b.left || (b.no === me.no) - (a.no === me.no) || (hidden ? 0 : b.spent - a.spent) || a.no - b.no);
+}
+
+const MIN_PART = 0.008; // 只花一点点也看得到一小段
+
+/** 圆环、横条上每个人那一段画到哪里（0–1，累计；没花的跟前一个一样）。加起来不超过一圈；超支回 []（整圈红，不分人）。 */
+export function ringEnds(spents, limit) {
+  if (spents.reduce((n, x) => n + x, 0) > limit) return [];
+  const parts = spents.filter((x) => x > 0).length;
+  const min = Math.min(MIN_PART, 1 / parts);
+  let sum = 0;
+  let end = 0;
+  let after = parts;
+  return spents.map((x) => {
+    if (x > 0) {
+      sum += x;
+      after -= 1; // 后面还有几个花过的，要留位置给他们
+      end = Math.min(Math.max(sum / limit, end + min), 1 - min * after);
+    }
+    return end;
+  });
 }
 
 /** 圆环：跟首页同一套数字（mountRing 直接用），只有读屏句子改成说额度。 */
