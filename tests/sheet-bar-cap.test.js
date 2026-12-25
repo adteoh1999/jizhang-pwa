@@ -74,7 +74,7 @@ function texts(src, expr, where) {
   return [v[1]];
 }
 
-test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openSheet 的面板只有量过的 10 处；标题最长 6.5 字（英文字母、空格算半个字）、打开时按钮最长 2 字（量 ${CAP}px 时的最长：「建一个 Pocket」，「取消」「储存」「生成」「完成」）`, () => {
+test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openSheet 的面板只有量过的 11 处；标题最长 6.5 字（英文字母、空格算半个字）、打开时按钮最长 2 字（量 ${CAP}px 时的最长：「建一个 Pocket」，「取消」「储存」「生成」「完成」）`, () => {
   const root = new URL('../js/', import.meta.url);
   const calls = [];
   for (const rel of readdirSync(root, { recursive: true }).filter((p) => p.endsWith('.js')).sort()) {
@@ -98,7 +98,7 @@ test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openS
     }
   }
   assert.deepEqual(calls.map((c) => c.where.replace(/:\d+$/, '')),
-    ['js/ui/ai-sheet.js', 'js/ui/card-sheet.js', 'js/ui/categories-page.js', 'js/ui/entry-sheet.js', 'js/ui/invites-page.js', 'js/ui/invites-page.js', 'js/ui/keywords-page.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js'],
+    ['js/ui/ai-sheet.js', 'js/ui/card-sheet.js', 'js/ui/categories-page.js', 'js/ui/entry-sheet.js', 'js/ui/invites-page.js', 'js/ui/invites-page.js', 'js/ui/keywords-page.js', 'js/ui/pay-sheet.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js'],
     '用 openSheet 的面板变了（新增或拿掉）→ 重量所有面板、改封顶值与这份清单');
   const len = (s) => [...s].reduce((n, c) => n + (/[ -~]/.test(c) ? 0.5 : 1), 0);
   for (const c of calls) {
@@ -106,7 +106,7 @@ test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openS
     for (const l of c.labels) assert.ok(len(l) <= 2, `${c.where}：按钮「${l}」${len(l)} 字，超过量测时最长的 2 字 → 重量`);
   }
   assert.equal(Math.max(...calls.flatMap((c) => c.titles.map(len))), 6.5, '最长标题是量测时的 6.5 字（读到的字跟量测对得上）');
-  assert.equal(calls.flatMap((c) => c.titles).length, 18, '18 种标题（新增、编辑各算一种；v4.9 多「开始新的一期」、v5.0 多「AI 记账」）');
+  assert.equal(calls.flatMap((c) => c.titles).length, 19, '19 种标题（新增、编辑各算一种；v4.9 多「开始新的一期」、v5.0 多「AI 记账」、v5.1 多「自动记账」）');
 });
 
 // 修正第 2 轮（复审 Important、Minor）：面板打开之后才改标题列的字（例如邀请码按「生成」后右钮变「正在生成…」），上面那条读不到。

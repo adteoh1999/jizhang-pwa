@@ -34,7 +34,8 @@ function draw(el) {
 
 /**
  * el：空的元素，class 要有 bot。start() 才会自己眨眼；不用了要 stop()，不然计时器、监听留着。
- * think() 不会自己停，要叫 idle()、huh() 或 happy()。look(x, y)：眼睛平常看哪（占眼睛那一格的百分比），看旁边、做完表情都回到这里。
+ * think() 不会自己停，要叫 idle()、huh()、happy()、smile() 或 wink()。look(x, y)：眼睛平常看哪（占眼睛那一格的百分比），看旁边、做完表情都回到这里。
+ * ask(true)：歪着头、往下看着要问他的那张卡（v5.1），照样会眨眼；ask(false) 回正。
  */
 export function createBot(el) {
   const eyes = draw(el);
@@ -99,6 +100,9 @@ export function createBot(el) {
       const r = Math.hypot(dx, dy) || 1;
       glance((dx / r) * 14, (dy / r) * 18, 760);
     },
+    ask(yes) { el.classList.toggle('is-ask', yes); look(0, yes ? 11 : 0); },
+    wink(times) { idle(); if (reducedMotion()) return; blink(); if (times > 1) later(blink, 260); },
+    smile() { idle(); mood('smile'); later(idle, 1900); },
     tap() { el.classList.add('is-press'); later(() => el.classList.remove('is-press'), 130); },
     think() { idle(); mood('think'); },
     huh() { idle(); mood('huh'); later(idle, 1900); },

@@ -6,7 +6,7 @@ const STATES = ['yes', 'no', 'gone', 'open'];
 
 /**
  * enabled()：要不要问服务器（只有用自动记账的人才问）。list()：还没按的，新到旧（不准改它）。subscribe(fn)：清单变了才叫，回取消的函数。
- * refresh()、answer(ask, yes, { again }) 都不会 reject。ask＝list() 里那个（只用 id 和 ask：add 要记吗、undo 要撤销吗）；again＝按过不用、又按「还是要记」。answer 回：
+ * refresh()（回有没有真的拿到清单）、answer(ask, yes, { again }) 都不会 reject。ask＝list() 里那个（只用 id 和 ask：add 要记吗、undo 要撤销吗）；again＝按过不用、又按「还是要记」。answer 回：
  * { ok: true, state, tx }：画面要看 state（ok 只代表问到了）：yes 照做了（记了、撤销了）、no 按的是不用、gone 太久了或那笔不见了、open 没按成（问句留着，可以再按）；
  *   跟自己按的不一样＝Telegram 那边先按了。
  * { ok: false, reason }：busy（同一个还在送）、offline、unclaimed、switched、relogin、error（同 createPockets）；问句留着。
@@ -40,16 +40,21 @@ export function createAutoAsks({ store, fetchFn, userId, enabled, isOnline, getS
 
   async function fetchList() {
     const mine = gen;
-    if (!(await enabled())) { set([]); return; }
+    if (!(await enabled())) { set([]); return false; }
     const r = await call('list');
-    if (mine !== gen) { await refresh(); return; }
-    if (r.ok && Array.isArray(r.data.asks)) set(r.data.asks);
+    if (mine !== gen) return refresh();
+    const got = r.ok && Array.isArray(r.data.asks);
+    if (got) set(r.data.asks);
+    return got;
   }
 
   function refresh() {
-    if (stopped) return Promise.resolve();
+    if (stopped) return Promise.resolve(false);
     if (loading?.gen === gen) return loading.p;
-    const p = guarded(fetchList).then(() => { if (loading?.p === p) loading = null; });
+    const p = guarded(fetchList).then((got) => {
+      if (loading?.p === p) loading = null;
+      return got === true;
+    });
     loading = { gen, p };
     return p;
   }
@@ -78,4 +83,14 @@ export function createAutoAsks({ store, fetchFn, userId, enabled, isOnline, getS
     answer,
     stop() { stopped = true; subs.clear(); },
   };
+}
+
+/** 每轮同步做完就重拿一次清单（开 App、回前景、别的手机按了都会有一轮）；同步停了（登出、阻挡画面）就跟着停。 */
+export function followSync(asks, sync) {
+  let was = '';
+  sync.subscribe(({ state }) => {
+    if (state === 'stopped') asks.stop();
+    else if (was === 'syncing' && state !== 'syncing') asks.refresh();
+    was = state;
+  });
 }

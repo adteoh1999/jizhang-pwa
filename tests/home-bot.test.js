@@ -74,6 +74,15 @@ test('接上真的面板：记了一笔按完成 → 圆扣飞回来才笑；记
   }
 });
 
+test('圆扣借出去一次就好：已经借走再借回 false（两个面板叠着，不会多出一颗）', (t) => home(t, ({ view, bot }) => {
+  assert.notEqual(view.homeBot.hide(), false);
+  assert.equal(view.homeBot.hide(), false);
+  assert.equal(bot.classList.contains('is-away'), true);
+  view.homeBot.show();
+  assert.equal(bot.classList.contains('is-away'), false);
+  assert.notEqual(view.homeBot.hide(), false);
+}));
+
 test('没给 openAi → 没有圆扣，「记一笔」照旧', (t) => home(t, async ({ root, add }) => {
   assert.equal(root.querySelectorAll('.bot').length, 0);
   assert.equal(root.querySelectorAll('.home-add').length, 1);

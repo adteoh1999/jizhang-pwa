@@ -71,7 +71,7 @@ test('mountHome：拿共用 viewMonth，不再用大标题右边的月份字', (
   assert.ok(!/monthEl/.test(js), 'monthEl 已拿掉');
   assert.match(js, /root\.replaceChildren\(switcher\.element, body\);/);
   assert.match(js, /const body = h\('div', \{ class: 'home-body' \}, cardWrap, addRow, drawer\);/);
-  assert.match(js, /return \{ enter \};\n\}/);
+  assert.match(js, /return \{ enter, homeBot \};\n\}/);
 });
 
 test('updateCard：月份来自 viewMonth；卡片标题与「没有收入」跟着月份；月份变了数字不滚', () => {

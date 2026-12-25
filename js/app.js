@@ -11,6 +11,10 @@ import { maybeShowInstallHint } from './ui/install-hint.js';
 import { mountHome, playStackIn } from './ui/home.js';
 import { openAiSheet } from './ui/ai-sheet.js';
 import { createAiNote } from './ai-note.js';
+import { openPayLink } from './ui/pay-sheet.js';
+import { createAutoAsks, followSync } from './auto-asks.js';
+import { watchPayLinks } from './pay-link.js';
+import { readOwnerFlag } from './owner-check.js';
 import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
@@ -195,6 +199,13 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   viewMonth.subscribe(() => { for (const id of ['home', 'stats']) if (id !== active) scrollPos.delete(id); });
   const aiNote = createAiNote({ store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id });
   const openAi = (o) => openAiSheet(store, { ai: aiNote, ...o });   // AI 记账（v5.0）：首页的圆扣在点击里同步呼叫
+  // 自动记账要先问他的那几笔（v5.1）。没用自动记账的人不问服务器；从通知点进来的一定是在用
+  let fromPush = false;
+  const asks = createAutoAsks({
+    store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id,
+    enabled: async () => fromPush || await readOwnerFlag(store, session.user_id) || store.transactions().some((t) => t.via),
+  });
+  followSync(asks, sync);
   const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth, openAi });
   const stats = mountStats(screens.get('stats').querySelector('.screen-content'), store, { viewMonth });
   // Realtime 门铃（2e-3）：服务器上自己的资料有改动 → 跑一轮同步。同步引擎在这些状态时不连
@@ -305,6 +316,12 @@ function mountShell(root, store, session, { telegram = null } = {}) {
     const getToken = async () => { try { const r = await getValidSession(store, fetchFn, { waitMs: 3000 }); return r && r.session ? r.session.access_token : null; } catch { return null; } };
     pushCheckLoop({ check: () => pushCheckOnOpen({ fetchFn, getToken, telegram }), stopped: () => blockingShown });
   }
+
+  // 点付款通知进来（v5.1）：画面、浮层的监听都挂好了才看网址
+  watchPayLinks({
+    stopped: () => blockingShown,
+    open: (link) => { fromPush = true; openPayLink(store, { link, asks, sync, homeBot: homeView.homeBot, onAddCategory }); },
+  });
 
   // Telegram：确认这个 Telegram 还连着这个账号（启动后一次；回前景时 ok 之后最多 30 分钟一次、skip 之后 1 分钟，r1-S11；
   // 连上网络时也检查）。initData 过 24 小时后 check 会回 init_stale → skip（要关掉重开才会再检查）。

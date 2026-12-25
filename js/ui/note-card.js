@@ -9,10 +9,10 @@ import { formatRM } from '../money.js';
 import { formatDayHeader, todayLocal } from '../dates.js';
 
 // ---------- 飞来飞去的那颗：首页和面板里的圆扣看起来是同一颗，飞的时候两边都藏起来 ----------
-let fly = null; // 同一时间最多一颗：{ el, goal, land, timer }
+let fly = null; // 同一时间最多一颗：{ el, goal, land, timer, home（正飞回首页）}
 
 /** 从 from 飞到 to（画面上的位置），到了叫 land。已经在飞 → 同一颗从现在的位置掉头，上一个 land 不叫了。 */
-function flyTo(from, to, land) {
+function flyTo(from, to, land, home = false) {
   const at = (r) => `translate(${r.left.toFixed(1)}px, ${r.top.toFixed(1)}px) scale(${(r.width / 104).toFixed(4)})`; // 取整：差一点点小数会当成换了地方、重新飞
   if (!fly) {
     const el = h('div', { class: 'bot bot-fly', 'aria-hidden': 'true' });
@@ -28,6 +28,7 @@ function flyTo(from, to, land) {
   clearTimeout(fly.timer);
   fly.goal = goal;
   fly.land = land;
+  fly.home = home;
   fly.timer = setTimeout(landFly, 900); // 后备：没收到「飞完了」（分页在背景）
   fly.el.style.transform = goal;
 }
@@ -45,7 +46,7 @@ function landFly() {
  */
 export function carryBot(face, homeBot, getSheet, onSeat = () => {}) {
   const from = homeBot.rect();
-  homeBot.hide();
+  const mine = homeBot.hide() !== false || !!fly?.home; // 另一个面板借走了、叠在它上面：不飞、也不还。正在飞回首页的那颗接过来
   // 面板里那颗停好以后在画面上哪里。面板还在往上滑，所以只量它在面板里的位置
   const seat = () => {
     const { panel, overlay } = getSheet();
@@ -56,21 +57,22 @@ export function carryBot(face, homeBot, getSheet, onSeat = () => {}) {
   const arrive = () => { face.classList.remove('is-away'); onSeat(); };
   return {
     enter() {
-      if (reducedMotion() || !from.width) { onSeat(); return; }
+      if (!mine || reducedMotion() || !from.width) { onSeat(); return; }
       face.classList.add('is-away');
       flyTo(from, seat(), arrive);
     },
     resettle() { if (fly) flyTo(null, seat(), arrive); },
     leave() {
+      if (!mine) return;
       const back = () => homeBot.show();
       if (reducedMotion() || !homeBot.rect().width) { whenIdle(back); return; }
       const here = face.getBoundingClientRect();
       face.classList.add('is-away');
-      flyTo(here, homeBot.rect(), back);
+      flyTo(here, homeBot.rect(), back, true);
       whenIdle(() => { // 首页退场播完才重画，位置可能变了
         if (fly?.land !== back) return;
-        const home = homeBot.rect();
-        if (home.width) flyTo(null, home, back); else landFly(); // 已经切到别的分页：量不到，直接收掉
+        const to = homeBot.rect();
+        if (to.width) flyTo(null, to, back, true); else landFly(); // 已经切到别的分页：量不到，直接收掉
       });
     },
   };
@@ -84,7 +86,7 @@ export function cardHead(store, tx) {
   return {
     line: [row.name, tx.note, formatRM(tx.amount_minor, { sign: 'none' }), when].filter(Boolean).join('，'),
     els: [row.mark,
-      h('span', { class: 'home-row-text' }, h('span', { class: 'home-row-name' }, row.name),
+      h('span', { class: 'home-row-text' }, h('span', { class: 'home-row-name' }, row.title),
         h('span', { class: 'pk-gmeta ai-card-sub' }, h('span', { class: 'pk-gmeta-in' }, // 一行放得下中间一个点，放不下日子换行（同 Pocket 清单）
           tx.note ? h('span', { class: 'nb' }, tx.note) : null, h('span', { class: 'nb' }, when)))),
       h('span', { class: amount.cls }, amount.text)],

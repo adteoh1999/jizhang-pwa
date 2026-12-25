@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeDom, FakeNode } from './helpers/fake-dom.js';
+import { css, blockAfter } from './helpers/css-tokens.js';
 import { createBot } from '../js/ui/bot.js';
 
 /** 在假画面里跑：clock.tick(ms) 走时间、clock.live() 还剩几个计时器；结束一律还原。 */
@@ -258,3 +259,57 @@ test('开始两次也只有一组待机', () => stage(({ bot, clock, dom }) => {
   bot.start();
   assert.deepEqual([clock.live(), dom.docListeners('visibilitychange')], [1, 1]);
 }));
+
+// ---------------- 付款通知（v5.1） ----------------
+test('要问他的时候：歪着头、往下看，照样会眨眼；有表情时先收起来，做完回到往下看；叫它别问了就回正', () => stage(({ bot, clock, eyes, is }) => {
+  bot.start();
+  bot.ask(true);
+  assert.deepEqual([is('is-ask'), eyes.style.transform], [true, 'translate(0%, 11%)']);
+  clock.tick(2600 + 0.5 * 3200);
+  assert.equal(is('is-blink'), true);
+  bot.huh();
+  assert.equal(eyes.style.transform, 'translate(0%, 0%)');
+  clock.tick(1900);
+  assert.equal(eyes.style.transform, 'translate(0%, 11%)');
+  bot.ask(false);
+  assert.deepEqual([is('is-ask'), eyes.style.transform], [false, 'translate(0%, 0%)']);
+}));
+
+test('眨一下、眨两下（隔 0.26 秒）：正在想的先停；减少动态不眨', async () => {
+  for (const [times, second] of [[1, false], [2, true]]) {
+    await stage(({ bot, clock, is, mood }) => {
+      bot.think();
+      bot.wink(times);
+      assert.deepEqual([mood(), is('is-blink')], [null, true]);
+      clock.tick(125);
+      assert.equal(is('is-blink'), false);
+      clock.tick(135);
+      assert.equal(is('is-blink'), second, `${times} 下`);
+      clock.tick(125);
+      assert.deepEqual([is('is-blink'), clock.live()], [false, 0]);
+    });
+  }
+  await stage(({ bot, clock, is, mood }) => {
+    bot.think();
+    bot.wink(2);
+    assert.deepEqual([mood(), is('is-blink'), clock.live()], [null, false, 0]);
+  }, { calm: true });
+});
+
+test('只笑一下（打开已经记好的）：不跳、不掉硬币，1.9 秒回平常', () => stage(({ bot, clock, mood, is }) => {
+  bot.think();
+  bot.smile();
+  assert.deepEqual([mood(), is('is-happy')], ['smile', false]);
+  clock.tick(1899);
+  assert.equal(mood(), 'smile');
+  clock.tick(1);
+  assert.deepEqual([mood(), clock.live()], [null, 0]);
+}));
+
+test('歪头的样式：转 5 度、眼睛长 1.1 倍；写在按下、眨眼、微笑前面，那些才盖得过；减少动态不歪', () => {
+  assert.match(blockAfter(css, '\n.bot.is-ask .bot-body {'), /^\s*transform: rotate\(5deg\);\s*$/);
+  assert.match(blockAfter(css, '\n.bot.is-ask .bot-open {'), /^\s*transform: scaleY\(1\.1\);\s*$/);
+  const at = (s) => { const i = css.indexOf(s); assert.ok(i > 0, s); return i; };
+  for (const later of ['\n.bot:active .bot-body', '\n.bot:active .bot-open', '\n.bot.is-blink .bot-open', '\n.bot[data-mood="smile"] .bot-open']) assert.ok(at('\n.bot.is-ask .bot-open') < at(later), later);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{(?:[^{}]*\{[^{}]*\}\s*)*\.bot\.is-ask \.bot-body \{ transform: none; \}/);
+});

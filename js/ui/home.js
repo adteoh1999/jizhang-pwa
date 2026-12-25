@@ -526,7 +526,14 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
   let owed = false;   // 圆扣不在的时候记了新的：放回来才笑
   const homeBot = {
     rect: () => aiBtn.getBoundingClientRect(),
-    hide() { botAway = true; aiBtn.classList.add('is-away'); bot.stop(); },
+    /** 让出来；已经被别的面板借走了就回 false（那个面板会还）。 */
+    hide() {
+      if (botAway) return false;
+      botAway = true;
+      aiBtn.classList.add('is-away');
+      bot.stop();
+      return true;
+    },
     show() {
       botAway = false;
       aiBtn.classList.remove('is-away');
@@ -1332,5 +1339,5 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     if (viewMonth.resolve(store.transactions()).month !== lastMonth) requestRender('month');
     else if (isIdle()) requestRender('enter');
   }
-  return { enter };
+  return { enter, homeBot };
 }

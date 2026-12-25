@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createAutoAsks } from '../js/auto-asks.js';
+import { createAutoAsks, followSync } from '../js/auto-asks.js';
 import { SUPABASE_URL } from '../js/config.js';
 
 const A = 'u-A';
@@ -322,4 +322,34 @@ test('一个订阅的人丢错，不影响别人和结果', async () => {
 test('sw.js 的离线清单有 auto-asks.js', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.match(sw, /^ {2}'\.\/js\/auto-asks\.js',$/m);
+});
+
+test('refresh 回「有没有真的拿到清单」：断线、服务器说不行、看不懂、不用问的人、停了都是 false；重拿第二次的看第二次', async () => {
+  const cases = [[listed('p1'), true], [listed(), true], [() => { throw new TypeError('FAKE'); }, false], [res(503, {}), false], [res(200, { asks: 'FAKE' }), false]];
+  for (const [answer, want] of cases) {
+    const { api } = setup([answer]);
+    assert.equal((await quiet(() => api.refresh())).r, want);
+  }
+  assert.equal(await setup([], { enabled: async () => false }).api.refresh(), false);
+  assert.equal((await quiet(() => setup([], { enabled: async () => { throw new Error('FAKE'); } }).api.refresh())).r, false);
+  const g = gate();
+  const b = setup([listed('p1'), g.wait, res(200, { state: 'no', tx: null }), listed()]);
+  await b.api.refresh();
+  const late = b.api.refresh();
+  await flush();
+  await b.api.answer(ask('p1'), false);
+  g.open(listed('p1'));
+  assert.equal(await late, true);
+  b.api.stop();
+  assert.equal(await b.api.refresh(), false);
+});
+
+test('followSync：每轮同步做完重拿一次清单（成功、失败都算；还没开始同步、没网络那种没跑的不算）；同步停了（登出、阻挡画面）就跟着停', () => {
+  let tell;
+  const log = [];
+  followSync({ refresh: () => log.push('refresh'), stop: () => log.push('stop') }, { subscribe: (fn) => { tell = (state) => fn({ state }); } });
+  for (const s of ['offline', 'syncing', 'syncing', 'idle', 'idle', 'syncing', 'error', 'unclaimed']) tell(s);
+  assert.deepEqual(log, ['refresh', 'refresh']);
+  for (const s of ['syncing', 'stopped']) tell(s);
+  assert.deepEqual(log, ['refresh', 'refresh', 'stop']);
 });

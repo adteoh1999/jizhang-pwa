@@ -1710,6 +1710,8 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .bot-coin svg { display: block; width: 100%; height: 100%; fill: var(--eye); stroke: var(--card-ink); stroke-width: 1.9; stroke-linecap: round; }
 .bot-coin path { fill: none; }
 
+.bot.is-ask .bot-body { transform: rotate(5deg); }   /* 自动记账要问他的时候（v5.1） */
+.bot.is-ask .bot-open { transform: scaleY(1.1); }
 .bot:active .bot-body, .bot.is-press .bot-body { transform: scale(1.09, 0.86); transition: transform 0.12s ease-out; }
 .bot:active .bot-open, .bot.is-press .bot-open { transform: scaleY(0.48); }
 .bot.is-blink .bot-open { transform: scaleY(0.08); }
@@ -1740,6 +1742,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .bot * { animation: none !important; transition-duration: 0.01ms !important; }
   .bot:active .bot-body, .bot.is-press .bot-body { transform: none; }
+  .bot.is-ask .bot-body { transform: none; }
 }
 
 /* AI 记账的面板（js/ui/ai-sheet.js）。圆扣空的时候 104、有讯息或放不下 66（用 scale，换大小才顺），位置由 place() 算。
@@ -1908,6 +1911,49 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .ai-bot, .ai-hello, .overlay.is-visible .ai-hello-title, .ai-send { transition: none; }
   .ai-me, .ai-card, .ai-ask, .ai-undone, .ai-say, .ai-cat { animation: none; }
+}
+
+/* 付款通知的面板「自动记账」（v5.1，js/ui/pay-sheet.js）。卡片、按钮、格子同上面 AI 记账；高度照内容，字太大放不下才在里面捲，圆扣不跟着捲 */
+.modal-sheet.is-pay {
+  --sheet-in-dur: 0.46s;
+  --sheet-in-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  height: auto;
+  max-height: calc(100% - var(--safe-top) - 10px);
+  overflow: visible;
+}
+.modal-sheet.is-pay::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 60vh; background: var(--sky-top); }   /* 变矮时面板先高一截再滑下来：下面不要露出后面那页 */
+.modal-sheet.is-pay .modal-sheet-body { display: flex; flex-direction: column; overflow: visible; padding-bottom: 0; }
+.pay { min-height: 0; display: flex; flex-direction: column; }
+.pay-face { flex: none; display: flex; justify-content: center; padding: 3px 0 16px; }
+.pay-bot { --s: 84px; }
+.pay-scroll {
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  margin: 0 calc(-1 * var(--margin));   /* 卡片的影子不要被裁 */
+  padding: 0 var(--margin) max(51px, calc(var(--safe-bottom) + 17px));
+}
+.pay-scroll::-webkit-scrollbar { display: none; }
+.pay-q { padding: 0 8px; text-align: center; outline: none; }
+.pay-q > * { animation: pay-in 0.34s cubic-bezier(0.23, 1, 0.32, 1) both; }
+.pay-big { font: 600 min(1.2941rem, 44px)/1.364 var(--font-family); }   /* 22/30，同 AI 记账那句 */
+.pay-small { margin-top: 2px; font: 400 min(0.8824rem, 30px)/1.4 var(--font-family); color: var(--ink-2); font-variant-numeric: tabular-nums; text-wrap: balance; }   /* 15/21 */
+.pay-box > * { margin-top: 11px; }
+.pay-box > .ai-undone { flex-wrap: wrap; }   /* 字很大：按钮换到下一行 */
+.pay-box .ai-back { margin-left: auto; }
+.pay-box.is-wait { min-height: 132px; }   /* 找到以后放那张卡：面板不要跳高 */
+.pay-rest { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--hit); margin-top: 6px; font: var(--font-subhead); color: var(--ink-2); }
+button.pay-rest { min-height: var(--hit); font-weight: 600; color: var(--ink); }
+button.pay-rest:active, button.ai-card-head:active { opacity: 0.6; }
+button.ai-card-head { width: 100%; text-align: left; color: inherit; }
+.ai-btn:disabled, .ai-back:disabled { opacity: 0.4; }
+@keyframes pay-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .pay-q > * { animation: none; }
 }
 
 /* ---------- 标题行（首页「账单」、统计页「分类」共用）：首页的另外调，见下方 .home-drawer .home-drawer-head；
