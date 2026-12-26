@@ -1581,8 +1581,9 @@ test('样式：圆环下面那排每一格一样宽——最窄是平均分，�
   assert.equal(line('.pk-who.is-4').trim(), '--vs: min(0.8235rem, 34px, 8.5vw);');
 });
 
-test('样式：明细右下角「我」的小头像——浅色只有白边（那圈跟底同一个颜色，看不到），深色照旧一圈柠檬', () => {
-  assert.equal(line('.pk-av.is-me.is-sm').trim(), '--in: inset 0 0 0 1.5px var(--sel-bg);');
+test('样式：「我」的头像（成员名单、明细右下角）——浅色没有柠檬圈（那圈跟底同一个颜色，看不到），深色照旧一圈柠檬', () => {
+  assert.equal(line('.pk-av.is-me').trim(), '--in: inset 0 0 0 1.5px var(--sel-bg);');
+  assert.equal(css.split('.pk-av.is-me').length, 2, '只有这一条在管，每种大小都一样');
   assert.match(line('.pk-c.is-me'), new RegExp(`--who: ${light['--sel-bg']};`));
   assert.deepEqual([mediaDark, attrDark].map((x) => x['--sel-bg']), ['#E7FE54', '#E7FE54']);
 });

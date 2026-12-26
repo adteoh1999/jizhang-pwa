@@ -3165,8 +3165,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
   box-shadow: var(--in);
   font: 700 11.44px/1 var(--font-family);
 }
-.pk-av.is-me { --in: inset 0 0 0 1.5px #E7FE54; }   /* 柠檬细线：深色的列上才看得到边 */
-.pk-av.is-me.is-sm { --in: inset 0 0 0 1.5px var(--sel-bg); }   /* 明细右下角：浅色跟底同一个颜色＝没有线，只留白边；深色照旧柠檬 */
+.pk-av.is-me { --in: inset 0 0 0 1.5px var(--sel-bg); }   /* 深色的列上，一圈柠檬细线才看得到边；浅色跟底同一个颜色＝没有线，跟别人一样 */
 /* 外面一圈 2.5 的边（样稿是阴影，两块接起来会有一条缝、透出后面的颜色）：整颗先铺 --rim 到最外面，里面再盖颜色 */
 .pk-av.is-lg, .pk-av.is-md, .pk-av.is-sm { border: 2.5px solid transparent; background: linear-gradient(var(--who), var(--who)) padding-box, var(--rim) border-box; }
 .pk-av.is-lg { --rim: var(--pk-rim); width: 45px; height: 45px; margin: -2.5px; box-shadow: none; font: 650 17px/1 var(--font-family); }   /* 圆环下面那排：40＋边 */
