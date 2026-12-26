@@ -34,7 +34,7 @@ export function cardView(p, txs, { key, hidden, today }) {
   const me = p.members.find((m) => m.me);
   return {
     name: p.name, icon: pocketIcon(p.name), tone: toneOf(p),
-    faces: pocketMembers(p).map((m) => ({ name: m.me ? '我' : m.name, color: memberColor(m, me) })),
+    faces: pocketMembers(p).map((m) => ({ name: m.me ? '我' : m.name, color: memberColor(m, me), av: m.av })),
     word, int, dec, over, ended: state.over, spent, limit, x: hidden ? 0 : Math.min(1, t.spent / t.limit),
     when, strip, stripOver: over && !state.over,
     k: wide(int) + 1.5, // 1.5＝前面的 RM 和后面的仙（字比较小）
@@ -92,6 +92,7 @@ export function makeCard({ onTap } = {}) {
   const btn = onTap ? h('button', { type: 'button', class: 'pkc-hit', on: { click: onTap } }) : null;
   const say = onTap ? null : h('p', { class: 'sr-only' });
   const el = h(onTap ? 'li' : 'article', null, strip, front, btn, say);
+  let topSig = '';
 
   /** front：摊开的那张（不然是后面那一条）；dated：写不写哪一期；anim：横条怎么动（见 makeBar）。 */
   function paint(v, { front: isFront = true, dated = true, anim } = {}) {
@@ -103,7 +104,9 @@ export function makeCard({ onTap } = {}) {
     el.style.setProperty('--wk', v.whenK);
     el.style.setProperty('--bk', v.subK);
     strip.replaceChildren(icon(v.icon, 22), h('b', null, v.name), h('em', { class: red(v.stripOver) }, v.strip));
-    top.replaceChildren(text('pkc-id', icon(v.icon, 26), h('b', null, v.name)), text('pkc-heads', heads(v.faces)));
+    const sig = JSON.stringify([v.icon, v.name, v.faces]);
+    if (sig !== topSig) top.replaceChildren(text('pkc-id', icon(v.icon, 26), h('b', null, v.name)), text('pkc-heads', heads(v.faces))); // 没变就不重建：头像不用再载一次
+    topSig = sig;
     word.replaceChildren(h('b', { class: red(v.over) }, v.word), dated ? h('span', null, v.when) : '');
     num.className = `pkc-num${v.over ? ' is-over' : ''}`;
     num.replaceChildren(h('i', null, 'RM'), h('b', null, v.int), h('s', null, v.dec));

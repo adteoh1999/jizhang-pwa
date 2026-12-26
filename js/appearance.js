@@ -4,7 +4,7 @@
 // import 时不碰 document／window（Node 测试会 import 这一串）：只在函数里用，默认参数用 globalThis.document?.… 的写法。
 // 只准 import tg-chrome.js；tg-chrome.js 不准 import 这里（避免互相 import）。这里的函数都不丢错。
 // 第一帧由 index.html 内嵌 script 先套一次（它不能 import，键名与颜色是抄过去的，tests/appearance-inline 检查）。
-import { TG_SKY_TOP, setTgAppearance, tgScheme } from './tg-chrome.js';
+import { TG_SKY_TOP, setTgAppearance, setTgHeader, tgScheme } from './tg-chrome.js';
 
 export const APPEARANCE_KEYS = { pwa: 'jz_appearance', telegram: 'jz_appearance_tg' };
 
@@ -76,6 +76,8 @@ export function appearanceLabel(pref, platform) {
 // index.html 内嵌 script、css .splash 的 background-color 抄了黑的；js/splash-c.js 抄了亮的（tests/splash-markup 对照），它的 tint 另有第一格、定稿最上面一排的数字。
 export const SPLASH_BAR = '#1C1C1B';
 export const SPLASH_BAR_LIT = '#F2FC85';
+// 裁照片那一页（全黑，js/ui/avatar-crop.js）开着时的状态栏；css .crop-page 的底色抄了一份
+export const CROP_BAR = '#10100E';
 
 // 两个 theme-color：开场还在（bar 是开场的颜色）→ 两个都是它；选了浅／深（而且退路开关是 true）→ 两个都是那个颜色；其他 → 各回自己 media 的颜色。
 // media 用 getAttribute 读：旧浏览器的 meta 元素可能没有 media 这个 DOM 属性（审核 Minor 1）。
@@ -92,7 +94,7 @@ function applyThemeColor(doc, forced, follows, bar) {
 
 /**
  * 照设定写两个 theme-color（applyAppearance 用的就是这个）。不丢错。
- * 开场还没退（<html> 有 splash-bar）→ 两个都写开场现在的颜色：开场期间 boot 再套一次外观也不会盖掉它。
+ * 开场还没退（<html> 有 splash-bar）→ 两个都写开场现在的颜色：开场期间 boot 再套一次外观也不会盖掉它。裁照片那页开着（crop-bar）也一样。
  * win：现在用不到（以前用来读画面深浅），呼叫的地方都还在传，参数留着。
  * themeColorFollowsChoice：测试注入用（同 applyAppearance），App 程式不准传。
  */
@@ -101,6 +103,7 @@ export function syncThemeColor(pref, {
   themeColorFollowsChoice = THEME_COLOR_FOLLOWS_CHOICE,
 } = {}) {
   let bar = null;
+  attempt(() => { if (root.classList.contains('crop-bar')) bar = CROP_BAR; });
   attempt(() => { if (root.classList.contains('splash-bar')) bar = root.classList.contains('splash-lit') ? SPLASH_BAR_LIT : SPLASH_BAR; });
   attempt(() => applyThemeColor(doc, forcedOf(pref), themeColorFollowsChoice === true, bar));
 }
@@ -108,6 +111,13 @@ export function syncThemeColor(pref, {
 /** <html> 现在选的（data-theme）；没有、怪值、读不到 → 'system'。 */
 function prefOn(root) {
   try { return forcedOf(root.dataset.theme) ?? 'system'; } catch { return 'system'; }
+}
+
+/** 裁照片那一页开着（on）→ 状态栏、Telegram 顶栏变黑；关掉 → 照现在的深浅重算。不丢错。 */
+export function setCropBar(on, { root = globalThis.document?.documentElement, doc = globalThis.document, win = globalThis.window } = {}) {
+  attempt(() => root.classList.toggle('crop-bar', on));
+  attempt(() => syncThemeColor(prefOn(root), { root, doc, win }));
+  setTgHeader(on ? CROP_BAR : null);
 }
 
 /**

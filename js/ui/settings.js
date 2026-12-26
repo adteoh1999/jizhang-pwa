@@ -33,6 +33,7 @@ import { openTgBotPage } from './tg-bot-page.js';
 import { openRemindPage, REMIND_TEXT, PAY_TEXT } from './remind-page.js';
 import { readAppearance, appearanceLabel } from '../appearance.js';
 import { cardLabel } from '../cards.js';
+import { mePhoto } from './me-photo.js';
 
 /**
  * 设置页「同步」列的文字（纯函数）。回 {text, action}；action：可点时做什么（'relogin' | 'errors' | 'start' | 'reload'），不能点为 null。
@@ -252,9 +253,10 @@ export function envText({ telegram = null, standalone = false } = {}) {
  * root：设置页的内容区；opts.meRoot：个人页的内容区，**必填**（身份卡、账号、Telegram、管理、登出、删除账号画在这里；
  * 登出、删除账号入口只在这里）。没给就在动任何 DOM 之前丢错，不会静静画出空的个人页（第 6 件 Task 5 审核 Important 1）。
  * opts.session：目前登录的 session（没有就不显示身份卡、账号区）。
+ * opts.pockets：createPockets 的那一份（身份卡的头像用）。
  * opts.sync：同步引擎（status / subscribe / stop）；opts.onStartSync()：同步列按「开始」（认领，回 promise）。
  */
-export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot, aiNote = null } = {}) {
+export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot, aiNote = null, pockets = null } = {}) {
   if (!meRoot) throw new Error('mountSettings：缺 meRoot（个人页的内容区）');
   const fetchFn = (url, init) => fetch(url, init);
   const platform = telegram ? 'telegram' : 'pwa';
@@ -718,6 +720,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
         .catch((e) => console.warn(`[settings] 站主判断出错：${e && e.name ? e.name : '未知'}`)),
       refreshTg(),
       aiNote && readAi(),
+      photo.enter(),
     ]);
   };
   renderAdmin().catch((e) => console.warn(`[settings] 读站主快取出错：${e && e.name ? e.name : '未知'}`));
@@ -735,11 +738,12 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     h('span', { class: 'inset-row-detail' }, envText({ telegram, standalone })));
   accountEls = accountSection();
 
-  // ---------- 个人页身份卡（第 6 件 Task 5，设计 §4.2；Task 5c 照样图加小字与胶囊）：柠檬卡；左边圆形头像（邮箱第一个字，读屏不念），
-  // 右边上「登录邮箱」小字、下邮箱；卡片下方一排状态胶囊（chips：同步、Telegram）。下面不再有「邮箱」那一列。卡片不能按 ----------
+  // ---------- 个人页身份卡（第 6 件 Task 5，设计 §4.2；Task 5c 照样图加小字与胶囊）：柠檬卡；左边圆形头像（照片，没有就是邮箱第一个字；点了换，js/ui/me-photo.js），
+  // 右边上「登录邮箱」小字、下邮箱；卡片下方一排状态胶囊（chips：同步、Telegram）。下面不再有「邮箱」那一列。卡片其他地方不能按 ----------
   const idParts = identityParts(session);
+  const photo = session && mePhoto({ store, pockets, sync, initial: idParts.initial });
   const idCard = session ? h('div', { class: 'me-card' },
-    h('span', { class: 'me-avatar', 'aria-hidden': 'true' }, idParts.initial),
+    photo.el,
     h('div', { class: 'me-card-text' },
       h('p', { class: 'me-card-label' }, '登录邮箱'),
       h('p', { class: 'me-card-email' }, idParts.email)),

@@ -13,6 +13,7 @@ set local lock_timeout = '3s';
 
 do $$ begin
   if to_regclass('private.pocket_rules') is null then raise exception '12 还没跑过，先跑 12-pocket-period.sql'; end if;
+  if to_regclass('private.avatars') is not null then raise exception '17 已经跑过，不要再跑 15（会把头像盖掉）'; end if;
 end $$;
 
 -- ---------- 1. 栏位 ----------

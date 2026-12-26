@@ -797,7 +797,10 @@ test('app.js：Pocket 挂在卡包页之后；切进卡包先回到「卡片」�
   const at = (s) => { const i = app.indexOf(s); assert.ok(i >= 0 && app.indexOf(s, i + 1) < 0, `要刚好一处：${s}`); return i; };
   assert.ok(at('mountPocketPage(') > at('mountCards('));
   assert.match(app, /mountPocketPage\(screens\.get\('cards'\), store, \{/);
-  assert.match(app, /createPockets\(\{ store, fetchFn[^}]*userId: session\.user_id \}\)/);
+  assert.match(app, /const pockets = createPockets\(\{ store, fetchFn, userId: session\.user_id, onPhoto: photoArrived \}\);/, '照片到了，画面上等它的圆圈放上去');
+  assert.match(app, /mountPocketPage\(screens\.get\('cards'\), store, \{\s*api: pockets, /, '同一份：个人页换了照片，之前送出的清单不会盖回来');
+  assert.ok(at('photosFrom((v) => store.photo(v));') < at('mountSettings('));
+  assert.match(app, /mountSettings\([^;]*\bpockets,/);
   assert.match(app, /onStartSync: \(\) => runClaim\(true\)/);
   assert.ok(at("if (id === 'cards') pocketPage.enter();") < at("if (id === 'cards') cards.enter();"));
   assert.ok(at('endFlight();') < at('screens.get(active).hidden = true;') && at('endFlight();') > at('if (id === active) {'), '卡还在飞回来就切分页：先收掉，不然会飞在别页上面');
@@ -805,7 +808,7 @@ test('app.js：Pocket 挂在卡包页之后；切进卡包先回到「卡片」�
   assert.match(app, /onStartSync: \(\) => runClaim\(true\), onAddCategory/);
   assert.match(app, /retry: async \(\) => \{ await store\.clearSyncErrors\(\{ owner: session\.user_id \}\); await sync\.syncNow\(\); \}/, '退出前再试一次：先清掉记号才会真的再送');
   assert.match(read('../js/ui/pocket-page.js'), /openPocketDetail\(store, id, \{ api, refresh, sync, retry, /, '接到明细页');
-  for (const f of ['pocket-page', 'pocket-sheets', 'pocket-detail', 'pocket-card', 'pocket-flight']) assert.ok(sw.includes(`./js/ui/${f}.js`), f);
+  for (const f of ['pocket-page', 'pocket-sheets', 'pocket-detail', 'pocket-card', 'pocket-flight', 'face-photo', 'me-photo', 'avatar-crop']) assert.ok(sw.includes(`./js/ui/${f}.js`), f);
 });
 
 // ---------- 第 4b 段 ----------

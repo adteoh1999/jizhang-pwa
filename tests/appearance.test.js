@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   APPEARANCE_KEYS, THEME_COLOR_FOLLOWS_CHOICE, readAppearance, writeAppearance, systemPrefersDark, followDark,
-  effectiveTheme, shownTheme, appearanceLabel, applyAppearance, setAppearance, syncThemeColor,
+  effectiveTheme, shownTheme, appearanceLabel, applyAppearance, setAppearance, syncThemeColor, setCropBar, CROP_BAR, SPLASH_BAR,
 } from '../js/appearance.js';
 import { TG_SKY_TOP } from '../js/tg-chrome.js';
 
@@ -276,4 +276,18 @@ test("shownTheme：getComputedStyle 回 colorScheme 'dark' → 'dark'；丢错 �
   assert.equal(shownTheme(root, {}), 'light');
   assert.equal(shownTheme(root, null), 'light');
   assert.equal(shownTheme(), 'light', 'Node 没有 document／window');
+});
+
+// ---------- 裁照片那一页（全黑）：状态栏跟着黑 ----------
+const withClass = (d, ...had) => { const cls = new Set(had); d.root.classList = { contains: (c) => cls.has(c), toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); } }; return cls; };
+test('setCropBar：开着时两个 theme-color 都是那页的底色；开着时换深浅还是黑；关掉照现在的深浅重算，不是还原旧的', () => {
+  assert.equal(CROP_BAR, '#10100E');
+  const d = fakeDom(); const cls = withClass(d); setCropBar(true, d.deps); assert.ok(cls.has('crop-bar')); assert.deepEqual(contents(d.metas), [CROP_BAR, CROP_BAR]);
+  applyAppearance('dark', d.deps); assert.deepEqual(contents(d.metas), [CROP_BAR, CROP_BAR]); assert.equal(d.root.dataset.theme, 'dark');
+  setCropBar(false, d.deps); assert.ok(!cls.has('crop-bar')); assert.deepEqual(contents(d.metas), chosenMetas('dark'));
+  const s = fakeDom(); withClass(s); setCropBar(true, s.deps); setCropBar(false, s.deps); assert.deepEqual(contents(s.metas), [LIGHT, DARK]);
+});
+test('setCropBar：开场还在就照开场的颜色；什么都没有的环境不丢错', () => {
+  const d = fakeDom(); withClass(d, 'splash-bar'); setCropBar(true, d.deps); assert.deepEqual(contents(d.metas), [SPLASH_BAR, SPLASH_BAR]);
+  assert.doesNotThrow(() => { setCropBar(true); setCropBar(false); }); setCropBar(false);
 });

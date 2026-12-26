@@ -187,13 +187,13 @@ test('pocketPeople：我第一；其他照花最多的排、一样多照加入�
   ] });
   const got = pocketPeople(p, [own(1), own(2, { amount_minor: 50 })], 'all', false);
   assert.deepEqual(got.map(({ share: _share, ...m }) => m), [
-    { no: 2, name: '我', color: 'me', left: false, spent: 150 },
-    { no: 3, name: '假名3', color: 1, left: false, spent: 900 },
-    { no: 1, name: '假名1', color: 0, left: false, spent: 500 },
-    { no: 4, name: '假名4', color: 2, left: false, spent: 500 },
-    { no: 7, name: '假名7', color: 5, left: false, spent: 0 },
-    { no: 8, name: '假名8', color: 1, left: true, spent: 5000 },
-    { no: 5, name: '假名5', color: 3, left: true, spent: 100 },
+    { no: 2, name: '我', color: 'me', left: false, av: undefined, spent: 150 },
+    { no: 3, name: '假名3', color: 1, left: false, av: undefined, spent: 900 },
+    { no: 1, name: '假名1', color: 0, left: false, av: undefined, spent: 500 },
+    { no: 4, name: '假名4', color: 2, left: false, av: undefined, spent: 500 },
+    { no: 7, name: '假名7', color: 5, left: false, av: undefined, spent: 0 },
+    { no: 8, name: '假名8', color: 1, left: true, av: undefined, spent: 5000 },
+    { no: 5, name: '假名5', color: 3, left: true, av: undefined, spent: 100 },
   ]);
   assert.equal(got.reduce((n, m) => n + m.spent, 0), pocketTotals(p, [own(1), own(2, { amount_minor: 50 })]).spent, '加起来就是合计');
   assert.deepEqual(p.members.map((m) => m.no), [4, 2, 3, 1, 5, 6, 7, 8], '不改传进来的');

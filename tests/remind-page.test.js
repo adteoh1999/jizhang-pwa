@@ -627,6 +627,7 @@ function fakeStore({ invalid = false, userId = 'u-A', owner = false, txs = [] } 
     getMeta: async (k) => meta.get(k) ?? null,
     setMeta: async (k, v) => { meta.set(k, v); return v; },
     keywords: () => [],
+    myPhoto: () => null,
     transactions: () => txs,
     subscribe: () => () => {},
   };
@@ -1403,7 +1404,7 @@ async function mountWith(env, { session = S, owner = false, telegram = null, txs
   const root = env.dom.mk('div');
   const meRoot = env.dom.mk('div');
   env.doc.body.append(root, meRoot);
-  const view = mountSettings(root, fakeStore({ owner, txs }), { session, sync: null, telegram, meRoot });
+  const view = mountSettings(root, fakeStore({ owner, txs }), { session, sync: null, telegram, meRoot, pockets: { mine: async () => ({ ok: true }) } });
   await settle();
   return Object.assign(root, { view });
 }

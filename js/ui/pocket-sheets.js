@@ -7,6 +7,7 @@ import { openSheet } from './sheet.js';
 import { actionSheet, messageDialog, busyOverlay } from './dialogs.js';
 import { confirmDiscard, optionSegmented } from './components.js';
 import { announce } from './announce.js';
+import { putPhoto } from './face-photo.js';
 import { openEntrySheet } from './entry-sheet.js';
 import { icon } from './icons.js';
 import { bigCode, copyText, sendButtons, shareOut } from './invites-page.js';
@@ -49,10 +50,14 @@ export const failText = (reason) => (reason === 'relogin' || reason === 'switche
 
 /** 头像上的字（用户 2026-12-25）：有中文字的用最后一个中文字（小美、小明才分得出来），没有的用第一个字。 */
 const initial = (name) => /^.*(\p{Script=Han})/u.exec(name)?.[1] ?? [...name][0];
-/** 头像：一个字＋颜色（is-me、is-0…is-6；退出的多一个 is-left 变浅）。吃 pocketPeople 的一个人；size：''、is-md（卡上）、is-lg（一列的左边）。 */
-export const face = ({ name, color, left }, size = '') => h('span', { class: ['pk-av pk-c', `is-${color}`, left && 'is-left', size].filter(Boolean).join(' '), 'aria-hidden': 'true' }, initial(name));
+/** 头像：一个字＋颜色（is-me、is-0…is-6；退出的多一个 is-left 变浅），放了照片（av＝版本号）就盖在字上面。吃 pocketPeople 的一个人；size：''、is-md（卡上）、is-lg（一列的左边）。 */
+export function face({ name, color, left, av }, size = '') {
+  const el = h('span', { class: ['pk-av pk-c', `is-${color}`, left && 'is-left', size].filter(Boolean).join(' '), 'aria-hidden': 'true' }, initial(name));
+  if (av && !left) putPhoto(el, av);
+  return el;
+}
 /** 成员的头像。 */
-export const avatar = (m, me, size) => face({ name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left }, size);
+export const avatar = (m, me, size) => face({ name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, av: m.av }, size);
 
 /** 资料是几点拿的：今天只写几点；不是今天就写日期，昨天也写（用户 2026-12-22）。 */
 function asOf(at, now) {

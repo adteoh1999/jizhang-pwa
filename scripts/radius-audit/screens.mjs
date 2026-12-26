@@ -153,6 +153,10 @@ export const SCENARIOS = [
   { id: 'pocket-members', covers: ['js/ui/pocket-sheets.js#openPocketMembers'], open: pocketMenu('成员'), ready: '.pk-member' },
   { id: 'settings', covers: ['js/ui/settings.js#mountSettings'], open: tab('settings') },
   { id: 'me', covers: [], open: tab('me') },
+  // 裁头像那页（v5.3）：照片用画布自己画一张；「没传上去」那行字也量
+  { id: 'avatar-crop', covers: ['js/ui/avatar-crop.js#openAvatarCrop', 'js/ui/avatar-crop.js#openAvatarCrop（dialog）'], ready: '.crop-ok',
+    open: async (S) => { await S.click('#tab-me'); await dlg(`import('./js/ui/avatar-crop.js').then((m) => { const c = document.createElement('canvas'); c.width = 900; c.height = 1200; const p = c.getContext('2d'); p.fillStyle = '#7FA08C'; p.fillRect(0, 0, 900, 1200); m.openAvatarCrop(c, { send: async () => ({ ok: false }), onDone() {} }); })`)(S); },
+    states: [{ id: 'error', apply: async (S) => { await S.click('.crop-ok', undefined, 900); } }] },
   { id: 'entry-new', covers: ['js/ui/entry-sheet.js#openEntrySheet', 'js/ui/sheet.js#openSheet'], open: async (S) => { await S.click('.home-add', undefined, 1000); },
     states: [
       { id: 'cat-picked', apply: async (S) => { await S.click('.modal-sheet .cat-tile:not(.cat-tile-add)'); } },

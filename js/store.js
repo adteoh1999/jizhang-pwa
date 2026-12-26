@@ -16,7 +16,10 @@ import { todayMY, cardState, prevPeriod, firstPeriod, PERIOD_MONTH, PERIOD_YEAR 
 // 3e 加关键词（本地 id＝keyword）；第 4 件加卡片（不是资料库的表：存在 meta 的 card:<id>，commit 负责转换）
 const TABLES = ['transactions', 'categories', 'category_keywords', 'cards'];
 const CARD_PREFIX = 'card:';
-const NO_POCKETS = Object.freeze({ list: [], rows: {}, at: null, recent: [] });
+const NO_POCKETS = Object.freeze({ list: [], rows: {}, at: null, recent: [], photos: {}, mine: null });
+/** 清单里每个「我」的头像都跟着 mine（换了照片，每个 Pocket 一起变）；本来就一样的不动，旧资料不会多出栏位。 */
+const withMine = (list, mine) => list.map((p) => (p.members?.some((m) => m.me && (m.av ?? null) !== mine)
+  ? { ...p, members: p.members.map((m) => (m.me ? { ...m, av: mine } : m)) } : p));
 const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k); // 不用 Object.hasOwn：旧 WebView 没有
 // 设备设定（不属于任何账号）：清空本机账本时保留
 export const INSTALL_HINT_KEY = 'installHintDismissed';
@@ -143,7 +146,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
   }
 
   function loadPockets(v) {
-    pocketCache = v && v.ledgerId === ledgerId ? { list: v.list, rows: v.rows, at: v.at ?? null, recent: v.recent ?? [] } : NO_POCKETS;
+    pocketCache = v && v.ledgerId === ledgerId ? { list: v.list, rows: v.rows, at: v.at ?? null, recent: v.recent ?? [], photos: v.photos ?? {}, mine: v.mine ?? null } : NO_POCKETS;
   }
   /** 最近用过的 Pocket 排到最后。当下就换，写进资料库的排队：没写成只是下次开 App 不记得。 */
   function touchPocket(id) {
@@ -526,13 +529,19 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
     },
     /** 别人的账：{ at（拿到的时间，毫秒）, rows, more, key（哪一期的，js/pocket-period.js）}；还没拿过 → null。 */
     pocketRows(id) { return hasOwn(pocketCache.rows, id) ? { key: 'all', ...copy(pocketCache.rows[id]) } : null; },
+    /** 头像：版本号 → 照片（JPEG 的 base64）；手机里没有 → null。 */
+    photo(v) { return hasOwn(pocketCache.photos, v) ? pocketCache.photos[v] : null; },
+    /** 自己现在那张的版本号；没有 → null。 */
+    myPhoto() { return pocketCache.mine; },
     /**
      * 存服务器回的东西。list：整份清单；rows：{ [id]: { pocket, rows, more, key } }，里面的 pocket 顺便盖掉清单里那一个；
      * 只有 pocket、没有 rows＝翻以前的期，那份账不存。
      * drop：从本机的清单拿掉这一个（编号）。清单里没有的 Pocket（被删、被移出、自己退出）明细一起丢掉，晚到的回应也带不回来。
+     * photos：{ [版本号]: 照片 }；清单里现任成员没有、也不是自己的 → 不留（退出、换了一张、晚到的都是）。
+     * mine：自己那张的版本号（null＝拿掉）。没给的话，刚从服务器来的清单里有「我」就照它，一个 Pocket 都没有就不动。
      * owner 不符（换了账号）→ 回 null、什么都不写。清单的 id 或名字变了才通知画面（免得首页、统计白重画）。
      */
-    savePockets({ list, rows = {}, drop }, { owner } = {}) {
+    savePockets({ list, rows = {}, drop, photos = {}, mine }, { owner } = {}) {
       return enqueue(async () => {
         if (owner === undefined || !(await ownerOk(owner))) return null;
         const next = { list: (list || pocketCache.list).filter((p) => p.id !== drop).map((p) => (hasOwn(rows, p.id) ? rows[p.id].pocket : p)), rows: {}, at: list ? now().getTime() : pocketCache.at };
@@ -541,6 +550,11 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
             next.rows[id] = { at: now().getTime(), rows: tidyRows(rows[id].rows), more: rows[id].more, key: rows[id].key ?? 'all' };
           } else if (hasOwn(pocketCache.rows, id)) next.rows[id] = pocketCache.rows[id];
         }
+        const self = (list || Object.values(rows).map((r) => r.pocket)).flatMap((p) => p.members ?? []).find((m) => m.me);
+        next.mine = mine !== undefined ? mine : self ? self.av ?? null : pocketCache.mine;
+        next.list = withMine(next.list, next.mine);
+        const used = new Set([next.mine, ...next.list.flatMap((p) => (p.members ?? []).filter((m) => !m.left).map((m) => m.av))]);
+        next.photos = Object.fromEntries(Object.entries({ ...pocketCache.photos, ...photos }).filter(([v]) => used.has(v)));
         const alive = () => pocketCache.recent.filter((id) => next.list.some((p) => p.id === id));
         next.recent = alive();
         const names = ({ list: l }) => JSON.stringify(l.map((p) => [p.id, p.name]));

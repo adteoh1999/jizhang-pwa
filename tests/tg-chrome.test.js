@@ -2,8 +2,9 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  installTgChrome, setPageBack, clearPageBack, haptic, themeOf, insetPx, TG_SKY_TOP, _resetTgChrome, tgActive,
+  installTgChrome, setPageBack, clearPageBack, haptic, themeOf, insetPx, TG_SKY_TOP, _resetTgChrome, tgActive, setTgHeader, setTgAppearance,
 } from '../js/tg-chrome.js';
+import { CROP_BAR, setCropBar } from '../js/appearance.js';
 import { pushLayer, popLayer, depth, canPop, onDepthChange } from '../js/ui/nav.js';
 import { light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
@@ -78,6 +79,18 @@ afterEach(() => {
 });
 
 // ---------- 纯函数 ----------
+test('setTgHeader：顶栏换成那个颜色，开着时换深浅也不变，还回来照现在的深浅；没装、版本太旧不做事', () => {
+  const s = setup({ colorScheme: 'light' }); const header = () => names(s.calls, 'header').map((c) => c[1]); s.calls.length = 0;
+  setTgHeader('#10100E'); assert.deepEqual(header(), ['#10100E']); setTgAppearance('dark'); assert.deepEqual(header(), ['#10100E', '#10100E']); assert.deepEqual(names(s.calls, 'bg'), [['bg', TG_SKY_TOP.dark]], '底色照旧跟深浅');
+  setTgHeader(null); assert.equal(header().pop(), TG_SKY_TOP.dark); _resetTgChrome(); assert.doesNotThrow(() => setTgHeader('#10100E')); _resetTgChrome();
+  const again = setup({ colorScheme: 'light' }); assert.deepEqual(names(again.calls, 'header'), [['header', TG_SKY_TOP.light]], '拆掉就忘了'); _resetTgChrome();
+  const old = setup({ version: '6.9' }); setTgHeader('#10100E'); assert.equal(names(old.calls, 'header').length, 0);
+});
+
+test('裁照片那页开着，Telegram 顶栏跟着黑；关掉照现在的深浅', () => {
+  const s = setup({ colorScheme: 'light' }); s.calls.length = 0; setCropBar(true, {}); setCropBar(false, {}); assert.deepEqual(names(s.calls, 'header').map((c) => c[1]), [CROP_BAR, TG_SKY_TOP.light]); _resetTgChrome();
+});
+
 test('themeOf：dark → dark；其他一律 light', () => {
   assert.equal(themeOf('dark'), 'dark');
   assert.equal(themeOf('light'), 'light');

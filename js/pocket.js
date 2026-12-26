@@ -76,7 +76,7 @@ export function pocketPeople(pocket, myTxs, key, hidden) {
   const me = pocket.members.find((m) => m.me);
   const { mine, spent: all } = pocketTotals(pocket, myTxs, key);
   return pocket.members
-    .map((m) => ({ no: m.no, name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, spent: m.me ? mine : memberSpent(m, key) }))
+    .map((m) => ({ no: m.no, name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, av: m.av, spent: m.me ? mine : memberSpent(m, key) }))
     .filter((m) => !m.left || m.spent > 0)
     .map((m) => ({ ...m, share: all > 0 ? m.spent / all : 0 }))
     .sort((a, b) => a.left - b.left || (b.no === me.no) - (a.no === me.no) || (hidden ? 0 : b.spent - a.spent) || a.no - b.no);

@@ -11,11 +11,14 @@
 //   delete { pocket }｜revoke { pocket }｜leave { pocket }｜remove { pocket, no }｜rename { pocket, me } → 200 { ok: true }
 //   invite { pocket }          → 200 { code, expires_at }
 //   join   { code, me }        → 200 { id }／400 { code: 'bad' }／409 { code: 'full' }／409 { code: 'already', id }／429 { code: 'limited' }
+//   avatar { pocket, no }      → 200 { v, jpeg }／200 { v: null }（没有照片、不是成员、已经退出：同一句，不分是哪一种）；都不带＝自己的
+//   avatar_set { jpeg }        → 200 { v }／429 { code: 'limited' }（一天 20 次）。jpeg＝256×256 JPEG 的 base64，附带的资料在这里拿掉才存；只能换自己的
+//   avatar_drop                → 200 { ok: true }
 // 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；动作或参数不对 → 400（一个服务器都不叫）；
 //   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；没有这个 Pocket、不是成员、不是建的人 → 404 { code: 'gone' }（不分是哪一种）；
-//   资料库失败或回的样子不对 → 503；服务器少了设定 → 500。
-// 谁能看、谁能改、分期怎么算都写在 SQL 里（11-pocket.sql、12-pocket-period.sql、15-pocket-color.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
-// 日志只记「哪个动作＋rpc 固定文字」，绝不记名字、金额、备注、邀请码、id、邮箱、token。
+//   资料库失败或回的样子不对 → 503；服务器少了设定 → 500；整个请求大过 PK_BODY_MAX → 400。
+// 谁能看、谁能改、分期怎么算都写在 SQL 里（11-pocket.sql、12-pocket-period.sql、15-pocket-color.sql、17-avatar.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
+// 日志只记「哪个动作＋rpc 固定文字」，绝不记名字、金额、备注、邀请码、照片、id、邮箱、token。
 import { json, secretKey, rpc, corsHeaders } from '../_shared/http.ts';
 import { getUser, bearer } from '../_shared/user.ts';
 
@@ -36,6 +39,9 @@ const PK_TONES = ['lemon', 'aqua', 'orange', 'lilac', 'mint', 'sky'];   // 同 1
 // 看不见的字（零宽字、软连字号、改文字方向的）：名字会显示在别人手机上，先拿掉
 const PK_INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 const PK_CONTROL = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
+const PK_BODY_MAX = 100_000;     // 最大的照片 81920 个字，其他动作都只有几百个
+const PK_JPEG_MAX = 81920;       // 60 KB 的 base64，同 17-avatar.sql
+const PK_JPEG_RE = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/;
 const PK_GONE: [number, unknown] = [404, { code: 'gone' }];
 
 const pkLog = (step: string, detail: string) => console.error(`[pocket] ${step}: ${detail}`);
@@ -72,6 +78,43 @@ function pkPeriod(x: PkObj, modes: string[]): PkObj | null {
 
 // 颜色：没带 → {}；不认得 → null
 const pkColor = (x: PkObj): PkObj | null => (x.color === undefined ? {} : PK_TONES.includes(x.color) ? { p_color: x.color } : null);
+
+// 头像：只收 256×256 的 JPEG，一段一段走。认得的段落才留；拍照地点、时间、备注都在 APPn、COM 里，丢掉；结尾后面多出来的也丢掉。
+// 不合格回 null。只看段落，不解开画面：画面坏掉的话别人手机上照旧显示字
+function pkJpeg(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > PK_JPEG_MAX || raw.length % 4 !== 0 || !PK_JPEG_RE.test(raw)) return null;
+  const b = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
+  let out = '\xff\xd8';
+  const keep = (from: number, to: number) => { for (let k = from; k < to; k += 1) out += String.fromCharCode(b[k]); };
+  let sized = false;
+  let drawn = false;
+  let i = 2;
+  for (;;) {
+    if (b[i] !== 0xff) return null;
+    while (b[i + 1] === 0xff) i += 1;                     // 段落前面可以有好几个 FF
+    const m = b[i + 1];
+    if (m === 0xd9) return drawn ? btoa(`${out}\xff\xd9`) : null;
+    const len = b[i + 2] * 256 + b[i + 3];
+    const end = i + 2 + len;
+    if (!(len >= 2) || end > b.length) return null;
+    if (m >= 0xc0 && m <= 0xc2) {                         // 尺寸：一般、扩充、渐进式；8 位元；黑白或三色
+      const n = b[i + 9];
+      if (sized || len < 8 || b[i + 4] !== 8 || b[i + 5] * 256 + b[i + 6] !== 256 || b[i + 7] * 256 + b[i + 8] !== 256 || (n !== 1 && n !== 3)) return null;
+      sized = true;
+      keep(i, end);
+    } else if (m === 0xda) {                              // 画面：走到下一个段落；FF 00、分段记号（D0–D7）、连着的 FF 都不是段落
+      if (!sized) return null;
+      let j = end;
+      while (j < b.length && !(b[j] === 0xff && b[j + 1] !== 0 && b[j + 1] !== 0xff && !(b[j + 1] >= 0xd0 && b[j + 1] <= 0xd7))) j += 1;
+      keep(i, j);
+      drawn = true;
+      i = j;
+      continue;
+    } else if (m === 0xdb || m === 0xc4 || m === 0xdd) keep(i, end); // 量化表、霍夫曼表、分段间隔
+    else if (!((m >= 0xe0 && m <= 0xef) || m === 0xfe)) return null;
+    i = end;
+  }
+}
 
 const pkOnlyPocket = (x: PkObj) => (pkId(x.pocket) ? { p_pocket: x.pocket } : null);
 const pkDone = (r: unknown): [number, unknown] | null => (r === true ? [200, { ok: true }] : r === false ? PK_GONE : null);
@@ -157,6 +200,22 @@ const PK_ACTIONS = new Map<string, PkAction>([
     },
     back: pkDone,
   }],
+  ['avatar', {
+    rpc: 'svc_avatar_get',
+    args: (x) => (x.pocket === undefined && x.no === undefined ? {} : pkId(x.pocket) && pkInt(x.no, 2147483647) ? { p_pocket: x.pocket, p_no: x.no } : null),
+    back: (r) => (!pkIsObj(r) ? null : r.v === null ? [200, { v: null }] : pkId(r.v) && typeof r.jpeg === 'string' ? [200, { v: r.v, jpeg: r.jpeg }] : null),
+  }],
+  ['avatar_set', {
+    rpc: 'svc_avatar_set',
+    args: (x) => { const jpeg = pkJpeg(x.jpeg); return jpeg && { p_jpeg: jpeg }; },
+    back: (r) => {
+      if (!pkIsObj(r)) return null;
+      if (r.r === 'ok' && pkId(r.v)) return [200, { v: r.v }];
+      if (r.r === 'limited') return [429, { code: 'limited' }];
+      return r.r === 'bad' ? [400, { error: PK_BAD_MSG }] : null;
+    },
+  }],
+  ['avatar_drop', { rpc: 'svc_avatar_set', args: () => ({ p_jpeg: null }), back: (r) => (pkIsObj(r) && r.r === 'ok' ? [200, { ok: true }] : null) }],
 ]);
 
 export async function pkHandle(req: Request, deps: PkDeps): Promise<Response> {
@@ -168,8 +227,13 @@ export async function pkHandle(req: Request, deps: PkDeps): Promise<Response> {
   const token = bearer(req);
   if (!token) return reply(401, { error: PK_LOGIN_MSG });
 
-  let input: unknown;
-  try { input = await req.json(); } catch { input = null; }
+  let input: unknown = null;
+  if (!(Number(req.headers.get('Content-Length')) > PK_BODY_MAX)) { // 没说多大：读完再看
+    try {
+      const text = await req.text();
+      if (text.length <= PK_BODY_MAX) input = JSON.parse(text);
+    } catch { /* 不是 JSON：当看不懂 */ }
+  }
   const name = pkIsObj(input) && typeof input.action === 'string' ? input.action : '';
   const action = PK_ACTIONS.get(name);
   const args = action ? action.args(input as PkObj) : null;

@@ -335,6 +335,7 @@ function fakeStore() {
     categories: (kind) => CATS.filter((c) => c.kind === kind),
     categoryById: (id) => CATS.find((c) => c.id === id) ?? null,
     keywords: () => st.kws,
+    myPhoto: () => null,
     subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn); },
     emit: () => { for (const fn of [...subs]) fn(); },
   };

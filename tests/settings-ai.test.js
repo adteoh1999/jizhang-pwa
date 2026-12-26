@@ -19,7 +19,7 @@ const settings = (t, fn, { session = S, on = null } = {}) => withDom(t, async (x
     if (on !== null) await aiNote.setConsent(on);
     const [root, meRoot] = [x.dom.mk('div'), x.dom.mk('div')];
     document.body.append(root, meRoot);
-    const api = mountSettings(root, store, { session, meRoot, aiNote });
+    const api = mountSettings(root, store, { session, meRoot, aiNote, pockets: { mine: async () => ({ ok: true }) } });
     await flush();
     const heads = root.children.map((c) => c.querySelector && c.querySelector('.settings-header')).filter(Boolean).map(x.dom.textOf);
     const sw = () => root.querySelectorAll('[role="switch"]').find((e) => x.dom.textOf(e) === '认不出时问 AI');

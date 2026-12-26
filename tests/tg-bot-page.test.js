@@ -369,6 +369,7 @@ function fakeStore() {
     getMeta: async (k) => meta.get(k) ?? null,
     setMeta: async (k, v) => { meta.set(k, v); return v; },
     keywords: () => [],
+    myPhoto: () => null,
     subscribe: () => () => {},
   };
 }

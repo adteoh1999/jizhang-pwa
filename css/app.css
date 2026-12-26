@@ -945,6 +945,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible)) .top-strip { background-color: var(--sky-top); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-2); }
+:where(body:has(> .crop-page.is-visible)) .top-strip { background-color: #10100E; }   /* 裁照片那一页全黑 */
 :where(body:has(> .overlay-blocking)) .top-strip { background-color: var(--sky-top); }
 
 /* ---------- 12. Reduce Motion：取消缩放 / 位移，只留淡入淡出 ---------- */
@@ -3146,6 +3147,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-c.is-6 { --who: #BCD4FF; --who-ink: #1F3B73; }
 .pk-c.is-me { --who: #282828; --who-ink: #E7FE54; }
 .pk-av {
+  position: relative;
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -3165,6 +3167,12 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-av.is-more { --who: #E3E7D3; --who-ink: #282828; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pk-av + .pk-av.is-md { margin-left: -12px; }
 .pk-av.is-narrow { display: none; }   /* 最窄的手机少放一个头像：换成这个「+几」（写在「圆环缩到 88px」那块 359） */
+
+/* 照片（js/ui/face-photo.js；个人页的圆圈也用）：盖在字上面，载好才淡进来；重画时浏览器手上还有，直接在 */
+[data-av] > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; opacity: 0; transition: opacity 200ms ease; }
+.has-photo > img { opacity: 1; }
+.is-still > img { transition: none; }
+.pk-av.is-me.has-photo { box-shadow: none; }
 
 /* 横条：里面那截最短＝它的高度，花很少也看得到一个小圆点。进场、变长由 js/ui/pocket-card.js 的 makeBar 推 transform */
 .pk-bar { --h: 8px; display: block; height: var(--h); border-radius: calc(var(--h) / 2); background: var(--pk-track); overflow: hidden; }
@@ -3449,6 +3457,7 @@ button.inset-row:active { background: var(--press-bg); }
   border-radius: 30px;
 }
 .me-avatar {
+  position: relative;
   flex: none;
   width: 58px;
   height: 58px;
@@ -3460,6 +3469,13 @@ button.inset-row:active { background: var(--press-bg); }
   font: 700 26px/1 var(--font-family);
   letter-spacing: -0.01em;
 }
+/* 圆圈连右下角的相机是一颗按钮（设计档「三、头像」）；相机突出右 6 下 5，外面一圈跟卡片一样的柠檬 */
+.me-photo { position: relative; flex: none; }
+.me-photo > button { position: relative; display: block; border-radius: 50%; transition: transform 160ms var(--ease-out); }
+.me-photo > button:active { transform: scale(.965); }
+.me-photo > button:focus-visible { outline-color: var(--card-ink); }
+.me-cam { position: absolute; right: -6px; bottom: -5px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #FAFBF5; color: var(--card-ink); box-shadow: 0 0 0 2.5px #E9FD5E, 0 3px 8px -2px rgba(60, 72, 0, 0.4); }
+.me-cam > svg { stroke-width: 2.2; }
 .me-card-text { flex: 1 1 8em; min-width: 0; }
 /* 1.059rem ＝ 18／17，照样品（mock.css .mk-id-v）换算。邮箱放不下一行时：任何字之间都能断（break-all）、各行宽度平均（balance），
    不会只剩一两个字母单独一行（停点 1 修正）；浏览器不认 balance 时退回现在的断法（尽量填满、最后一行可能很短） */
@@ -3475,6 +3491,56 @@ button.inset-row:active { background: var(--press-bg); }
 .me-chip[data-tone="ok"] .me-chip-dot { background: var(--card-ok); }
 .me-chip[data-tone="alert"] .me-chip-dot { background: var(--over-text); }
 .me-chip-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- 裁照片那一页（js/ui/avatar-crop.js；设计档 04）：不分深浅，一律全黑。底色要跟 js/appearance.js 的 CROP_BAR、上面 .top-strip 那条一样 ----------
+   由上到下：标题、空、照片、空、一句话和两颗钮；矮的手机三段空照 60：560：106 一起缩。--d（圆圈直径）由 js 量了写进来 */
+.crop-page {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  grid-template: "title" auto "." minmax(12px, 60fr) "band" minmax(200px, 560fr) "." minmax(12px, 106fr) "foot" auto / minmax(0, 1fr);
+  padding: calc(var(--safe-top) + 6px) var(--safe-right) calc(var(--safe-bottom) + 16px) var(--safe-left);
+  overflow: hidden;
+  background: #10100E;
+  color: #F1F3E6;
+  opacity: 0;
+  transform: translateY(40px);
+  transition: opacity 260ms ease, transform 420ms cubic-bezier(.32, .72, 0, 1);
+}
+.crop-page.is-visible { opacity: 1; transform: none; }
+.crop-page :focus-visible { outline-color: #F1F3E6; }
+.crop-title { grid-area: title; margin: 0; text-align: center; font: 600 min(1rem, 24px)/1.294 var(--font-family); }
+.crop-title:focus { outline: none; }
+.crop-band { grid-area: band; position: relative; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.crop-stage { position: absolute; left: 50%; top: 50%; width: var(--d); height: var(--d); margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2); }
+.crop-pic { position: absolute; display: block; max-width: none; }
+.crop-hole { position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.92), 0 0 0 100vmax rgba(14, 14, 12, 0.62); }
+.crop-tip { position: absolute; left: 16px; right: 16px; top: calc(50% + var(--d) / 2); bottom: 0; margin: 0; display: grid; place-items: center; text-align: center; text-wrap: balance; font: 400 min(0.8824rem, 22px)/1.333 var(--font-family); color: rgba(255, 255, 255, 0.82); mix-blend-mode: plus-lighter; pointer-events: none; }
+.crop-foot { grid-area: foot; box-sizing: border-box; width: 100%; max-width: 440px; margin: 0 auto; padding: 0 16px; }
+.crop-note { margin: 0 0 16px; text-align: center; text-wrap: balance; font: 400 min(0.8235rem, 22px)/1.429 var(--font-family); color: #A8A8A6; }
+.crop-note.is-error { color: #FF8D99; }
+.crop-buttons { display: flex; gap: 16px; }
+.crop-no, .crop-ok { min-height: 54px; border-radius: 27px; font: 500 min(1rem, 28px)/1.3 var(--font-family); color: #F1F3E6; }
+.crop-no { flex: none; width: 120px; }
+.crop-ok { flex: 1; min-width: 0; background: #E7FE54; color: #282828; font-weight: 600; }
+.crop-no:disabled { opacity: 0.4; }
+/* 横放：照片在左边一整块，其他的在右边 */
+@media (max-height: 500px) and (orientation: landscape) {
+  .crop-page { grid-template: "band title" auto "band foot" minmax(0, 1fr) / minmax(0, 1fr) 300px; }
+  .crop-foot { align-self: end; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crop-page { transform: none; transition: opacity 0.2s ease; }
+  .me-photo > button { transition: none; }
+  .me-photo > button:active { transform: none; }
+}
+@media (prefers-contrast: more) {
+  .me-cam { box-shadow: 0 0 0 1px var(--card-ink); }
+  .me-avatar.has-photo { box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .crop-tip, .crop-note { color: #F1F3E6; }
+  .crop-no { box-shadow: inset 0 0 0 1px #A8A8A6; }
+}
 
 /* =====================================================================
    17. Categories page 分类管理子画面 — js/ui/categories-page.js
@@ -4128,7 +4194,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .pk-tone { background: linear-gradient(170deg, var(--tone-1), var(--tone-2) 46%, var(--tone-3)); box-shadow: 0 0 0 1px var(--card-ink-2); }
   .pkc.is-front, .pkc.is-strip { box-shadow: 0 0 0 1px var(--card-ink-2); }
   .pk-av, .pk-ic, .pk-inv, .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
-  .pk-av.is-md { box-shadow: 0 0 0 1px var(--card-ink-2); }
+  .pk-av.has-photo, .pk-av.is-me.has-photo { box-shadow: 0 0 0 1px var(--ink-2); }
+  .pk-av.is-md, .pk-av.is-md.is-me.has-photo { box-shadow: 0 0 0 1px var(--card-ink-2); }
   .pk-bar { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .pkc-bar { box-shadow: inset 0 0 0 1px var(--card-ink-2); }
   /* 卡包清单的圆形图示（Task 17）：底色对列底只有约 1.1–1.4:1，同首页账单列的分类圆标加一圈内框 */

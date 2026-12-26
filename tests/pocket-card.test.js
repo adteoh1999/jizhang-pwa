@@ -228,7 +228,7 @@ test('增加对比度：卡没有白光、一圈实线；头像、横条、灰�
     /\n\s*\.pk-tone \{ background: linear-gradient\(170deg, var\(--tone-1\), var\(--tone-2\) 46%, var\(--tone-3\)\); box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
     /\n\s*\.pkc\.is-front, \.pkc\.is-strip \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
     /\n\s*\.pk-av, \.pk-ic, \.pk-inv, \.pk-invite > button \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/,
-    /\n\s*\.pk-av\.is-md \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
+    /\n\s*\.pk-av\.is-md, \.pk-av\.is-md\.is-me\.has-photo \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
     /\n\s*\.pk-bar \{ box-shadow: inset 0 0 0 1px var\(--ink-2\); \}/,
     /\n\s*\.pkc-bar \{ box-shadow: inset 0 0 0 1px var\(--card-ink-2\); \}/,
   ]) assert.match(more, re);

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadBoth, fakeFetch, jsonRes, envOf } from './helpers/edge-fn.js';
+import * as J from './helpers/jpeg.js';
 
 const ORIGIN = 'https://jizhang.adteoh.com';
 const BASE = 'https://p.supabase.co';
@@ -56,6 +57,11 @@ const OK = [
   [{ action: 'create', id: PID, name: '出去玩', limit: 1, me: '甲', mode: 'month', color: 'lemon' }, 'svc_pocket_create', { p_id: PID, p_name: '出去玩', p_limit: 1, p_me: '甲', p_mode: 'month', p_color: 'lemon' }, PID, 200, { id: PID }],
   [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, color: 'sky' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_color: 'sky' }, true, 200, { ok: true }],
   [{ action: 'edit', pocket: PID, name: '新名字', limit: 1, mode: 'none', was: 'month', color: 'mint' }, 'svc_pocket_edit', { p_pocket: PID, p_name: '新名字', p_limit: 1, p_mode: 'none', p_was: 'month', p_color: 'mint' }, true, 200, { ok: true }],
+  // v5.3 头像：都不带＝自己的；没有、看不到，回的都是同一句
+  [{ action: 'avatar' }, 'svc_avatar_get', {}, { v: PID, jpeg: J.CLEAN }, 200, { v: PID, jpeg: J.CLEAN }],
+  [{ action: 'avatar', pocket: PID, no: 2 }, 'svc_avatar_get', { p_pocket: PID, p_no: 2 }, { v: null }, 200, { v: null }],
+  [{ action: 'avatar_set', jpeg: J.DIRTY }, 'svc_avatar_set', { p_jpeg: J.CLEAN }, { r: 'ok', v: PID }, 200, { v: PID }],
+  [{ action: 'avatar_drop' }, 'svc_avatar_set', { p_jpeg: null }, { r: 'ok', v: null }, 200, { ok: true }],
 ];
 const byAction = (a) => OK.find(([b]) => b.action === a);
 
@@ -87,10 +93,10 @@ test('原始码：顶层名字一律 pk／Pk／PK_ 开头；含 _shared 的行�
   assert.deepEqual(lines.map((l) => l.match(/_shared\/([\w.-]+\.ts)/)[1]).sort(), ['http.ts', 'user.ts']);
 });
 
-test('叫的 rpc 名与参数，跟 SQL 的函数签名对得上（11，再盖上 12、15 改过的；PostgREST 照参数名找函数，差一个就找不到）', () => {
+test('叫的 rpc 名与参数，跟 SQL 的函数签名对得上（11，再盖上 12、15 改过的，加上 17 的；PostgREST 照参数名找函数，差一个就找不到）', () => {
   const sigs = new Map();
-  for (const f of ['11-pocket.sql', '12-pocket-period.sql', '15-pocket-color.sql']) for (const m of readFileSync(new URL(`../supabase/sql/${f}`, import.meta.url), 'utf8').matchAll(/create or replace function svc\.(\w+)\(([^)]*)\)/g)) sigs.set(m[1], m[2].split(',').map((x) => x.trim()));
-  assert.equal(sigs.size, 11);
+  for (const f of ['11-pocket.sql', '12-pocket-period.sql', '15-pocket-color.sql', '17-avatar.sql']) for (const m of readFileSync(new URL(`../supabase/sql/${f}`, import.meta.url), 'utf8').matchAll(/create or replace function svc\.(\w+)\(([^)]*)\)/g)) sigs.set(m[1], m[2].split(',').map((x) => x.trim()));
+  assert.equal(sigs.size, 13);
   assert.deepEqual([...new Set(OK.map(([, name]) => name))].sort(), [...sigs.keys()].sort());
   for (const [name, ps] of sigs) {
     const sent = OK.filter(([, n]) => n === name).map(([, , args]) => ['p_user', ...Object.keys(args)]);
@@ -287,6 +293,8 @@ for (const [label, mod] of await loadBoth('pocket')) {
       ...[undefined, null, '', 'custom', 'all', 5, '2026-12', '2026-02-30'].map((was) => with_('edit', { mode: 'month', was })), with_('edit', { was: 'month' }),
       ...[null, '', 'All', 'none', 5, '2026', '2026-1', '2026-12-', '2026-12-24 ', "2026-12'--", ['all']].map((key) => with_('rows', { key })),
       ...[null, '', 5, '2026-12', '2026-02-30', ['2026-12-28']].map((after) => with_('rows', { key: '2026-12', after })), with_('rows', { after: '2026-12-28' }),
+      // 头像：只带一半、号码不对
+      { action: 'avatar', pocket: PID }, { action: 'avatar', no: 1 }, { action: 'avatar', pocket: null, no: 1 }, { action: 'avatar', pocket: 'abc', no: 1 }, ...[null, 0, 1.5, '2', 2147483648].map((no) => ({ action: 'avatar', pocket: PID, no })),
     ];
     assert.ok(cases.length > 200);
     for (const b of cases) {
@@ -320,6 +328,100 @@ for (const [label, mod] of await loadBoth('pocket')) {
     }
   });
 
+  // ---------- 头像 ----------
+  const setJpeg = async (jpeg, extra = {}) => {
+    const f = routes({ reply: () => jsonRes(200, { r: 'ok', v: PID }) });
+    const r = await run({ action: 'avatar_set', jpeg, ...extra }, f);
+    return { status: r.status, body: r.body, logs: r.logs, sent: rpcOf(f)[0]?.body, calls: f.calls.length };
+  };
+
+  test(`${label}：存头像——拍照地点、备注、后面接着的东西都拿掉，画面资料一个字节都不动`, async () => {
+    for (const s of ['GPS-SECRET-PLACE', 'COMMENT-SECRET', 'TAIL-SECRET', 'JFIF']) assert.ok(Buffer.from(J.DIRTY, 'base64').includes(s), s);
+    const { sent } = await setJpeg(J.DIRTY);
+    const out = Buffer.from(sent.p_jpeg, 'base64');
+    for (const s of ['SECRET', 'JFIF', 'Exif']) assert.ok(!out.includes(s), s);
+    assert.equal(sent.p_jpeg, J.CLEAN);
+    const every = J.b64(J.SOI, ...Array.from({ length: 16 }, (_, i) => J.segment(0xe0 + i, [83, 69, 67])), J.DQT, J.sof(), J.COM, J.DHT, J.sos(), J.EOI);
+    assert.equal((await setJpeg(every)).sent.p_jpeg, J.CLEAN, 'APP0–APP15 全部');
+    assert.deepEqual(Object.keys((await setJpeg(J.CLEAN, { p_user: 'x', user: 'x', pocket: PID, no: 1 })).sent).sort(), ['p_jpeg', 'p_user'], '塞别人的编号没有用');
+  });
+
+  test(`${label}：存头像——分段记号、填充、渐进式好几段都看得懂，不会切掉后面`, async () => {
+    const same = async (what, ...parts) => { const x = J.b64(...parts); const r = await setJpeg(x); assert.equal(r.status, 200, what); assert.equal(r.sent.p_jpeg, x, what); };
+    await same('DRI＋RST', J.SOI, J.DQT, J.sof(), J.DHT, J.DRI, J.sos([1, 0xff, 0xd0, 2, 0xff, 0xd7, 3, 0xff, 0x00, 4]), J.EOI);
+    await same('记号前面有填充', J.SOI, J.DQT, J.sof(), J.DHT, J.DRI, J.sos([1, 0xff, 0xff, 0xd0, 2, 0xff, 0xff, 0xff, 0xd1, 3]), J.EOI);
+    await same('渐进式', J.SOI, J.DQT, J.sof({ m: 0xc2 }), J.DHT, J.sos([9, 9]), J.DHT, J.sos([8, 0xff, 0x00]), J.sos([7]), J.EOI);
+    await same('SOF1', J.SOI, J.DQT, J.sof({ m: 0xc1 }), J.DHT, J.sos(), J.EOI);
+    await same('黑白', J.SOI, J.DQT, J.sof({ n: 1 }), J.DHT, J.sos(), J.EOI);
+    assert.equal((await setJpeg(J.b64(J.SOI, [0xff, 0xff, 0xff], J.DQT, J.sof(), J.DHT, J.sos([1]), [0xff, 0xff], J.EOI))).status, 200, '段落前面的填充');
+  });
+
+  test(`${label}：存头像——不合格的 400、一个服务器都不叫、日志没有东西`, async () => {
+    const ok = [J.DQT, J.sof(), J.DHT, J.sos()];
+    const noise = Array.from({ length: 61_500 }, (_, i) => (i * 7) % 251);
+    const cases = {
+      没给: undefined, 空的: null, 数字: 5, 空字: '', 物件: {}, 阵列: [J.CLEAN], 不是base64: `/9j/${'*'.repeat(8)}`, 网址样子: `data:image/jpeg;base64,${J.CLEAN}`, 少一个字: J.CLEAN.slice(0, -1), 换行: `${J.CLEAN}\n`,
+      PNG: Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 0]).toString('base64'), 只有开头: J.b64(J.SOI, [0xff, 0xd9, 0]),
+      宽不对: J.b64(J.SOI, J.DQT, J.sof({ w: 255 }), J.DHT, J.sos(), J.EOI), 高不对: J.b64(J.SOI, J.DQT, J.sof({ h: 257 }), J.DHT, J.sos(), J.EOI), 高是0: J.b64(J.SOI, J.DQT, J.sof({ h: 0 }), J.DHT, J.sos(), J.EOI), 很大: J.b64(J.SOI, J.DQT, J.sof({ w: 65535, h: 65535 }), J.DHT, J.sos(), J.EOI),
+      十二位元: J.b64(J.SOI, J.DQT, J.sof({ bits: 12 }), J.DHT, J.sos(), J.EOI), 印刷四色: J.b64(J.SOI, J.DQT, J.sof({ n: 4 }), J.DHT, J.sos(), J.EOI), 无损: J.b64(J.SOI, J.DQT, J.sof({ m: 0xc3 }), J.DHT, J.sos(), J.EOI), 算术编码: J.b64(J.SOI, J.DQT, J.sof({ m: 0xc9 }), J.DHT, J.sos(), J.EOI),
+      两个尺寸: J.b64(J.SOI, J.sof(), ...ok, J.EOI), 没有尺寸: J.b64(J.SOI, J.DQT, J.DHT, J.sos(), J.EOI), 没有画面: J.b64(J.SOI, J.DQT, J.sof(), J.DHT, J.EOI), 断掉: J.b64(J.SOI, ...ok), 断在段落: J.b64(J.SOI, J.DQT.slice(0, 20)), 尺寸在画面后面: J.b64(J.SOI, J.DQT, J.sos(), J.sof(), J.EOI),
+      长度0: J.b64(J.SOI, [0xff, 0xdb, 0, 0], ...ok, J.EOI), 长度1: J.b64(J.SOI, [0xff, 0xdb, 0, 1], ...ok, J.EOI), 长度超出: J.b64(J.SOI, [0xff, 0xdb, 0xff, 0xff], ...ok, J.EOI), 怪段落: J.b64(J.SOI, J.segment(0xf5, [83, 69, 67]), ...ok, J.EOI), 段落中间夹东西: J.b64(J.SOI, [1, 2, 3], ...ok, J.EOI), 又一个开头: J.b64(J.SOI, J.SOI, ...ok, J.EOI),
+      太长: J.b64(J.SOI, J.DQT, J.sof(), J.DHT, J.sos(noise), J.EOI),
+    };
+    for (const [what, jpeg] of Object.entries(cases)) {
+      const r = await setJpeg(jpeg);
+      assert.deepEqual([r.status, r.body, r.calls, r.logs], [400, BAD, 0, []], what);
+    }
+  });
+
+  test(`${label}：存头像——刚好 60 KB 收；乱码 2,000 次不丢错、不卡住`, async () => {
+    const head = J.b64(J.SOI, J.DQT, J.sof(), J.DHT, J.sos([]));
+    const full = J.b64(J.SOI, J.DQT, J.sof(), J.DHT, J.sos(Array(61440 - J.bytes(head).length - 2).fill(7)), J.EOI);
+    assert.equal(full.length, 81920);
+    assert.equal((await setJpeg(full)).sent.p_jpeg, full);
+    let seed = 1; const rnd = (n) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed >>> 8) % n; };
+    const clean = J.bytes(J.DIRTY); const t0 = performance.now();
+    for (let i = 0; i < 2000; i += 1) {
+      const x = [...clean]; for (let k = 0; k <= rnd(6); k += 1) x[2 + rnd(x.length - 2)] = rnd(2) ? 0xff : rnd(256);
+      const { r } = await quiet(() => mod.pkHandle(req({ action: 'avatar_set', jpeg: J.b64(x.slice(0, 20 + rnd(x.length))) }), { env: envOf(ENV_OBJ), fetch: routes({ reply: () => jsonRes(200, { r: 'ok', v: PID }) }) }));
+      assert.ok(r.status === 200 || r.status === 400, String(r.status));
+    }
+    assert.ok(performance.now() - t0 < 20_000);
+  });
+
+  test(`${label}：存头像的其他结果——一天太多次 429 limited、资料库说不合格 400；拿掉也认得；日志没有东西`, async () => {
+    for (const [b, back, status, body] of [
+      [{ action: 'avatar_set', jpeg: J.CLEAN }, { r: 'limited' }, 429, { code: 'limited' }],
+      [{ action: 'avatar_set', jpeg: J.CLEAN }, { r: 'bad' }, 400, BAD],
+    ]) {
+      const r = await run(b, routes({ reply: () => jsonRes(200, back) }));
+      assert.deepEqual([r.status, r.body, r.logs], [status, body, []]);
+    }
+    for (const [b, back] of [
+      ...[{ r: 'ok' }, { r: 'ok', v: null }, { r: 'ok', v: 'x' }, { r: 'constructor' }, null, {}].map((x) => [{ action: 'avatar_set', jpeg: J.CLEAN }, x]),
+      ...[{ r: 'bad' }, { r: 'limited' }, null, {}].map((x) => [{ action: 'avatar_drop' }, x]),
+      ...[{}, null, { v: PID }, { v: 'x', jpeg: J.CLEAN }, { v: PID, jpeg: 5 }, []].map((x) => [{ action: 'avatar' }, x]),
+    ]) assert.equal((await run(b, routes({ reply: () => jsonRes(200, back) }))).status, 503, JSON.stringify([b.action, back]).slice(0, 60));
+  });
+
+  test(`${label}：请求太大——说了多大就不读；没说多大，读完也不收；没登录的照样先 401`, async () => {
+    const huge = JSON.stringify({ action: 'list', x: 'a'.repeat(100_001) });
+    const f = routes({ reply: () => jsonRes(200, []) });
+    const send = async (headers, body) => {
+      let read = 0; const r = new Request(`${BASE}/functions/v1/pocket`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...headers }, body });
+      const text = r.text.bind(r); r.text = () => { read += 1; return text(); }; r.json = () => { read += 1; return text().then(JSON.parse); };
+      const { r: res } = await quiet(() => mod.pkHandle(r, { env: envOf(ENV_OBJ), fetch: f })); return [res.status, read];
+    };
+    const auth = { Authorization: `Bearer ${TOKEN}` };
+    assert.deepEqual(await send({ ...auth, 'Content-Length': String(huge.length) }, huge), [400, 0], '有说多大：不读');
+    assert.deepEqual(await send(auth, huge), [400, 1], '没说多大');
+    assert.deepEqual(await send({ 'Content-Length': String(huge.length) }, huge), [401, 0]);
+    assert.equal(f.calls.length, 0);
+    const edge = JSON.stringify({ action: 'list', x: '' }); const okay = JSON.stringify({ action: 'list', x: 'a'.repeat(100_000 - edge.length) }); assert.equal(okay.length, 100_000);
+    assert.deepEqual(await send({ ...auth, 'Content-Length': '100000' }, okay), [200, 1]);
+    assert.ok(100_000 > 81920 + 100, '最大的照片放得下');
+  });
+
   // ---------- 日志 ----------
   test(`${label}：走过各种失败，日志不是空的，而且没有名字、金额、备注、邀请码、id、邮箱、token`, async () => {
     const all = [];
@@ -333,7 +435,7 @@ for (const [label, mod] of await loadBoth('pocket')) {
     assert.ok(all.length >= OK.length * 4, `日志太少：${all.length}`);
     for (const l of all) assert.match(l, /^\[pocket\] /);
     const text = all.join('\n');
-    for (const s of ['出去玩', '新名字', '甲', '乙', '100000', '假备注', CODE, PID, UID, EMAIL, TOKEN, KEY]) assert.ok(!text.includes(s), `日志不能含 ${s.slice(0, 6)}`);
+    for (const s of ['出去玩', '新名字', '甲', '乙', '100000', '假备注', '/9j/', 'jpeg', CODE, PID, UID, EMAIL, TOKEN, KEY]) assert.ok(!text.includes(s), `日志不能含 ${s.slice(0, 6)}`);
     assert.doesNotMatch(text, /[0-9a-f]{8}-[0-9a-f]{4}-/i);
   });
 }

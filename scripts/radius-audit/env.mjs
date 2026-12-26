@@ -92,6 +92,8 @@ export function backendMocks(state = { owner: true }) {
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'list', body: () => ({ pockets: POCKETS }) },
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'rows', body: (body) => { const i = POCKETS.findIndex((p) => p.id === body.pocket); return { pocket: POCKETS[i], rows: POCKET_ROWS[i], more: i === 0 }; } },
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'invite', body: () => ({ code: 'ABCDE23456', expires_at: '2026-12-25T12:30:00.123456+00:00' }) },
+    // 头像：自己和第 2 号有照片，其他人是字
+    { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'avatar', body: (body) => ({ v: FACE_V(body.no ?? 1), jpeg: FACE }) },
     { re: /^\/auth\/v1\/otp/, body: {} },
   ];
 }
@@ -101,11 +103,14 @@ const INVITES = [
   { code: 'WXYZ6789', status: 'disabled', used_count: 0, max_uses: 1, expires_at: null, active: false, note: '' },
 ];
 // 假 Pocket：一个分期的（先每个月、再自定义，自定义昨天结束 →「‹ ›」和「开始新的一期」都画得到）、一个超出额度而且 8 个人的（不重新算）
-const person = (no, name, spent, by = {}) => ({ no, slot: no - 1, name, me: no === 1, owner: no === 1, left: false, spent: no === 1 ? null : spent, by: no === 1 ? null : by });
+const person = (no, name, spent, by = {}) => ({ no, slot: no - 1, name, me: no === 1, owner: no === 1, left: false, spent: no === 1 ? null : spent, by: no === 1 ? null : by, av: no <= 2 ? FACE_V(no) : null });
 const PERIODS = [
   { from: null, mode: 'month', starts: null, ends: null, limit_minor: 100000 },
   { from: '2026-12-10', mode: 'custom', starts: '2026-12-10', ends: '2026-12-17', limit_minor: 100000 },
 ];
+// 一张单色的 256×256 JPEG（照片用）；FACE_V＝第几号那张的版本
+const FACE = '/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAYEBAUEBAYFBQUGBgYHCQ4JCQgICRINDQoOFRIWFhUSFBQXGiEcFxgfGRQUHScdHyIjJSUlFhwpLCgkKyEkJST/2wBDAQYGBgkICREJCREkGBQYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCT/wAARCAEAAQADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKpAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB//9k=';
+const FACE_V = (no) => `bbbbbbbb-0000-4000-8000-00000000000${no}`;
 const POCKETS = [
   { id: 'aaaaaaaa-0000-4000-8000-000000000001', name: '示例旅行', limit_minor: 100000, owner: true, invite: null, rules: PERIODS, members: [person(1, '甲'), person(2, '乙', 4500, { '2026-11': 2000, '2026-12-10': 1500, next: 3000 })] },
   { id: 'aaaaaaaa-0000-4000-8000-000000000002', name: '示例聚餐', limit_minor: 10000, color: 'sky', owner: true, invite: null, members: ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'].map((n, i) => person(i + 1, n, 2000)) },

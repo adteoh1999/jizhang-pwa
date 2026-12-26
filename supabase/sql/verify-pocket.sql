@@ -147,7 +147,7 @@ begin
     if jsonb_array_length(j2->'rows') is distinct from 1 or j2 #>> '{rows,0,id}' is distinct from tb1::text or j2 #>> '{rows,0,no}' is distinct from '2' then
       v := v || '甲看到的不对 ';
     end if;
-    if j #> '{pocket,members}' is distinct from jsonb_build_array(
+    if (select jsonb_agg(m - 'av') from jsonb_array_elements(j #> '{pocket,members}') m) is distinct from jsonb_build_array(
          jsonb_build_object('no', 1, 'slot', 0, 'name', '甲', 'me', false, 'owner', true, 'left', false, 'spent', 10000, 'by', jsonb_build_object('all', 10000)),
          jsonb_build_object('no', 2, 'slot', 1, 'name', '乙', 'me', true, 'owner', false, 'left', false, 'spent', null::numeric, 'by', null::jsonb)) then
       v := v || '成员=' || coalesce((j #> '{pocket,members}')::text, 'null') || ' ';

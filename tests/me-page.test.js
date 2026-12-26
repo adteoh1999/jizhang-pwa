@@ -360,6 +360,7 @@ function fakeStore({ owner, tg, session }) {
     getMeta: async (k) => meta.get(k) ?? null,
     setMeta: async (k, v) => { meta.set(k, v); return v; },
     keywords: () => [],
+    myPhoto: () => null,
     transactions: () => [],
     subscribe: () => () => {},
   };
@@ -419,13 +420,14 @@ async function withPages(t, { owner = true, tg = { linked: true, label: '@zed' }
     const sync = fakeSync(st);
     const store = fakeStore({ owner, tg, session });
     // mount(extra)：照 app.js 挂（extra 盖掉个别选项）；mount: false 时交给测试自己挂
-    const mount = (extra = {}) => mountSettings(set.content, store, { session, sync, telegram, meRoot: me.content, ...extra });
+    const asked = { n: 0 }; // 问了几次自己的照片
+    const mount = (extra = {}) => mountSettings(set.content, store, { session, sync, telegram, meRoot: me.content, pockets: { mine: async () => { asked.n += 1; return { ok: true }; } }, ...extra });
     let api = null;
     if (autoMount) {
       api = mount();
       await flush();
     }
-    await fn({ dom, win, store, root: set.content, meRoot: me.content, sync, api, mount });
+    await fn({ dom, win, store, root: set.content, meRoot: me.content, sync, api, mount, asked });
     assert.deepEqual(warns, [], '挂载、重建都没有出错');
   } finally {
     warnSpy.mock.restore();
@@ -519,7 +521,8 @@ test('身份卡：头像右边上「登录邮箱」小字、下邮箱；卡片�
       assert.deepEqual(text.children.map((c) => [c.tagName, c.className, c.textContent]),
         [['P', 'me-card-label', '登录邮箱'], ['P', 'me-card-email', 'me@x.com']], `${tag}：小字在上、邮箱在下`);
       const box = one(card, '.me-chips');
-      assert.deepEqual(card.children.map((c) => c.className), ['me-avatar', 'me-card-text', 'me-chips'], `${tag}：头像、文字栏、胶囊排`);
+      assert.deepEqual(card.children.map((c) => c.className), ['me-photo', 'me-card-text', 'me-chips'], `${tag}：头像、文字栏、胶囊排`);
+      assert.equal(one(card, '.me-photo button').getAttribute('aria-label'), '放张照片', `${tag}：圆圈是一颗按钮`);
       assert.equal(box.children.length, 2, `${tag}：两颗胶囊（同步、Telegram）`);
       assert.deepEqual(box.children.map((c) => c.getAttribute('data-chip')), ['sync', 'tg'], `${tag}：同步在前`);
     });
@@ -558,10 +561,12 @@ test('Telegram 胶囊：已连接 → 服务器说没连接（enter() 重建账�
     if (String(url).includes('tg-link')) return { status: 200, json: async () => ({ linked: false }) };
     throw new Error(`测试没准备这个网址：${url}`);
   });
-  await withPages(t, {}, async ({ meRoot, api }) => {
+  await withPages(t, {}, async ({ meRoot, api, asked }) => {
     assert.equal(chipOf(meRoot, 'tg').hidden, false, '前提：快取已连接');
+    const before = asked.n;
     await api.enter();
     await flush();
+    assert.equal(asked.n, before + 1, '自己的照片也问一次（v5.3：别的手机可能换过）');
     assert.ok(!labels(meRoot).includes('解除 Telegram 连接'), '前提：解除连接那列没了');
     assert.equal(chipOf(meRoot, 'tg').hidden, true);
   });
@@ -571,7 +576,8 @@ test('胶囊不能按：不是 button／a、没有 role、tabindex、aria-live�
   await withPages(t, {}, ({ meRoot }) => {
     const card = one(meRoot, '.me-card');
     assert.equal(card.querySelectorAll('.me-chip').length, 2, '前提：两颗胶囊都在（不然下面的检查会空过）');
-    for (const el of [card, ...card.querySelectorAll('*')]) {
+    const face = one(card, '.me-photo');   // v5.3：左边的头像可以按（换照片），卡片其他地方照旧不能按
+    for (const el of [card, ...card.querySelectorAll('*')].filter((e) => !face.contains(e))) {
       const name = `${el.tagName}.${el.className}`;
       assert.ok(!['BUTTON', 'A', 'INPUT'].includes(el.tagName), name);
       for (const a of ['role', 'tabindex', 'aria-live', 'aria-atomic']) assert.equal(el.getAttribute(a), null, `${name} 不设 ${a}`);

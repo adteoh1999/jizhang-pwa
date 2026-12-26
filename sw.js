@@ -1,5 +1,5 @@
 // 每次发布都要同时改 js/version.js 的 APP_VERSION 与 sw.js 的 VERSION（测试会检查两者相同、资产清单完整）
-const VERSION = 'v5.2-2026-12-26';
+const VERSION = 'v5.3-2026-12-27';
 const CACHE = `jizhang-${VERSION}`;
 
 const ASSETS = [
@@ -67,6 +67,9 @@ const ASSETS = [
   './js/ui/pocket-detail.js',
   './js/ui/pocket-page.js',
   './js/ui/pocket-sheets.js',
+  './js/ui/face-photo.js',
+  './js/ui/me-photo.js',
+  './js/ui/avatar-crop.js',
   './js/ui/card-pay.js',
   './js/ui/keywords-page.js',
   './js/ui/info-page.js',

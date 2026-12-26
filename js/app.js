@@ -22,6 +22,7 @@ import { mountCards, initialTab } from './ui/cards-page.js';
 import { mountPocketPage } from './ui/pocket-page.js';
 import { endFlight } from './ui/pocket-flight.js';
 import { createPockets } from './pocket-api.js';
+import { photosFrom, photoArrived } from './ui/face-photo.js';
 import { openCardSheet } from './ui/card-sheet.js';
 import { payFlow, unpayFlow } from './ui/card-pay.js';
 import { openCategoriesPage } from './ui/categories-page.js';
@@ -229,9 +230,11 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   window.addEventListener('jizhang:blocked', () => { realtime.stop(); sync.stop(); }, { once: true });
   // 阻挡画面已经出现（含派发中才画首页、监听收不到这次事件）→ 马上停；之后的 start() 遇到已经 stop 的不会再开
   if (blockingShown) { realtime.stop(); sync.stop(); }
+  photosFrom((v) => store.photo(v));
+  const pockets = createPockets({ store, fetchFn, userId: session.user_id, onPhoto: photoArrived });
   // 设置页与个人页（第 6 件 Task 5）由同一个 mountSettings 画：设置页画进 settings 分页，身份卡、账号等画进 meRoot
   const settings = mountSettings(screens.get('settings').querySelector('.screen-content'), store, {
-    session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), telegram, aiNote,
+    session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), telegram, aiNote, pockets,
     meRoot: screens.get('me').querySelector('.screen-content'),
   });
 
@@ -296,7 +299,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   if (active === 'cards') cards.enter(); // 深链：一开始就在卡包
   // 卡包页里的「Pocket」分段（第三批）：眼睛的状态问卡片那边，所以挂在它后面
   const pocketPage = mountPocketPage(screens.get('cards'), store, {
-    api: createPockets({ store, fetchFn, userId: session.user_id }), sync, cards, onStartSync: () => runClaim(true), onAddCategory,
+    api: pockets, sync, cards, onStartSync: () => runClaim(true), onAddCategory,
     retry: async () => { await store.clearSyncErrors({ owner: session.user_id }); await sync.syncNow(); }, // 退出 Pocket 前：被服务器拒绝过的也再试一次
   });
 
