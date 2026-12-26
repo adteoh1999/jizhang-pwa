@@ -98,7 +98,7 @@ test('打开照片：先涂白（透明的不会变黑）再画、缩到该有�
 }));
 
 test('不是照片、坏掉的、没有大小的、不准读的 → 丢错；网址一样要还', async () => {
-  for (const o of [{ pic: null }, { pic: { w: 0, h: 0 } }, { pic: { w: 10, h: 0 } }, { tainted: true }]) await stage(async (d, st) => { await assert.rejects(loadPhoto(FILE)); assert.deepEqual(st.gone, ['blob:x']); }, o);
+  for (const o of [{ pic: null }, { pic: { w: 0, h: 0 } }, { pic: { w: 10, h: 0 } }, { tainted: true }]) await stage(async (d, st) => { let end = ''; loadPhoto(FILE).catch(() => { end = '丢错'; }); await new Promise((r) => setImmediate(r)); assert.equal(end, '丢错', '马上说，不用等 20 秒'); assert.deepEqual(st.gone, ['blob:x']); }, o);
 });
 
 test('压成 256×256 的 JPEG：一半一半缩；第一次就够小就停', () => stage(async (d, st) => {
