@@ -63,6 +63,8 @@ export function createPockets({ store, fetchFn, userId, isOnline, getSession }) 
   const call = createCaller('pocket', { store, fetchFn, userId, isOnline, getSession });
   let gen = 0; // 做完一件事加 1：之前送出、之后才到的清单可能是旧的，不收
   let loading = null; // { gen, p }
+  let turn = 0; // 第几次去拿账
+  const newest = new Map(); // Pocket 的编号 → 存着的那份账是第几次拿的
 
   async function guarded(fn) {
     try {
@@ -90,14 +92,24 @@ export function createPockets({ store, fetchFn, userId, isOnline, getSession }) 
   }
 
   async function fetchRows(id, n, { key = 'all', after = null, save = true } = {}) {
+    const at = (turn += 1);
     for (;;) {
       const mine = gen;
       const r = await call('rows', { pocket: id, n, ...(key !== 'all' && { key, ...(after && { after }) }) });
+      if (save && at < newest.get(id)) return { ok: true }; // 清单和里面各拿各的：后问的已经存了，这份是旧的、笔数可能比较少
       if (mine !== gen) continue;
       if (!r.ok) return r;
       const { pocket, rows, more } = r.data;
       if (!pocket || !Array.isArray(rows)) return no('net');
-      if ((await store.savePockets({ rows: { [id]: save ? { pocket, rows, more, key } : { pocket } } }, { owner: userId })) === null) return no('switched');
+      const was = newest.get(id);
+      if (save) newest.set(id, at); // 存之前就记：排队存的时候，先问的刚好到也不收
+      let kept = null;
+      try {
+        kept = await store.savePockets({ rows: { [id]: save ? { pocket, rows, more, key } : { pocket } } }, { owner: userId });
+      } finally {
+        if (save && kept === null && newest.get(id) === at) newest.set(id, was); // 没存进去：先问的晚到还能存
+      }
+      if (kept === null) return no('switched');
       return save ? { ok: true } : { ok: true, data: { rows: tidyRows(rows), more } };
     }
   }

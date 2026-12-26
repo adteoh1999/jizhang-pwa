@@ -35,6 +35,10 @@ test('配得到的图示都有画；新的三个（卡包、邀请、TNG）不�
   assert.deepEqual([...ICON_DATA.wallet], [...TAB_ICON_DATA['tab-cards'].line]);
 });
 
+test('飞机是设计档 icons.json 那个，整个 App 只有这一种', () => {
+  assert.deepEqual([...ICON_DATA.travel], ['M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z']);
+});
+
 test('离线清单有这个档；不用旧手机没有的写法（往回看的正则）', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   assert.ok(read('../sw.js').includes("'./js/pocket-icon.js'"));

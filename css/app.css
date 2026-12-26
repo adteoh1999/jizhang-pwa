@@ -3281,11 +3281,13 @@ button.pkl-in:active { opacity: 0.5; }
 .pk-page .nav-page-bar { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
 .pk-page .nav-back, .pk-page .nav-page-title { font-size: min(1rem, 28px); }   /* 再大名字就只剩一个字 */
 .pk-page .nav-page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 明细在「记一笔」上面慢慢淡掉，不是整齐切断；捲到底时最后一列停在淡掉那截的上面 */
+/* 明细在「记一笔」上面慢慢淡掉，不是整齐切断；捲到底时最后一列停在淡掉那截的上面。
+   捲上去的在标题那一行下面也一样，最多 16：--cut-t 由 JS 照捲了多少写，停在最上面是 0 */
 .pk-page .nav-page-body {
   padding-bottom: 40px;
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+  scroll-padding-top: 16px;
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--cut-t, 0px), #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(transparent, #000 var(--cut-t, 0px), #000 calc(100% - 40px), transparent);
 }
 .pk-more-btn { justify-self: end; min-width: var(--hit); min-height: var(--hit); margin-right: 4px; color: var(--ink); font-size: 15px; letter-spacing: 1px; }
 .pk-more-btn:active { opacity: 0.5; }

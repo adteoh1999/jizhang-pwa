@@ -70,6 +70,12 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   const moreBtn = h('button', { type: 'button', class: 'home-more', on: { click: () => { older(); } } });
   const body = h('div', { class: 'nav-page-body' }, stale.el, bar.el, card.el, nextBox, inviteBox, who,
     h('section', { class: 'pk-sec' }, h('div', { class: 'pk-h' }, h('h3', null, '明细'), count), list, moreBtn));
+  // 捲上去的在标题那一行下面慢慢淡掉（css 的 --cut-t），最多 16 高；停在最上面时是 0
+  let cut = 0;
+  body.addEventListener('scroll', () => {
+    const next = Math.max(0, Math.min(16, body.scrollTop));
+    if (next !== cut) body.style.setProperty('--cut-t', `${cut = next}px`); // 一样就不写：写了整份明细要重算样式
+  }, { passive: true });
   const addBtn = h('button', { type: 'button', class: 'home-add pressable', on: { click: () => add() } }, icon('plus', 20), '记一笔');
   const bg = h('div', { class: 'sky pk-bg', 'aria-hidden': 'true' });
   const page = h('div', { class: 'nav-page pk-page', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title` },

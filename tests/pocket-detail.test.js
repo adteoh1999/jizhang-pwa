@@ -1330,6 +1330,25 @@ test('记一笔：改了日期就停在那笔账的那一期；算进下一期�
   });
 });
 
+test('捲下去：标题那一行下面慢慢淡掉，最多 16 高；停在最上面、往下拉过头都没有', async (t) => {
+  await page(t, {}, async (p) => {
+    await flush();
+    const body = p.el().querySelector('.nav-page-body');
+    const cut = () => body.style.getPropertyValue('--cut-t') || '0px';
+    assert.equal(cut(), '0px', '刚打开');
+    for (const [top, want] of [[1, '1px'], [9.5, '9.5px'], [16, '16px'], [400, '16px'], [0, '0px'], [-30, '0px']]) {
+      body.scrollTop = top;
+      fire(body, 'scroll');
+      assert.equal(cut(), want, `捲到 ${top}`);
+    }
+    let wrote = 0;
+    const { setProperty } = body.style;
+    body.style.setProperty = function set(...a) { wrote += 1; setProperty.apply(this, a); };
+    for (const top of [20, 300, 900]) { body.scrollTop = top; fire(body, 'scroll'); }
+    assert.deepEqual([cut(), wrote], ['16px', 1], '宽度没变就不重写（整份明细要重算样式）');
+  });
+});
+
 test('记一笔：存在同一期就不跳回最上面、已经展开的笔数也不收', async (t) => {
   const many = Array.from({ length: 60 }, (_, i) => his(100 + i, '2026-12-22', 100, `第${i}笔`));
   const r = () => got({ pocket: monthly(), rows: many, more: true });
@@ -1377,7 +1396,9 @@ test('样式：标题太长收成「…」；离线清单有这个档', () => {
   assert.match(blockAfter(css, '\n.pk-invite > button {'), /background: var\(--pk-btn\);\s*color: var\(--ink\);\s*box-shadow: var\(--row-shadow\);/);
   // v4.9：明细在「记一笔」上面慢慢淡掉；最下面一列捲到底时停在淡掉那截的上面
   const body = blockAfter(css, '\n.pk-page .nav-page-body {');
-  for (const re of [/padding-bottom: 40px;/, /-webkit-mask-image: linear-gradient\(#000 calc\(100% - 40px\), transparent\);/, /[^-]mask-image: linear-gradient\(#000 calc\(100% - 40px\), transparent\);/]) assert.match(body, re);
+  assert.match(body, /padding-bottom: 40px;\s*scroll-padding-top: 16px;/, '键盘移过去的那一列不停在淡掉的那截里');
+  // 捲上去的在标题那一行下面也慢慢淡掉：宽度由 --cut-t 给，没捲时是 0（不淡）
+  for (const p of ['-webkit-mask-image', 'mask-image']) assert.ok(body.includes(`\n  ${p}: linear-gradient(transparent, #000 var(--cut-t, 0px), #000 calc(100% - 40px), transparent);`), p);
   assert.match(blockAfter(css, '\n.pk-foot {'), /padding: 4px /);
   assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /'\.\/js\/ui\/pocket-detail\.js'/);
 });

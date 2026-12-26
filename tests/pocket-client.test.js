@@ -322,6 +322,140 @@ test('rows：做了一件事之后，先前送出、晚到的不收，改拿一�
   assert.deepEqual(calls.map((c) => c.action), ['list', 'rows', 'edit', 'rows']);
 });
 
+test('rows：同一个 Pocket 先问、后到的不存（清单先拿 30 笔，里面再按「看更早的」）；别的 Pocket、别期的不受影响', async () => {
+  const [early, late] = [gate(), gate()];
+  const few = { pocket: pocket(P1, { limit_minor: 1 }), rows: [row(1)], more: true };
+  const { store, api, calls } = await setup([
+    res(200, { pockets: [pocket(P1), pocket(P2)] }), () => early.wait(), () => late.wait(),
+    res(200, { pocket: pocket(P1, { limit_minor: 777 }), rows: [row(1), row(2)], more: false }),
+    res(200, { pocket: pocket(P1, { limit_minor: 777 }), rows: [], more: false }),
+  ]);
+  await api.load();
+  const list = api.rows(P1, 30);
+  await flush();
+  const other = api.rows(P2, 30);
+  await flush();
+  assert.deepEqual(await api.rows(P1, 60), { ok: true });
+  await api.rows(P1, 30, { key: '2026-11', save: false });
+  early.open(res(200, few));
+  assert.deepEqual(await list, { ok: true }, '有更新的在手机里：不算失败');
+  assert.deepEqual([store.pocketRows(P1).rows.length, store.pocketRows(P1).more, store.pocketById(P1).limit_minor], [2, false, 777]);
+  late.open(res(200, { pocket: pocket(P2), rows: [row(3)], more: false }));
+  await other;
+  assert.equal(store.pocketRows(P2).rows.length, 1, '另一个 Pocket 照样存');
+  assert.equal(calls.length, 5);
+});
+
+test('rows：旧的先到、新的后到，两份都存；只翻过以前的，晚到的现在这一期照样存', async () => {
+  const g = gate();
+  const ok = (...n) => res(200, { pocket: pocket(P1), rows: n.map(row), more: false });
+  const { store, api } = await setup([res(200, { pockets: [pocket(P1)] }), ok(1), ok(1, 2), () => g.wait(), ok(3)]);
+  await api.load();
+  await api.rows(P1, 30);
+  assert.equal(store.pocketRows(P1).rows.length, 1);
+  await api.rows(P1, 60);
+  assert.equal(store.pocketRows(P1).rows.length, 2);
+  const now = api.rows(P1, 90);
+  await flush();
+  await api.rows(P1, 30, { key: '2026-11', save: false });
+  g.open(ok(1, 2, 3));
+  await now;
+  assert.equal(store.pocketRows(P1).rows.length, 3);
+});
+
+test('rows：后问的没拿到，先问的晚到照样存', async () => {
+  const g = gate();
+  const { store, api } = await setup([res(200, { pockets: [pocket(P1)] }), () => g.wait(), res(500, {})]);
+  await api.load();
+  const first = api.rows(P1, 30);
+  await flush();
+  assert.deepEqual((await quiet(() => api.rows(P1, 60))).r, { ok: false, reason: 'net' });
+  g.open(res(200, { pocket: pocket(P1), rows: [row(1)], more: false }));
+  assert.deepEqual(await first, { ok: true });
+  assert.equal(store.pocketRows(P1).rows.length, 1);
+});
+
+test('rows：先问的还没到、中间做了一件事——有更新的在手机里就不再去拿（不会用 30 笔盖掉 60 笔）', async () => {
+  const g = gate();
+  const { store, api, calls } = await setup([
+    res(200, { pockets: [pocket(P1)] }), () => g.wait(), res(200, {}), res(200, { pocket: pocket(P1), rows: [row(1), row(2)], more: false }),
+  ]);
+  await api.load();
+  const list = api.rows(P1, 30);
+  await flush();
+  await api.act('edit', { pocket: P1, name: '新名字', limit: 1 });
+  await api.rows(P1, 60);
+  g.open(res(200, { pocket: pocket(P1), rows: [row(1)], more: true }));
+  assert.deepEqual(await list, { ok: true });
+  assert.equal(store.pocketRows(P1).rows.length, 2);
+  assert.deepEqual(calls.map((c) => c.action), ['list', 'rows', 'edit', 'rows']);
+});
+
+test('rows：中间做了一件事、先问的重拿一次——还是算先问的，不盖掉后问的', async () => {
+  const [early, big, again] = [gate(), gate(), gate()];
+  const ans = (...n) => res(200, { pocket: pocket(P1), rows: n.map((x) => row(x)), more: false });
+  const { store, api, calls } = await setup([res(200, { pockets: [pocket(P1)] }), () => early.wait(), res(200, {}), () => big.wait(), () => again.wait()]);
+  await api.load();
+  const list = api.rows(P1, 30);
+  await flush();
+  await api.act('edit', { pocket: P1, name: '新名字', limit: 1 });
+  const older = api.rows(P1, 60);
+  await flush();
+  early.open(ans(1));
+  await flush();
+  assert.deepEqual(calls.map((c) => c.n), [undefined, 30, undefined, 60, 30], '先问的重拿了一次');
+  big.open(ans(1, 2));
+  await older;
+  again.open(ans(1));
+  assert.deepEqual(await list, { ok: true });
+  assert.equal(store.pocketRows(P1).rows.length, 2);
+});
+
+test('rows：后问的存不进手机，先问的晚到照样存', async () => {
+  const g = gate();
+  const { store, api } = await setup([res(200, { pockets: [pocket(P1)] }), () => g.wait(), res(200, { pocket: pocket(P1), rows: [row(1), row(2)], more: false })]);
+  await api.load();
+  const first = api.rows(P1, 30);
+  await flush();
+  const { savePockets } = store;
+  store.savePockets = async () => { throw new Error('存不进去'); };
+  assert.deepEqual((await quiet(() => api.rows(P1, 60))).r, { ok: false, reason: 'error' });
+  store.savePockets = savePockets;
+  g.open(res(200, { pocket: pocket(P1), rows: [row(1)], more: false }));
+  assert.deepEqual(await first, { ok: true });
+  assert.equal(store.pocketRows(P1).rows.length, 1);
+});
+
+test('rows：后问的正在排队存，先问的刚好到——也不收', async () => {
+  const g = gate();
+  const { store, api } = await setup([res(200, { pockets: [pocket(P1)] }), () => g.wait(), res(200, { pocket: pocket(P1), rows: [row(1), row(2)], more: false })]);
+  await api.load();
+  const first = api.rows(P1, 30);
+  await flush();
+  const { savePockets } = store;
+  let saves = 0;
+  store.savePockets = async (...x) => {
+    const r = savePockets(...x);
+    if ((saves += 1) === 1) { g.open(res(200, { pocket: pocket(P1), rows: [row(1)], more: true })); await flush(); }
+    return r;
+  };
+  assert.deepEqual(await api.rows(P1, 60), { ok: true });
+  assert.deepEqual(await first, { ok: true });
+  assert.deepEqual([store.pocketRows(P1).rows.length, saves], [2, 1]);
+});
+
+test('rows：翻以前的先问、晚到——账照样交给画面', async () => {
+  const g = gate();
+  const ok = (n) => res(200, { pocket: pocket(P1), rows: [row(n)], more: false });
+  const { api } = await setup([res(200, { pockets: [pocket(P1)] }), () => g.wait(), ok(1)]);
+  await api.load();
+  const old = api.rows(P1, 30, { key: '2026-11', save: false });
+  await flush();
+  await api.rows(P1, 30, { key: '2026-12' });
+  g.open(ok(2));
+  assert.deepEqual((await old).data.rows.map((r) => r.id), [row(2).id]);
+});
+
 test('rows：拿的时候换了账号 → 不存、回 switched', async () => {
   const g = gate();
   const { store, api } = await setup([res(200, { pockets: [pocket(P1)] }), () => g.wait()]);
