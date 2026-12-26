@@ -1,7 +1,6 @@
 // Pocket（几个人一起记的预算袋）怎么算：纯函数，不碰资料库、不连网。金额一律是仙。
 // pocket＝服务器回的那个（supabase/sql/11-pocket.sql 的 pocket_json）；rows＝别人的账（svc_pocket_rows）；我自己的账永远从本机算。
 import { compareTx, groupByDate } from './stats.js';
-import { ringView } from './ui/ring.js';
 import { periodKey, periodLimit, periodSpan, rulesOf } from './pocket-period.js';
 
 const FULL_WIDTH = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\uff00-\uffef]/u;
@@ -53,14 +52,14 @@ export function pocketDays(myTxs, rows, no, n) {
 /** 还有没有更早的。more＝服务器说别人的还有。 */
 export const pocketMore = (myTxs, rows, more, n) => more || myTxs.length + rows.length > n;
 
-/** Pocket 的颜色（建的人选，大家看到同一个）。顺序＝画面上的顺序；base＝渐层中间那站。色码在 css 的 .tone-*；key 跟 supabase/sql/15-pocket-color.sql 收的一样。 */
+/** Pocket 的颜色（建的人选，大家看到同一个）。顺序＝画面上的顺序。色码在 css 的 .tone-*；key 跟 supabase/sql/15-pocket-color.sql 收的一样。 */
 export const TONES = Object.freeze([
-  { key: 'lemon', name: '柠檬', base: '#E7FE54' },
-  { key: 'aqua', name: '青', base: '#BFE8EC' },
-  { key: 'orange', name: '橘', base: '#FFC87F' },
-  { key: 'lilac', name: '紫', base: '#D6CBFF' },
-  { key: 'mint', name: '绿', base: '#C4EFB0' },
-  { key: 'sky', name: '蓝', base: '#C0D7FF' },
+  { key: 'lemon', name: '柠檬' },
+  { key: 'aqua', name: '青' },
+  { key: 'orange', name: '橘' },
+  { key: 'lilac', name: '紫' },
+  { key: 'mint', name: '绿' },
+  { key: 'sky', name: '蓝' },
 ]);
 
 /** 这个 Pocket 是什么颜色：没选过、这一版不认得的 → 柠檬。 */
@@ -72,42 +71,19 @@ export function memberColor(member, me) {
   return (member.slot > me.slot ? member.slot - 1 : member.slot) % 7; // 退出的人那一格可能后来给了我，会算到 7
 }
 
-/** 那一期谁花了多少：我第一；其他照花最多的排，一样多照加入先后；退出而且花过的最后。hidden（眼睛关着）只照加入先后，不然看顺序就知道谁花最多。 */
+/** 那一期谁花了多少：我第一；其他照花最多的排，一样多照加入先后；退出而且花过的最后。hidden（眼睛关着）只照加入先后，不然看顺序就知道谁花最多。share＝占大家一共花的几成（0–1）。 */
 export function pocketPeople(pocket, myTxs, key, hidden) {
   const me = pocket.members.find((m) => m.me);
-  const { mine } = pocketTotals(pocket, myTxs, key);
+  const { mine, spent: all } = pocketTotals(pocket, myTxs, key);
   return pocket.members
     .map((m) => ({ no: m.no, name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, spent: m.me ? mine : memberSpent(m, key) }))
     .filter((m) => !m.left || m.spent > 0)
+    .map((m) => ({ ...m, share: all > 0 ? m.spent / all : 0 }))
     .sort((a, b) => a.left - b.left || (b.no === me.no) - (a.no === me.no) || (hidden ? 0 : b.spent - a.spent) || a.no - b.no);
 }
 
-const MIN_PART = 0.008; // 只花一点点也看得到一小段
-
-/** 圆环、横条上每个人那一段画到哪里（0–1，累计；没花的跟前一个一样）。加起来不超过一圈；超支回 []（整圈红，不分人）。 */
-export function ringEnds(spents, limit) {
-  if (spents.reduce((n, x) => n + x, 0) > limit) return [];
-  const parts = spents.filter((x) => x > 0).length;
-  const min = Math.min(MIN_PART, 1 / parts);
-  let sum = 0;
-  let end = 0;
-  let after = parts;
-  return spents.map((x) => {
-    if (x > 0) {
-      sum += x;
-      after -= 1; // 后面还有几个花过的，要留位置给他们
-      end = Math.min(Math.max(sum / limit, end + min), 1 - min * after);
-    }
-    return end;
-  });
-}
-
-/** 圆环：跟首页同一套数字（mountRing 直接用），只有读屏句子改成说额度。 */
-export function pocketRing(limit, spent, hidden) {
-  const v = ringView(limit, spent, hidden);
-  if (v.mode === 'hidden') return v;
-  return { ...v, label: v.mode === 'over' ? '支出已超过额度' : `已花掉额度的${v.big === '<1%' ? '不到 1%' : ` ${v.big}`}` };
-}
+/** 清单怎么叠：没碰过的照原本先后在后面，碰过的照先后在前面，最后一个＝最前面那张。recent＝碰过的编号，旧到新。 */
+export const stackOrder = (pockets, recent) => [...pockets.filter((p) => !recent.includes(p.id)), ...recent.map((id) => pockets.find((p) => p.id === id)).filter(Boolean)];
 
 const INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 const CONTROL = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;

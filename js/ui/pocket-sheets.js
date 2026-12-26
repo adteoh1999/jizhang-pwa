@@ -7,6 +7,7 @@ import { openSheet } from './sheet.js';
 import { actionSheet, messageDialog, busyOverlay } from './dialogs.js';
 import { confirmDiscard, optionSegmented } from './components.js';
 import { announce } from './announce.js';
+import { openEntrySheet } from './entry-sheet.js';
 import { icon } from './icons.js';
 import { bigCode, copyText, sendButtons, shareOut } from './invites-page.js';
 import { depth, whenIdle } from './nav.js';
@@ -18,7 +19,7 @@ import { formatDay, toLocalDateString } from '../dates.js';
 import { expiryTimeLabel, pocketShareText } from '../invite-format.js';
 import { minorToDecimalString, parseAmount } from '../money.js';
 import { TONES, cleanName, memberColor, pocketMembers, toneOf } from '../pocket.js';
-import { lastRule, ruleName, rulesOf } from '../pocket-period.js';
+import { entryDate, entryNote, lastRule, ruleName, rulesOf } from '../pocket-period.js';
 import { uuid } from '../uuid.js';
 
 /** 没成功的原因（js/pocket-api.js 的 reason）→ 画面上的字；没列到的一律用 error 那句。 */
@@ -48,7 +49,7 @@ export const failText = (reason) => (reason === 'relogin' || reason === 'switche
 
 /** 头像上的字（用户 2026-12-25）：有中文字的用最后一个中文字（小美、小明才分得出来），没有的用第一个字。 */
 const initial = (name) => /^.*(\p{Script=Han})/u.exec(name)?.[1] ?? [...name][0];
-/** 头像：一个字＋颜色（is-me、is-0…is-6；退出的多一个 is-left 变浅）。吃 pocketPeople 的一个人；size：''、is-sm、is-md、is-lg。 */
+/** 头像：一个字＋颜色（is-me、is-0…is-6；退出的多一个 is-left 变浅）。吃 pocketPeople 的一个人；size：''、is-md（卡上）、is-lg（一列的左边）。 */
 export const face = ({ name, color, left }, size = '') => h('span', { class: ['pk-av pk-c', `is-${color}`, left && 'is-left', size].filter(Boolean).join(' '), 'aria-hidden': 'true' }, initial(name));
 /** 成员的头像。 */
 export const avatar = (m, me, size) => face({ name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left }, size);
@@ -76,6 +77,17 @@ export function staleLine(onRetry, onLost) {
       if (had && (el.hidden || retry.hidden)) onLost();
     },
   };
+}
+
+/** 从 Pocket 里记一笔（清单、里面共用）：记到 pocket，日期先填 key 那一期的。 */
+export function addEntry(store, pocket, key, { onAddCategory, onSaved, now }) {
+  const rules = rulesOf(pocket);
+  const today = () => toLocalDateString(now());
+  openEntrySheet(store, {
+    pocket: { id: pocket.id, name: pocket.name, note: (day) => entryNote(rules, key, day, today()) },
+    date: entryDate(rules, key, today()), onAddCategory, onSaved,
+  });
+  haptic('light');
 }
 
 const sorry = (title, message) => messageDialog({ title, message })

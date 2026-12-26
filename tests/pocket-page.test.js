@@ -15,7 +15,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 /** answers：每次 load 依序拿一个：阵列＝拿到这份清单；字串＝失败的 reason；函数＝自己决定。 */
 const shownText = (n) => (typeof n === 'string' ? n : n.hidden ? '' : n.children.map(shownText).join(''));
 
-async function page(t, { answers = [], acts = [], rowsOf, realOpen = false, startState = 'idle', eyeOff = false, ...seed }, fn) {
+async function page(t, { answers = [], acts = [], rowsOf = () => ({ rows: [], more: false }), realOpen = false, startState = 'idle', eyeOff = false, ...seed }, fn) {
   const clock = { t: Date.parse('2026-12-22T09:00:00.000Z') };
   const { db, store } = await makeStore({ clock, ...seed });
   await withDom(t, async (ui) => {
@@ -33,6 +33,7 @@ async function page(t, { answers = [], acts = [], rowsOf, realOpen = false, star
     writeHidden(storage, eyeOff);
     const cards = mountCards(screen, store, { storage });
     const loads = [];
+    const pulls = [];
     const api = {
       load: async () => {
         loads.push(clock.t);
@@ -44,9 +45,11 @@ async function page(t, { answers = [], acts = [], rowsOf, realOpen = false, star
         return { ok: true };
       },
       act: async (action, args) => (acts.length ? acts.shift()(args) : assert.fail('这里不该送动作')),
-      rows: async (id) => {
-        assert.ok(rowsOf, '这里不该拿账');
-        await store.savePockets({ rows: { [id]: rowsOf(id) } }, { owner: A });
+      rows: async (id, n, ask) => { // rowsOf 回字串＝没拿到的 reason
+        pulls.push([id, n, ask]);
+        const r = await rowsOf(id);
+        if (typeof r === 'string') return { ok: false, reason: r };
+        await store.savePockets({ rows: { [id]: { pocket: store.pocketById(id), key: ask?.key, ...r } } }, { owner: A });
         return { ok: true };
       },
     };
@@ -60,13 +63,13 @@ async function page(t, { answers = [], acts = [], rowsOf, realOpen = false, star
     });
     const root = dom.doc.querySelector('.pk-root');
     await fn({
-      ...ui, db, store, clock, screen, content, cards, loads, view, started, opened, answers, root,
+      ...ui, db, store, clock, screen, content, cards, loads, pulls, view, started, opened, answers, root,
       text: () => shownText(root),
       // 画面字＋读屏字
       everything: () => [root, ...root.querySelectorAll('*')].flatMap((e) => ['aria-label', 'title', 'alt'].map((k) => e.getAttribute(k) ?? '')).join('\n') + dom.textOf(root),
       go: async (label) => { ui.click('.pk-seg .segment', label); await flush(); },
       syncTo: async (s) => { state = s; for (const f of syncSubs) f({ state: s }); await flush(); },
-      rows: () => root.querySelectorAll('.pk-gcard'),
+      rows: () => root.querySelectorAll('.pkc'),
     });
   });
 }
@@ -101,7 +104,7 @@ test('点「Pocket」：先写「正在读取…」，拿到就换成清单；�
     assert.equal(p.one('.cards-add').getAttribute('aria-label'), '建一个或加入 Pocket');
     open([pocket(P1), pocket(P2, { name: '假家用' })]);
     await flush();
-    assert.deepEqual(p.rows().map((r) => p.dom.textOf(r.querySelector('.pk-gname'))), ['假旅行', '假家用']);
+    assert.deepEqual(p.rows().map((r) => p.dom.textOf(r.querySelector('.pkc-strip b'))), ['假旅行', '假家用']);
     assert.ok(!p.text().includes('正在读取'));
     await p.go('卡片');
     assert.deepEqual([p.content.hidden, p.root.hidden], [false, true]);
@@ -109,89 +112,171 @@ test('点「Pocket」：先写「正在读取…」，拿到就换成清单；�
   });
 });
 
-/** 横条每一段：[谁的颜色, 占几 %]。 */
-const parts = (li) => li.querySelectorAll('.pk-gbar .pk-c').map((e) => [e.className.replace('pk-c ', ''), Math.round(parseFloat(e.style.width) * 1000) / 1000]);
-test('每一张：还有多少、头像、读屏一句话（额度、已花都念）；按下去带那个 id', async (t) => {
-  const list = [
-    pocket(P1, { members: [member(1, { spent: 2500, name: 'Bo' }), member(2, { me: true, spent: null, name: '甲' }), member(3, { left: true, spent: 500, name: '乙' })] }),
-    pocket(P2, { name: '假礼物', limit_minor: 3000, members: [member(1, { me: true, spent: null }), member(2, { spent: 7200 })] }),
-  ];
-  await page(t, { txs: [own(1), own(2, { pocket_id: null })], answers: [list] }, async (p) => {
+/** 后面那几条和最前面那张都有的字：名字、右边写什么。 */
+const strip = (p, li) => ['b', 'em'].map((s) => p.dom.textOf(li.querySelector(`.pkc-strip ${s}`)));
+const names = (p) => p.rows().map((li) => strip(p, li)[0]);
+const hit = (li) => li.querySelector('.pkc-hit');
+const many = (n) => Array.from({ length: n }, (_, i) => pocket(`dddddddd-0000-4000-8000-0000000000${String(i + 10)}`, { name: `假${i}` }));
+
+test('叠起来：最后一张摊开、其他各一条；点后面的换到最前面，再点才进去；读屏念得出来', async (t) => {
+  const list = [pocket(P1), pocket(P2, { name: '假礼物', limit_minor: 3000, members: [member(1, { me: true, spent: null }), member(2, { spent: 7200 })] }), pocket(P3, { name: '假家用' })];
+  await page(t, { txs: [own(1)], answers: [list] }, async (p) => {
     await p.go('Pocket');
-    const [a, b] = p.rows();
-    const part = (li, sel) => p.dom.textOf(li.querySelector(sel));
-    assert.deepEqual([a, b].map((li) => [part(li, '.pk-gleft'), part(li, '.pk-gleft b')]), [['还有 RM 960.00', 'RM 960.00'], ['超出 RM 42.00', 'RM 42.00']]);
-    assert.equal(p.root.querySelectorAll('.rg').length, 0, '小圆环换成横条');
-    assert.deepEqual([a, b].map((li) => li.querySelector('.pk-gleft').classList.contains('is-over')), [false, true]);
-    // 我排第一个（比我早加入的也排后面）；已经退出的不列
-    assert.deepEqual(a.querySelectorAll('.pk-av').map((e) => [e.className, p.dom.textOf(e)]), [['pk-av pk-c is-me is-md', '我'], ['pk-av pk-c is-0 is-md', 'B']]);
-    assert.equal(a.querySelector('.pk-gmain').getAttribute('aria-label'), '假旅行，还有 RM 960.00，额度 RM 1,000.00，已花 RM 40.00，一起记的有：我、Bo');
-    assert.equal(b.querySelector('.pk-gmain').getAttribute('aria-label'), '假礼物，超出 RM 42.00，额度 RM 30.00，已花 RM 72.00，一起记的有：我、假名2');
-    fire(b.querySelector('.pk-gmain'), 'click');
-    assert.deepEqual(p.opened, [P2]);
+    const [a, b, c] = p.rows();
+    said();
+    assert.deepEqual([a, b, c].map((li) => strip(p, li)), [['假旅行', 'RM 965.00'], ['假礼物', '超出 RM 42.00'], ['假家用', 'RM 975.00']]);
+    assert.deepEqual([a, b, c].map((li) => [li.classList.contains('is-front'), li.style.getPropertyValue('--i')]), [[false, '0'], [false, '1'], [true, '2']]);
+    assert.equal(p.one('.pk-stack').style.getPropertyValue('--n'), '2');
+    assert.match(hit(a).getAttribute('aria-label'), /^把假旅行放到最前面/);
+    assert.match(hit(c).getAttribute('aria-label'), /^打开假家用/);
+    hit(a).focus();
+    fire(hit(a), 'click');
+    assert.deepEqual([names(p), p.opened], [['假礼物', '假家用', '假旅行'], []]);
+    assert.ok(p.rows()[2] === a && a.classList.contains('is-front') && c.classList.contains('is-strip'), '还是同一张');
+    assert.equal(p.dom.doc.activeElement, hit(a), '焦点跟着那张');
+    assert.equal(said(), '假旅行放到最前面了');
+    assert.match(hit(a).getAttribute('aria-label'), /^打开假旅行/);
+    fire(hit(a), 'click');
+    assert.deepEqual(p.opened, [P1]);
+    // 离开再回来、服务器再给一次原本的先后：最前面还是上次用的
+    p.answers.push(list);
+    await p.go('卡片');
+    await p.go('Pocket');
+    assert.deepEqual(names(p), ['假礼物', '假家用', '假旅行']);
   });
 });
 
-test('分期的右边写哪一期；钱和横条只算现在这一期；结束了写「剩下」；读屏多念还剩几天；不重新算的不写', async (t) => {
+test('换到前面只搬那一张：其他留在原地（换样子的淡入淡出才播得到）；只有 1 个 Pocket 就只有摊开那张', async (t) => {
+  await page(t, { answers: [[pocket(P1), pocket(P2), pocket(P3)], [pocket(P3)]] }, async (p) => {
+    await p.go('Pocket');
+    const list = p.one('.pk-stack');
+    const put = list.insertBefore;
+    const moved = [];
+    // 同真的浏览器：搬过的节点会掉焦点
+    list.insertBefore = (el, ref) => { moved.push(p.rows().indexOf(el)); if (el.contains(p.dom.doc.activeElement)) p.dom.doc.activeElement = p.dom.doc.body; return put(el, ref); };
+    const btn = hit(p.rows()[1]);
+    btn.focus();
+    const seen = [];
+    Object.defineProperty(list, 'offsetWidth', { get: () => { seen.push(p.rows().map((e) => /is-(strip|front)/.exec(e.className)[1])); return 0; } });
+    fire(btn, 'click');
+    assert.deepEqual(moved, [1]);
+    assert.deepEqual(seen, [['strip', 'front', 'strip']], '搬到最后以后先认得旧样子，再换成摊开：一条的字才会慢慢换过去');
+    assert.deepEqual(p.rows().map((e) => e.classList.contains('is-front')), [false, false, true]);
+    await p.db.write({ transactions: [own(2)] });
+    await p.store.reloadFromDb();
+    assert.equal(seen.length, 1, '没换顺序就不用');
+    assert.equal(p.dom.doc.activeElement, btn, '焦点放回去');
+    p.clock.t += 60_000;
+    p.dom.doc.fire('visibilitychange');
+    await flush();
+    assert.deepEqual([p.rows().length, list.style.getPropertyValue('--n'), p.rows()[0].classList.contains('is-front')], [1, '0', true]);
+  });
+});
+
+test('多了一个：新的那张先画好才排版，不会从空白慢慢现出来', async (t) => {
+  await page(t, { answers: [[pocket(P1)], [pocket(P1), pocket(P2)]] }, async (p) => {
+    await p.go('Pocket');
+    const seen = [];
+    Object.defineProperty(p.one('.pk-stack'), 'offsetWidth', { get: () => { seen.push(p.rows().map((e) => /is-(strip|front)/.test(e.className))); return 0; } });
+    p.clock.t += 60_000;
+    p.dom.doc.fire('visibilitychange');
+    await flush();
+    assert.deepEqual(seen, [[true, true]]);
+  });
+});
+
+/** 每张卡照它现在排第几回位置：后面的 56 一条、窄一点；量得到的位置＝画面上的。 */
+function placed(p) {
+  const list = p.one('.pk-stack');
+  const log = [];
+  for (const li of p.rows()) {
+    li.getBoundingClientRect = () => {
+      const i = list.children.indexOf(li);
+      const last = i === list.children.length - 1;
+      return { top: 100 + i * 56, bottom: 318 + i * 56, left: last ? 16 : 20, width: last ? 408 : 400, height: 218 };
+    };
+    li.animate = (f, o) => { log.push({ who: strip(p, li)[0], from: f[0], ms: o.duration }); return { cancel() {}, finished: Promise.resolve() }; };
+  }
+  return log;
+}
+
+test('换到前面的动作：那张从原本的位置淡入放下来，其他的同时补上去，「最近」淡入；减少动态效果只淡入', async (t) => {
+  const mm = globalThis.matchMedia;
+  for (const reduce of [false, true]) {
+    globalThis.matchMedia = (q) => ({ matches: reduce && /reduced-motion/.test(q) });
+    try {
+      await page(t, { answers: [[pocket(P1, { name: '甲' }), pocket(P2, { name: '乙' }), pocket(P3, { name: '丙' })]] }, async (p) => {
+        await p.go('Pocket');
+        const log = placed(p);
+        const recent = [];
+        p.one('.pkl-list').parent.animate = (f, o) => { recent.push([f[0].opacity, f[0].transform, o.duration]); return { cancel() {}, finished: Promise.resolve() }; };
+        fire(hit(p.rows()[0]), 'click');
+        assert.deepEqual(names(p), ['乙', '丙', '甲']);
+        const got = Object.fromEntries(log.map((x) => [x.who, [x.from.opacity, x.from.transform, x.ms]]));
+        if (reduce) {
+          assert.deepEqual(got, { 甲: [0, undefined, 200] });
+          assert.deepEqual(recent, [[0, undefined, 200]]);
+        } else {
+          assert.deepEqual(got, {
+            甲: [0, `translateY(-112px) scale(${400 / 408})`, 500],
+            乙: [undefined, 'translateY(56px) scale(1)', 520],
+            丙: [undefined, `translateY(56px) scale(${408 / 400})`, 520],
+          });
+          assert.deepEqual(recent, [[0, 'translateY(8px)', 340]]);
+        }
+      });
+    } finally { if (mm === undefined) delete globalThis.matchMedia; else globalThis.matchMedia = mm; }
+  }
+});
+
+test('很多个：点了上面那张，它放到最下面、在画面外 → 捲过去看得到', async (t) => {
+  await page(t, { answers: [many(20)] }, async (p) => {
+    await p.go('Pocket');
+    const [a] = p.rows();
+    const seen = [];
+    a.scrollIntoView = (o) => seen.push([o.block, o.behavior]);
+    fire(hit(a), 'click');
+    assert.deepEqual(seen, [['nearest', 'smooth']]);
+  });
+});
+
+test('摊开的那张写哪一期；换月看马来西亚的日期', async (t) => {
   const month = [{ from: null, mode: 'month', starts: null, ends: null, limit_minor: 60000 }];
-  const trip = (starts, ends) => [{ from: null, mode: 'custom', starts, ends, limit_minor: 80000 }];
-  const him = (by) => [member(1, { me: true, spent: null, by: null }), member(2, { spent: 99900, by, name: '小明' })];
-  const list = [
-    pocket(P1, { name: '家用', limit_minor: 60000, rules: month, members: him({ '2026-11': 90000, '2026-12': 3000 }) }),
-    pocket(P2, { name: '跨年', limit_minor: 80000, rules: trip('2026-12-20', '2026-12-26'), members: him({ '2026-12-20': 23000 }) }),
-    pocket(P3, { name: '出去玩', limit_minor: 80000, rules: trip('2026-12-10', '2026-12-14'), members: him({ '2026-12-10': 10000 }) }),
-  ];
-  await page(t, { txs: [own(1), own(2, { occurred_on: '2026-11-30', amount_minor: 7 })], answers: [list] }, async (p) => {
+  await page(t, { answers: [[pocket(P1, { rules: month })], [pocket(P1, { rules: month })]] }, async (p) => {
     await p.go('Pocket');
-    assert.deepEqual(p.rows().map((li) => p.dom.textOf(li.querySelector('.pk-gwhen'))), ['12 月', '12 月 20–26 日', '12 月 10–14 日 · 结束了']);
-    assert.deepEqual(p.rows().map(parts), [[['is-me', 1.667], ['is-0', 5]], [['is-0', 28.75]], [['is-0', 12.5]]]);
-    assert.deepEqual(p.rows().map((li) => p.dom.textOf(li.querySelector('.pk-gleft'))), ['还有 RM 560.00', '还有 RM 570.00', '剩下 RM 700.00']);
-    assert.equal(p.rows()[1].querySelector('.pk-gmain').getAttribute('aria-label'), '跨年，12 月 20–26 日，还剩 5 天，还有 RM 570.00，额度 RM 800.00，已花 RM 230.00，一起记的有：我、小明');
-  });
-  await page(t, { answers: [[pocket(P1)]] }, async (p) => {
+    const when = () => p.dom.textOf(p.one('.pkc-word'));
+    assert.equal(when(), '还有12 月');
+    p.clock.t = Date.parse('2026-12-31T16:30:00.000Z'); // 马来西亚是 1 月 1 日 00:30
+    await p.go('卡片');
     await p.go('Pocket');
-    assert.equal(p.dom.textOf(p.rows()[0].querySelector('.pk-gwhen')), '');
-  });
-  await page(t, { answers: [[pocket(P1, { rules: month })]] }, async (p) => { // 换月看马来西亚的日期（这时是 1 月 1 日 00:30）
-    p.clock.t = Date.parse('2026-12-31T16:30:00.000Z');
-    await p.go('Pocket');
-    assert.equal(p.dom.textOf(p.rows()[0].querySelector('.pk-gwhen')), '1 月');
-  });
-});
-
-test('横条照每个人花的分段：我第一，其他花最多的先，退出的变浅在最后；没人花是空的', async (t) => {
-  const list = [
-    pocket(P1, { members: [member(1, { spent: 10000 }), member(2, { me: true, spent: null }), member(3, { left: true, spent: 50000 }), member(4, { spent: 20000 }), member(5, { left: true, spent: 0 })] }),
-    pocket(P2, { members: [member(1, { me: true, spent: null }), member(2, { spent: 0 })] }),
-  ];
-  await page(t, { txs: [own(1, { amount_minor: 500 })], answers: [list] }, async (p) => {
-    await p.go('Pocket');
-    assert.deepEqual(p.rows().map(parts), [[['is-me', 0.8], ['is-2', 19.7], ['is-0', 10], ['is-1 is-left', 50]], []]);
+    assert.equal(when(), '还有1 月');
   });
 });
 
 test('每张用自己的颜色；别台手机改了颜色，下一次拿到就换，还是同一张', async (t) => {
+  const tones = (p) => p.rows().map((li) => /tone-\w+/.exec(li.className)[0]);
   await page(t, { answers: [[pocket(P1), pocket(P2, { color: 'lilac' })], [pocket(P1, { color: 'sky' }), pocket(P2, { color: '没听过' })]] }, async (p) => {
     await p.go('Pocket');
     const was = p.rows();
-    assert.deepEqual(was.map((li) => li.className), ['pk-gcard pk-tone tone-lemon', 'pk-gcard pk-tone tone-lilac']);
+    assert.deepEqual(tones(p), ['tone-lemon', 'tone-lilac']);
     await p.go('卡片');
     await p.go('Pocket');
-    assert.deepEqual(p.rows().map((li) => li.className), ['pk-gcard pk-tone tone-sky', 'pk-gcard pk-tone tone-lemon']);
+    assert.deepEqual(tones(p), ['tone-sky', 'tone-lemon']);
     assert.ok(p.rows().every((li, i) => li === was[i]));
   });
 });
 
-test('横条的动画：切进来从左揭开；资料变了从原本的地方接着长；一样就不动；眼睛开关、减少动态不播', async (t) => {
+test('最前面那张的横条：切进来从左边长；账变了从原本的长度接着长；一样就不动；眼睛开关、减少动态不播', async (t) => {
   const mm = globalThis.matchMedia;
   for (const reduce of [false, true]) {
     const log = [];
     globalThis.matchMedia = (q) => ({ matches: reduce && /reduced-motion/.test(q) });
     try {
-      await page(t, { txs: [own(1, { amount_minor: 20000 })], answers: [1, 2].map(() => [pocket(P1, { members: [member(1, { me: true, spent: null }), member(2, { spent: 0 })] })]) }, async (p) => {
+      const two = () => [pocket(P1, { members: [member(1, { me: true, spent: null }), member(2, { spent: 0 })] })];
+      await page(t, { txs: [own(1, { amount_minor: 25000 })], answers: [two(), two()] }, async (p) => {
         await p.go('Pocket');
-        p.rows()[0].querySelector('.pk-gbar-in').animate = (f, o) => { log.push([f[0].clipPath, f[f.length - 1].clipPath, o.duration]); return { cancel() {} }; };
-        await p.db.write({ transactions: [own(2, { amount_minor: 30000 })] });
+        p.rows()[0].querySelector('.pkc-bar').children[0].animate = (f, o) => { log.push([f[0].transform, o.duration]); return { cancel() {} }; };
+        await p.db.write({ transactions: [own(2, { amount_minor: 25000 })] });
         await p.store.reloadFromDb();
         await p.store.reloadFromDb();
         p.click('.cards-eye');
@@ -200,22 +285,202 @@ test('横条的动画：切进来从左揭开；资料变了从原本的地方�
         await p.go('Pocket');
       });
     } finally { if (mm === undefined) delete globalThis.matchMedia; else globalThis.matchMedia = mm; }
-    assert.deepEqual(log, reduce ? [] : [['inset(0 80% 0 0)', 'inset(0 50% 0 0)', 950], ['inset(0 100% 0 0)', 'inset(0 50% 0 0)', 950]]);
+    assert.deepEqual(log, reduce ? [] : [['translateX(-50%)', 700], ['translateX(-100%)', 700]]);
   }
 });
 
-test('横条的动画：每个人都只花一点点，也揭开到画出来的总宽，不会播完才整段跳出来；超支揭开到满', async (t) => {
-  const log = [];
-  const list = [pocket(P1, { members: [member(1, { me: true, spent: null }), member(2, { spent: 1 }), member(3, { spent: 1 }), member(4, { spent: 1 })] }), pocket(P2, { limit_minor: 100, members: [member(1, { me: true, spent: null }), member(2, { spent: 101 })] })];
-  await page(t, { txs: [own(1, { amount_minor: 1 })], answers: [list, list] }, async (p) => {
+// ---------- 最近 ----------
+/** 「最近」每一列：[名字, 小字, 金额, 头像, 按不按得下去]。 */
+const recent = (p) => p.root.querySelectorAll('.pkl').map((li) => [...['.pkl-t', '.pkl-s', '.pkl-a', '.pk-av'].map((s) => p.dom.textOf(li.querySelector(s))), li.querySelector('.pkl-in').tagName === 'BUTTON']);
+const theirs = (n, o = {}) => ({ id: `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`, no: 2, amount_minor: 500, occurred_on: '2026-12-21', note: '', cat_name: '餐饮', cat_icon: 'food', mark: null, created_at: '2026-12-21T02:00:00.000Z', ...o });
+
+test('最近：最前面那张的最后两笔，我的和别人的一起排；有备注写备注、没有写分类；换到前面就跟着换', async (t) => {
+  const rowsOf = (id) => (id === P2 ? { rows: [theirs(1, { note: '假火锅' }), theirs(2, { occurred_on: '2026-12-19' })], more: false } : { rows: [theirs(3, { occurred_on: '2026-12-02', cat_name: '假分类' })], more: false });
+  await page(t, { txs: [own(1), own(2, { pocket_id: P2, occurred_on: '2026-12-20' })], answers: [[pocket(P1), pocket(P2, { name: '假礼物' })]], rowsOf }, async (p) => {
     await p.go('Pocket');
-    for (const li of p.rows()) li.querySelector('.pk-gbar-in').animate = (f) => { log.push(f[f.length - 1].clipPath); return { cancel() {} }; };
+    assert.equal(p.dom.textOf(p.one('.pk-h h3')), '最近');
+    assert.deepEqual(recent(p), [['假名2', '假火锅', 'RM 5.00', '名', false], ['我', '餐饮', 'RM 10.00', '我', true]]);
+    fire(hit(p.rows()[0]), 'click');
+    assert.deepEqual(recent(p), [['我', '餐饮', 'RM 10.00', '我', true], ['假名2', '假分类', 'RM 5.00', '名', false]]);
+    p.click('.pk-all');
+    assert.deepEqual(p.opened, [P1], '看全部＝进去');
+  });
+});
+
+test('最近：只算现在这一期，日期比这一期晚的也算；手机里存的是上个月的，当还没拿到、会再拿', async (t) => {
+  const month = [{ from: null, mode: 'month', starts: null, ends: null, limit_minor: 60000 }];
+  const p1 = () => pocket(P1, { rules: month });
+  const p2 = () => pocket(P2, { rules: month });
+  await page(t, { txs: [own(1, { occurred_on: '2026-11-30' }), own(2, { occurred_on: '2027-01-02', note: '以后的' })], answers: [[p2(), p1()], [p2(), p1()]] }, async (p) => {
+    await p.go('Pocket');
+    assert.deepEqual(recent(p).map((r) => r[1]), ['以后的']);
+    assert.deepEqual(p.pulls.map(([id]) => id), [P1, P2]);
+    assert.deepEqual(p.pulls[0].slice(1), [30, { key: '2026-12', after: '2026-12-31', save: true }]);
+    p.clock.t = Date.parse('2027-01-01T09:00:00.000Z');
     await p.go('卡片');
     await p.go('Pocket');
-    const wide = parts(p.rows()[0]).reduce((n, [, w]) => n + w, 0);
-    assert.ok(Math.abs(wide - 3.2) < 0.001, String(wide));
-    assert.deepEqual(log.map((x) => Math.round((100 - parseFloat(x.split(' ')[1])) * 1000) / 1000), [3.2, 100]);
+    assert.deepEqual(p.pulls.slice(2).map(([id, , ask]) => [id, ask.key]), [[P1, '2027-01'], [P2, '2027-01']], '后面那张存的也是上个月的，一样再拿');
   });
+});
+
+test('最近：空的写「还没有人记账」；还没拿到写「正在读取…」；连不上写连不上，我自己的照样看得到', async (t) => {
+  let open;
+  const wait = new Promise((r) => { open = r; });
+  await page(t, { answers: [[pocket(P1)]], rowsOf: async () => { await wait; return { rows: [], more: false }; } }, async (p) => {
+    await p.go('Pocket');
+    assert.equal(p.dom.textOf(p.one('.pk-none')), '正在读取…');
+    open();
+    await flush();
+    assert.equal(p.dom.textOf(p.one('.pk-none')), '还没有人记账');
+  });
+  await page(t, { txs: [own(1)], answers: [[pocket(P1)]], rowsOf: () => 'net' }, async (p) => {
+    await p.go('Pocket');
+    assert.deepEqual([recent(p).length, p.dom.textOf(p.one('.pk-none'))], [1, '连不上，等一下再试']);
+  });
+  // 只有我、也没有人退出过：没有别人的账可以拿
+  await page(t, { answers: [[pocket(P1, { members: [member(1, { me: true, spent: null })] })]] }, async (p) => {
+    await p.go('Pocket');
+    assert.deepEqual([p.dom.textOf(p.one('.pk-none')), p.pulls.length], ['还没有人记账', 0]);
+  });
+});
+
+test('最近：自己记的点了开那一笔（跟里面一样）；账变了马上换', async (t) => {
+  await page(t, { txs: [own(1), own(2, { amount_minor: 200, occurred_on: '2026-12-19' })], answers: [[pocket(P1)]] }, async (p) => {
+    await p.go('Pocket');
+    const btn = p.root.querySelectorAll('.pkl-in')[1];
+    btn.focus();
+    await p.db.write({ transactions: [own(3, { occurred_on: '2026-12-21', note: '新的' })] });
+    await p.store.reloadFromDb();
+    assert.deepEqual(recent(p).map((r) => r[1]), ['新的', '餐饮']);
+    fire(p.root.querySelectorAll('.pkl-in')[1], 'click');
+    assert.equal(p.dom.textOf(p.one('.modal-sheet-title')), '编辑');
+  });
+});
+
+test('最近：重画以后焦点留在同一笔', async (t) => {
+  await page(t, { txs: [own(1)], answers: [[pocket(P1)]] }, async (p) => {
+    await p.go('Pocket');
+    p.root.querySelector('.pkl-in').focus();
+    await p.db.write({ transactions: [own(3, { occurred_on: '2026-12-21' })] });
+    await p.store.reloadFromDb();
+    const [, second] = p.root.querySelectorAll('.pkl-in');
+    assert.equal(p.dom.doc.activeElement, second);
+    p.one('.pkl-list').replaceChildren = () => assert.fail('一样就不碰节点：读屏念到一半不会断');
+    await p.store.reloadFromDb();
+    assert.deepEqual(p.logs, []);
+  });
+});
+
+test('记一笔：记到最前面那张，最上面写着；日期先填今天', async (t) => {
+  await page(t, { answers: [[pocket(P1), pocket(P2, { name: '假礼物' })]] }, async (p) => {
+    await p.go('Pocket');
+    assert.equal(p.dom.textOf(p.one('.pk-root .home-add')), '记一笔');
+    p.click('.pk-root .home-add');
+    assert.match(p.dom.textOf(p.one('.modal-sheet')), /记到「假礼物」/);
+    p.type(p.dom.doc.querySelector('.entry-amount-input'), '12');
+    p.click('.modal-sheet-right');
+    await flush();
+    p.tick(1000);
+    await flush();
+    assert.deepEqual(p.store.transactions().map((x) => [x.pocket_id, x.amount_minor]), [[P2, 1200]]);
+    assert.equal(recent(p)[0][2], 'RM 12.00', '回来就看得到');
+  });
+});
+
+// ---------- 在背景拿别人的账 ----------
+test('拿账：最前面那张先，其他的一个一个拿；拿过的不再拿；重画、同步都不会多拿', async (t) => {
+  await page(t, { answers: [[pocket(P1), pocket(P2), pocket(P3)]], rowsOf: () => ({ rows: [], more: false }) }, async (p) => {
+    await p.go('Pocket');
+    assert.deepEqual(p.pulls.map(([id]) => id), [P3, P2, P1]);
+    assert.deepEqual(p.pulls[0].slice(1), [30, undefined], '不重新算的：送出去跟里面一样');
+    await p.store.reloadFromDb();
+    p.click('.cards-eye');
+    await flush();
+    assert.equal(p.pulls.length, 3);
+    fire(hit(p.rows()[0]), 'click');
+    await flush();
+    assert.equal(p.pulls.length, 3, '30 秒内拿过');
+    p.clock.t += 30_000;
+    fire(hit(p.rows()[0]), 'click');
+    await flush();
+    assert.deepEqual(p.pulls.slice(3).map(([id]) => id), [P2], '超过 30 秒：只更新最前面那张');
+  });
+});
+
+test('拿账：拿到一半换了一张到前面，下一个就先拿它', async (t) => {
+  const gates = [];
+  await page(t, { answers: [[...many(3), pocket(P1)]], rowsOf: () => new Promise((r) => { gates.push(() => r({ rows: [], more: false })); }) }, async (p) => {
+    await p.go('Pocket');
+    fire(hit(p.rows()[2]), 'click');
+    gates[0]();
+    await flush();
+    assert.deepEqual(p.pulls.map(([id]) => id), [P1, many(3)[2].id]);
+    while (gates.length) { gates.shift()(); await flush(); }
+    assert.equal(p.pulls.length, 4);
+  });
+});
+
+test('拿账：20 个都没拿到就只送 20 次，不会一直试；没网络、连不上就先停', async (t) => {
+  for (const [why, n] of [['error', 20], ['offline', 1], ['net', 1]]) {
+    await page(t, { answers: [many(20)], rowsOf: () => why }, async (p) => {
+      await p.go('Pocket');
+      await p.store.reloadFromDb();
+      await flush();
+      assert.equal(p.pulls.length, n, why);
+    });
+  }
+});
+
+test('拿账：网络回来就再试；有一个已经不在了，重新拿一次清单', async (t) => {
+  let ok = false;
+  await page(t, { answers: [[pocket(P1)], [pocket(P1)]], rowsOf: () => (ok ? { rows: [], more: false } : 'net') }, async (p) => {
+    await p.go('Pocket');
+    ok = true;
+    p.win('online');
+    await flush();
+    assert.deepEqual([p.loads.length, p.pulls.length, p.dom.textOf(p.one('.pk-none'))], [2, 2, '还没有人记账']);
+    p.win('online');
+    await flush();
+    assert.equal(p.loads.length, 2);
+  });
+  await page(t, { answers: [[pocket(P1)], []], rowsOf: () => 'error' }, async (p) => { // 没拿到的那个后来不在了：网络再断断续续也不会一直重拿
+    await p.go('Pocket');
+    for (let i = 0; i < 3; i += 1) { p.win('online'); await flush(); }
+    assert.equal(p.loads.length, 2);
+  });
+  await page(t, { answers: [[pocket(P1), pocket(P2)], [pocket(P1)]], rowsOf: (id) => (id === P2 ? 'gone' : { rows: [], more: false }) }, async (p) => {
+    await p.go('Pocket');
+    assert.deepEqual([p.loads.length, p.rows().length, p.pulls.map(([id]) => id)], [2, 1, [P2, P1]]);
+  });
+  await page(t, { list: [pocket(P1)], answers: [[]] }, async (p) => { // 最后一个也没了：不再为它送
+    await p.go('Pocket');
+    assert.deepEqual([p.rows().length, p.pulls.length], [0, 0]);
+  });
+  await page(t, { answers: [[pocket(P1)], [pocket(P1)]], rowsOf: () => 'gone' }, async (p) => { // 清单里一直还在：只重拿一次，不会没完没了
+    await p.go('Pocket');
+    assert.deepEqual([p.loads.length, p.pulls.length], [2, 2]);
+  });
+});
+
+test('拿账：停在「卡片」、锁着屏幕、上面开着面板都不拿；回到清单再拿', async (t) => {
+  for (const how of ['tab', 'lock', 'sheet']) {
+    let open;
+    const wait = new Promise((r) => { open = r; });
+    await page(t, { list: [pocket(P1)], answers: [() => wait, [pocket(P1)]], rowsOf: () => ({ rows: [], more: false }) }, async (p) => {
+      await p.go('Pocket');
+      if (how === 'tab') await p.go('卡片');
+      if (how === 'lock') p.dom.doc.hidden = true;
+      if (how === 'sheet') p.click('.pk-root .home-add');
+      open([pocket(P1)]);
+      await flush();
+      assert.equal(p.pulls.length, 0, how);
+      p.dom.doc.hidden = false;
+      if (how === 'sheet') popLayer();
+      await p.go('卡片');
+      await p.go('Pocket');
+      assert.equal(p.pulls.length, 1, how);
+    });
+  }
 });
 
 test('头像的字：中文名字用最后一个中文字，没有中文字的用第一个字；表情不会切坏', async (t) => {
@@ -225,36 +490,18 @@ test('头像的字：中文名字用最后一个中文字，没有中文字的�
   });
 });
 
-test('头像：最多 4 个；5 个人以上放 3 个再写「+几」；刚好花完不算超出', async (t) => {
-  const many = (n) => Array.from({ length: n }, (_, i) => member(i + 1, i === 0 ? { me: true, spent: null } : { name: i === 1 ? '🍋酸' : `丙${i}`, spent: 0 }));
-  await page(t, { answers: [[pocket(P1, { members: many(4) }), pocket(P2, { members: many(8) }), pocket(P3, { limit_minor: 700, members: [member(1, { me: true, spent: null }), member(2, { spent: 700 })] })]] }, async (p) => {
-    await p.go('Pocket');
-    const [a, b, c] = p.rows();
-    const av = (li) => li.querySelectorAll('.pk-av').map((e) => p.dom.textOf(e));
-    assert.deepEqual(av(a), ['我', '酸', '丙', '丙']);
-    assert.deepEqual(av(b), ['我', '酸', '丙', '+5']);
-    assert.equal(b.querySelector('.is-more').className, 'pk-av is-more is-md', '跟头像一样大');
-    assert.ok(b.querySelector('.pk-gmain').getAttribute('aria-label').includes('丙7'), '读屏念全部的人');
-    assert.equal(p.dom.textOf(c.querySelector('.pk-gleft')), '还有 RM 0.00');
-    assert.deepEqual([parts(c), c.querySelector('.pk-gbar').classList.contains('is-over')], [[['is-0', 100]], false], '刚好花完：画满，不红');
-  });
-});
-
 test('眼睛关掉：画面和读屏都没有金额，横条是空的，也看不出有没有超出；再打开就回来', async (t) => {
-  await page(t, { txs: [own(1)], answers: [[pocket(P1), pocket(P2, { limit_minor: 100, name: '假礼物' })]] }, async (p) => {
+  await page(t, { txs: [own(1)], answers: [[pocket(P1), pocket(P2, { limit_minor: 100, name: '假礼物' })]], rowsOf: () => ({ rows: [theirs(1)], more: false }) }, async (p) => {
     await p.go('Pocket');
     assert.match(p.everything(), /\d/);
     p.click('.cards-eye');
     assert.doesNotMatch(p.everything().replace(/假名2/g, ''), /\d/);
-    assert.deepEqual(p.rows().map((r) => p.dom.textOf(r.querySelector('.pk-gleft'))), ['还有 RM ••••', '还有 RM ••••']);
+    assert.deepEqual(p.rows().map((li) => strip(p, li)[1]), ['RM ••••', 'RM ••••']);
     assert.equal(p.root.querySelectorAll('.is-over').length, 0);
-    assert.deepEqual(p.rows().map(parts), [[], []]);
     assert.doesNotMatch(p.everything(), /超/, '读屏也听不出有没有超出');
-    assert.equal(p.rows()[0].querySelector('.pk-gmain').getAttribute('aria-label'), '假旅行，金额已隐藏，一起记的有：我、假名2');
+    assert.equal(p.dom.textOf(p.one('.pkl-a')), 'RM ••••已隐藏');
     p.click('.cards-eye');
-    assert.equal(p.dom.textOf(p.rows()[1].querySelector('.pk-gleft')), '超出 RM 24.00');
-    assert.deepEqual(p.root.querySelectorAll('.is-over').map((e) => e.className), ['pk-gleft is-over', 'pk-gbar is-over']);
-    assert.deepEqual(p.rows().map((li) => parts(li).length), [2, 0], '超支整条红，不分人');
+    assert.deepEqual([strip(p, p.rows()[1])[1], p.dom.textOf(p.one('.pkl-a'))], ['超出 RM 24.00', 'RM 5.00']);
   });
 });
 
@@ -480,22 +727,21 @@ test('我记了新的一笔：正在看的那一列马上变，列是同一个�
   await page(t, { txs: [own(1)], answers: [[pocket(P1), pocket(P2, { name: '假家用' })]] }, async (p) => {
     await p.go('Pocket');
     const [a, b] = p.rows();
-    const btn = a.querySelector('.pk-gmain');
+    const btn = a.querySelector('.pkc-hit');
     btn.focus();
-    const list = p.root.querySelector('.pk-glist');
-    const put = list.replaceChildren;
+    const list = p.root.querySelector('.pk-stack');
     let moved = 0;
-    list.replaceChildren = (...els) => { moved += 1; put.apply(list, els); };
+    for (const k of ['replaceChildren', 'insertBefore', 'append']) { const put = list[k]; list[k] = (...els) => { moved += 1; return put.apply(list, els); }; }
     await p.db.write({ transactions: [own(2, { amount_minor: 500 })] });
     await p.store.reloadFromDb();
-    assert.equal(p.dom.textOf(a.querySelector('.pk-gleft')), '还有 RM 960.00');
+    assert.equal(strip(p, a)[1], 'RM 960.00');
     assert.ok(p.rows()[0] === a && p.rows()[1] === b);
     assert.equal(p.dom.doc.activeElement, btn);
     assert.equal(moved, 0, '真的浏览器里，重放同一批节点会丢焦点');
     // 清单换了顺序、少了一个：留下的还是同一列
     await p.store.savePockets({ list: [pocket(P2, { name: '假家用2' })] }, { owner: A });
     assert.ok(p.rows().length === 1 && p.rows()[0] === b);
-    assert.equal(p.dom.textOf(b.querySelector('.pk-gname')), '假家用2');
+    assert.equal(strip(p, b)[0], '假家用2');
   });
 });
 
@@ -539,6 +785,7 @@ test('从别页切回卡包：回到「卡片」、画面在最上面；本来�
 test('有一个 Pocket 的资料坏了：不会整页当掉，日志只记错误种类', async (t) => {
   await page(t, { answers: [[pocket(P1, { name: '假机密', members: null })]] }, async (p) => {
     await p.go('Pocket');
+    assert.deepEqual([p.has('.pk-root .home-add'), p.has('.pk-all'), p.dom.doc.querySelector('.pk-stack').style.getPropertyValue('--n')], [false, false, '0']);
     await p.go('卡片');
     assert.equal(p.content.hidden, false);
     assert.deepEqual([...new Set(p.logs)], ['[pocket] 画不出一列：TypeError']);
@@ -553,32 +800,156 @@ test('app.js：Pocket 挂在卡包页之后；切进卡包先回到「卡片」�
   assert.match(app, /createPockets\(\{ store, fetchFn[^}]*userId: session\.user_id \}\)/);
   assert.match(app, /onStartSync: \(\) => runClaim\(true\)/);
   assert.ok(at("if (id === 'cards') pocketPage.enter();") < at("if (id === 'cards') cards.enter();"));
+  assert.ok(at('endFlight();') < at('screens.get(active).hidden = true;') && at('endFlight();') > at('if (id === active) {'), '卡还在飞回来就切分页：先收掉，不然会飞在别页上面');
   const sw = read('../sw.js');
   assert.match(app, /onStartSync: \(\) => runClaim\(true\), onAddCategory/);
   assert.match(app, /retry: async \(\) => \{ await store\.clearSyncErrors\(\{ owner: session\.user_id \}\); await sync\.syncNow\(\); \}/, '退出前再试一次：先清掉记号才会真的再送');
   assert.match(read('../js/ui/pocket-page.js'), /openPocketDetail\(store, id, \{ api, refresh, sync, retry, /, '接到明细页');
-  for (const f of ['pocket-page', 'pocket-sheets', 'pocket-detail']) assert.ok(sw.includes(`./js/ui/${f}.js`), f);
+  for (const f of ['pocket-page', 'pocket-sheets', 'pocket-detail', 'pocket-card', 'pocket-flight']) assert.ok(sw.includes(`./js/ui/${f}.js`), f);
 });
 
 // ---------- 第 4b 段 ----------
 test('点一列：开那个 Pocket 的明细；关掉后清单照刚拿到的重画（别人花的变了）', async (t) => {
   const p2 = (spent) => pocket(P1, { members: [member(1, { me: true, spent: null }), member(2, { spent })] });
-  await page(t, { answers: [[p2(2500)]], realOpen: true, rowsOf: () => ({ pocket: p2(9900), rows: [], more: false }) }, async (p) => {
+  let spent = 2500;
+  await page(t, { answers: [[p2(2500)]], realOpen: true, rowsOf: () => ({ pocket: p2(spent), rows: [], more: false }) }, async (p) => {
     await p.go('Pocket');
-    assert.match(p.text(), /还有 RM 975\.00/);
-    p.one('.pk-gmain').focus();
-    p.click('.pk-gmain');
+    spent = 9900;
+    assert.equal(strip(p, p.rows()[0])[1], 'RM 975.00');
+    p.one('.pkc-hit').focus();
+    p.click('.pkc-hit');
     await flush();
     assert.equal(p.dom.textOf(p.one('.pk-page .nav-page-title')), '假旅行');
     p.click('.pk-page .nav-back');
-    assert.match(p.text(), /还有 RM 901\.00/);
-    assert.equal(p.dom.doc.activeElement, p.one('.pk-gmain'));
+    assert.equal(strip(p, p.rows()[0])[1], 'RM 901.00');
+    assert.equal(p.dom.doc.activeElement, p.one('.pkc-hit'));
+  });
+});
+
+/** 点进去、返回时的那张卡：清单排在画面里（没给位置的都是 0×0，等于看不到），动画停在半路。 */
+const box = (top, height = 218) => ({ left: 16, top, width: 408, height, right: 424, bottom: top + height });
+async function flying(t, seed, fn) {
+  await page(t, { realOpen: true, ...seed }, async (p) => {
+    await p.go('Pocket');
+    const mk = p.dom.doc.createElement;
+    const moved = [];
+    p.dom.doc.createElement = (tag) => { const e = mk(tag); e.animate = () => { moved.push(e); return { cancel() {}, finished: new Promise(() => {}) }; }; return e; };
+    const place = (top) => p.rows().forEach((el, i) => { el.getBoundingClientRect = () => box(top + i * 56); });
+    place(181);
+    p.one('.pk-stack').getBoundingClientRect = () => box(125, 330);
+    const add = p.one('.pk-root .home-add');
+    const stack = p.one('.pk-stack');
+    const away = () => [stack, add].map((e) => e.classList.contains('is-away'));
+    await fn({ ...p, place, add, away, moved, fly: () => p.dom.doc.querySelectorAll('.pk-fly > .pkc'), pages: () => p.dom.doc.querySelectorAll('.pk-page').length, back: () => p.click('.pk-page .nav-back') });
+  });
+}
+const two = () => ({ answers: [[pocket(P1, { name: '出去玩' }), pocket(P2, { name: '家用', rules: [{ from: null, mode: 'month', starts: null, ends: null, limit_minor: 60000 }], members: [member(1, { me: true, spent: null }), member(2, { spent: 2500, by: { '2026-12': 2500 } })] })]] });
+
+test('点进去、返回：同一张卡滑过去；清单那张和「记一笔」先藏着，到了就放回来', async (t) => {
+  await flying(t, two(), async (p) => {
+    let stopped = 0;
+    p.rows()[1].getAnimations = () => [{ id: 'stagger', cancel: () => { stopped += 1; } }];
+    fire(hit(p.rows()[1]), 'click');
+    assert.deepEqual([p.fly().length, p.away(), stopped], [1, [true, true], 1], '还在播的进场动画会让它现出来：停掉');
+    assert.equal(p.fly()[0].style.top, '0px', '里面那张的位置');
+    const deck = p.dom.doc.querySelector('.pk-fly > .pk-stack');
+    assert.deepEqual([deck.querySelectorAll('.pkc').map((e) => p.dom.textOf(e.querySelector('.pkc-strip b'))), ['left', 'top', 'width', 'height'].map((k) => deck.style[k]), deck.style.getPropertyValue('--n')], [['出去玩'], ['16px', '125px', '408px', '330px'], '1'], '后面那几条的一份，叠在原位；最前面那张不算');
+    assert.equal(p.dom.doc.querySelectorAll('.pk-fly button').length, 0, '抄出来的不留按钮：键盘按不到');
+    assert.match(p.dom.textOf(p.fly()[0].querySelector('.pkc-word')), /^还有12 月/, '跟清单那张一样写着哪一期');
+    assert.deepEqual(p.moved.filter((e) => p.fly()[0].contains(e)).map((e) => e.tagName), ['ARTICLE', 'SPAN'], '只有整张和日期在动，横条已经在那里');
+    p.tick(700);
+    assert.deepEqual([p.fly().length, p.away()], [0, [false, false]]);
+    p.place(120);
+    p.back();
+    assert.deepEqual([p.fly().length, p.fly()[0].style.top, p.away(), p.pages()], [1, '176px', [true, true], 1], '重新量清单那张的位置');
+    assert.equal(p.one('.pk-stack .is-front .pkc-hit'), hit(p.rows()[1]), '返回途中按得到清单');
+    p.tick(700);
+    assert.deepEqual([p.fly().length, p.away(), p.pages()], [0, [false, false], 0]);
+  });
+});
+
+test('返回到一半换到前面：旧的马上收掉，只剩清单；再点进去、看全部也会飞', async (t) => {
+  await flying(t, two(), async (p) => {
+    fire(hit(p.rows()[1]), 'click');
+    p.tick(700);
+    p.back();
+    fire(hit(p.rows()[0]), 'click');
+    assert.deepEqual([p.fly().length, p.away(), p.pages(), names(p)], [0, [false, false], 0, ['家用', '出去玩']]);
+    p.place(181);
+    p.click('.pk-all');
+    assert.deepEqual([p.fly().length, p.away()], [1, [true, true]]);
+  });
+});
+
+test('返回到一半按「卡片」：飞的那张马上收掉，不会飘在卡片上面', async (t) => {
+  await flying(t, two(), async (p) => {
+    fire(hit(p.rows()[1]), 'click');
+    p.tick(700);
+    p.back();
+    await p.go('卡片');
+    assert.deepEqual([p.fly().length, p.away(), p.pages()], [0, [false, false], 0]);
+  });
+});
+
+test('清单那张不在画面里（捲走了）、已经离开这一页：不飞，整页淡入淡出', async (t) => {
+  for (const [name, move] of [['在上面', (p) => p.place(-600)], ['在下面', (p) => p.place(900)], ['在别的分页', (p) => { p.screen.hidden = true; }], ['里面把一笔换到别的 Pocket，最前面换了', (p) => p.store.touchPocket(P1)]]) {
+    await flying(t, two(), async (p) => {
+      fire(hit(p.rows()[1]), 'click');
+      p.tick(700);
+      const back = p.one('.pk-page .nav-back');
+      move(p);
+      fire(back, 'click');
+      assert.deepEqual([p.fly().length, p.away(), p.pages()], [0, [false, false], 1], name);
+      p.tick(400);
+      assert.equal(p.pages(), 0);
+    });
+  }
+});
+
+test('里面开着时它不在了：不飞回去，清单照样看得到、按得到', async (t) => {
+  let gone = false;
+  await flying(t, { answers: [...two().answers, [pocket(P1, { name: '出去玩' })]], rowsOf: () => (gone ? 'gone' : { rows: [], more: false }) }, async (p) => {
+    gone = true;
+    fire(hit(p.rows()[1]), 'click');
+    await flush();
+    assert.deepEqual([p.fly().length, p.away().includes(true), names(p)], [0, false, ['出去玩']]);
+    assert.ok(p.has('.alert'));
+    p.tick(400);
+    assert.equal(p.pages(), 0);
+  });
+});
+
+test('清单还在背景拿账就点进去：先停，回来接着拿', async (t) => {
+  const gates = [];
+  await page(t, { answers: [[pocket(P1), pocket(P2), pocket(P3)]], realOpen: true, rowsOf: () => new Promise((r) => { gates.push(() => r({ rows: [], more: false })); }) }, async (p) => {
+    const all = async () => { while (gates.length) { gates.shift()(); await flush(); } };
+    await p.go('Pocket');
+    fire(hit(p.rows()[2]), 'click');
+    await all();
+    assert.deepEqual([...new Set(p.pulls.map(([id]) => id))], [P3], '里面自己会拿它那一个，清单的先停');
+    p.click('.pk-page .nav-back');
+    await all();
+    assert.deepEqual([...new Set(p.pulls.map(([id]) => id))], [P3, P2, P1]);
+  });
+});
+
+test('背景拿账中途出错：只记错误种类，下次照样去拿', async (t) => {
+  let bad = true;
+  await page(t, { answers: [[pocket(P1)], [pocket(P1)]], rowsOf: () => { if (bad) throw new TypeError('假旅行 RM 9.00'); return { rows: [], more: false }; } }, async (p) => {
+    await p.go('Pocket');
+    assert.equal(p.pulls.length, 1);
+    assert.ok(p.logs.includes('[pocket] 拿账失败：TypeError'), p.logs.join());
+    bad = false;
+    p.clock.t += 60_000;
+    p.dom.doc.fire('visibilitychange');
+    await flush();
+    assert.equal(p.pulls.length, 2);
   });
 });
 
 test('建好：面板关完就直接进那个 Pocket，不用自己找', async (t) => {
   let id = null;
-  await page(t, { answers: [[], () => [pocket(id, { name: '出去玩' })]], acts: [(args) => { id = args.id; return { ok: true, data: { id } }; }] }, async (p) => {
+  await page(t, { list: [pocket(P1)], answers: [[], () => [pocket(id, { name: '出去玩' }), pocket(P1)]], acts: [(args) => { id = args.id; return { ok: true, data: { id } }; }] }, async (p) => {
     await p.go('Pocket');
     p.click('.pk-cta', '建一个');
     const inputs = p.dom.doc.querySelectorAll('.modal-sheet input').filter((e) => e.getAttribute('type') !== 'date');
@@ -588,13 +959,13 @@ test('建好：面板关完就直接进那个 Pocket，不用自己找', async (
     assert.deepEqual(p.opened, [], '等面板收完才进去');
     p.tick(1000);
     await flush();
-    assert.deepEqual(p.opened, [id]);
+    assert.deepEqual([p.opened, names(p)], [[id], ['假旅行', '出去玩']], '返回时，刚建好的在最前面');
   });
 });
 
 test('用邀请码加入：面板关完就直接进那个 Pocket', async (t) => {
-  const theirs = pocket(P2, { owner: false, name: '家用' });
-  await page(t, { answers: [[], [theirs]], acts: [() => ({ ok: true, data: { id: P2 } })] }, async (p) => {
+  const mine = pocket(P2, { owner: false, name: '家用' });
+  await page(t, { answers: [[], [mine]], acts: [() => ({ ok: true, data: { id: P2 } })] }, async (p) => {
     await p.go('Pocket');
     p.click('.pk-code', '我有邀请码');
     ['ABCDEFGHJK', '甲'].forEach((v, i) => p.type(p.dom.doc.querySelectorAll('.modal-sheet input')[i], v));
@@ -653,99 +1024,40 @@ test('连不上那一行旁边有「再试」：按了马上再拿', async (t) =
 test('有一个 Pocket 的资料坏掉：只跳过那一列，其他照样看得到', async (t) => {
   await page(t, { answers: [[pocket(P1, { members: null }), pocket(P2, { name: '假家用' })]] }, async (p) => {
     await p.go('Pocket');
-    assert.deepEqual(p.rows().map((li) => p.dom.textOf(li.querySelector('.pk-gname'))), ['假家用']);
+    assert.deepEqual(names(p), ['假家用']);
     assert.equal(p.logs.filter((x) => x.includes('画不出一列')).length > 0, true);
     assert.ok(!p.logs.join('').includes('假旅行'), '日志不记名字');
   });
 });
 
-// ---------- 样式 ----------
+// ---------- 样式（那张卡的在 pocket-card.test.js） ----------
+test('「卡片｜Pocket」下面多的 2px 只加在 Pocket 这边：卡片清单的位置跟以前一样', () => {
+  assert.match(ruleOf('.pk-seg'), /margin: 2px 0 14px;/);
+  assert.match(ruleOf('.pk-root'), /padding-top: 2px;/);
+});
+test('按着会变暗的只有清单的卡：里面那张按不下去', () => {
+  assert.match(ruleOf('.pk-stack > .pkc:active'), /filter: brightness\(0\.95\);/);
+  assert.doesNotMatch(css, /\n\.pkc:active/);
+});
 const css = read('../css/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
-const plain = css.replace(/@media \(prefers-contrast: more\) \{(?:[^{}]*\{[^{}]*\})*\s*\}/g, ''); // 增加对比度的另外查
-const ruleOf = (sel) => { const all = [...plain.matchAll(/(?<=^|[{}])\s*([^{}@]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === sel); assert.equal(all.length, 1, `${sel} 要刚好一条（现在 ${all.length}）`); return all[0][2]; };
-const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-const RIM = '#FBFCF6'; // 圆环、横条的白底，头像外面那圈
-const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const ruleOf = (sel) => { const all = [...css.replace(/@media \((?:prefers-contrast: more|max-width: 359px)\) \{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '').matchAll(/(?<=^|[{}])\s*([^{}@]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === sel); assert.equal(all.length, 1, `${sel} 要刚好一条（现在 ${all.length}）`); return all[0][2]; };
 
-// 头像、圆环每一段、清单横条都用 .pk-c 给的 --who
-const colorOf = (k) => ruleOf(`.pk-c.is-${k}`);
-const who = (r, k = '') => new RegExp(`--who${k}: (#[0-9A-F]{6});`).exec(r)?.[1];
-test('成员颜色：用户挑的甲，每个颜色上面的字都看得清（≥ 4.5）；0–6 跟 memberColor 回的一样多', () => {
-  const want = { 0: '#2396A9', 1: '#E06600', 2: '#982DEC', 3: '#057558', 4: '#7A7AF5', 5: '#2B9F4A', 6: '#1A67C2', me: '#282828' };
-  for (const [k, bg] of Object.entries(want)) {
-    const r = colorOf(k);
-    assert.deepEqual([who(r), contrast(bg, who(r, '-ink')) >= 4.5, contrast(bg, RIM) >= 3], [bg, true, true], `${k}：${r}`);
-  }
-  assert.equal(who(colorOf('me'), '-ink'), '#E7FE54');
-  assert.equal((css.match(/\n\.pk-c\.is-\d \{/g) || []).length, 7);
-  assert.match(ruleOf('.pk-av'), /background: var\(--who\);\s*color: var\(--who-ink\);/);
+test('样式：后面那条的按钮只占看得到的部分；焦点框画在里面；换到前面从上缘中间缩放；捲过去时不被导航挡住', () => {
+  assert.equal(ruleOf('.pk-stack.is-away, .home-add.is-away').trim(), 'filter: opacity(0);', '不用 opacity：按钮的 opacity 有 0.12 秒过渡，藏起来、放回来都会慢一拍');
+  assert.match(ruleOf('.pkc.is-strip > .pkc-hit'), /bottom: auto;\s*height: var\(--pitch\);/);
+  assert.match(ruleOf('.pkc-hit:focus-visible'), /outline-color: var\(--card-ink\);\s*outline-offset: -4px;/, '下缘才不会被下一张盖住；深色的 --ink 压在卡上看不见');
+  assert.match(ruleOf('.pkc'), /transform-origin: 50% 0;/);
+  assert.match(ruleOf('.pk-stack > .is-front'), /scroll-margin: [^;]*var\(--safe-bottom\)/);
+  assert.doesNotMatch(css, /\.pk-g(card|main|name|left|when|bar|top|line|list)\b/, '旧的清单样式没有了');
 });
 
-test('退出的人：同一个颜色混一半白（不变灰），字一律深色、看得清；写在每个人的颜色后面', () => {
-  for (let k = 0; k < 7; k += 1) {
-    const r = colorOf(k);
-    const half = `#${[1, 3, 5].map((i) => Math.round((parseInt(who(r).slice(i, i + 2), 16) + 255) / 2).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
-    assert.equal(who(r, '-pale'), half, String(k));
-    assert.ok(contrast(half, '#141414') >= 4.5, String(k));
-  }
-  assert.equal(colorOf('left').trim(), '--who: var(--who-pale); --who-ink: #141414;');
-  assert.ok(css.indexOf('\n.pk-c.is-left {') > css.indexOf('\n.pk-c.is-6 {'));
-});
-
-test('Pocket 卡上的次要字压在 6 个颜色最暗的那一站都看得清；圆环白底三块一样', () => {
-  const RGB = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  const a = Number(/--tone-ink-2: rgba\(40, 40, 40, (0\.\d+)\)/.exec(ruleOf('.pk-tone'))[1]);
-  const tones = [...css.matchAll(/\n\.tone-\w+ \{[^}]*--tone-3: (#[0-9A-F]{6});/g)].map((m) => m[1]);
-  assert.equal(tones.length, 6);
-  for (const bg of tones) {
-    const ink = `#${RGB(bg).map((c) => Math.round(40 * a + c * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
-    assert.ok(contrast(ink, bg) >= 4.5, `${bg}：${contrast(ink, bg)}`);
-  }
-  assert.deepEqual([...css.matchAll(/--pk-rim: ([^;]+);/g)].map((m) => m[1]), [RIM, RIM, RIM]);
-});
-
-test('样式：清单一张叠一张照样稿；一行放不下时「·」不会留在行尾；不会被长名字撑宽；增加对比度有线', () => {
-  assert.doesNotMatch(css, /--pk-over|--ring-pk-from|\.rg-pk\b/, '小圆环没有了');
-  // 每张 150 高、往上叠 38（看得到 112），最后一张 124；按钮只占看得到的部分，点不到下一张
-  assert.match(ruleOf('.pk-gcard'), /position: relative;\s*margin-bottom: -38px;\s*padding-bottom: 38px;\s*border-radius: 30px;/, '每张都要 position：不然按下去那张（filter）会浮到下一张上面');
-  assert.match(ruleOf('.pk-gcard:last-child'), /margin-bottom: 0;\s*padding-bottom: 0;/);
-  assert.match(ruleOf('.pk-gmain'), /padding: 17px 20px 14px 22px;/);
-  assert.match(ruleOf('.pk-gcard:last-child .pk-gmain'), /padding-bottom: 26px;/);
-  assert.match(ruleOf('.pk-gmain:focus-visible'), /outline-color: var\(--card-ink\);\s*outline-offset: -4px;/, '画在里面：下缘才不会被下一张盖住；深色模式的 --ink 压在卡上看不见');
-  assert.match(ruleOf('.pk-gcard + .pk-gcard'), /box-shadow: inset 0 1px 0 rgba\(255, 255, 255, 0\.75\), 0 -14px 26px -18px rgba\(40, 44, 20, 0\.4\);/);
-  assert.match(ruleOf('.pk-gcard + .pk-gcard:last-child'), /0 -14px 26px -18px rgba\(40, 44, 20, 0\.4\), 0 22px 30px -22px rgba\(60, 66, 20, 0\.5\);/);
-  // 白边跟里面是同一块底（外面那层底铺满到边）：不会有一条缝透出后面的颜色；大小照样稿 30＋白边 2.5，位置不变
-  assert.match(ruleOf('.pk-av.is-lg, .pk-av.is-md, .pk-av.is-sm'), /border: 2\.5px solid transparent;\s*background: linear-gradient\(var\(--who\), var\(--who\)\) padding-box, var\(--rim\) border-box;/);
-  assert.match(ruleOf('.pk-av.is-md'), /--rim: var\(--pk-rim\);\s*width: 35px;\s*height: 35px;\s*margin: -2\.5px;\s*font: 650 13px\/1 [^;]+;\s*box-shadow: none;/, '「我」的柠檬细线只有小的才画');
-  assert.match(ruleOf('.pk-stack .pk-av + .pk-av'), /margin-left: -5\.5px;/, '叠在一起的距离照旧：30 − 3');
-  assert.doesNotMatch(css, /\.pk-av[^{}]*\{[^}]*0 0 0 2(\.5)?px/, '不用阴影画白边');
-  assert.match(ruleOf('.pk-gbar'), /height: 14px;\s*padding: 3px;\s*border-radius: 7px;\s*background: var\(--pk-rim\);/);
-  assert.match(ruleOf('.pk-gbar .pk-c'), /background: var\(--who\);/);
-  assert.match(ruleOf('.pk-gbar.is-over .pk-gbar-in'), /background: var\(--over-to\);/);
-  assert.match(ruleOf('.pk-gleft.is-over, .pk-gleft.is-over b'), /color: var\(--over-text\);/);
-  assert.match(ruleOf('.pk-gleft b'), /font-size: min\(1rem, 8vw, 34px\);/, '最窄的手机、字最大：RM 99,999,999.99 也放得下一行（真浏览器量过）');
-  assert.match(ruleOf('.pk-gleft'), /word-spacing: 3px;/, '「还有」跟金额隔 7；金额换到第二行时，左边还是对齐');
-  // 红字最深压到渐层的 65%（真浏览器量过：最后一张、金额最长、字最大）；拿中站（46%）和最暗那站（100%）的正中间 73% 来比
-  const halfway = (a, b) => `#${[1, 3, 5].map((k) => Math.round((parseInt(a.slice(k, k + 2), 16) + parseInt(b.slice(k, k + 2), 16)) / 2).toString(16).padStart(2, '0')).join('')}`;
-  const tones = [...css.matchAll(/\n\.tone-\w+ \{[^}]*--tone-2: (#[0-9A-F]{6}); --tone-3: (#[0-9A-F]{6});/g)];
-  assert.equal(tones.length, 6);
-  for (const [, a, b] of tones) assert.ok(contrast('#A11F33', halfway(a, b)) >= 4.5, `超出的红字压 ${halfway(a, b)}：${contrast('#A11F33', halfway(a, b))}`);
+test('样式：一行放不下时「·」不会留在行尾；空的、分段的字级', () => {
   assert.match(ruleOf('.pk-gmeta'), /overflow: hidden/);
   assert.match(ruleOf('.pk-gmeta-in'), /flex-wrap: wrap;[^}]*margin-left: -1em/);
   assert.match(ruleOf('.pk-gmeta-in > .nb::before'), /content: "·";[^}]*position: absolute;[^}]*left: 0;[^}]*width: 1em/);
-  assert.match(ruleOf('.pk-glist'), /grid-template-columns: minmax\(0, 1fr\)/);
-  assert.match(ruleOf('.pk-gname'), /text-overflow: ellipsis/);
   assert.match(ruleOf('.pk-seg .segment'), /font-size: min\(0\.8824rem, 42px\)/, '320 宽、最大一档字时「Pocket」不凸出格子（45px 就会）');
   assert.match(ruleOf('.pk-empty .home-empty-icon'), /margin-bottom: 12px/);
-  assert.match(ruleOf('.pk-av'), /font: 700 11\.44px\/1 /, '样稿：26 × .44');
-  assert.match(ruleOf('.pk-av.is-more'), /background: var\(--pk-rim\);\s*color: var\(--card-ink\);/, '压在卡上：深浅都是同一个颜色');
-  assert.ok(css.indexOf('\n.pk-av.is-more {') > css.indexOf('\n.pk-av.is-lg, .pk-av.is-md, .pk-av.is-sm {'), '要排在后面，不然「+几」没有底色');
   assert.match(ruleOf('.pk-empty .pk-cta svg'), /color: var\(--sel-ink\)/);
-  const more = [...css.matchAll(/@media \(prefers-contrast: more\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((m) => m[1]).join('\n');
-  assert.match(more, /\n\s*\.pk-gcard \+ \.pk-gcard, \.pk-gcard \+ \.pk-gcard:last-child \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/);
-  assert.match(more, /\.pk-av\.is-lg, \.pk-av\.is-md \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/);
-  assert.match(more, /\.pk-gbar \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/);
-  assert.match(more, /\.pk-gbar \.pk-c \+ \.pk-c \{ box-shadow: -1px 0 0 var\(--card-ink\); \}/);
 });
 
 test('图标：几个人一起；不进分类图标的选单', async () => {

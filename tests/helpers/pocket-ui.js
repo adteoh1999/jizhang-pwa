@@ -47,7 +47,7 @@ export async function makeStore({ owner = A, list = null, txs = [], clock }) {
 
 /** 装上假的 document／window，跑完还原。logs：console 印过的字。at：连「今天」也用假的（毫秒，跟着 tick 走）。 */
 export async function withDom(t, fn, at) {
-  const keys = ['document', 'Node', 'Element', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'];
+  const keys = ['document', 'Node', 'Element', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle'];
   const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
   const keepLog = [console.warn, console.error];
   const dom = fakeDom();
@@ -58,6 +58,7 @@ export async function withDom(t, fn, at) {
     document: dom.doc, Node: FakeNode, Element: FakeNode,
     window: { innerHeight: 844, scrollTo: (...a) => scrolls.push(a), addEventListener: (type, f) => winListeners.push({ type, f }) },
     requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
+    getComputedStyle: (el) => ({ opacity: el.style.opacity ?? '1' }),
   });
   console.warn = (...a) => { logs.push(a.join(' ')); };
   console.error = console.warn;

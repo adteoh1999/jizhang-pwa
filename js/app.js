@@ -20,6 +20,7 @@ import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
 import { mountCards, initialTab } from './ui/cards-page.js';
 import { mountPocketPage } from './ui/pocket-page.js';
+import { endFlight } from './ui/pocket-flight.js';
 import { createPockets } from './pocket-api.js';
 import { openCardSheet } from './ui/card-sheet.js';
 import { payFlow, unpayFlow } from './ui/card-pay.js';
@@ -243,6 +244,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
         window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
         return;
       }
+      endFlight(); // Pocket 的卡还在滑回去：先收掉，不然会飞在别的分页上面
       scrollPos.set(active, window.scrollY);
       const ids = TABS.map((t) => t.id);
       const dir = ids.indexOf(id) > ids.indexOf(active) ? 1 : -1;   // 往右的分页从右边来

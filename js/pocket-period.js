@@ -66,6 +66,10 @@ export function periodSpan(rules, key) {
   return { from: own[0] ?? days[0], to: last(own) ?? last(days) };
 }
 
+/** 要跟服务器拿哪一期的账（清单、里面同一套，存起来的那份才不会互相弄坏）；不重新算的 → undefined。later＝日期更晚的也要；save＝要存进手机（只存现在这一期）。 */
+export const rowsAsk = ({ rules, key, cur, later }) => (key === 'all' ? undefined
+  : { key, after: later ? periodSpan(rules, key).to : null, save: key === cur });
+
 /** 那一期的额度（仙）。一个月里有好几列的，用最后那列。 */
 export function periodLimit(pocket, key) {
   const rules = rulesOf(pocket);

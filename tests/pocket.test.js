@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TONES, byline, myPocketTxs, pocketTotals, pocketDays, pocketKeys, pocketMore, memberColor, periodTxs, pocketPeople, pocketRing, ringEnds, toneOf } from '../js/pocket.js';
+import { TONES, byline, myPocketTxs, pocketTotals, pocketDays, pocketKeys, pocketMore, memberColor, periodTxs, pocketPeople, stackOrder, toneOf } from '../js/pocket.js';
+import { rowsAsk } from '../js/pocket-period.js';
 import { createStore } from '../js/store.js';
 import { summarizeMonth } from '../js/stats.js';
 import { MAX_MINOR } from '../js/money.js';
@@ -13,6 +14,7 @@ import { createMemoryDb } from './helpers/memory-db.js';
 const U = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const P1 = 'aaaaaaaa-0000-4000-8000-000000000001';
 const P2 = 'bbbbbbbb-0000-4000-8000-000000000002';
+const P3 = 'cccccccc-0000-4000-8000-000000000003';
 const member = (no, o = {}) => ({ no, slot: no - 1, name: `假名${no}`, me: false, owner: no === 1, left: false, spent: 0, ...o });
 const pocket = (id, o = {}) => ({
   id, name: '假旅行', limit_minor: 100000, owner: true, invite: null, members: [member(1, { me: true, spent: null }), member(2, { spent: 2500 })], ...o,
@@ -163,22 +165,10 @@ test('memberColor：自己一种；其他人 0–6 不重复，不管我是第�
   assert.equal(memberColor(member(3, { left: true, slot: 7 }), me(7)), 0, '最后一格换我坐：不能跑出 0–6（没有 is-7 的颜色）');
 });
 
-test('pocketRing：跟首页圆环同一套数字，读屏说的是额度', () => {
-  assert.deepEqual(pocketRing(100000, 42000, false), { mode: 'ratio', fill: 0.42, big: '42%', small: '已花', label: '已花掉额度的 42%' });
-  assert.deepEqual(pocketRing(100000, 100, false), { mode: 'ratio', fill: 0.001, big: '<1%', small: '已花', label: '已花掉额度的不到 1%' });
-  assert.deepEqual(pocketRing(100000, 0, false), { mode: 'ratio', fill: 0, big: '0%', small: '已花', label: '已花掉额度的 0%' });
-  assert.deepEqual(pocketRing(100000, 100000, false), { mode: 'ratio', fill: 1, big: '100%', small: '已花', label: '已花掉额度的 100%' });
-  assert.deepEqual(pocketRing(100000, 142000, false), { mode: 'over', fill: 1, big: '142%', small: '超支', label: '支出已超过额度' });
-  assert.deepEqual(pocketRing(1, 142000, false), { mode: 'over', fill: 1, big: '999%+', small: '超支', label: '支出已超过额度' });
-  const hidden = { mode: 'hidden', fill: 0, big: '••%', small: '已花', label: '花费比例已隐藏' };
-  assert.deepEqual(pocketRing(100000, 142000, true), hidden);
-  assert.deepEqual(pocketRing(100000, 1, true), hidden);
-});
-
 // ---------- Pocket 的颜色 ----------
-test('TONES：6 个颜色照用户给的顺序、名字、色码；跟服务器收的一样', () => {
-  assert.deepEqual(TONES.map((x) => [x.key, x.name, x.base]), [
-    ['lemon', '柠檬', '#E7FE54'], ['aqua', '青', '#BFE8EC'], ['orange', '橘', '#FFC87F'], ['lilac', '紫', '#D6CBFF'], ['mint', '绿', '#C4EFB0'], ['sky', '蓝', '#C0D7FF'],
+test('TONES：6 个颜色照用户给的顺序、名字；跟服务器收的一样', () => {
+  assert.deepEqual(TONES.map((x) => [x.key, x.name]), [
+    ['lemon', '柠檬'], ['aqua', '青'], ['orange', '橘'], ['lilac', '紫'], ['mint', '绿'], ['sky', '蓝'],
   ]);
   const fn = readFileSync(new URL('../supabase/functions/pocket/index.ts', import.meta.url), 'utf8').match(/^const PK_TONES = \[(.+)\];/m);
   assert.ok(fn);
@@ -196,7 +186,7 @@ test('pocketPeople：我第一；其他照花最多的排、一样多照加入�
     member(5, { left: true, spent: 100 }), member(6, { left: true, spent: 0 }), member(7, { spent: 0 }), member(8, { left: true, spent: 5000, slot: 1 }),
   ] });
   const got = pocketPeople(p, [own(1), own(2, { amount_minor: 50 })], 'all', false);
-  assert.deepEqual(got, [
+  assert.deepEqual(got.map(({ share: _share, ...m }) => m), [
     { no: 2, name: '我', color: 'me', left: false, spent: 150 },
     { no: 3, name: '假名3', color: 1, left: false, spent: 900 },
     { no: 1, name: '假名1', color: 0, left: false, spent: 500 },
@@ -209,6 +199,28 @@ test('pocketPeople：我第一；其他照花最多的排、一样多照加入�
   assert.deepEqual(p.members.map((m) => m.no), [4, 2, 3, 1, 5, 6, 7, 8], '不改传进来的');
 });
 
+test('pocketPeople：横条＝他占大家一共花的几成（退出的也算在一共里），不是占额度几成；都没花就是 0', () => {
+  const p = pocket(P1, { limit_minor: 1, members: [member(1, { me: true, spent: null }), member(2, { spent: 600 }), member(3), member(4, { left: true, spent: 300 })] });
+  assert.deepEqual(pocketPeople(p, [own(1)], 'all', false).map((m) => [m.no, m.share]), [[1, 0.1], [2, 0.6], [3, 0], [4, 0.3]]);
+  assert.deepEqual(pocketPeople(pocket(P1, { members: [member(1, { me: true, spent: null }), member(2)] }), [], 'all', false).map((m) => m.share), [0, 0]);
+});
+
+test('stackOrder：没碰过的照原本先后排在前面，碰过的照先后排在后面（最后一个＝最前面那张）；不在清单里的略过；不改传进来的', () => {
+  const list = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+  const ids = (recent) => stackOrder(list, recent).map((p) => p.id).join('');
+  assert.deepEqual([[], ['a'], ['d'], ['c', 'a'], ['x', 'b'], ['d', 'c', 'b', 'a']].map(ids), ['abcd', 'bcda', 'abcd', 'bdca', 'acdb', 'dcba']);
+  assert.equal(list.map((p) => p.id).join(''), 'abcd');
+  assert.deepEqual(stackOrder([], ['a']), []);
+});
+
+test('rowsAsk：跟服务器拿哪一期——不重新算的不带；现在这一期存起来、多拿以后的；翻以前的不存', () => {
+  const s = (key, cur, later, rules = MONTH) => rowsAsk({ rules, key, cur, later });
+  assert.equal(s('all', 'all', true), undefined);
+  assert.deepEqual(s('2026-12', '2026-12', true), { key: '2026-12', after: '2026-12-31', save: true });
+  assert.deepEqual(s('2026-11', '2026-12', false), { key: '2026-11', after: null, save: false });
+  assert.deepEqual(s('2026-12-28', '2026-12', true, [{ from: '2026-12-28', mode: 'custom', starts: '2026-12-28', ends: '2026-12-31', limit_minor: 1 }]), { key: '2026-12-28', after: '2026-12-31', save: false });
+});
+
 test('pocketPeople：眼睛关着 → 其他人只照加入先后（看顺序也猜不到谁花最多）', () => {
   const p = pocket(P1, { members: [member(1, { spent: 5 }), member(2, { me: true, spent: null }), member(3, { spent: 900 }), member(4, { left: true, spent: 1 }), member(5, { left: true, spent: 70 })] });
   assert.deepEqual(pocketPeople(p, [], 'all', true).map((m) => m.no), [2, 1, 3, 4, 5]);
@@ -219,26 +231,6 @@ test('pocketPeople：只看那一期——我的照日期、别人的照服务�
   const p = pocket(P1, { rules: MONTH, members: [member(1, { me: true, spent: null }), member(2, { spent: 900, by: { '2026-11': 900 } }), member(3, { left: true, spent: 7, by: { '2026-12': 7 } })] });
   const txs = [on(1, '2026-11-02'), on(2, '2026-12-05', { amount_minor: 30 })];
   assert.deepEqual(['2026-11', '2026-12'].map((k) => pocketPeople(p, txs, k, false).map((m) => [m.no, m.spent])), [[[1, 100], [2, 900]], [[1, 30], [2, 0], [3, 7]]]);
-});
-
-test('ringEnds：每个人那一段画到哪里；花过的都看得到一小段、加起来不超过一圈；超支不分段', () => {
-  const at = (spents, limit = 100000) => ringEnds(spents, limit).map((x) => Math.round(x * 1e6) / 1e6);
-  assert.deepEqual(at([30000, 20000, 0, 1]), [0.3, 0.5, 0.5, 0.508]);
-  assert.deepEqual(at([0, 0, 40000]), [0, 0, 0.4], '前面的人还没花');
-  assert.deepEqual(at([0, 0]), [0, 0]);
-  assert.deepEqual(at(Array(8).fill(1)), [0.008, 0.016, 0.024, 0.032, 0.04, 0.048, 0.056, 0.064]);
-  assert.deepEqual(at([99990, 1, 0, 1, 1]), [0.976, 0.984, 0.984, 0.992, 1], '快满了：最后一个刚好到一圈，每段都还在');
-  assert.deepEqual(at([60000, 40000]), [0.6, 1], '刚好花满');
-  assert.deepEqual(at([100000]), [1]);
-  assert.deepEqual(at([60000, 40001]), [], '超过 1 仙就是整圈红');
-  assert.deepEqual([ringEnds([1], 1), at([1, 1, 1], 3), ringEnds([], 100)], [[1], [0.333333, 0.666667, 1], []], '额度很小、没有人');
-  const many = ringEnds(Array(200).fill(1), 200);
-  assert.ok(many.every((x, i) => Math.abs(x - (i + 1) / 200) < 1e-9), '人再多也不会挤出一圈');
-  for (const spents of [[1, 99998, 1], [99999, 0, 1], [1, 1, 1, 1, 1, 1, 1, 99993], [5, 0, 0, 99995]]) {
-    const e = ringEnds(spents, 100000);
-    spents.forEach((n, i) => { const len = e[i] - (e[i - 1] ?? 0); assert.ok(n ? len >= 0.008 - 1e-9 : len === 0, `${spents} 第 ${i} 段 ${len}`); });
-    assert.ok(e[e.length - 1] <= 1 + 1e-12);
-  }
 });
 
 // ---------- 快取 ----------
@@ -344,6 +336,131 @@ test('store.savePockets：清单的 id 或名字变了才通知画面', async ()
   store.subscribe(() => { seen = store.pockets().length; });
   await store.savePockets({ list: [pocket(P1)] }, { owner: A });
   assert.equal(seen, 1, '通知的时候已经是新的');
+});
+
+// ---------- 最近用过（清单怎么叠） ----------
+const three = [P1, P2, P3].map((id) => pocket(id));
+const stack = (store) => store.pocketStack().map((p) => p.id[0]).join('');
+
+test('store.touchPocket：当下就排到最后（最前面那张）；清单本来的先后不变；重开 App 还在；清单里没有的不理', async () => {
+  const { db, store, make } = await setup();
+  await store.savePockets({ list: three }, { owner: A });
+  assert.equal(stack(store), 'abc', '没碰过：照服务器的先后');
+  store.touchPocket(P1);
+  assert.equal(stack(store), 'bca', '不用等存好');
+  store.touchPocket(P2);
+  store.touchPocket('没有这个');
+  assert.equal(stack(store), 'cab');
+  store.touchPocket(P1);
+  assert.equal(stack(store), 'cba', '再点一次：换到最前面，不会变两张');
+  assert.deepEqual(store.pockets().map((p) => p.id), [P1, P2, P3]);
+  assert.throws(() => { store.pocketStack()[0].name = '改掉'; }, TypeError, '给出去的不能改');
+  await store.setMeta('等前面的写完', 1);
+  assert.deepEqual((await db.getMeta('pocketCache')).recent, [P2, P1]);
+  const again = make();
+  await again.init();
+  assert.equal(stack(again), 'cba');
+});
+
+test('更新前就存着的清单（没有「最近用过」）：照原本的先后，点了照样换到前面', async () => {
+  const { db, store, make } = await setup();
+  await store.savePockets({ list: three }, { owner: A });
+  const { recent: _recent, ...v52 } = await db.getMeta('pocketCache');
+  await db.write({ meta: { pocketCache: v52 } });
+  const again = make();
+  await again.init();
+  assert.equal(stack(again), 'abc');
+  again.touchPocket(P1);
+  assert.equal(stack(again), 'bca');
+});
+
+test('store.touchPocket：重新拿清单、拿账都还记得；不在清单里的清掉（再出现也不算用过）', async () => {
+  const { db, store } = await setup();
+  await store.savePockets({ list: three }, { owner: A });
+  store.touchPocket(P1);
+  store.touchPocket(P2);
+  await store.savePockets({ rows: { [P3]: got(P3) } }, { owner: A });
+  assert.equal(stack(store), 'cab');
+  await store.savePockets({ list: [three[0], three[2]] }, { owner: A });
+  assert.equal(stack(store), 'ca');
+  assert.deepEqual((await db.getMeta('pocketCache')).recent, [P1]);
+  await store.savePockets({ list: three }, { owner: A });
+  assert.equal(stack(store), 'bca');
+});
+
+test('store.touchPocket：清单正在写进资料库的时候点的，两边都留着', async () => {
+  const { db, store, make } = await setup();
+  await store.savePockets({ list: three }, { owner: A });
+  const { write } = db;
+  db.write = async (x) => { db.write = write; store.touchPocket(P1); await write(x); };
+  await store.savePockets({ list: [...three.slice(0, 2), pocket(P3, { name: '新名字' })] }, { owner: A });
+  assert.equal(stack(store), 'bca');
+  assert.equal(store.pocketById(P3).name, '新名字');
+  await store.setMeta('等前面的写完', 1);
+  const again = make();
+  await again.init();
+  assert.deepEqual([stack(again), again.pocketById(P3).name], ['bca', '新名字']);
+});
+
+test('记过账也算用过：新的一笔、把一笔换进去（通知画面的那一刻就排好了）；只改金额、拿出来、别台手机同步下来的都不算', async () => {
+  const { store } = await setup();
+  await store.savePockets({ list: three }, { owner: A });
+  let seen = '';
+  store.subscribe(() => { seen = stack(store); });
+  const input = { kind: 'expense', amountMinor: 100, categoryId: 'food', occurredOn: '2026-12-20', note: '' };
+  const a = await store.saveTransaction({ ...input, pocketId: P1 });
+  assert.equal(seen, 'bca');
+  const b = await store.saveTransaction(input);
+  assert.equal(stack(store), 'bca');
+  await store.saveTransaction({ ...input, id: b.id, pocketId: P2 });
+  assert.equal(seen, 'cab');
+  await store.saveTransaction({ ...input, id: a.id, amountMinor: 200 });
+  await store.saveTransaction({ ...input, id: a.id, pocketId: null });
+  await store.applyRemote('transactions', [{ ...own(70), pocket_id: P3 }], { owner: A });
+  assert.equal(store.transactions().length, 3);
+  assert.equal(stack(store), 'cab');
+  await store.deleteTransaction(a.id);
+  await store.saveTransaction({ ...input, pocketId: P3 });
+  assert.equal(stack(store), 'abc');
+  await store.deleteTransaction(b.id);
+  await store.restoreTransaction(b.id);
+  await store.saveTransaction({ ...input, kind: 'income', categoryId: 'salary', pocketId: P1 });
+  assert.equal(stack(store), 'abc', '删掉、撤销、收入都不算');
+});
+
+test('账没存成（别的分页换了账本）：照样说没存成，不会因为换顺序多丢别的错', async () => {
+  const { db, store } = await setup();
+  await store.savePockets({ list: three }, { owner: A });
+  await db.write({ meta: { ledgerId: '别的分页' } });
+  const keep = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(store.saveTransaction({ kind: 'expense', amountMinor: 100, categoryId: 'food', occurredOn: '2026-12-20', note: '', pocketId: P1 }), { name: 'LedgerChanged' });
+    await new Promise((r) => { setImmediate(r); });
+  } finally { console.error = keep; }
+  assert.equal((await db.getMeta('pocketCache')).recent.length, 0);
+});
+
+test('最近用过跟着账本走：换账号、登出就没有了，晚到的那一笔不会写回去；别的分页换了账本不丢错', async () => {
+  for (const how of ['reset', 'wipe']) {
+    const { db, store } = await setup();
+    await store.savePockets({ list: three }, { owner: A });
+    const done = how === 'reset' ? store.resetForAccount('u-B') : store.wipeLocal();
+    store.touchPocket(P1);
+    await done;
+    await store.setMeta('等前面的写完', 1);
+    assert.equal((await db.getMeta('pocketCache')) ?? null, null, how);
+    assert.deepEqual(store.pocketStack(), [], how);
+  }
+  const { db, store } = await setup();
+  await store.savePockets({ list: three }, { owner: A });
+  await db.write({ meta: { ledgerId: '别的分页' } });
+  const keep = console.error;
+  const logs = [];
+  console.error = (...x) => { logs.push(x.join(' ')); };
+  try { store.touchPocket(P1); await store.getMeta('ledgerId'); await new Promise((r) => { setImmediate(r); }); } finally { console.error = keep; }
+  assert.equal((await db.getMeta('pocketCache')).recent.length, 0, '没写进别人的账本');
+  assert.deepEqual(logs, ['[pocket] 最近用过没存好：MetaMismatch']);
 });
 
 test('store.savePockets：换了账号（或没说是谁）→ 回 null、什么都不写', async () => {

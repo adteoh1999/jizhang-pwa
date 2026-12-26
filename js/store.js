@@ -10,12 +10,13 @@ import { normalizeTs, isUuid, isLowerUuid, tidyRows } from './timefmt.js';
 import { shouldTakeRemote } from './merge.js';
 import { UPLOAD_COLUMNS } from './rest.js';
 import { buildCard, paymentTxId, ruleOf, sameRule } from './cards.js';
+import { stackOrder } from './pocket.js';
 import { todayMY, cardState, prevPeriod, firstPeriod, PERIOD_MONTH, PERIOD_YEAR } from './card-periods.js';
 
 // 3e 加关键词（本地 id＝keyword）；第 4 件加卡片（不是资料库的表：存在 meta 的 card:<id>，commit 负责转换）
 const TABLES = ['transactions', 'categories', 'category_keywords', 'cards'];
 const CARD_PREFIX = 'card:';
-const NO_POCKETS = Object.freeze({ list: [], rows: {}, at: null });
+const NO_POCKETS = Object.freeze({ list: [], rows: {}, at: null, recent: [] });
 const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k); // 不用 Object.hasOwn：旧 WebView 没有
 // 设备设定（不属于任何账号）：清空本机账本时保留
 export const INSTALL_HINT_KEY = 'installHintDismissed';
@@ -142,7 +143,16 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
   }
 
   function loadPockets(v) {
-    pocketCache = v && v.ledgerId === ledgerId ? { list: v.list, rows: v.rows, at: v.at ?? null } : NO_POCKETS;
+    pocketCache = v && v.ledgerId === ledgerId ? { list: v.list, rows: v.rows, at: v.at ?? null, recent: v.recent ?? [] } : NO_POCKETS;
+  }
+  /** 最近用过的 Pocket 排到最后。当下就换，写进资料库的排队：没写成只是下次开 App 不记得。 */
+  function touchPocket(id) {
+    if (!pocketCache.list.some((p) => p.id === id)) return;
+    pocketCache = { ...pocketCache, recent: [...pocketCache.recent.filter((x) => x !== id), id] };
+    enqueue(async () => {
+      if (!pocketCache.recent.includes(id)) return; // 排队的时候登出了、那个 Pocket 没了
+      await commit({ meta: { pocketCache: { ...pocketCache, ledgerId } } }, { expect: { ledgerId }, silent: true });
+    }).catch((e) => console.error(`[pocket] 最近用过没存好：${e?.name || 'Error'}`));
   }
 
   // 卡片不是资料库的表（本机资料库不升版本）：changes.cards → meta 的 card:<id>（值多带 ledgerId）、
@@ -269,6 +279,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
           input = { ...input, id: undefined };
         }
         const rec = buildTransaction(input, existing, ctx());
+        if (rec.pocket_id && rec.pocket_id !== existing?.pocket_id) touchPocket(rec.pocket_id); // 通知画面之前就排好
         await commit({ transactions: [rec] }, { local: true });
         return copy(rec);
       });
@@ -504,6 +515,9 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
 
     // ---------- Pocket：从服务器拿来的清单和别人的账（形状见 supabase/sql/11-pocket.sql） ----------
     pockets() { return pocketCache.list.map(copy); },
+    /** 清单叠起来的先后：最后一个＝最前面那张（最近用过的）。 */
+    pocketStack() { return stackOrder(pocketCache.list, pocketCache.recent).map(copy); },
+    touchPocket,
     /** 上次拿到整份清单的时间（毫秒）；还没拿过 → null。 */
     pocketsAt() { return pocketCache.at; },
     pocketById(id) {
@@ -527,10 +541,12 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
             next.rows[id] = { at: now().getTime(), rows: tidyRows(rows[id].rows), more: rows[id].more, key: rows[id].key ?? 'all' };
           } else if (hasOwn(pocketCache.rows, id)) next.rows[id] = pocketCache.rows[id];
         }
+        const alive = () => pocketCache.recent.filter((id) => next.list.some((p) => p.id === id));
+        next.recent = alive();
         const names = ({ list: l }) => JSON.stringify(l.map((p) => [p.id, p.name]));
         const changed = names(next) !== names(pocketCache); // 颜色、金额变了不通知：画它们的画面拿完自己重画
         if ((await ownerCommit(owner, { meta: { pocketCache: { ...next, ledgerId } } }, { silent: true })) === null) return null;
-        pocketCache = next;
+        pocketCache = { ...next, recent: alive() }; // 写的时候可能又点了一张
         if (changed) notify();
         return true;
       });

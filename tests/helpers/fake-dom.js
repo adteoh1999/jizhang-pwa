@@ -137,6 +137,14 @@ export function fakeDom() {
       removeEventListener(type, fn) { el.listeners = el.listeners.filter((l) => !(l.type === type && l.fn === fn)); },
       querySelectorAll(sel) { return all(el).filter((n) => matches(n, sel)); },
       querySelector(sel) { return el.querySelectorAll(sel)[0] ?? null; },
+      cloneNode(deep) { // 同真的 DOM：只抄标签、属性、样式和里面的东西，监听和正在播的动画不会跟着
+        const c = doc.createElement(tag);
+        c.className = el.className;
+        Object.assign(c.attrs, el.attrs);
+        for (const [k, v] of Object.entries(el.style)) if (typeof v !== 'function') c.style[k] = v;
+        if (deep) c.append(...el.children.map((x) => (x instanceof FakeNode ? x.cloneNode(true) : x)));
+        return c;
+      },
       closest(sel) {
         for (let n = el; n instanceof FakeNode; n = n.parent) if (matches(n, sel)) return n;
         return null;

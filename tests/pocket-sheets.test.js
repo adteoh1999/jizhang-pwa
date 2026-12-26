@@ -176,7 +176,7 @@ test('加入：没有选颜色（建的人决定）', async (t) => {
 test('颜色那一格的样子：一排 6 颗、放不下自己换行，不写画面宽度；没选的那几颗勾藏起来；每颗至少 44 高', () => {
   const grid = blockAfter(css, '\n.pk-tones {');
   assert.match(grid, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);\s*grid-template-columns: repeat\(auto-fill, .*max\(44px, 1\.7rem\)/, '前面那行是后备：不认得长算式的旧手机排 3 颗，不会变成一直排');
-  for (const x of TONES) assert.match(css, new RegExp(`\\n\\.tone-${x.key} \\{[^}]*--tone-2: ${x.base};`), x.name);
+  for (const x of TONES) assert.match(css, new RegExp(`\\n\\.tone-${x.key} \\{[^}]*--tone-2: #`), x.name);
   assert.match(blockAfter(css, '\n.pk-tone-opt {'), /min-height: var\(--hit\);/);
   assert.match(blockAfter(css, '\n.pk-sw {'), /background: var\(--tone-2\);/);
   assert.match(css, /\n\.pk-tone-opt:not\(\[aria-checked="true"\]\) \.pk-sw svg \{ visibility: hidden; \}/);
