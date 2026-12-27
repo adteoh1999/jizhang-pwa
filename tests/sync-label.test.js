@@ -118,10 +118,10 @@ test('设置页接线：同步列、登出带 fetchFn 与 stopSync、「正在�
   assert.ok(shell.lastIndexOf('sync.start()') > shell.indexOf('mountTabBar('));
 });
 
-test('版本 v5.2（Pocket 颜色、统计的图、卡包选银行）：version.js 与 sw.js 相同', () => {
+test('版本 v5.4（整个 App 照 Pocket 的间距和小字）：version.js 与 sw.js 相同', () => {
   const v = readFileSync(new URL('../js/version.js', import.meta.url), 'utf8').match(/'(v[^']+)'/)[1];
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.match(v, /^v5\.3-2026-12-27$/); // 上传日期不同就一起改（用户 12-21 同意）
+  assert.match(v, /^v5\.4-2026-12-27$/); // 上传日期不同就一起改（用户 12-21 同意）
   assert.ok(sw.includes(`'${v}'`));
 });
 

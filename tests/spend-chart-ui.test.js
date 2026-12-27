@@ -45,7 +45,7 @@ test('几号的颜色都是实色、不靠变淡（v5.4）：四级各照自己�
   assert.match(rule('.sc-day span'), /color:\s*var\(--ink-2\)/);
   assert.match(rule('.sc-day:disabled span'), /color:\s*var\(--ink-3\)/);
   assert.match(css, /\.sc-card:not\(\[data-wait\]\) \.sc-day\[aria-pressed="true"\] span \{ color:\s*inherit; \}/);
-  for (const sel of ['.sc-amt i', '.sc-bar.is-zero .sc-bar-v']) assert.match(rule(sel), /color:\s*var\(--ink-2\)/, sel);
+  assert.match(rule('.sc-bar.is-zero .sc-bar-v'), /color:\s*var\(--ink-2\)/);
   assert.match(rule('.sc-bar.is-next .sc-bar-m'), /color:\s*var\(--ink-3\)/);
   const faded = [...css.matchAll(/([^{}]*\.sc-(?:day|amt|bar)[^{}]*)\{([^{}]*)\}/g)].filter(([, , b]) => /opacity:\s*0?\.\d/.test(b)).map(([, s]) => s.trim()).filter((s) => !s.endsWith(':active'));
   assert.deepEqual(faded, []);

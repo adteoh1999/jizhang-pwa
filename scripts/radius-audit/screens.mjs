@@ -105,6 +105,12 @@ const REMIND_PUSH_STUB = `(() => {
   Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
   return 1;
 })()`;
+const openRemind = (label) => async (S) => {
+  await S.run(REMIND_PUSH_STUB);
+  await settingsRow(label)(S);
+  await waitUntil(S, `document.querySelector('.nav-page .remind-body [data-act="test"]') && document.querySelector('.nav-page .remind-body [data-act="off"]')`, 8000,
+    '「通知已开」（测试、关掉两颗按钮）', `[...document.querySelectorAll('.nav-page .remind-body .inset-group')].map((g) => g.textContent.trim()).join('／') || '没有打开这一页'`);
+};
 
 // 付款通知（v5.1）：问句只在这几个画面里有（页面里换掉 auto-ask 那一个请求；其他画面照 env.mjs 回空的，首页不会多一条）
 const PAY_ASK = 'aaaaaaaa-0000-4000-9100-000000000001';
@@ -202,12 +208,8 @@ export const SCENARIOS = [
   // 「两个都要、有连 Telegram、这台已开（mine）、1 台」→「这台手机」画「通知已开」三列＋两句小字。
   // 量之前等页面读完：「这台手机」区出现测试、关掉两颗按钮（不量到「正在读取…」）；8 秒等不到就让这个情境失败，印出那区当下的字
   { id: 'remind', covers: ['js/ui/remind-page.js#openRemindPage', 'js/ui/remind-page.js#openRemindPage（dialog）'],
-    open: async (S) => {
-      await S.run(REMIND_PUSH_STUB);
-      await settingsRow('卡包到期提醒')(S);
-      await waitUntil(S, `document.querySelector('.nav-page .remind-body [data-act="test"]') && document.querySelector('.nav-page .remind-body [data-act="off"]')`, 8000,
-        '「通知已开」（测试、关掉两颗按钮）', `[...document.querySelectorAll('.nav-page .remind-body .inset-group')].map((g) => g.textContent.trim()).join('／') || '没有打开卡包到期提醒页'`);
-    } },
+    open: openRemind('卡包到期提醒') },
+  { id: 'pay-notify', covers: [], open: openRemind('付款通知') }, // 同一页，换了字、多一句说明
   { id: 'info-privacy', covers: ['js/ui/info-page.js#openInfoPage', 'js/ui/info-page.js#openInfoPage（dialog）'], open: settingsRow('隐私说明') },
   { id: 'info-telegram', covers: [], open: meRow('在 Telegram 记账') },
   { id: 'appearance', covers: ['js/ui/appearance-page.js#openAppearancePage', 'js/ui/appearance-page.js#openAppearancePage（dialog）'], open: settingsRow('外观'),
@@ -227,9 +229,11 @@ export const SCENARIOS = [
   { id: 'blocking', covers: ['js/app.js#showDbClosedNotice'], press: false, open: dlg(`import('./js/app.js').then((m) => m.showDbClosedNotice())`) },
   { id: 'fatal', covers: ['js/ui/fatal.js#renderDbError'], url: '?simulateDbError=1', ready: '.fatal-button', zero: '只有标题、说明和一颗按钮，都直接放在页面底上（没有看得到边的父容器，手机屏幕不算父），没有嵌套的盒子', open: async () => {} },
   { id: 'loading', covers: ['js/ui/fatal.js#renderLoading'], press: false, ready: '.fatal-message', zero: '只有一行字，没有盒子', open: dlg(`import('./js/ui/fatal.js').then((m) => m.renderLoading(document.getElementById('app'), '正在读取…'))`) },
-  { id: 'welcome', origin: 'login', covers: ['js/ui/login.js#mountLogin'], open: async () => {} },
+  { id: 'welcome', origin: 'login', ready: '.login-welcome', covers: ['js/ui/login.js#mountLogin'], open: async () => {} },
   { id: 'login-email', origin: 'login', covers: [], ready: '#login-email', zero: '两个输入框、发送按钮都直接放在页面底上（没有看得到边的父容器），没有嵌套的盒子', open: async (S) => { await S.click('.wl-cta .login-primary', undefined, 1200); },
     states: [{ id: 'error', apply: async (S) => { await S.run(`(() => { const i = document.getElementById('login-email'); i.value = 'abc'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.login-step[data-step="email"] .login-primary', undefined, 1000); } }] },
+  // 排在登录的最后：App 会记住做到哪一步，后面再开就不是欢迎页了
+  { id: 'login-code', origin: 'login', covers: [], ready: '.login-cells', zero: '六格、按钮都直接放在页面底上（没有看得到边的父容器），没有嵌套的盒子', open: async (S) => { if (await S.run(`!!document.querySelector('.login-cells').getClientRects().length`)) return; await S.click('.wl-cta .login-primary', undefined, 1200); await S.run(`(() => { const i = document.getElementById('login-email'); i.value = 'demo@example.com'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.login-step[data-step="email"] .login-primary', undefined, 1500); } },
   { id: 'install-hint', origin: 'empty', browserTab: true, covers: [], open: async () => {} },
   { id: 'empty-home', origin: 'empty', covers: [], open: async () => {} },
   { id: 'empty-stats', origin: 'empty', covers: [], open: tab('stats') },
@@ -248,7 +252,7 @@ export const SCENARIOS = [
   // 付款通知（v5.1）：点通知进来的小面板（记好的、要记吗），关掉以后首页那条。会真的删一笔，排后面
   { id: 'pay-ask', covers: ['js/ui/pay-sheet.js#openPayLink'], ready: '.pay-more .pay-rest', open: openPay(`'#ask=${PAY_ASK}'`) },
   { id: 'pay-bar', covers: ['js/ui/pay-bar.js#mountPayBar'], ready: '.pay-bar', open: async (S) => { await openPay(`'#ask=${PAY_ASK}'`)(S); await S.click('.modal-sheet-right', undefined, 1200); } },
-  { id: 'pay', covers: ['js/ui/pay-sheet.js#openPaySheet'], ready: 'button.ai-card-head', open: openPay("'#tx=' + window.__store.transactions()[0].id"),
+  { id: 'pay', covers: ['js/ui/pay-sheet.js#openPaySheet'], ready: 'button.ai-card-head', open: openPay("'#tx=' + (window.__store.transactions().find((t) => t.via === 'tng') || window.__store.transactions()[0]).id"), // 真的一定是自动记的那种（图示上有「自动」）
     states: [
       { id: 'pick', apply: async (S) => { await S.click('.ai-btn', '改分类'); } },
       { id: 'undone', apply: async (S) => { await S.click('.ai-btn', '撤销'); } },

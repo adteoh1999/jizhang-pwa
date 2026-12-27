@@ -63,12 +63,12 @@ function changed(A, B, clip) {
   return r < 0 ? null : { l: clip.x + l / DPR, t: clip.y + t / DPR, r: clip.x + r / DPR, b: clip.y + b / DPR };
 }
 
-// 影子不算边；动画、过渡全部关掉
-const STILL = '*, *::before, *::after { box-shadow: none !important; transition: none !important; animation: none !important; } .__gap-hide, .__gap-hide * { visibility: hidden !important; } .__gap-peek::before, .__gap-peek::after { visibility: hidden !important; }';
+// 影子不算边；动画、过渡全部关掉；欢迎页斜的示范卡放正才量
+const STILL = '*, *::before, *::after { box-shadow: none !important; transition: none !important; animation: none !important; } .__gap-hide, .__gap-hide * { visibility: hidden !important; } .__gap-peek::before, .__gap-peek::after { visibility: hidden !important; } .__gap-ink, .__gap-ink * { color: transparent !important; } .wl-card, .wl-tx { transform: none !important; }';
 
-/** 看得见的边。what：选择器；{ s, at, peek }：第几个；peek＝只藏它的 ::before／::after。 */
+/** 看得见的边。what：选择器；{ s, at, peek }：第几个；peek＝只藏它的 ::before／::after；ink＝只藏它里面的字（底色留着）。 */
 async function edges(b, what) {
-  const { s, at = 0, last = false, peek = false, box: rect = false, text = false } = typeof what === 'string' ? { s: what } : what;
+  const { s, at = 0, last = false, peek = false, ink = false, box: rect = false, text = false } = typeof what === 'string' ? { s: what } : what;
   const q = `[...document.querySelectorAll(${JSON.stringify(s)})].filter((e) => e.getClientRects().length).at(${last ? -1 : at})`;
   const box = await b.run(`(() => { const e = ${q}; if (!e) return null; const g = document.createRange(); g.selectNodeContents(e); const r = (${text} ? g : e).getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; })()`);
   if (box && (rect || text)) return { l: box.x, t: box.y, r: box.x + box.width, b: box.y + box.height };
@@ -78,7 +78,7 @@ async function edges(b, what) {
   const y = Math.max(0, Math.floor(box.y) - 1);
   const clip = { x, y, width: Math.min(W - x, Math.ceil(box.x + box.width) + 1 - x), height: Math.ceil(box.y + box.height) + (peek ? 60 : 1) - y };
   const shot = async () => decode(Buffer.from((await b.send('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 1 } })).data, 'base64'));
-  const cls = peek ? '__gap-peek' : '__gap-hide';
+  const cls = peek ? '__gap-peek' : ink ? '__gap-ink' : '__gap-hide';
   const before = await shot();
   await b.run(`(() => { ${q}.classList.add('${cls}'); })()`);
   const after = await shot();
@@ -196,10 +196,10 @@ async function browser(port, label, fn) {
     if (b.all.consoleErrors.length || b.all.blocked.length) throw new Error(`页面有错误（${label}）：${[...b.all.consoleErrors, ...b.all.blocked].join('；')}`);
   } finally { await b.close(); }
 }
-async function start(b, withData, ...inits) {
+async function start(b, withData, ...inits) { // withData null：还没登录（欢迎页、邮箱登录），不放假资料
   for (const x of [FAKE_NOW, ENV_INIT(true), ...inits, "document.addEventListener('readystatechange', () => { document.documentElement.style.fontSize = '17px'; });"]) await b.addInit(x);
   await b.media({ motion: 'reduce' });
-  await seed(b, base, { withData });
+  if (withData !== null) await seed(b, base, { withData });
 }
 /** 量一个画面 → 表里的几行。 */
 async function measure(b, scene, gaps, within = 'body') {
@@ -248,7 +248,8 @@ async function pocketPart(b, part) {
   return [...ended, ...await inside('里面（只有自己）', SOLO)];
 }
 
-/** Pocket 以外的页（清单在 gaps-app.mjs），画面照 screens.mjs 打开。 */
+const originOf = (id) => SCENARIOS.find((x) => x.id === id).origin;
+/** Pocket 以外的页（清单在 gaps-app.mjs），画面照 screens.mjs 打开。一份里面要嘛都登录了，要嘛都没有。 */
 async function appPart(b, scenes) {
   b.tgSdk = FAKE_TG_SDK;
   // 后端给的那几笔要等 seed 放好假资料才给（先到的话，seed 以为已经有账就不放了）；只给一次
@@ -256,18 +257,27 @@ async function appPart(b, scenes) {
   let ready = false;
   const got = (name) => ({ re: new RegExp(`^/rest/v1/${name}`), method: 'GET', body: (_b, u) => { const rows = ready ? wait[name] : []; if (ready) wait[name] = []; const cols = (new URL(u).searchParams.get('select') ?? '').split(','); return rows.map((r) => Object.fromEntries(cols.map((k) => [k, r[k] ?? null]))); } });
   b.mocks.push(got('transactions'), got('categories'), ...backendMocks());
-  await start(b, true, PAGE_HELPERS);
-  ready = true;
-  await b.goto(base, 2500);
+  const signedOut = originOf(scenes[0].id) === 'login';
+  await start(b, signedOut ? null : true, PAGE_HELPERS);
+  ready = !signedOut;
+  // 那几笔和「TNG 自动」真的到了才量：刚好给到正要重开的旧页面就丢了，那就再给一次、再开一次
+  const arrived = `window.__store.transactions().filter((t) => ${JSON.stringify(APP_ROWS.map((r) => r.id))}.includes(t.id)).length === ${APP_ROWS.length} && window.__store.categories('expense').some((c) => c.id === '${APP_CATS[0].id}')`;
+  for (let i = 0; ; i += 1) {
+    await b.goto(base, 2500);
+    if (signedOut || await b.run(arrived)) break;
+    if (i === 3) throw new Error('假服务器那几笔没到');
+    Object.assign(wait, { transactions: APP_ROWS, categories: APP_CATS });
+  }
   const S = helper(b);
   const rows = [];
-  for (const { at, id, state, gaps } of scenes) {
+  for (const { at, id, state, run, gaps } of scenes) { // run：平常很难走到的样子，直接放进画面
     const sc = SCENARIOS.find((x) => x.id === id);
     for (let i = 0; ; i += 1) { // 几个浏览器抢着跑时，资料有时晚一点才到：再开一次、等久一点
       try {
         await b.goto(base, 1800 + i * 2000);
         await sc.open(S);
-        if (state) await sc.states.find((x) => x.id === state).apply(S);
+        for (const one of state ? state.split('+') : []) await sc.states.find((x) => x.id === one).apply(S);
+        if (run) await S.run(run);
         break;
       } catch (e) { if (i === 2) throw e; }
     }
@@ -285,18 +295,26 @@ if (only !== 'pocket') {
   const at = arg('at')?.split(','); // 只量哪几个画面
   const list = APP_SCENES.filter((x) => !at || at.includes(x.id));
   const total = list.reduce((n, x) => n + x.gaps.length + 8, 0); // 开一个画面大约等于量 8 个
-  const parts = [[]];
+  const parts = [];
   let n = 0;
-  for (const x of list) { if (n >= total / 4 && parts.length < 4) { parts.push([]); n = 0; } parts.at(-1).push(x); n += x.gaps.length + 8; }
+  for (const x of list) {
+    const last = parts.at(-1)?.at(-1);
+    // 同一个画面的几种状态放在同一份（AI 记账第二次才有「已经有一笔」）
+    if (!last || originOf(last.id) !== originOf(x.id) || (n >= total / 10 && last.id !== x.id)) { parts.push([]); n = 0; }
+    parts.at(-1).push(x); n += x.gaps.length + 8;
+  }
   jobs.push(...parts.map((scenes) => (b) => appPart(b, scenes)));
 }
 const srv = await serve(REPO, PORT, 'gaps');
 const table = [];
 try {
   await browser(9461, 'gaps-cal', calibrate);
-  const done = await Promise.allSettled(jobs.map(async (job, i) => { let rows; await browser(9462 + i, `gaps-${i}`, async (b) => { rows = await job(b); }); return rows; }));
-  for (const d of done) if (d.status === 'rejected') throw d.reason;
-  table.push(...done.flatMap((d) => d.value));
+  const done = [];
+  let next = 0;
+  const worker = async () => { while (next < jobs.length) { const i = next; next += 1; await browser(9462 + i, `gaps-${i}`, async (b) => { done[i] = await jobs[i](b); }); } };
+  const ends = await Promise.allSettled(Array.from({ length: 10 }, worker)); // 最多同时 10 个
+  for (const d of ends) if (d.status === 'rejected') throw d.reason;
+  table.push(...done.flat());
 } finally { await srv.stop(); }
 const bad = table.filter((r) => !r.ok);
 for (const r of table) if (!r.ok || process.argv.includes('--all')) console.log(`${r.ok ? '✓' : '✗'} ${r.scene}｜${r.name}：目标 ${r.want}，量到 ${r.got ?? `量不到（${r.why}）`}`);

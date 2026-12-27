@@ -54,17 +54,17 @@ test('欢迎页左上角小标志＝新图标那张图（离线清单里有）�
 });
 
 // ---------- 示意卡（裁定 6、7；cfull.css:177-186） ----------
-test('示意卡：圆角 26；「本月结余」标签 600、15px、--card-ink-2（卡片家族只用 --card-* 字色）；收入支出那排右边留 70px 给小圆环', () => {
+test('示意卡：圆角 26；「本月结余」标签 600、15px、--card-ink-2（卡片家族只用 --card-* 字色）；收入支出那排右边留 74px 给小圆环', () => {
   assert.equal(decls(base('.wl-card'))['border-radius'], '26px');
   const label = decls(base('.wl-card-label'));
   assert.equal(label.font, '600 15px/1.33 var(--font-family)');
   assert.equal(label.color, 'var(--card-ink-2)');
-  assert.equal(decls(base('.wl-flow'))['padding-right'], '70px');
+  assert.equal(decls(base('.wl-flow'))['padding-right'], '74px');
 });
 
-test('示意卡右下小圆环 17%（纯 CSS 的 .wl-card::after，静态）：58px、右 20、下 18；conic-gradient 起点 --ring-from → 61deg 头端 --ring-to → 底圈 --ring-track；radial-gradient 挖洞（-webkit-mask 与 mask 都写）；头端压柠檬卡最暗处 ≥ 3（图形）', () => {
+test('示意卡右下小圆环 17%（纯 CSS 的 .wl-card::after，静态）：58px、右 24、下 24；conic-gradient 起点 --ring-from → 61deg 头端 --ring-to → 底圈 --ring-track；radial-gradient 挖洞（-webkit-mask 与 mask 都写）；头端压柠檬卡最暗处 ≥ 3（图形）', () => {
   const d = decls(base('.wl-card::after'));
-  assert.deepEqual([d.content, d.position, d.right, d.bottom, d.width, d.height, d['border-radius']], ['""', 'absolute', '20px', '18px', '58px', '58px', '50%']);
+  assert.deepEqual([d.content, d.position, d.right, d.bottom, d.width, d.height, d['border-radius']], ['""', 'absolute', '24px', '24px', '58px', '58px', '50%']);
   const m = (d.background || '').match(/^conic-gradient\(var\((--[\w-]+)\) 0deg, var\((--[\w-]+)\) (\d+)deg, var\((--[\w-]+)\) (\d+)deg\)$/);
   assert.ok(m, `圆环要是 conic-gradient（起点 0deg → 头端 N deg → 底圈）：${d.background}`);
   assert.deepEqual([m[1], m[2], m[4]], ['--ring-from', '--ring-to', '--ring-track']);
@@ -113,7 +113,7 @@ function spec(sel) {
   return [ids, classes, types + pseudoEl];
 }
 const specDiff = (x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
-test('窄屏（max-width: 359px，写进首页卡窄屏那块、不新增区块）：小圆环 44px、右 16、下 18；收入支出那排右内距 52、gap 10；金额 14px；选择器多一层 class，压过写在后面的基础规则（照 cfull 的 58px 圆环在 320 宽会压到「RM 513.50」）', () => {
+test('窄屏（max-width: 359px，写进首页卡窄屏那块、不新增区块）：小圆环 44px、右 16、下 24；收入支出那排右内距 52、gap 8；金额 14px；选择器多一层 class，压过写在后面的基础规则（照 cfull 的 58px 圆环在 320 宽会压到「RM 513.50」）', () => {
   // 顶层的 @media (max-width: 359px)（不放进 max-height 的 @media 里）；一共几块由 home-format.test.js 锁，这里不数
   const blocks = TOP.filter((b) => b.prelude === '@media (max-width: 359px)' && /\.wl-/.test(b.body));
   assert.equal(blocks.length, 1, '欢迎页的窄屏规则写在同一块里');
@@ -127,8 +127,8 @@ test('窄屏（max-width: 359px，写进首页卡窄屏那块、不新增区块�
   }
   // 只改大小与位置：圆环的颜色、挖洞的 mask（线宽）照基础规则
   assert.deepEqual(inner, {
-    '.wl-card::after': { width: '44px', height: '44px', right: '16px', bottom: '18px' },
-    '.wl-flow': { 'padding-right': '52px', gap: '10px' },
+    '.wl-card::after': { width: '44px', height: '44px', right: '16px', bottom: '24px' },
+    '.wl-flow': { 'padding-right': '52px', gap: '8px' },
     '.wl-flow-v': { 'font-size': '14px' },
   });
   // 欢迎页的基础规则写在后面，不能靠文件顺序：优先级要高过每一条最外层的同一段规则（跟同一块的 .home-card .rg-home 同一种写法）

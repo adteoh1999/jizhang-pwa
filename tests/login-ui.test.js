@@ -228,8 +228,8 @@ test('CSS：光晕在最底层、不盖文字（欢迎页隔离层叠，光晕 z
   assert.ok(o, '.wl-hero::before 存在');
   assert.match(o.body, /z-index\s*:\s*-1/);
   assert.match(o.body, /pointer-events\s*:\s*none/);
-  assert.match(o.body, /left\s*:\s*calc\(-1 \* \(24px \+ var\(--safe-left\)\)\)/);
-  assert.match(o.body, /right\s*:\s*calc\(-1 \* \(24px \+ var\(--safe-right\)\)\)/);
+  assert.match(o.body, /left\s*:\s*calc\(-1 \* \(var\(--margin\) \+ var\(--safe-left\)\)\)/);
+  assert.match(o.body, /right\s*:\s*calc\(-1 \* \(var\(--margin\) \+ var\(--safe-right\)\)\)/);
   // 改版 C：单一淡柠檬光晕 --wl-glow（百分比椭圆，在框内 70% 半径淡完）
   const glows = [...o.body.matchAll(/radial-gradient\(([\d.]+)% ([\d.]+)% at ([\d.]+)% ([\d.]+)%, var\(--wl-glow\), transparent 70%\)/g)];
   assert.equal(glows.length, 1);

@@ -35,14 +35,14 @@ const home = (t, fn, { list = [], calm = false, shown = true, txs = [], closed =
     Object.defineProperties(el, { firstChild: { get: () => el.children[0] }, lastChild: { get: () => el.children.at(-1) } }); // 假 DOM 没有这几个
     el.animate = (frames, o) => { const a = { el, frames, ...o, on: true, cancel() { a.on = false; } }; anims.push(a); return a; };
     el.getAnimations = () => anims.filter((a) => a.el === el && a.on);
-    // 版面（440 宽）：那条在的时候，账单低 71；还在滑的话，看到的位置是中间那点。大圆扣中心 397、507；小圆扣 38、隔 3
+    // 版面（440 宽）：那条在的时候，账单低 72；还在滑的话，看到的位置是中间那点。大圆扣中心 397、507；小圆扣 38、隔 3
     Object.defineProperty(el, 'offsetWidth', { configurable: true, get: () => (el.classList.contains('pay-mini') ? 38 : 0) });
     el.getBoundingClientRect = () => {
       const is = (c) => el.classList.contains(c);
       const mid = (e) => (e.getAnimations().length ? x.mid ?? 0 : 0);
       const box = (left, top, width, height) => ({ left, top, width, height });
       if (!shown) return box(0, 0, 0, 0);
-      if (is('home-drawer')) return box(16, 549 + (root.querySelector('.pay-slot').classList.contains('is-off') ? 0 : 71) + mid(el), 408, 300);
+      if (is('home-drawer')) return box(16, 549 + (root.querySelector('.pay-slot').classList.contains('is-off') ? 0 : 72) + mid(el), 408, 300);
       if (is('home-ai')) return box(370, 480, 54, 54);
       if (is('pay-bar')) return box(16, 549, 408, 56);
       if (is('pay-mini') && el.parent?.children.indexOf(el) > 0 && el.closest('.is-one')) return box(0, 0, 0, 0); // 只留 1 颗：后面的不画
@@ -162,19 +162,19 @@ test('点了：滑开的那一列先关上', (t) => home(t, ({ q, set, tick }) =
   assert.doesNotMatch(q('.home-row-content').style.transform, /-\d/);
 }, { txs: [{ id: '00000000-0000-4000-8000-000000000077', kind: 'expense', amount_minor: 500, category_id: 'food', occurred_on: '2026-12-24', note: '', created_at: '2026-12-24T03:00:00.000Z', updated_at: '2026-12-24T03:00:00.000Z', deleted: false }] }));
 
-test('出现、收起：账单同时滑 71，不会先跳过去；只换笔数不滑；滑到一半又变，从看到的位置接着滑', (t) => home(t, ({ x, set, slides, run }) => {
+test('出现、收起：账单同时滑 72，不会先跳过去；只换笔数不滑；滑到一半又变，从看到的位置接着滑', (t) => home(t, ({ x, set, slides, run }) => {
   const last = () => { const { frames, duration, easing, fill } = slides().at(-1); return [frames.map((f) => f.transform), duration, easing, fill]; };
   set([ask(1)]);
-  assert.deepEqual(last(), [['translateY(-71px)', 'none'], 460, 'cubic-bezier(0.32, 0.72, 0, 1)', 'backwards']);
+  assert.deepEqual(last(), [['translateY(-72px)', 'none'], 460, 'cubic-bezier(0.32, 0.72, 0, 1)', 'backwards']);
   x.mid = 40; // 滑到一半
   set([ask(2), ask(1)]);
   assert.deepEqual(slides().map((a) => a.on), [true], '只换笔数：照样滑它的');
   slides()[0].on = false; // 播完了
   set([]);
   run(2000);
-  assert.deepEqual(last()[0], ['translateY(71px)', 'none']);
+  assert.deepEqual(last()[0], ['translateY(72px)', 'none']);
   set([ask(3)]);
-  assert.deepEqual(last()[0], ['translateY(-31px)', 'none']);
+  assert.deepEqual(last()[0], ['translateY(-32px)', 'none']);
   assert.deepEqual(slides().map((a) => a.on), [false, false, true], '上一次的停掉');
 }));
 
@@ -638,11 +638,11 @@ test('只留 1 颗时滚走一颗：后面藏着的那颗在原地弹出来，�
   assert.deepEqual(moved.filter((a) => a.el === second).map((a) => [a.frames[0].transform, a.duration]), [['translateX(0px) scale(0.2)', 400]]);
 }));
 
-test('样子照样稿：高 56、圆角 22、离「记一笔」15、下面让出 71；青色底；从圆扣那里放大；尖角对准圆扣中心（右边数 27）', () => {
-  assert.doesNotMatch(css, /\n\.pay-slot \{[^}]*margin/); // 15＋56＝71，不用再扣
+test('样子照样稿：高 56、圆角 22、离「记一笔」16、下面让出 72；青色底；从圆扣那里放大；尖角对准圆扣中心（右边数 27）', () => {
+  assert.doesNotMatch(css, /\n\.pay-slot \{[^}]*margin/); // 16＋56＝72，不用再扣
   assert.match(blockAfter(css, '\n.pay-slot.is-off {'), /height: 0;/); // 不占位，那一条自己停在原位淡出
   const bar = blockAfter(css, '\n.pay-bar {');
-  for (const s of ['margin-top: 15px', 'min-height: 56px', 'padding: 0 13px 0 11px', 'border-radius: 22px', 'color: #12343A', 'background: linear-gradient(180deg, #D8F3F6, var(--tag-auto) 50%, #ABDDE3)', 'box-shadow: var(--pay-bar-shadow)', 'gap: 10px', 'transform-origin: calc(100% - 27px) -6px',
+  for (const s of ['margin-top: 16px', 'min-height: 56px', 'padding: 0 10.5px 0 11px', 'border-radius: 22px', 'color: #12343A', 'background: linear-gradient(180deg, #D8F3F6, var(--tag-auto) 50%, #ABDDE3)', 'box-shadow: var(--pay-bar-shadow)', 'gap: 10px', 'transform-origin: calc(100% - 27px) -6px',
     'transition: transform 0.46s cubic-bezier(0.2, 0.9, 0.25, 1.1), opacity 0.2s']) assert.ok(bar.includes(`${s};`), s);
   const off = blockAfter(css, '\n.pay-slot.is-off .pay-bar {');
   for (const s of ['opacity: 0', 'transform: scale(0.6)', 'visibility: hidden', 'transition: transform 0.46s cubic-bezier(0.2, 0.9, 0.25, 1.1), opacity 0.2s, visibility 0s 0.2s']) assert.ok(off.includes(`${s};`), s);

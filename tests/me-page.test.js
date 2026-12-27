@@ -902,7 +902,7 @@ const pxOf = (v) => {
 const specOf = (sel) => [(sel.match(/#[\w-]+/g) || []).length, (sel.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) || []).length, (sel.replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|::?[\w-]+/g, ' ').match(/[a-z][\w-]*/gi) || []).length];
 const specGt = (x, y) => (x[0] - y[0] || x[1] - y[1] || x[2] - y[2]) > 0;
 
-test('停点 1 修正：320 宽身份卡左右内距 18、头像与文字间距 12（写进现有 359 区块、多一层 class 压过后面的基础规则、字级不动）；文字栏 182 放得下 demo@example.com（量到 176），23px 字级（8em＝184）照旧整栏换到头像下面；390 宽的基础值不变', () => {
+test('停点 1 修正：320 宽身份卡左右内距 18、头像与文字间距 12（四边 24 是 v5.4；写进现有 359 区块、多一层 class 压过后面的基础规则、字级不动）；文字栏 182 放得下 demo@example.com（量到 176），23px 字级（8em＝184）照旧整栏换到头像下面；390 宽的基础值不变', () => {
   const MARK = '@media (max-width: 359px) {';
   const blocks = [];
   for (let i = css.indexOf(MARK); i >= 0; i = css.indexOf(MARK, i + 1)) blocks.push(blockAfter(css, MARK, i));
@@ -917,14 +917,14 @@ test('停点 1 修正：320 宽身份卡左右内距 18、头像与文字间距 
   const bases = rules().flatMap((r) => r.sels).filter((s) => s === '.me-card');
   assert.ok(bases.length >= 1, '要有 .me-card 基础规则');
   for (const s of bases) assert.ok(specGt(specOf(narrow.sel), specOf(s)), `${narrow.sel} 的优先度要高过 ${s}`);
-  // 只动内距与间距（不缩字、不缩头像）；Task 5c：下内距 18 跟着样图（.mk-idcard padding 20 22 18，下面有胶囊）
+  // 只动左右内距与间距（不缩字、不缩头像）；上下跟基础规则一样 24（v5.4）
   const d = declsOf(narrow.body);
-  assert.deepEqual(d, { padding: '20px 18px 18px', gap: '12px' });
-  // 390 宽（不进 359 区块）：基础规则的左右内距、间距不变；下内距照样图 18（Task 5c 加胶囊）
+  assert.deepEqual(d, { padding: '24px 18px', gap: '12px' });
+  // 390 宽（不进 359 区块）：四边 24；照片到字 18（相机凸出 6，看起来 12）
   const base = rules().filter((r) => r.sels.length === 1 && r.sels[0] === '.me-card');
   assert.equal(base.length, 1, '.me-card 单独的基础规则一条');
-  assert.equal(declsOf(base[0].body).padding, '20px 22px 18px');
-  assert.equal(declsOf(base[0].body).gap, '12px 14px');
+  assert.equal(declsOf(base[0].body).padding, '24px');
+  assert.equal(declsOf(base[0].body).gap, '12px 18px');
   // 算 320 宽的文字栏：.screen 左右各 --margin，卡片左右内距，头像，间距
   assert.ok(rules().some((r) => r.sels.length === 1 && r.sels[0] === '.screen' && /padding-left: calc\(var\(--margin\) \+ var\(--safe-left\)\);/.test(r.body)), '.screen 左右内距＝--margin');
   const margins = [...css.matchAll(/--margin:\s*([^;]+);/g)].map((m) => m[1].trim());
@@ -951,13 +951,13 @@ test('停点 1 修正：长邮箱任何字之间都能断、各行宽度平均�
 });
 
 // ---------------- 停点 1 修正：身份卡「登录邮箱」小字＋状态胶囊的样式（Task 5c；数值照 docs/nav-theme/tools/mock.css .mk-id-k／.mk-chips／.mk-chip） ----------------
-test('身份卡小字与胶囊样式：照样图（小字 footnote 次要色；胶囊排 gap 8、离上面 18；胶囊 高 30、内距 12、圆角 15、字 600 13/1、圆点 7）；颜色只用 --card-* 与 --over-text token', () => {
+test('身份卡小字与胶囊样式：照样图（小字 footnote 次要色；胶囊排 gap 8、离相机 16；胶囊 高 30、内距 12、圆角 15、字 600 13/1、圆点 7）；颜色只用 --card-* 与 --over-text token', () => {
   assert.deepEqual(declsOf(ruleOf('.me-card-label')), { font: 'var(--font-footnote)', color: 'var(--card-ink-2)' });
-  // 胶囊排：卡片是 flex 换行，胶囊排占满一行（flex-basis 100%）；离上面一行＝卡片行距 12＋6＝样图 margin-top 18
+  // 胶囊排：卡片是 flex 换行，胶囊排占满一行（flex-basis 100%）；离上面一行＝卡片行距 12＋9＝21，相机凸出 5，看起来 16（v5.4）
   const box = declsOf(ruleOf('.me-chips'));
-  assert.deepEqual(box, { flex: '1 0 100%', display: 'flex', 'flex-wrap': 'wrap', gap: '8px', 'margin-top': '6px' });
+  assert.deepEqual(box, { flex: '1 0 100%', display: 'flex', 'flex-wrap': 'wrap', gap: '8px', 'margin-top': '9px' });
   const cardGap = declsOf(rules().find((r) => r.sels.length === 1 && r.sels[0] === '.me-card').body).gap.split(/\s+/)[0];
-  assert.equal(pxOf(cardGap) + pxOf(box['margin-top']), 18, '卡片行距＋胶囊排上外距＝样图 18');
+  assert.equal(pxOf(cardGap) + pxOf(box['margin-top']) + Number(/bottom: (-\d+)px/.exec(baseRuleOf('.me-cam'))[1]), 16, '卡片行距＋胶囊排上外距−相机凸出的 5＝16');
   // 胶囊：样图 height 30、padding 0 12 → 写成 min-height 30＋上下 4（大字级、换行时撑开，不写死高度）；一般字级算出来一样高 30
   assert.deepEqual(declsOf(baseRuleOf('.me-chip')), {
     display: 'inline-flex', 'align-items': 'center', gap: '6px', 'max-width': '100%', 'min-height': '30px', padding: '4px 12px',

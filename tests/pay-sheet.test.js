@@ -867,18 +867,18 @@ test('从别的分页打开（首页不在画面上）：圆扣不飞，直接�
   assert.deepEqual(s.calls, ['hide', 'show']);
 }, { local: [row(1)], link: tx1, home: { left: 0, top: 0, width: 0, height: 0 } }));
 
-test('样式照设计档：面板高度照内容、不超过画面；圆扣 84；大字 22/30、小字 15/21；离卡 11；换字 0.34 秒；减少动态不动', () => {
+test('样式照设计档：面板高度照内容、不超过画面；圆扣 84；大字 22/30、小字 15/21；离卡 16；换字 0.34 秒；减少动态不动', () => {
   const b = (sel) => blockAfter(css, `\n${sel} {`).replace(/\s+/g, ' ').trim();
   const panel = b('.modal-sheet.is-pay');
   for (const want of ['height: auto;', 'max-height: calc(100% - var(--safe-top) - 10px);', '--sheet-in-dur: 0.46s;', '--sheet-in-ease: cubic-bezier(0.32, 0.72, 0, 1);']) assert.ok(panel.includes(want), want);
   assert.match(b('.modal-sheet.is-pay::after'), /top: 100%;.*background: var\(--sky-top\);/);
   assert.match(b('.pay-bot'), /--s: 84px;/);
   assert.match(b('.pay-big'), /font: 600 min\(1\.2941rem, 44px\)\/1\.364 var\(--font-family\);/);
-  assert.match(b('.pay-small'), /margin-top: 2px;.*font: 400 min\(0\.8824rem, 30px\)\/1\.4 var\(--font-family\);.*color: var\(--ink-2\);.*text-wrap: balance;/, '最大字时小字不比大字大');
+  assert.match(b('.pay-small'), /^font: 400 min\(0\.8824rem, 30px\)\/1\.4 var\(--font-family\);.*color: var\(--ink-2\);.*text-wrap: balance;/, '最大字时小字不比大字大');
   assert.match(b('.pay-box > .ai-undone'), /flex-wrap: wrap;/, '字很大：按钮换到下一行，不挤那句话');
   assert.match(b('.pay-box .ai-back'), /margin-left: auto;/);
   assert.doesNotMatch(blockAfter(css, '\n.ai-undone {'), /flex-wrap/, 'AI 记账那条维持原样：最窄的手机、平常字级才不会多一行');
-  assert.match(b('.pay-box > *'), /margin-top: 11px;/);
+  assert.match(b('.pay-box > *'), /margin-top: 13px;/);   // 加上小字下面自己空的 3＝16
   assert.match(b('.pay-q > *'), /animation: pay-in 0\.34s cubic-bezier\(0\.23, 1, 0\.32, 1\)/);
   assert.match(css, /@keyframes pay-in \{ from \{ opacity: 0; transform: translateY\(8px\); \} to \{ opacity: 1; transform: none; \} \}/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.pay-q > \* \{ animation: none; \}\s*\}/);
@@ -891,7 +891,9 @@ test('样式：捲上去的东西在圆扣下面 16 慢慢淡掉（同 AI 记账
   for (const p of ['-webkit-mask-image', 'mask-image']) assert.ok(scroll.includes(`\n  ${p}: linear-gradient(transparent, #000 16px);`), p);
   assert.match(scroll, /padding: 16px var\(--margin\) max\(51px, calc\(var\(--safe-bottom\) \+ 17px\)\);/);
   assert.match(scroll, /scroll-padding-top: 16px;/, '用键盘跳到的钮不停在淡掉那截');
-  assert.match(css, /\n\.pay-face \{[^}]*padding: 3px 0 0;/);
+  const face = css.match(/\n\.pay-face \{([^}]*)\}/);
+  assert.ok(face, '.pay-face');
+  assert.doesNotMatch(face[1], /padding/, '标题 → 圆扣 20');
 });
 
 test('样式：TNG 图标跟首页一样是圆角方的（别的分类照旧圆的），增加对比度也没有框；改分类那格 28、不撑高；「没有记」不拆开', () => {

@@ -1831,15 +1831,17 @@ test('审核修正 4（截图追加）：有小字的列里，打勾格不参与
     assert.ok(m, `${v} 要是 px`);
     return Number(m[1]);
   };
-  // 数值从共用规则算，不写死：.inset-row 的右 padding、gap，.appearance-check 的宽
+  // 数值从共用规则算，不写死：.inset-row 的右 padding、gap，.appearance-check 的宽和右边距（−3：图示右边空 3，看得见的边才离卡边 16；绝对定位要自己扣）
   const row = topRule(css, '.inset-row');
   assert.equal(row.position, 'relative', '共用列本来就是定位容器，打勾格才能贴着列定位');
   const padR = row.padding.split(/\s+/)[1];
-  const room = px(padR) + px(row.gap) + px(topRule(css, '.appearance-check').width);
+  assert.equal(topRule(css, '.appearance-check')['margin-right'], '-3px');
+  const right = px(padR) - 3;
+  const room = right + px(row.gap) + px(topRule(css, '.appearance-check').width);
   assert.equal(topRule(css, '.remind-body .inset-row.has-long-detail')['padding-right'], `${room}px`, '列右边留出 原 padding＋间距＋打勾宽');
   const ck = topRule(css, '.remind-body .inset-row.has-long-detail > .appearance-check');
   assert.equal(ck.position, 'absolute', '打勾格不在 flex 列里，不会被单独挤到第二行');
-  assert.equal(ck.right, padR, '贴在原来的位置（列的右 padding 里）');
+  assert.equal(ck.right, `${right}px`, '跟没有小字的列同一个位置');
   assert.equal(ck.top, '0');
   assert.equal(ck.bottom, '0');
   assert.equal(ck.margin, 'auto 0', '上下置中（两行时在两行中间）');

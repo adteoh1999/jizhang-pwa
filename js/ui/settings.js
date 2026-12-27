@@ -352,7 +352,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   }
 
   // ---------- 版面 ----------
-  const versionRow = h('div', { class: 'inset-row' },
+  const versionRow = h('div', { class: 'inset-row has-long-detail is-drop' }, // 字很大时版本号换到下一行，不叠在「版本」上
     h('span', { class: 'inset-row-label' }, '版本'),
     h('span', { class: 'inset-row-detail' }, APP_VERSION));
   // 有新版本等待时，详情改成可点的「有新版本 · 更新」

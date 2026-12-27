@@ -537,8 +537,9 @@ test('存好之后、按 Enter：Enter 只收键盘、不送出', async (t) => {
   });
 });
 
-test('面板里每一段隔开 24：说明那行才不会贴着下一个标题，看起来像同一段（v4.9）', () => {
-  assert.match(blockAfter(css, '\n.entry.pk-form {'), /gap: 24px;/);
+test('面板里每一段：上一块 → 下一个小标题 24（v5.4 跟别的面板同一个间距：16＋小标题自己上面的 8；原本又多 8）', () => {
+  assert.match(blockAfter(css, '\n.entry {'), /gap: 16px;/);
+  assert.doesNotMatch(css, /\.entry\.pk-form \{[^}]*gap/);
 });
 
 // ---------- 面板开着时，后面卡包页的两颗圆钮 ----------

@@ -478,6 +478,7 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
   const top = pageBar({ backLabel: T.detailBack, onBack: () => close(), titleId: `${uid}-title` });
   const title = top.titleEl;
   title.classList.add('invite-code');
+  top.bar.classList.add('is-code');
   const startEl = top.backBtn || title; // 焦点的最后后备：返回键，没有就是标题（focusPageStart 已给它 tabindex -1）
 
   const infoRow = (label) => {
@@ -489,7 +490,8 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
   const rExpiry = infoRow(T.expiryRow);
   const rNote = infoRow(T.noteRow);
   rNote.detail.classList.add('invite-detail-note');
-  rNote.el.classList.add('has-long-detail'); // 长备注不把「备注」挤成直排
+  for (const r of [rUses, rExpiry, rNote]) r.el.classList.add('has-long-detail'); // 长备注、字很大时不把左边挤成直排
+  for (const r of [rUses, rExpiry]) r.el.classList.add('is-drop');
   const toggleLabel = h('span', { class: 'inset-row-label' });
   const toggleBtn = h('button', { type: 'button', class: 'inset-row is-action', on: { click: () => onToggle() } }, toggleLabel);
 

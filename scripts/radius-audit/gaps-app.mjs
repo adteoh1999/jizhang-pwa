@@ -1,4 +1,4 @@
-// 间距量测的清单（v5.4）：首页、统计、卡包的卡片、设置和子页、记一笔。gaps.mjs 照这里开画面、量。
+// 间距量测的清单（v5.4）：首页、统计、卡包的卡片、设置和子页、记一笔；第 2 轮加上其他每一页。gaps.mjs 照这里开画面、量。
 // 目标照 v5.3 的规则（.superpowers/sdd/2026-12-26-pocket-new/design 的 sizes.json），只用 4、8、12、16、20、24、32：
 //   区跟区 32；有内容的卡四边 24；一列一列的卡左右 16；标题到内容、块跟块 16；图示到字 12；名字到小字、小标题到卡 8；页边 卡和钮 16、直接写在页面上的字 20。
 // 钮、分段、日子格、图里的格子和柱子里面的留白是「大小」，不在这里。画面 id 是 screens.mjs 的。
@@ -6,11 +6,17 @@
 const P = 'page';
 const M = '.modal-sheet ';
 const N = '.nav-page ';
+const TOP = '.nav-page:not([inert]) ';
 const nth = (s, at, more = {}) => ({ s, at, ...more });
 const line = (s, at = 1) => ({ s, at, peek: true });
 const box = (s) => ({ s, box: true });
+const ink = (s, at = 0) => ({ s, at, ink: true }); // 只看它里面的字（自己有底色的：钮、要传的那段字）
 const text = (s) => ({ s, text: true }); // 字的左边：有些字（「1」「卡」「设」）自己左边就空 1.5–3，照看得见的边量会差，所以量字的框
 const BAR = { s: '.nav-page-bar', box: true };
+
+// 平常很难走到的样子：登录的提示和红字、要在 Telegram 里才有的「连接」那步，直接把字放进画面
+const SAY = (step, what, say) => `(() => { document.querySelector('[data-step="${step}"] .login-${what}').textContent = '${say}'; return 1; })()`;
+const LINK = (what) => `(() => { for (const s of document.querySelectorAll('.login-step')) s.hidden = s.dataset.step !== 'link'; document.querySelector('.login-link-lead').textContent = '要把 demo@example.com 连到 Telegram @demo 吗？'; if ('${what}') document.querySelector('[data-step="link"] .login-${what}').textContent = '没有连上，再试一次。'; return 1; })()`;
 
 // 首页要有的几种列：TNG 自动记的、放在 Pocket 的、收入（都是假的）
 const row = (n, time, category_id, amount_minor, note, more = {}) => { const at = `2026-12-18T${time}:00.000Z`; return { id: `00000000-0000-4000-9100-00000000000${n}`, kind: 'expense', amount_minor, category_id, occurred_on: '2026-12-18', note, created_at: at, updated_at: at, deleted: false, via: null, source: 'manual', server_updated_at: '2026-12-18T01:00:00.000001+00:00', pocket_id: null, ...more }; };
@@ -69,15 +75,15 @@ export const APP_SCENES = [
     ['大标题 → 第一张卡', 16, '.large-title', '.inset-group'], ['卡 → 下一区标题（区跟区）', 32, '.inset-group', '.settings-header'], ['区标题 → 卡', 8, '.settings-header', nth('.inset-group', 1)],
     ['卡 → 说明', 8, nth('.inset-group', 1), '.settings-footer'], ['说明 → 下一区标题（区跟区）', 32, '.settings-footer', nth('.settings-header', 1)],
     ['列里：左（字）', 16, nth('.inset-group', 1), nth('.inset-row-label', 1), 'left'], ['列里：右（版本）', 16, nth('.inset-group', 6), { s: '.inset-row-detail', last: true }, 'right'],
-    ['字 → 细线', 20, nth('.inset-row-label', 1), line('.inset-group .inset-row + .inset-row', 0)], ['字 → 箭头', 16, '.inset-row-detail', '.inset-row-chevron', 'x'],
+    ['字 → 细线', 20, nth('.inset-row-label', 1), line('.inset-group .inset-row + .inset-row', 0)], ['字 → 箭头', 16, '.inset-row-detail', '.inset-row-chevron', 'x'], ['列里：右（箭头）', 16, '.inset-group', '.inset-row-chevron', 'right'],
   ] },
   { at: '外观', id: 'appearance', gaps: [
     ['上面那条线 → 手机图', 16, BAR, `${N}.appearance-thumb.is-shown .appearance-frame`], ['手机图 → 字', 8, `${N}.appearance-thumb.is-shown .appearance-frame`, `${N}.appearance-thumb-label`],
-    ['字 → 卡', 24, `${N}.appearance-thumb-label`, `${N}.inset-group`], ['列里：左（字）', 16, `${N}.inset-group`, `${N}.inset-row-label`, 'left'], ['卡 → 说明', 8, `${N}.inset-group`, `${N}.settings-footer`],
+    ['字 → 卡', 24, `${N}.appearance-thumb-label`, `${N}.inset-group`], ['列里：右（打勾）', 16, `${N}.inset-group`, `${N}.appearance-check svg`, 'right'], ['列里：左（字）', 16, `${N}.inset-group`, `${N}.inset-row-label`, 'left'], ['卡 → 说明', 8, `${N}.inset-group`, `${N}.settings-footer`],
   ] },
   { at: '分类', id: 'categories', gaps: [
     ['上面那条线 → 分段', 16, BAR, `${N}.segmented`], ['分段 → 卡', 16, `${N}.segmented`, `${N}.inset-group`], ['列里：左（图示）', 16, `${N}.inset-group`, `${N}.home-row-icon`, 'left'], ['列里：上（图示）', 8, `${N}.inset-group`, `${N}.home-row-icon`, 'top'],
-    ['图示 → 字', 12, `${N}.home-row-icon`, `${N}.cat-row-name`, 'x'], ['图示 → 细线', 8, `${N}.home-row-icon`, line(`${N}.cat-row .cat-row-main`)], ['卡 → 说明', 8, `${N}.inset-group`, `${N}.settings-footer`], ['页边：说明', 20, P, `${N}.settings-footer`, 'left'],
+    ['图示 → 字', 12, `${N}.home-row-icon`, `${N}.cat-row-name`, 'x'], ['图示 → 细线', 8, `${N}.home-row-icon`, line(`${N}.cat-row .cat-row-main`)], ['列里：右（箭头）', 16, `${N}.inset-group`, `${N}.cat-row-chevron`, 'right'], ['卡 → 说明', 8, `${N}.inset-group`, `${N}.settings-footer`], ['页边：说明', 20, P, `${N}.settings-footer`, 'left'],
   ] },
   { at: '编辑分类', id: 'category-editor', gaps: [
     ['标题 → 名字那格', 20, `${M}.modal-sheet-title`, `${M}.entry-card`], ['名字：左', 16, `${M}.entry-card`, `${M}.cat-name-input`, 'left'], ['名字那格 → 「图示」', 24, `${M}.entry-card`, `${M}.entry-section-label`],
@@ -85,7 +91,7 @@ export const APP_SCENES = [
     ['卡 → 删除分类', 16, `${M}.cat-card`, `${M}.entry-delete`],
   ] },
   { at: '关键词', id: 'keywords', gaps: [
-    ['上面那条线 → 新增', 16, BAR, `${N}.kw-add`], ['新增 → 清单', 16, `${N}.kw-add`, `${N}.kw-list`], ['列里：左（字）', 16, `${N}.kw-list`, `${N}.kw-row-name`, 'left'], ['分类图示 → 字', 8, `${N}.kw-cat-icon`, `${N}.kw-cat-name`, 'x'],
+    ['上面那条线 → 新增', 16, BAR, `${N}.kw-add`], ['新增 → 清单', 16, `${N}.kw-add`, `${N}.kw-list`], ['列里：左（＋）', 16, `${N}.kw-add`, `${N}.cat-row-plus`, 'left'], ['＋ → 新增关键词', 12, `${N}.cat-row-plus`, `${N}.kw-add .cat-row-name`, 'x'], ['列里：左（字）', 16, `${N}.kw-list`, `${N}.kw-row-name`, 'left'], ['列里：右（箭头）', 16, `${N}.kw-list`, `${N}.cat-row-chevron`, 'right'], ['分类图示 → 字', 8, `${N}.kw-cat-icon`, `${N}.kw-cat-name`, 'x'],
     ['清单 → 说明', 8, `${N}.kw-list`, `${N}.settings-footer`],
   ] },
   { at: '编辑关键词', id: 'keyword-editor', gaps: [
@@ -102,7 +108,7 @@ export const APP_SCENES = [
   ] },
   { at: '卡包到期提醒', id: 'remind', gaps: [
     ['上面那条线 → 「发到哪里」', 24, BAR, `${N}.settings-header`], ['「发到哪里」→ 卡', 8, `${N}.settings-header`, `${N}.inset-group`], ['卡 → 发一则测试通知', 16, `${N}.inset-group`, nth(`${N}.inset-group`, 1)],
-    ['卡 → 「这台手机」（区跟区）', 32, nth(`${N}.inset-group`, 1), nth(`${N}.settings-header`, 1)], ['卡 → 说明', 8, nth(`${N}.inset-group`, 2), `${N}.settings-footer`], ['说明跟说明', 8, `${N}.settings-footer`, nth(`${N}.settings-footer`, 1)],
+    ['卡 → 「这台手机」（区跟区）', 32, nth(`${N}.inset-group`, 1), nth(`${N}.settings-header`, 1)], ['卡 → 说明', 8, nth(`${N}.inset-group`, 2), `${N}.settings-footer`], ['说明跟说明', 8, `${N}.settings-footer`, nth(`${N}.settings-footer`, 1)], ['列里：右（打勾）', 16, `${N}.inset-group`, `${N}.appearance-check svg`, 'right'],
   ] },
   { at: '隐私说明', id: 'info-privacy', gaps: [
     ['上面那条线 → 卡', 16, BAR, `${N}.info-card`], ['卡里：左（字）', 16, `${N}.info-card`, `${N}.info-para`, 'left'], ['卡里：上（字）', 16, `${N}.info-card`, `${N}.info-para`, 'top'], ['卡里：下（字）', 16, `${N}.info-card`, { s: `${N}.info-para`, last: true }, 'bottom'], ['段跟段', 16, `${N}.info-para`, nth(`${N}.info-para`, 1)],
@@ -116,4 +122,105 @@ export const APP_SCENES = [
     ['字 → 细线', 20, `${M}.entry-row-label`, line(`${M}.entry-row`)], ['日期钮 → 细线', 8, `${M}.entry-input[type="date"]`, line(`${M}.entry-row`)],
   ] },
   { at: '编辑一笔', id: 'entry-edit', gaps: [['最后一张卡 → 删除这笔', 16, `${M}.entry-list`, `${M}.entry-delete`]] },
+  // ---------- 第 2 轮：共用同一份样式、一起变的页（21–37），和付款通知、等你决定、自动记账、AI 记账的卡 ----------
+  { at: '个人', id: 'me', gaps: [
+    ['页边：大标题', 20, P, text('.large-title'), 'left'], ['页边：卡', 16, P, '.me-card', 'left'], ['大标题 → 卡', 16, '.large-title', '.me-card'],
+    ['柠檬卡里：上（照片）', 24, '.me-card', '.me-avatar', 'top'], ['柠檬卡里：左（照片）', 24, '.me-card', '.me-avatar', 'left'], ['柠檬卡里：下（已同步）', 24, '.me-card', '.me-chip', 'bottom'],
+    ['照片（连相机）→ 字', 12, '.me-cam', '.me-card-email', 'x'], ['「登录邮箱」→ 邮箱', 8, '.me-card-label', '.me-card-email'], ['照片（连相机）→ 已同步', 16, '.me-cam', '.me-chip'], ['已同步 → Telegram 已连接', 8, '.me-chip', nth('.me-chip', 1), 'x'],
+    ['卡 → 「账号」（区跟区）', 32, '.me-card', '.settings-header'], ['「账号」→ 卡', 8, '.settings-header', '.inset-group'], ['卡 → 说明', 8, '.inset-group', '.settings-footer'], ['卡 → 「管理」（区跟区）', 32, nth('.inset-group', 1), nth('.settings-header', 2)],
+    ['列里：左（字）', 16, '.inset-group', text('.inset-row-label'), 'left'], ['列里：右（箭头）', 16, nth('.inset-group', 1), '.inset-row-chevron', 'right'], ['列里：右（已同步）', 16, '.inset-group', '.inset-row-detail', 'right'], ['说明 → 登出那张卡', 24, nth('.settings-footer', 1), nth('.inset-group', 3)], ['登出 → 删除账号', 24, nth('.inset-group', 3), nth('.inset-group', 4)],
+  ] },
+  { at: '邀请码', id: 'invites', gaps: [
+    ['上面那条线 → 卡', 16, BAR, N + '.invite-list'], ['列里：左（＋）', 16, N + '.invite-list', N + '.cat-row-plus', 'left'], ['＋ → 新增邀请码', 12, N + '.cat-row-plus', N + '.cat-row-name', 'x'],
+    ['列里：左（邀请码）', 16, N + '.invite-list', N + '.invite-code', 'left'], ['细线 → 邀请码', 16, line(N + '.cat-row + .cat-row .cat-row-main', 0), N + '.invite-code'], ['邀请码 → 小字', 8, N + '.invite-code', N + '.invite-meta'], ['小字 → 备注', 8, N + '.invite-meta', N + '.invite-note'], ['列里：右（箭头）', 16, N + '.invite-list', N + '.cat-row-chevron', 'right'], ['备注 → 细线', 16, N + '.invite-note', line(N + '.cat-row + .cat-row .cat-row-main')],
+    ['卡 → 说明', 8, N + '.invite-list', N + '.settings-footer'], ['页边：说明', 20, P, N + '.settings-footer', 'left'],
+  ] },
+  { at: '邀请码详情', id: 'invite-detail', gaps: [
+    ['上面那条线 → 卡', 16, { s: '.nav-page:not([inert]) .nav-page-bar', box: true }, TOP + '.inset-group'], ['列里：左（状态）', 16, TOP + '.inset-group', TOP + '.inset-row-label', 'left'], ['列里：右（有效）', 16, TOP + '.inset-group', TOP + '.inset-row-detail', 'right'], ['卡 → 停用', 24, TOP + '.inset-group', nth(TOP + '.inset-group', 1)],
+    ['停用 → 「用这个码注册的人」（区跟区）', 32, nth(TOP + '.inset-group', 1), TOP + '.settings-header'], ['「用这个码注册的人」→ 卡', 8, TOP + '.settings-header', TOP + '.invite-users'],
+    ['列里：左（邮箱）', 16, TOP + '.invite-users', TOP + '.use-row-title', 'left'], ['邮箱 → 小字', 8, TOP + '.use-row-title', TOP + '.use-row-detail'], ['列里：右（移除）', 16, TOP + '.invite-users', TOP + '.use-remove', 'right'], ['列里：右（管理的人）', 16, TOP + '.invite-users', TOP + '.use-tag', 'right'], ['卡 → 说明', 8, TOP + '.invite-users', TOP + '.settings-footer'],
+  ] },
+  { at: '邀请码已生成', id: 'invite-result', gaps: [['标题 → 码', 20, M + '.modal-sheet-title', M + '.invite-big-code-text'], ['码 → 说明', 8, M + '.invite-big-code-text', M + '.invite-result-hint'], ['说明 → 钮', 16, M + '.invite-result-hint', M + '.invite-action']] },
+  { at: '在 Telegram 记账', id: 'info-telegram', gaps: [
+    ['上面那条线 → 卡', 16, BAR, N + '.info-card'], ['卡里：左（字）', 16, N + '.info-card', N + '.info-para', 'left'], ['卡里：上（字）', 16, N + '.info-card', N + '.info-para', 'top'], ['字 → 第 1 步', 16, N + '.info-para', N + '.info-steps li'], ['一步跟一步', 12, N + '.info-steps li', nth(N + '.info-steps li', 1)], ['卡里：下（第 3 步）', 16, N + '.info-card', nth(N + '.info-steps li', 2), 'bottom'],
+    ['卡 → 打开 @adjizhangbot', 16, N + '.info-card', N + '.info-action'], ['钮 → 说明', 8, N + '.info-action', N + '.settings-footer'], ['说明跟说明', 8, N + '.settings-footer', nth(N + '.settings-footer', 1)],
+  ] },
+  { at: 'Telegram bot', id: 'tg-bot', gaps: [['上面那条线 → 卡', 16, BAR, N + '.inset-group'], ['列里：左（字）', 16, N + '.inset-group', N + '.inset-row-label', 'left']] },
+  { at: '加一张卡', id: 'card-new', gaps: [
+    ['标题 → 「类型」', 24, M + '.modal-sheet-title', M + '.entry-section-label'], ['「类型」→ 钮', 8, M + '.entry-section-label', M + '.card-type-option'], ['页边：「类型」', 20, P, M + '.entry-section-label', 'left'], ['页边：钮', 16, P, M + '.card-type-option', 'left'],
+    ['钮跟钮（左右）', 8, M + '.card-type-option', nth(M + '.card-type-option', 1), 'x'], ['钮跟钮（上下）', 8, M + '.card-type-option', nth(M + '.card-type-option', 3)],
+  ] },
+  { at: '编辑卡', id: 'card-edit', gaps: [
+    ['类型那几颗 → 「名称」', 24, nth(M + '.card-type-option', 3), M + '.card-name .entry-section-label'], ['「名称」→ 卡', 8, M + '.card-name .entry-section-label', M + '.card-name .entry-card'], ['名称：左', 16, M + '.card-name .entry-card', M + '.card-name-input', 'left'], ['卡 → 从名单里选', 16, M + '.card-name .entry-card', M + '.card-from-list'], ['页边：从名单里选', 20, P, M + '.card-from-list', 'left'],
+    ['从名单里选 → 「卡号」', 24, M + '.card-from-list', M + '.card-numbers .entry-section-label'], ['「卡号」→ 卡', 8, M + '.card-numbers .entry-section-label', M + '.card-numbers-group'], ['列里：左（前 4 位）', 16, M + '.card-numbers-group', M + '.card-numbers-group .entry-row-label', 'left'], ['卡 → 说明', 8, M + '.card-numbers-group', M + '.card-numbers-hint'],
+    ['说明 → 「到期」', 24, M + '.card-numbers-hint', M + '.card-due .entry-section-label'], ['「到期」→ 分段', 8, M + '.card-due .entry-section-label', M + '.card-due .segmented'], ['分段 → 几号', 16, M + '.card-due .segmented', M + '.card-due-rows'], ['列里：右（几号钮）', 16, M + '.card-due-rows', M + '.card-day', 'right'],
+    ['几号 → 每期金额', 16, M + '.card-due-rows', M + '.card-amount-field .entry-card'], ['列里：右（金额）', 16, M + '.card-amount-field .entry-card', M + '.card-amount', 'right'], ['每期金额 → 还款时记成支出', 16, M + '.card-amount-field .entry-card', M + '.card-record .inset-group'], ['列里：右（开关）', 16, M + '.card-record .inset-group', M + '.tng-switch', 'right'], ['卡 → 说明', 8, M + '.card-record .inset-group', M + '.card-record-hint'], ['说明 → 分类那张', 16, M + '.card-record-hint', M + '.card-category .entry-card'],
+    ['分类那张 → 「备注」', 24, M + '.card-category .entry-card', M + '.card-note .entry-section-label'], ['「备注」→ 卡', 8, M + '.card-note .entry-section-label', M + '.card-note .entry-card'], ['卡 → 说明', 8, M + '.card-note .entry-card', M + '.card-note-hint'], ['说明 → 删除这张', 16, M + '.card-note-hint', M + '.card-delete'],
+  ] },
+  { at: '选银行', id: 'bank-pick', gaps: [
+    ['标题 → 找银行', 20, '.is-bank .modal-sheet-title', '.bank-search'], ['页边：找银行', 16, P, '.bank-search', 'left'], ['找银行里：左（放大镜）', 16, '.bank-search', '.bank-search svg', 'left'], ['放大镜 → 字', 12, '.bank-search svg', '.bank-search input', 'x'],
+    ['找银行 → 「有 Credit 卡的」', 24, '.bank-search', '.bank-title'], ['页边：「有 Credit 卡的」', 20, P, '.bank-title', 'left'], ['「有 Credit 卡的」→ 牌子', 8, '.bank-title', '.bank-cell .bank-logo'], ['牌子 → 名字', 8, '.bank-cell .bank-logo', '.bank-cell-name'],
+    ['名字（一行）→ 下一排牌子', 16, nth('.bank-cell-name', 8), nth('.bank-cell .bank-logo', 12)], ['名字 → 「其他银行」', 24, nth('.bank-cell-name', 16), nth('.bank-title', 1)],
+  ] },
+  { at: '选银行（找不到）', id: 'bank-pick', state: 'none', gaps: [['找银行 → 就用这个名字', 16, '.bank-search', '.bank-own']] },
+  { at: '选银行（最下面）', id: 'bank-pick', run: "(() => { const s = document.querySelector('.bank-scroll'); s.scrollTop = s.scrollHeight; return 1; })()", gaps: [['最后一排名字 → 没有我的银行', 16, { s: '.bank-cell-name', last: true }, '.bank-own']] },
+  { at: '自己写银行（名称像卡号）', id: 'bank-pick', state: 'own', run: "(() => { const i = document.querySelector('.modal-sheet .card-name-input'); i.value = '4111 1111 1111 1111'; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.modal-sheet .modal-sheet-bar button:last-of-type').click(); return 1; })()", gaps: [['从名单里选 → 红字', 8, '.card-from-list', '.card-name .field-error']] },
+  { at: 'AI 记账', id: 'ai', gaps: [['页边：输入框', 16, P, '.ai-bar', 'left']] },
+  { at: 'AI 记账（记好一笔）', id: 'ai', state: 'done', gaps: [
+    ['我写的那句 → 卡', 8, '.ai-me-text', '.ai-card'], ['页边：卡', 16, P, '.ai-card', 'left'], ['卡里：左（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'left'], ['卡里：上（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'top'], ['卡里：右（金额）', 16, '.ai-card', '.ai-card .home-row-amount', 'right'],
+    ['图示 → 字', 12, '.ai-card .home-row-icon', '.ai-card .home-row-name', 'x'], ['名字 → 小字', 8, '.ai-card .home-row-name', '.ai-card-sub'], ['图示 → 钮', 16, '.ai-card .home-row-icon', '.ai-btn'], ['卡里：左（钮）', 12, '.ai-card', '.ai-btn', 'left'], ['卡里：下（钮）', 12, '.ai-card', '.ai-btn', 'bottom'], ['钮跟钮', 8, '.ai-btn', nth('.ai-btn', 1), 'x'],
+  ] },
+  { at: 'AI 记账（改分类）', id: 'ai', state: 'done+pick', gaps: [
+    ['图示 → 「已经有一笔」', 16, '.ai-card .home-row-icon', '.ai-hint'], ['卡里：左（「已经有一笔」）', 16, '.ai-card', text('.ai-hint'), 'left'], ['「已经有一笔」→ 钮', 8, '.ai-hint', '.ai-btn'], ['钮 → 格子', 8, '.ai-btn', '.ai-cat'], ['格子跟格子', 8, '.ai-cat', nth('.ai-cat', 1), 'x'], ['卡里：下（格子）', 12, '.ai-card', nth('.ai-cat', 4), 'bottom'],
+  ] },
+  { at: 'AI 记账（想问 AI）', id: 'ai', state: 'ask', gaps: [['我写的那句 → 卡', 8, '.ai-me-text', '.ai-ask'], ['卡里：左（字）', 16, '.ai-ask', '.ai-ask-text', 'left'], ['卡里：上（字）', 16, '.ai-ask', '.ai-ask-text', 'top'], ['字 → 钮', 16, '.ai-ask-text', '.ai-btn'], ['卡里：左（钮）', 12, '.ai-ask', '.ai-btn', 'left'], ['卡里：下（钮）', 12, '.ai-ask', '.ai-btn', 'bottom']] },
+  { at: 'AI 记账（撤销了）', id: 'ai', state: 'done+undone', gaps: [['我写的那句 → 那条', 8, '.ai-me-text', '.ai-undone'], ['那条里：左（字）', 16, '.ai-undone', '.ai-undone-text', 'left'], ['那条里：右（放回去）', 16, '.ai-undone', '.ai-back', 'right']] },
+  { at: '要登出吗', id: 'dialog-signout', gaps: [['上（标题）', 24, '.alert', '.alert-title', 'top'], ['标题 → 说明', 8, '.alert-title', '.alert-message'], ['说明 → 钮那条线', 24, '.alert-message', box('.alert-buttons')]] },
+  { at: '删除分类', id: 'category-delete', gaps: [['上（标题）', 16, '.sheet-group', '.sheet-title', 'top'], ['标题 → 说明', 8, '.sheet-title', '.sheet-message'], ['说明 → 删除那条线', 16, '.sheet-message', box('.sheet-group .sheet-button')], ['删除 → 取消', 8, '.sheet-group', '.sheet-cancel']] },
+  { at: '建一个 Pocket', id: 'pocket-new', gaps: [
+    ['标题 → 「名字」', 24, M + '.modal-sheet-title', M + '.entry-section-label'], ['「名字」→ 卡', 8, M + '.entry-section-label', M + '.entry-card'], ['卡 → 「颜色」', 24, M + '.entry-card', nth(M + '.entry-section-label', 1)], ['「颜色」→ 圆', 8, nth(M + '.entry-section-label', 1), M + '.pk-sw'], ['圆下面的字 → 说明', 8, M + '.pk-tone-opt', M + '.settings-footer'],
+    ['说明 → 「额度」', 24, M + '.settings-footer', nth(M + '.entry-section-label', 2)], ['RM → 数字', 12, text(M + '.entry-amount-prefix'), { ...nth(M + '.entry-note', 1), box: true }, 'x'], ['「多久重新算」→ 分段', 8, nth(M + '.entry-section-label', 3), M + '.segmented'], ['分段 → 说明', 8, M + '.segmented', nth(M + '.settings-footer', 2)],   // 「不会归零」那行有逗号，尾巴比字低 1.3；跟「说明 → 额度」同一条规则，量那条就好
+  ] },
+  { at: 'Pocket 设置', id: 'pocket-set', gaps: [['分段 → 开始、结束', 16, M + '.segmented', M + '.pk-dates'], ['列里：右（日期钮）', 16, M + '.pk-dates', M + '.pk-dates .entry-input', 'right'], ['卡 → 说明', 8, M + '.pk-dates', nth(M + '.settings-footer', 2)]] },
+  { at: '邀请朋友进 Pocket', id: 'pocket-invite', gaps: [
+    ['标题 → 码', 20, M + '.modal-sheet-title', M + '.invite-big-code-text'], ['码 → 几时到期', 8, M + '.invite-big-code-text', M + '.invite-result-hint'], ['几时到期 → 钮', 16, M + '.invite-result-hint', M + '.invite-action'], ['复制 → 分享', 12, M + '.invite-action', nth(M + '.invite-action', 1), 'x'], ['钮 → 要传的那段字', 16, M + '.invite-action', M + '.pk-say'],
+    ['那段字：左', 16, M + '.pk-say', text(M + '.pk-say'), 'left'], ['那段字：上', 16, M + '.pk-say', ink(M + '.pk-say'), 'top'], ['那段字：下', 16, M + '.pk-say', ink(M + '.pk-say'), 'bottom'], ['那段字 → 作废', 16, M + '.pk-say', M + '.entry-delete'],
+  ] },
+  { at: 'Pocket 成员', id: 'pocket-members', gaps: [['标题 → 卡', 20, M + '.modal-sheet-title', M + '.pk-members'], ['列里：左（头像）', 16, M + '.pk-members', M + '.pk-av', 'left'], ['头像 → 名字', 12, M + '.pk-av', text(M + '.pk-member-n'), 'x'], ['列里：右（建的人）', 16, M + '.pk-members', M + '.use-tag', 'right'], ['列里：右（移出）', 16, M + '.pk-members', M + '.use-remove', 'right']] },
+  { at: '付款通知', id: 'pay-notify', gaps: [
+    ['上面那条线 → 「发到哪里」', 24, BAR, N + '.settings-header'], ['「发到哪里」→ 卡', 8, N + '.settings-header', N + '.inset-group'], ['列里：左（字）', 16, N + '.inset-group', N + '.inset-row-label', 'left'], ['列里：右（打勾）', 16, N + '.inset-group', N + '.appearance-check svg', 'right'], ['卡 → 发一则测试通知', 16, N + '.inset-group', nth(N + '.inset-group', 1)],
+    ['卡 → 「这台手机」（区跟区）', 32, nth(N + '.inset-group', 1), nth(N + '.settings-header', 1)], ['「这台手机」→ 卡', 8, nth(N + '.settings-header', 1), nth(N + '.inset-group', 2)], ['卡 → 说明', 8, nth(N + '.inset-group', 2), N + '.settings-footer'], ['说明跟说明', 8, N + '.settings-footer', nth(N + '.settings-footer', 1)], ['说明跟说明（第 2、3 句）', 8, nth(N + '.settings-footer', 1), nth(N + '.settings-footer', 2)],
+  ] },
+  { at: '首页（几笔等你决定）', id: 'pay-bar', gaps: [
+    ['记一笔 → 等你决定', 16, '.home-add', '.pay-bar'], ['页边：等你决定', 16, P, '.pay-bar', 'left'], ['等你决定 → 账单（区跟区）', 32, '.pay-bar', '.home-drawer-title'], ['里面：左（小圆扣）', 12, '.pay-bar', '.pay-mini .bot-skin', 'left'], ['小圆扣 → 字', 12, nth('.pay-mini .bot-skin', 1), '.pay-bar-text', 'x'], ['里面：右（箭头）', 16, '.pay-bar', '.pay-bar > svg', 'right'],
+  ] },
+  { at: '自动记账（要记吗）', id: 'pay-ask', gaps: [
+    ['标题 → 圆扣', 20, M + '.modal-sheet-title', '.pay-bot .bot-skin'], ['圆扣 → 大字', 20, '.pay-bot .bot-skin', '.pay-big'], ['大字 → 小字', 8, '.pay-big', '.pay-small'], ['小字 → 卡', 16, '.pay-small', '.ai-card'], ['页边：卡', 16, P, '.ai-card', 'left'], ['卡里：左（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'left'], ['卡里：上（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'top'], ['卡里：右（金额）', 16, '.ai-card', '.ai-card .home-row-amount', 'right'],
+    ['图示 → 钮', 16, '.ai-card .home-row-icon', '.ai-btn'], ['卡里：左（要记）', 12, '.ai-card', '.ai-btn', 'left'], ['卡里：下（要记）', 12, '.ai-card', '.ai-btn', 'bottom'], ['要记 → 不用', 8, '.ai-btn', nth('.ai-btn', 1), 'x'], ['卡 → 还有几笔', 16, '.ai-card', '.pay-rest'],
+  ] },
+  { at: '自动记账（记好了）', id: 'pay', gaps: [
+    ['圆扣 → 大字', 20, '.pay-bot .bot-skin', '.pay-big'], ['大字 → 小字', 8, '.pay-big', '.pay-small'], ['小字 → 卡', 16, '.pay-small', '.ai-card'], ['卡里：左（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'left'], ['卡里：上（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'top'], ['图示 → 字', 12, '.ai-card .home-row-icon', '.ai-card .home-row-name', 'x'], ['名字 → 小字', 8, '.ai-card .home-row-name', '.ai-card-sub'], ['图示 → 钮', 16, '.ai-card .home-row-icon', '.ai-btn'], ['卡 → 还有几笔', 16, '.ai-card', '.pay-rest'],
+  ] },
+  { at: '自动记账（撤销了）', id: 'pay', state: 'undone', gaps: [['小字 → 没有记那条', 16, '.pay-small', '.ai-undone'], ['那条里：左（字）', 16, '.ai-undone', '.ai-undone-text', 'left'], ['那条里：右（放回去）', 16, '.ai-undone', '.ai-back', 'right'], ['那条 → 还有几笔', 16, '.ai-undone', '.pay-rest']] },
+  { at: '欢迎页', id: 'welcome', gaps: [
+    ['页边：标志', 20, P, '.wl-badge', 'left'], ['标志 → 字', 12, '.wl-badge', '.wl-name', 'x'], ['页边：大标题', 20, P, text('.login-title-welcome'), 'left'], ['页边：钮', 16, P, '.login-welcome .login-primary', 'left'], ['大标题 → 钮', 32, '.login-title-welcome', '.login-welcome .login-primary'], ['钮 → 小字', 16, '.login-welcome .login-primary', '.login-welcome .login-footnote'],
+    ['示范卡里：上（本月结余）', 24, '.wl-card', '.wl-card-label', 'top'], ['示范卡里：左（本月结余）', 24, '.wl-card', '.wl-card-label', 'left'], ['示范卡里：右（圆环）', 24, '.wl-card', { s: '.wl-card', peek: true }, 'right'], ['示范卡里：下（支出）', 24, '.wl-card', nth('.wl-flow-v', 1), 'bottom'], ['本月结余 → 大金额', 8, '.wl-card-label', '.wl-amt-int'], ['大金额 → 收入', 24, '.wl-amt-int', '.wl-flow-k'], ['RM → 大金额', 8, '.wl-amt-cur', '.wl-amt-int', 'x'], ['「收入」→ 金额', 8, '.wl-flow-k', '.wl-flow-v'],
+    ['示范列：左（图示）', 12, '.wl-layer-tx1 .wl-tx', '.wl-layer-tx1 .wl-tx-ic', 'left'], ['示范列：图示 → 字', 12, '.wl-layer-tx1 .wl-tx-ic', '.wl-layer-tx1 .wl-tx-name', 'x'], ['示范列：右（金额）', 16, '.wl-layer-tx1 .wl-tx', '.wl-layer-tx1 .wl-tx-amt', 'right'], ['示范列：名字 → 小字', 8, '.wl-layer-tx1 .wl-tx-name', '.wl-layer-tx1 .wl-tx-note'],
+  ] },
+  { at: '邮箱登录', id: 'login-email', gaps: [
+    ['页边：返回', 20, P, '[data-step="email"] .login-back', 'left'],    ['页边：大标题', 20, P, text('[data-step="email"] .login-title'), 'left'], ['页边：说明', 20, P, text('[data-step="email"] .login-sub'), 'left'], ['页边：「邮箱」', 20, P, text('[data-step="email"] .login-label'), 'left'], ['页边：输入框', 16, P, '#login-email', 'left'], ['页边：钮', 16, P, '[data-step="email"] .login-primary', 'left'],
+    ['登录 → 说明', 16, '[data-step="email"] .login-title', '[data-step="email"] .login-sub'], ['说明 → 「邮箱」', 24, '[data-step="email"] .login-sub', '.login-label'], ['「邮箱」→ 输入框', 8, '.login-label', '#login-email'], ['输入框 → 「邀请码」', 24, '#login-email', nth('.login-label', 1)], ['「邀请码」→ 输入框', 8, nth('.login-label', 1), '#login-invite'], ['输入框 → 说明', 8, '#login-invite', '.login-field-hint'], ['说明 → 发送验证码', 24, '.login-field-hint', '[data-step="email"] .login-primary'], ['钮 → 小字', 16, '[data-step="email"] .login-primary', '[data-step="email"] .login-footnote'],
+  ] },
+  { at: '邮箱登录（写错）', id: 'login-email', state: 'error', gaps: [['说明 → 红字', 16, '.login-field-hint', '[data-step="email"] .login-error'], ['页边：红字', 20, P, '[data-step="email"] .login-error', 'left'], ['红字 → 发送验证码', 16, '[data-step="email"] .login-error', '[data-step="email"] .login-primary']] },
+  { at: '邮箱登录（有提示）', id: 'login-email', run: SAY('email', 'notice', '验证码过期了，再发一次。'), gaps: [['说明 → 提示', 16, '.login-field-hint', '[data-step="email"] .login-notice'], ['页边：提示', 20, P, '[data-step="email"] .login-notice', 'left'], ['提示 → 发送验证码', 16, '[data-step="email"] .login-notice', '[data-step="email"] .login-primary']] },
+  { at: '连接 Telegram', id: 'welcome', run: LINK(''), gaps: [
+    ['页边：大标题', 20, P, text('[data-step="link"] .login-title'), 'left'], ['页边：说明', 20, P, text('.login-link-lead'), 'left'], ['页边：钮', 16, P, '[data-step="link"] .login-primary', 'left'], /* 大标题 → 说明：「Telegram」的 g 有尾巴，低 3；跟邮箱登录同一条规则，量那边 */ ['说明 → 小字', 16, '.login-link-lead', '.login-link-note'], ['小字 → 连接', 24, '.login-link-note', '[data-step="link"] .login-primary'],
+  ] },
+  { at: '连接 Telegram（没连上）', id: 'welcome', run: LINK('error'), gaps: [['小字 → 红字', 16, '.login-link-note', '[data-step="link"] .login-error'], ['红字 → 连接', 16, '[data-step="link"] .login-error', '[data-step="link"] .login-primary']] },
+  { at: '连接 Telegram（有提示）', id: 'welcome', run: LINK('notice'), gaps: [['小字 → 提示', 16, '.login-link-note', '[data-step="link"] .login-notice'], ['提示 → 连接', 16, '[data-step="link"] .login-notice', '[data-step="link"] .login-primary']] },
+  { at: '输入验证码', id: 'login-code', gaps: [
+    ['页边：返回', 20, P, '[data-step="code"] .login-back', 'left'], ['页边：六格', 16, P, '.login-cell', 'left'], ['说明 → 六格', 16, '#login-code-desc', '.login-cells'], ['六格 → 几秒后重发', 16, '.login-cells', '.login-resend-text'], ['几秒后重发 → 垃圾邮件', 16, '.login-resend-text', '.login-spam'], ['垃圾邮件 → 登录', 24, '.login-spam', '[data-step="code"] .login-primary'], ['页边：几秒后重发', 20, P, '.login-resend-text', 'left'], ['页边：垃圾邮件', 20, P, '.login-spam', 'left'],
+  ] },
+  { at: '输入验证码（写错）', id: 'login-code', run: SAY('code', 'error', '验证码不对，再看一次。'), gaps: [['垃圾邮件 → 红字', 16, '.login-spam', '[data-step="code"] .login-error'], ['红字 → 登录', 16, '[data-step="code"] .login-error', '[data-step="code"] .login-primary']] },
+  { at: '输入验证码（有提示）', id: 'login-code', run: SAY('code', 'notice', '已经重新发送。'), gaps: [['垃圾邮件 → 提示', 16, '.login-spam', '[data-step="code"] .login-notice'], ['提示 → 登录', 16, '[data-step="code"] .login-notice', '[data-step="code"] .login-primary']] },
 ];

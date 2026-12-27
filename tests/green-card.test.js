@@ -44,11 +44,10 @@ const GONE_TOKENS = ['--card-1', '--card-2', '--card-3', '--card-sheen-mint', '-
   '--meter-from', '--meter-over-from', '--meter-over-to'];
 
 // ---------- token ----------
-test('柠檬卡 token：卡上字三块同值（小字、金额小数是柠檬 −150 的实色，v5.4）；后叠两张与投影浅深各一组；深绿卡、比例线专用 token 拿掉', () => {
+test('柠檬卡 token：卡上字三块同值（小字是柠檬 −150 的实色；金额小数跟数字同色，v5.4）；后叠两张与投影浅深各一组；深绿卡、比例线专用 token 拿掉', () => {
   for (const t of [light, mediaDark, attrDark]) {
     assert.equal(t['--card-ink'], '#282828');
     assert.equal(t['--card-ink-2'], '#516800');
-    assert.equal(t['--card-ink-dec'], '#516800');
     for (const n of GONE_TOKENS) assert.ok(!(n in t), `still has ${n}`);
   }
   // 后叠：青、米（用户 2026-12-02 试样品后加深第二张）；两张的投影（样品 v3 的 --peek-shadow）
@@ -117,7 +116,7 @@ test('反向扫描：卡片家族的规则只用 --card-* 的字色，不混进�
 
 // ---------- 对比度：柠檬卡最暗处（深色字最差的情况） ----------
 for (const theme of ['light', 'dark']) {
-  for (const fg of ['--card-ink', '--card-ink-2', '--card-ink-dec', '--over-text']) {   // --over-text：「支出已超过收入」、超支圆环中间字
+  for (const fg of ['--card-ink', '--card-ink-2', '--over-text']) {   // --over-text：「支出已超过收入」、超支圆环中间字
     test(`${theme} ${fg} 压在柠檬卡最暗处 ${LEMON_DARKEST} ≥ 4.5`, () => {
       const r = contrast(color(theme, fg), parse(LEMON_DARKEST).rgb);
       assert.ok(r >= 4.5, `${r.toFixed(2)} < 4.5`);

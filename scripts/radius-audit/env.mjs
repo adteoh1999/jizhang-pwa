@@ -87,13 +87,14 @@ export function backendMocks(state = { owner: true }) {
     { re: /^\/functions\/v1\/auto-key/, match: (body) => body && body.action === 'status', body: () => TNG_ON },
     // 第二批 Task 7：卡包到期提醒页开页时问 push-sub status（假资料：两个都要、有连 Telegram、这台已开、1 台）。
     // 选 device 'mine'：配 screens.mjs 的 REMIND_PUSH_STUB（假的本机订阅＋granted），「这台手机」画「通知已开」，是这页元件最多的状态
-    { re: /^\/functions\/v1\/push-sub/, match: (body) => body && body.action === 'status', body: () => ({ channel: 'both', tg: true, device: 'mine', subs: 1 }) },
+    { re: /^\/functions\/v1\/push-sub/, match: (body) => body && body.action === 'status', body: ({ topic }) => ({ channel: 'both', tg: true, device: 'mine', subs: 1, ...(topic && { topic }) }) }, // topic：付款通知那页要看到自己的才认
     { re: /^\/functions\/v1\/auto-ask$/, body: { asks: [] } },
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'list', body: () => ({ pockets: POCKETS }) },
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'rows', body: (body) => { const i = POCKETS.findIndex((p) => p.id === body.pocket); return { pocket: POCKETS[i], rows: POCKET_ROWS[i], more: i === 0 }; } },
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'invite', body: () => ({ code: 'ABCDE23456', expires_at: '2026-12-25T12:30:00.123456+00:00' }) },
     // 头像：自己和第 2 号有照片，其他人是字
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'avatar', body: (body) => ({ v: FACE_V(body.no ?? 1), jpeg: FACE }) },
+    { re: /^\/functions\/v1\/register$/, body: {} },
     { re: /^\/auth\/v1\/otp/, body: {} },
   ];
 }

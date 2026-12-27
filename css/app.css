@@ -58,7 +58,6 @@
      对比度以柠檬渐变最暗的一站 #DFF645 计算（深色字最差的情况），调字色要先跑测试 */
   --card-ink: #282828;
   --card-ink-2: #516800;                          /* 卡上次要字、眼睛：柠檬 −150（v5.4，同 Pocket 的柠檬卡） */
-  --card-ink-dec: #516800;                        /* 金额小数 */
   --card-btn-fg: #E7FE54;                         /* 柠檬卡上深色按钮的字（卡包大卡「我还了」，底 --card-ink）；不用 --btn-fg：深色主题的按钮是柠檬底，压在柠檬卡上看不见 */
   --card-line: rgba(40, 40, 40, 0.14);            /* 统计摘要卡格间分隔线（柠檬卡上用深灰，样品 v3 .sum-item） */
   /* 账单列图标上的小标签（小轮 B）：自动＝浅青、AI＝柠檬；字用 --card-ink，三块同值（浅深色一样） */
@@ -165,7 +164,7 @@
     --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #282828; --on-red: #FFFFFF; --red-text: #FF6B6F;
     --income: #C3DD6A; --red: rgb(255, 66, 69);
     --login-error: #FF6B6F;
-    --card-ink: #282828; --card-ink-2: #516800; --card-ink-dec: #516800;
+    --card-ink: #282828; --card-ink-2: #516800;
     --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54; --bot-edge: rgba(231, 254, 84, 0.5);
     --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
     --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
@@ -213,7 +212,7 @@
   --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #282828; --on-red: #FFFFFF; --red-text: #FF6B6F;
   --income: #C3DD6A; --red: rgb(255, 66, 69);
   --login-error: #FF6B6F;
-  --card-ink: #282828; --card-ink-2: #516800; --card-ink-dec: #516800;
+  --card-ink: #282828; --card-ink-2: #516800;
   --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54; --bot-edge: rgba(231, 254, 84, 0.5);
   --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35), 0 30px 50px -28px rgba(0, 0, 0, 0.75);
@@ -684,12 +683,12 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 }
 .overlay-alert.is-visible .alert { transform: scale(1); }
 
-.alert-body { padding: 19px 16px 20px; }
+.alert-body { padding: 22px 16px 21px; }   /* 看起来上下 24 */
 .alert-title { font: var(--font-headline); }
 /* 「正在删除…」遮罩那句字：程序聚焦给读屏用，不能操作，不画焦点框（2f-2 复核） */
 .alert-busy .alert-title:focus,
 .alert-busy .alert-title:focus-visible { outline: none; }
-.alert-message { font: var(--font-footnote); margin-top: 4px; white-space: pre-line; }   /* 明细列表用 \n 分行 */
+.alert-message { font: var(--font-footnote); margin-top: 2px; white-space: pre-line; }   /* 明细列表用 \n 分行 */
 .alert-field { /* 点击区 ≥44px，输入框视觉仍为 32px */
   min-height: var(--hit);
   margin-top: 8px;
@@ -1463,11 +1462,11 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   column-gap: 6px;
   font-variant-numeric: tabular-nums;
 }
-/* 金额：600 粗细、紧字距；字级用 rem＋上限（可随大字放大），is-long（≥RM 10,000）与窄屏的上限等于预设大小，只缩不放。
+/* 金额：RM、负号、小数跟数字同一个颜色（用户 2026-12-27）；600 粗细、紧字距；字级用 rem＋上限（可随大字放大），is-long（≥RM 10,000）与窄屏的上限等于预设大小，只缩不放。
    上限不要随手调大，改了要重新用无头 Chrome 量（320/375/430 × 字级 17–23） */
-.home-balance-cur { font: 600 min(0.8824rem, 15px)/1 var(--font-family); color: var(--card-ink-2); }
+.home-balance-cur { font: 600 min(0.8824rem, 15px)/1 var(--font-family); }
 /* 负号：抵掉整个 column-gap 6px，「−RM」连在一起（同样品 v3） */
-.home-balance-sign { font: 600 min(0.8824rem, 15px)/1 var(--font-family); color: var(--card-ink-2); margin-right: -6px; }
+.home-balance-sign { font: 600 min(0.8824rem, 15px)/1 var(--font-family); margin-right: -6px; }
 .home-balance-int {
   font: 600 min(calc(1rem * 2.9412), 56px)/1 var(--font-family);                   /* 字级 17 时 50（同样品 v3） */
   letter-spacing: -0.055em;
@@ -1476,7 +1475,6 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .home-balance-dec {
   margin-left: -4px;
   font: 600 min(calc(1rem * 1.4118), 27px)/1 var(--font-family);                   /* 字级 17 时 24（同样品 v3） */
-  color: var(--card-ink-dec);
 }
 /* 非数字段（逗号、小数点、隐藏时的 ••••）行高＝滚轮格高：隐藏金额时整行没有滚轮格，不然那一行变矮、基线往上跳 2px */
 .home-balance .roll > span { line-height: var(--roll-h); }
@@ -1564,14 +1562,14 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
    中间大字跟着缩（一样 min() 只缩不放）：内圈直径 66，最宽的「999%+」18px 会压到圆环，16px 才放得下（Task 7 无头 Chrome 量）。
    .home-card .rg-home 比 .rg 多一个 class，不靠文件顺序。
    欢迎页示意卡跟首页卡共用柠檬卡，窄屏一起缩（Task 17 裁定 13）：照 cfull 的 58px 小圆环，320 宽「RM 513.50」会压进圆环 19.6px；
-   这里缩到 44px（右 16、下 18）、金额 14px、收入支出那排右内距 52、gap 10（320 宽还留 4.6px）。圆环线宽（mask）照旧；要改成收起圆环只动这三行。
+   这里缩到 44px（右 16、下 24）、金额 14px、收入支出那排右内距 52、gap 8（320 宽还留 4.6px）。圆环线宽（mask）照旧；要改成收起圆环只动这三行。
    欢迎页的基础规则写在文件后面，所以一样靠多一层 class（.wl-layer-card、.wl-card），不靠文件顺序 */
 @media (max-width: 359px) {
   .home-flow-v { font-size: 0.8824rem; }
   .home-card .rg-home { width: 88px; height: 88px; }
   .home-card .rg-home .rg-mid b { font-size: min(0.9412rem, 16px); }
-  .wl-layer-card .wl-card::after { width: 44px; height: 44px; right: 16px; bottom: 18px; }
-  .wl-card .wl-flow { padding-right: 52px; gap: 10px; }
+  .wl-layer-card .wl-card::after { width: 44px; height: 44px; right: 16px; bottom: 24px; }
+  .wl-card .wl-flow { padding-right: 52px; gap: 8px; }
   .wl-card .wl-flow-v { font-size: 14px; }
   /* Pocket 那张卡：少放一个头像，名字才留得下 4 个字（基础规则写在后面，所以多一层 class） */
   .pkc .pk-av.is-wide { display: none; }
@@ -1834,15 +1832,15 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   -webkit-user-select: text;
   user-select: text;
 }
-.ai-card, .ai-ask { margin-top: 8px; padding: 10px; border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); animation: ai-pop 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
-.ai-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: calc(4rem / 17) calc(12rem / 17); padding: 3px 8px 12px 4px; }
+.ai-card, .ai-ask { margin-top: 8px; padding: 12px; border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); animation: ai-pop 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
+.ai-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: calc(4rem / 17) calc(12rem / 17); padding: 2px 4px 14px; }
 .ai-card .home-row-mark > :first-child { width: 40px; height: 40px; border-radius: 50%; background: var(--icon-bg); color: var(--ink); box-shadow: none; }   /* 同账单列的分类圆标 */
 .ai-card-sub .nb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ai-hint { margin: 0 8px 10px 4px; font: var(--font-footnote); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ai-hint { margin: -2.5px 4px 6.5px; font: var(--font-footnote); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .ai-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.ai-ask-text { padding: 4px 8px 12px; font: var(--font-subhead); line-height: 1.467; }
+.ai-ask-text { padding: 0 4px 14px; font: var(--font-subhead); line-height: 1.467; }
 .ai-ask .ai-two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.6rem), 1fr)); }
-.ai-btn { min-height: var(--hit); border-radius: 12px; background: var(--seg-track); font: var(--font-subhead); font-weight: 600; }
+.ai-btn { min-height: var(--hit); border-radius: 11px; background: var(--seg-track); font: var(--font-subhead); font-weight: 600; }
 .ai-btn[aria-expanded="true"], .ai-btn.is-main { background: var(--sel-bg); color: var(--sel-ink); }
 /* 最多 4 栏；字大了放不下就 3 栏、2 栏 */
 .ai-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(3.6rem, (100% - 25px) / 4)), 1fr)); gap: 8px; margin-top: 8px; }
@@ -1855,7 +1853,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   justify-content: center;
   gap: 4px;
   padding: 4px 2px;
-  border-radius: 12px;
+  border-radius: 11px;   /* 离卡边 12，超过卡 22 的一半 → 用一半 */
   background: var(--icon-bg);
   font: 500 0.7647rem/1.231 var(--font-family);   /* 13/16 */
   animation: ai-pop 0.3s cubic-bezier(0.2, 0.9, 0.25, 1.1) both;
@@ -1871,7 +1869,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   gap: 8px;
   min-height: 52px;
   margin-top: 8px;
-  padding: 4px 6px 4px 18px;
+  padding: 4px 6px 4px 15px;
   border-radius: 20px;
   background: var(--seg-track);
   font: var(--font-subhead);
@@ -1881,7 +1879,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 }
 .ai-undone-text { min-width: 0; overflow-wrap: anywhere; }
 .ai-undone-text .nb { white-space: nowrap; }
-.ai-back { flex: none; min-height: var(--hit); padding: 0 14px; border-radius: 14px; font: var(--font-subhead); font-weight: 600; color: var(--ink); }
+.ai-back { flex: none; min-height: var(--hit); padding: 0 10px; border-radius: 14px; font: var(--font-subhead); font-weight: 600; color: var(--ink); }
 .ai-say {
   width: fit-content;
   max-width: 84%;
@@ -1953,7 +1951,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .modal-sheet.is-pay::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 60vh; background: var(--sky-top); }   /* 变矮时面板先高一截再滑下来：下面不要露出后面那页 */
 .modal-sheet.is-pay .modal-sheet-body { display: flex; flex-direction: column; overflow: visible; padding-bottom: 0; }
 .pay { min-height: 0; display: flex; flex-direction: column; }
-.pay-face { flex: none; display: flex; justify-content: center; padding: 3px 0 0; }
+.pay-face { flex: none; display: flex; justify-content: center; }
 .pay-bot { --s: 84px; }
 .pay-scroll {
   position: relative;
@@ -1969,15 +1967,15 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   mask-image: linear-gradient(transparent, #000 16px);
 }
 .pay-scroll::-webkit-scrollbar { display: none; }
-.pay-q { padding: 0 8px; text-align: center; outline: none; }
+.pay-q { margin-top: -1px; padding: 0 8px; text-align: center; outline: none; }
 .pay-q > * { animation: pay-in 0.34s cubic-bezier(0.23, 1, 0.32, 1) both; }
 .pay-big { font: 600 min(1.2941rem, 44px)/1.364 var(--font-family); }   /* 22/30，同 AI 记账那句 */
-.pay-small { margin-top: 2px; font: 400 min(0.8824rem, 30px)/1.4 var(--font-family); color: var(--ink-2); font-variant-numeric: tabular-nums; text-wrap: balance; }   /* 15/21 */
-.pay-box > * { margin-top: 11px; }
+.pay-small { font: 400 min(0.8824rem, 30px)/1.4 var(--font-family); color: var(--ink-2); font-variant-numeric: tabular-nums; text-wrap: balance; }   /* 15/21 */
+.pay-box > * { margin-top: 13px; }
 .pay-box > .ai-undone { flex-wrap: wrap; }   /* 字很大：按钮换到下一行 */
 .pay-box .ai-back { margin-left: auto; }
-.pay-box.is-wait { min-height: 132px; }   /* 找到以后放那张卡：面板不要跳高 */
-.pay-rest { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--hit); margin-top: 6px; font: var(--font-subhead); color: var(--ink-2); }
+.pay-box.is-wait { min-height: 137px; }   /* 找到以后放那张卡：面板不要跳高 */
+.pay-rest { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--hit); margin-top: 2px; font: var(--font-subhead); color: var(--ink-2); }
 button.pay-rest { min-height: var(--hit); font-weight: 600; color: var(--ink); }
 button.pay-rest:active, button.ai-card-head:active { opacity: 0.6; }
 button.ai-card-head { width: 100%; text-align: left; color: inherit; }
@@ -1988,7 +1986,7 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
 }
 
 /* 首页「2 笔等你决定」（v5.1，js/ui/pay-bar.js）：前面排着小圆扣。从圆扣那里放大出来，尖角对准圆扣中心（右边数 27）。
-   收起时 .pay-slot 不占位，那一条停在原地淡出；下面的账单由程式滑 71（＝15＋56）。样子、动作照设计稿「小圆扣排队」 */
+   收起时 .pay-slot 不占位，那一条停在原地淡出；下面的账单由程式滑 72（＝16＋56）。样子、动作照设计稿「小圆扣排队」 */
 .pay-slot.is-off { height: 0; }
 .pay-bar {
   position: relative;
@@ -1997,9 +1995,9 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
   align-items: center;
   gap: 10px;
   width: 100%;
-  margin-top: 15px;
+  margin-top: 16px;
   min-height: 56px;
-  padding: 0 13px 0 11px;
+  padding: 0 10.5px 0 11px;
   border-radius: 22px;
   color: #12343A;
   background: linear-gradient(180deg, #D8F3F6, var(--tag-auto) 50%, #ABDDE3);
@@ -2498,11 +2496,10 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
   }
   .stats-summary .stats-sum-item + .stats-sum-item { box-shadow: inset 0 1px 0 var(--card-line); }
   .stats-summary .stats-sum-v { font-size: min(0.9412rem, 17px); }
-  /* 个人页身份卡（第 6 件 Task 5 停点 1 修正；写进这块、不另开窄屏区块，home-format.test.js:65 锁 3 块）：320 宽左右内距 22→18（同上面统计摘要卡窄屏的 18）、
-     头像与文字间距 14→12，文字栏 172→182，demo@example.com（18px 半粗约 176px）一行放得下；字级、头像都不缩。
+  /* 个人页身份卡（第 6 件 Task 5 停点 1 修正；写进这块、不另开窄屏区块，home-format.test.js:65 锁 3 块）：320 宽左右内距 24→18、
+     头像与文字间距 18→12，文字栏 182，demo@example.com（18px 半粗约 176px）一行放得下；字级、头像都不缩。
      基础规则写在设置页那段（这块后面），所以多一层 .screen 压过，不靠文件顺序。23px 字级时文字栏基准 8em＝184 放不进 182 → 照旧整栏换到头像下面 */
-  /* Task 5c：下内距 18 照样图（下面有胶囊），跟基础规则一样 */
-  .screen .me-card { padding: 20px 18px 18px; gap: 12px; }
+  .screen .me-card { padding: 24px 18px; gap: 12px; }
 }
 
 /* 统计页的图（花钱日历＋每月，2026-12-25）——js/ui/spend-chart.js；数字照设计 chart.json。
@@ -2536,8 +2533,8 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
   letter-spacing: -0.035em;
   white-space: nowrap;
 }
-.sc-amt small { font-size: 0.4375em; font-weight: 600; letter-spacing: 0; margin-right: 0.36em; color: var(--ink-2); }
-.sc-amt i { font-size: 0.594em; font-style: normal; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+.sc-amt small { font-size: 0.4375em; font-weight: 600; letter-spacing: 0; margin-right: 0.36em; }
+.sc-amt i { font-size: 0.594em; font-style: normal; font-weight: 600; letter-spacing: 0; }
 .sc-see {
   position: relative;
   display: flex;
@@ -2975,7 +2972,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* 选中：同记一笔选中的分类圆标（--sel-bg 底、--sel-ink 字、往下的投影） */
 .card-type-option[aria-pressed="true"] { background: var(--sel-bg); color: var(--sel-ink); box-shadow: var(--sel-shadow); }
 .card-type-option:active { opacity: 0.7; }
-.card-type-custom { margin-top: 8px; }
+.card-type-custom { margin-top: 16px; }
 /* 列：大字级时标签与值放不下就换行（值换到下一行、靠右），不挤成直排 */
 .card-sheet .entry-row { flex-wrap: wrap; row-gap: 0; }
 .card-sheet .entry-row-label { flex: none; }
@@ -3000,11 +2997,11 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .card-select:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
 /* 每月（几月那列藏起来）：几号那列是卡片第一列，上面不画分隔线 */
 .card-month-row[hidden] + .entry-row::before { display: none; }
-.card-due .card-due-rows { margin-top: 8px; }
+.card-due .card-due-rows { margin-top: 16px; }
 /* 错误：那一块的卡片加红框（叠在浮起阴影上，同记一笔的金额卡） */
 .card-sheet .has-error .entry-card { box-shadow: inset 0 0 0 1px var(--red), var(--row-shadow); }
 /* 编辑模式底部：「改回还没还」（一般字色）在上、「删除这张」（红字）在下 */
-.card-sheet-actions { display: flex; flex-direction: column; gap: 10px; }
+.card-sheet-actions { display: flex; flex-direction: column; gap: 16px; }
 .entry-delete.card-unpay { color: var(--ink); }
 
 /* ---------- 先选类型、选银行（用户 2026-12-24 选定）— js/ui/card-sheet.js、js/ui/bank-pick.js ----------
@@ -3038,7 +3035,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .card-bank .bank-logo { width: 46px; height: 46px; }
 .card-bank-name { flex: 1 1 6.8em; min-width: 0; font: var(--font-headline); overflow-wrap: anywhere; }
 .card-bank-act { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font: var(--font-subhead); color: var(--ink-2); }
-.card-from-list { min-height: var(--hit); margin-top: 2px; padding: 0 4px; font: var(--font-subhead); font-weight: 600; color: var(--ink); text-align: left; }
+.card-from-list { display: block; position: relative; /* 名称的红字会叠到钮的下缘：钮在上面，照样按得到 */ min-height: var(--hit); margin: 2px 0 -14.5px; padding: 0 4px; font: var(--font-subhead); font-weight: 600; color: var(--ink); text-align: left; }
 /* 选银行：叠在「新增一张」上，比它低 32；搜寻框固定，下面的格子自己捲 */
 .modal-sheet.is-bank { height: calc(100% - var(--safe-top) - 42px); }
 .modal-sheet.is-bank .modal-sheet-body { display: flex; flex-direction: column; padding-top: 0; padding-bottom: 0; overflow: hidden; }
@@ -3061,12 +3058,12 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .bank-scroll {
   flex: 1;
   min-height: 0;
-  margin: 12px -6px 0;
+  margin: 7px -6px 0;
   padding-bottom: calc(var(--safe-bottom) + 24px + var(--keyboard, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.bank-title { margin: 0; padding: 12px 12px 6px; font: var(--font-footnote); font-weight: 600; color: var(--ink-2); }
+.bank-title { margin: 0; padding: 14px 10px 0; font: var(--font-footnote); font-weight: 600; color: var(--ink-2); }
 /* 一排 4 家；字放不下就自动变 3、2 家（同 .card-types 的做法；6.9em＝名单里最长的字 Pembangunan 不会拆成两行，320 宽是 3 家）。
    字到 21px 就不再放大：320 宽再大就变成一排一家，45 家更难找 */
 .bank-grid {
@@ -3077,12 +3074,11 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 }
 .bank-cell {
   min-width: 0;
-  min-height: 112px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
-  padding: 9px 0 7px;
+  gap: 5.5px;
+  padding: 5.5px 0 3.5px;
   border-radius: 18px;
   font: 500 1em/1.28 var(--font-family);
   color: var(--ink);
@@ -3092,7 +3088,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .bank-own {
   width: calc(100% - 12px);
   min-height: 54px;
-  margin: 8px 6px 0;
+  margin: 9px 6px 0;
   padding: 10px 16px;
   border-radius: 20px;
   background: var(--drawer);
@@ -3114,7 +3110,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-loading { padding: 44px 24px; text-align: center; font: var(--font-subhead); color: var(--secondary-label); }
 /* 三格、日期格一直这么宽：字最大时照画面宽度封顶，「不重新算」不会直排、「2026年12月24日」不会被切掉 */
 .pk-form .segment { font-size: min(0.8824rem, 6.5vw); }
-.pk-form .segmented + .pk-dates { margin-top: 8px; }   /* 「多久重新算」选自定义才有的两个日期 */
+.pk-form .segmented + .pk-dates { margin-top: 16px; }   /* 「多久重新算」选自定义才有的两个日期 */
 /* 页面上第二层的字：算好的实色（v5.4 起其他页的 --ink-2 也是这个） */
 .pk-root, .pk-page { --ink-2: var(--pk-ink-2); --secondary-label: var(--pk-ink-2); }
 /* Pocket 的 6 个颜色（js/pocket.js 的 TONES）：渐层上、中、下三站、影子、卡上的小字、横条的底 */
@@ -3131,6 +3127,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-columns: repeat(auto-fill, minmax(max(calc((100% - 21px) / 6), min(calc((100% - 9px) / 3), calc((6 * max(44px, 1.7rem) + 20px - 100%) * 999))), 1fr));
   gap: 4px;
+  margin: -6.5px 0 -8.5px;   /* 每颗上下的 6 是给手指按的：圆离标题 8、字离说明 8 */
 }
 .pk-tone-opt { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; min-height: var(--hit); padding: 6px 0; border-radius: 14px; font: var(--font-footnote); color: var(--ink); }
 .pk-tone-opt:focus-visible { outline-offset: -1px; }
@@ -3147,7 +3144,6 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 }
 .pk-sw svg { stroke-width: 2.6; }
 .pk-tone-opt:not([aria-checked="true"]) .pk-sw svg { visibility: hidden; }
-.entry.pk-form { gap: 24px; }   /* 说明那行离下一个标题远一点，不会看成同一段 */
 .pk-form .entry-amount-prefix { font: var(--font-body); font-weight: 600; }   /* 记一笔那个 20px 是配大金额的；这里跟旁边输入的字一样大，才对得齐 */
 .pk-stale { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 10px; }
 .pk-note { margin: 0; font: var(--font-footnote); color: var(--secondary-label); }
@@ -3405,7 +3401,7 @@ button.pkl-in:active { opacity: 0.5; }
   color: var(--secondary-label);
 }
 .settings-footer {
-  margin-bottom: -1.5px;   /* 字下面本来就空一点 */
+  margin-bottom: -2px;   /* 字下面本来就空一点 */
   padding: 5px 4px 0;
   font: var(--font-footnote);
   color: var(--secondary-label);
@@ -3455,12 +3451,16 @@ button.inset-row:active { background: var(--press-bg); }
 .inset-row.is-action { color: var(--ink); }
 .inset-row-label { flex: 1; min-width: 0; }
 .inset-row-detail { flex: none; color: var(--secondary-label); font-variant-numeric: tabular-nums; }
-.inset-row-chevron { flex: none; display: flex; margin-left: -2px; color: var(--ink-3); }
+.inset-row-chevron { flex: none; display: flex; margin-left: -2px; margin-right: -4.5px; color: var(--ink-3); }   /* 图示自己右边空 4.5：看得见的边离卡边 16，跟别列的字对齐 */
 .inset-row.is-destructive { color: var(--red-text); }   /* 登出（2d） */
 /* 右边内容很长的列（邮箱、邀请码备注）：左边标签不缩、不换行，不会被挤成直排（2f 截图①②）；
    右边可缩、可在任何地方换行、靠右，不撑出横向滚动。只给短标签用（标签太长会把右边挤得很窄） */
 .inset-row.has-long-detail > .inset-row-label { flex: 1 0 auto; white-space: nowrap; }
 .inset-row.has-long-detail > .inset-row-detail { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: right; }
+.inset-row.has-long-detail > .update-action { text-align: center; }
+/* 版本、邀请码的使用次数和有效期：字很大、一行放不下时，整句落到下一行靠右，不把数字、日期拆开 */
+.inset-row.is-drop { flex-wrap: wrap; row-gap: 2px; }
+.inset-row.is-drop > .inset-row-detail { margin-inline-start: auto; word-break: keep-all; }
 .sync-row .inset-row-label { flex: 1 0 auto; white-space: nowrap; }   /* 2e 同步列：标签不换行，状态文字可缩、可换行（窄屏、大字级） */
 .sync-row .inset-row-detail { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: right; }
 
@@ -3469,14 +3469,14 @@ button.inset-row:active { background: var(--press-bg); }
    浅深都是柠檬卡）。右边文字栏可缩（min-width: 0），很长、没有空格的邮箱在任何地方换行；文字栏放不下 8 个字宽
    （320 宽＋大字级）时整栏换到头像下面，不会被挤成一两个字一行。头像字固定 px（装饰、读屏不念），不跟字级放大撑出圆圈。
    320 宽缩左右内距与间距（让 demo@example.com 一行放得下）写在统计摘要卡那块 359 区块。
-   Task 5c（停点 1）：下内距 18 照样图（.mk-idcard padding 20 22 18）；下方一排状态胶囊见下面 .me-chips */
+   四边 24（v5.4）；下方一排状态胶囊见下面 .me-chips */
 .me-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 14px;
-  margin-top: 4px;
-  padding: 20px 22px 18px;
+  gap: 12px 18px;   /* 相机突出右 6、下 5：离字 12、离胶囊 16 */
+  margin-top: 5.5px;
+  padding: 24px;
   border-radius: 30px;
 }
 .me-avatar {
@@ -3504,11 +3504,11 @@ button.inset-row:active { background: var(--press-bg); }
    不会只剩一两个字母单独一行（停点 1 修正）；浏览器不认 balance 时退回现在的断法（尽量填满、最后一行可能很短） */
 .me-card-email { font: 600 1.059rem/1.3 var(--font-family); overflow-wrap: anywhere; word-break: break-all; text-wrap: balance; }
 /* 「登录邮箱」小字与状态胶囊（第 6 件 Task 5c，停点 1 用户答复；数值照 mock.css .mk-id-k／.mk-chips／.mk-chip）。
-   胶囊排占满卡片一行（flex-basis 100%），离上面一行＝卡片行距 12＋6＝样图 18。胶囊只显示状态、不能按：没有按压、悬停、cursor。
+   胶囊排占满卡片一行（flex-basis 100%），离上面一行＝卡片行距 12＋9＝离相机 16（v5.4）。胶囊只显示状态、不能按：没有按压、悬停、cursor。
    样图 height 30 写成 min-height 30＋上下 4（一般字级一样 30 高；大字级、长字时撑开换行，不溢出）；最宽到卡片内宽，字任何地方都能断。
    圆点读屏不念（aria-hidden），靠字表达状态：已同步、Telegram 已连接＝绿 --card-ok；要注意的（登录过期等）＝红 --over-text；其余＝灰 --card-ink-2 */
 .me-card-label { font: var(--font-footnote); color: var(--card-ink-2); }
-.me-chips { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.me-chips { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .me-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 4px 12px; border-radius: 15px; background: var(--card-chip); font: 600 0.7647rem/1 var(--font-family); }
 .me-chip-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--card-ink-2); }
 .me-chip[data-tone="ok"] .me-chip-dot { background: var(--card-ok); }
@@ -3632,7 +3632,7 @@ button.inset-row:active { background: var(--press-bg); }
 }
 .info-para { margin: 11px 0; font: var(--font-body); color: var(--label); overflow-wrap: anywhere; }
 .info-steps { margin: 0 0 11px; padding-left: 1.4em; font: var(--font-body); color: var(--label); overflow-wrap: anywhere; }
-.info-steps li + li { margin-top: 6px; }
+.info-steps li + li { margin-top: 8px; }
 .info-action {
   display: flex;
   align-items: center;
@@ -3684,7 +3684,7 @@ button.inset-row:active { background: var(--press-bg); }
 .appearance-mini-nav { position: absolute; left: 9px; right: 9px; bottom: 7px; height: 13px; border-radius: 5px; }
 .appearance-mini.is-light .appearance-mini-nav { background: #FAFBF5; box-shadow: 0 0 0 1px rgba(40, 40, 40, 0.08); }
 .appearance-mini.is-dark .appearance-mini-nav { background: #2A2B26; }
-.appearance-check { flex: none; display: flex; width: 20px; height: 20px; color: var(--ink); }
+.appearance-check { flex: none; display: flex; width: 20px; height: 20px; margin-right: -3px; color: var(--ink); }   /* 同上：图示右边空 3 */
 
 /* 第二批 Task 7：卡包到期提醒子页面（js/ui/remind-page.js）。版面全用共用的 inset 列与上面外观页的打勾，这里只补「停用」：
    没连 Telegram 的两项、读取中、正在存／开启／关闭时（aria-disabled，焦点不丢）——字与打勾改次要色（设计「灰掉」），按下不铺底；
@@ -3697,11 +3697,11 @@ button.inset-row:active { background: var(--press-bg); }
 .remind-body .remind-msg { color: var(--label); text-wrap: balance; }
 /* 审核修正 4：有「先连 Telegram」的列（has-long-detail）——放不下时整句小字落到第二行、靠右，不在字中间断开（「Telegra／m」）；
    390 宽放得下就跟原来一样一行。只在这页，不动共用的 has-long-detail（邮箱、邀请码备注那几列还是可以在任何地方换行） */
-.remind-body .inset-row.has-long-detail { flex-wrap: wrap; row-gap: 2px; padding-right: 48px; }
+.remind-body .inset-row.has-long-detail { flex-wrap: wrap; row-gap: 2px; padding-right: 45px; }
 .remind-body .inset-row.has-long-detail > .inset-row-detail { margin-inline-start: auto; overflow-wrap: normal; word-break: keep-all; }
 /* 打勾格（20 宽，没勾时是空的）不放进可换行的 flex 列：不然「标签＋小字」刚好放得下时，它会被单独挤到第二行、列底多一块空白（375 宽 28px 截图）。
-   改成贴着列定位，列右边 padding 换成 16＋12＋20＝48 留出它的位置：小字右缘照样离打勾 12，跟其他列对齐；两行时打勾在两行中间 */
-.remind-body .inset-row.has-long-detail > .appearance-check { position: absolute; right: 16px; top: 0; bottom: 0; margin: auto 0; }
+   改成贴着列定位，列右边 padding 换成 13＋12＋20＝45 留出它的位置：小字右缘照样离打勾 12，跟其他列对齐；两行时打勾在两行中间 */
+.remind-body .inset-row.has-long-detail > .appearance-check { position: absolute; right: 13px; top: 0; bottom: 0; margin: auto 0; }
 /* 第二批 Task 9 修正 4：Telegram bot 子页面的结果状态字（js/ui/tg-bot-page.js say）跟提醒页一致，用主要文字色 */
 .nav-page-body .tg-bot-msg { color: var(--label); }
 
@@ -3836,7 +3836,9 @@ button.inset-row:active { background: var(--press-bg); }
 .segmented.is-multi::before { width: calc((100% - 6px) / var(--n, 2)); transform: translateX(calc(var(--i, 0) * 100%)); }
 .segmented.is-multi .segment { padding: 0 2px; line-height: 1.2; }
 .invite-list .cat-row + .cat-row .cat-row-main::before { left: 16px; }
-.invite-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
+.invite-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 5.5px 0; }
+.invite-row-text > .invite-code { margin-bottom: -3px; }   /* 码 → 小字 8 */
+.invite-list .cat-row-plus, .kw-add .cat-row-plus { width: auto; margin: 0 -3.3px; }   /* 这两页的列没有图示：＋ 离卡边 16、离字 12 */
 .invite-code { font: var(--font-body); font-weight: 600; font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.04em; }
 .invite-meta, .invite-note { font: var(--font-footnote); color: var(--secondary-label); overflow-wrap: anywhere; }
 .invites-status { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 36px 16px; text-align: center; }
@@ -3856,14 +3858,14 @@ button.inset-row:active { background: var(--press-bg); }
 .stepper-value { min-width: 2.5ch; text-align: center; font: var(--font-body); font-weight: 600; font-variant-numeric: tabular-nums; }
 .invite-result { text-align: center; }
 .invite-big-code {
-  margin: 12px 0 0; color: var(--label); white-space: nowrap;
+  margin: -6.5px 0 0; color: var(--label); white-space: nowrap;
   /* 保持一行：9 个等宽字（字宽约 0.6em＋字距 0.06em）约 6em，13vw 在 320 宽约 41px 刚好放得下；换字体要重算（2f 截图⑤） */
   font: 700 min(2.2rem, 13vw)/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em;
 }
 /* 复制失败时可以长按选取：只有看得见的码可选，读屏用的 .sr-only 不可选（不然会一起被复制） */
 .invite-big-code-text { -webkit-user-select: all; user-select: all; }
 .invite-big-code .sr-only { -webkit-user-select: none; user-select: none; }
-.invite-result-hint { margin: 0; padding: 0 8px; font: var(--font-subhead); color: var(--secondary-label); }
+.invite-result-hint { margin: -19px 0 -3px; padding: 0 8px; font: var(--font-subhead); color: var(--secondary-label); }
 .invite-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .invite-action {
   flex: 1 1 8rem; min-height: 52px; padding: 0 20px; border-radius: 999px;
@@ -3871,6 +3873,7 @@ button.inset-row:active { background: var(--press-bg); }
 }
 .invite-action.is-secondary { background: var(--ink-tint); color: var(--ink); }
 .nav-page-title.invite-code { font: var(--font-headline); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.nav-page-bar.is-code > * { font-size: min(1rem, 25px); }   /* 码不能断行：返回和码都到 25 就不再放大（同面板标题），码才不会被切 */
 .invite-users-box { padding: 20px 16px; }
 .use-row { gap: 12px; }
 .use-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -3881,7 +3884,7 @@ button.inset-row:active { background: var(--press-bg); }
   flex: none; padding: 2px 8px; border-radius: 999px;
   background: var(--fill); color: var(--ink-2-fill); font: var(--font-footnote);
 }
-.use-remove { flex: none; min-height: var(--hit); min-width: var(--hit); padding: 0 4px; color: var(--red-text); font: var(--font-body); }
+.use-remove { flex: none; min-height: var(--hit); min-width: var(--hit); margin-right: -6px; padding: 0 4px; color: var(--red-text); font: var(--font-body); }
 .use-remove:active { opacity: 0.5; }
 
 /* =====================================================================
@@ -3956,10 +3959,11 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  padding: var(--safe-top) calc(24px + var(--safe-right)) 0 calc(24px + var(--safe-left));
+  padding: var(--safe-top) calc(var(--margin) + var(--safe-right)) 0 calc(var(--margin) + var(--safe-left));   /* 钮、输入框 16；字再让 4（下面那条）＝20 */
   color: var(--ink);
   overflow-x: clip;
 }
+.wl-brand, .login-title, .login-sub, .login-field, .login-field-hint, .login-notice, .login-error, .login-resend, .login-spam, .login-footnote { padding-inline: 4px; }
 .login-step { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; }
 .login-hint { margin: 8px 0 4px; padding-right: 14px; }   /* 没有关闭键，右边留和左边一样的内距 */
 .login-welcome { padding-bottom: calc(var(--safe-bottom) + 20px); isolation: isolate; }   /* 隔离层叠：光球（z-index -1）在晨雾上、所有文字下 */
@@ -3970,7 +3974,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
    纵向框以舞台中心为准、每个光球在 70% 半径淡完（不切横边，测试会算）；没有模糊、没有 CSS 动画。
    只有 .wl-hero 本身不能建层叠上下文（否则光球会困在里面、整层画到标题上面）；.wl-stage 可以（很矮屏会 scale），光球不在它里面。
    倾斜写在内层（.wl-card / .wl-tx），进场动画（js）只动外层 .wl-layer，两者不抢 transform。 */
-.wl-brand { display: flex; align-items: center; gap: 10px; min-height: var(--hit); margin-top: 10px; }
+.wl-brand { display: flex; align-items: center; gap: 12px; min-height: var(--hit); margin-top: 10px; }
 .wl-badge { width: 34px; height: 34px; border-radius: 10px; box-shadow: var(--sel-shadow); pointer-events: none; }   /* 长按不跳图片选单 */
 .wl-name { font: 700 0.9412rem/1.2 var(--font-family); letter-spacing: 0.08em; }
 .wl-hero {
@@ -3987,30 +3991,30 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   position: absolute;
   z-index: -1;
   pointer-events: none;
-  left: calc(-1 * (24px + var(--safe-left)));
-  right: calc(-1 * (24px + var(--safe-right)));
+  left: calc(-1 * (var(--margin) + var(--safe-left)));
+  right: calc(-1 * (var(--margin) + var(--safe-right)));
   top: calc(50% - 219px);
   height: 438px;
   background: radial-gradient(45% 30% at 50% 40%, var(--wl-glow), transparent 70%);   /* 改版 C（cfull.css:176）：示意卡后面一团淡柠檬 */
 }
-.wl-stage { position: relative; width: min(100%, 342px); height: 318px; }
+.wl-stage { position: relative; width: min(100% - 16px, 342px); height: 318px; }
 .wl-layer { position: absolute; left: 0; right: 0; }
-.wl-layer-card { top: 6px; z-index: 3; padding: 0 6px; }
+.wl-layer-card { top: 10px; z-index: 3; padding: 0 6px; }
 .wl-layer-tx1 { top: 186px; z-index: 2; padding: 0 2px 0 22px; }
 .wl-layer-tx2 { top: 246px; z-index: 1; padding: 0 30px 0 8px; }
 .wl-card {   /* 底色、字色：与首页结余卡共用柠檬卡规则 */
-  padding: 20px 22px 18px;
+  padding: 21.5px 23.5px 19.5px;   /* 看起来四边 24 */
   border-radius: 26px;
   transform: rotate(-4deg);
 }
 .wl-card > * { position: relative; }
 .wl-card-label { font: 600 15px/1.33 var(--font-family); color: var(--card-ink-2); }   /* 改版 C（cfull.css:178）：深灰次要字、600 */
-.wl-amt { margin-top: 4px; display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wl-amt-cur { font: 600 15px/1 var(--font-family); letter-spacing: 0.02em; color: var(--card-ink-2); }
+.wl-amt { margin-top: -3.5px; display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wl-amt-cur { font: 600 15px/1 var(--font-family); letter-spacing: 0.02em; }
 .wl-amt-int { font: 600 44px/1.05 var(--font-family); letter-spacing: -0.045em; }
-.wl-amt-dec { margin-left: -4px; font: 600 21px/1 var(--font-family); color: var(--card-ink-dec); }
-.wl-flow { display: flex; gap: 12px; margin-top: 14px; padding-right: 70px; }   /* 右边留给小圆环 */
-.wl-flow-item { flex: 1; display: grid; gap: 2px; }
+.wl-amt-dec { margin-left: -4px; font: 600 21px/1 var(--font-family); }
+.wl-flow { display: flex; gap: 12px; margin-top: 16.5px; padding-right: 74px; }   /* 右边留给小圆环 */
+.wl-flow-item { flex: 1; display: grid; }
 .wl-flow-k { display: flex; align-items: center; gap: 4px; font: 400 13px/1.38 var(--font-family); color: var(--card-ink-2); }
 .wl-flow-k svg { display: none; }
 .wl-flow-v { font: 600 16px/1.29 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -4020,8 +4024,8 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .wl-card::after {
   content: "";
   position: absolute;
-  right: 20px;
-  bottom: 18px;
+  right: 24px;
+  bottom: 24px;
   width: 58px;
   height: 58px;
   border-radius: 50%;
@@ -4035,7 +4039,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   align-items: center;
   gap: 12px;
   min-height: 60px;
-  padding: 9px 16px 9px 12px;
+  padding: 7.5px 16px 7.5px 12px;
   border-radius: 20px;   /* 改版 C（cfull.css:187）：米白浮起卡，跟首页账单卡同一组浮起阴影 */
   background: var(--drawer);
   box-shadow: var(--row-shadow);
@@ -4043,14 +4047,14 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .wl-layer-tx1 .wl-tx { transform: rotate(2deg); }
 .wl-layer-tx2 .wl-tx { transform: rotate(-1.5deg) scale(0.96); opacity: 0.94; /* 0.94：整组半透明叠在背景上，字仍 ≥4.5:1（tests/welcome-contrast） */ }
 .wl-tx-ic { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--icon-bg); box-shadow: none; color: var(--ink); }   /* 改版 C（cfull.css:188）：分类圆，跟首页账单列一样 */
-.wl-tx-t { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.wl-tx-t { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .wl-tx-name { font: 500 16px/1.25 var(--font-family); white-space: nowrap; }
 .wl-tx-note { font: 400 13px/1.38 var(--font-family); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wl-tx-amt { font: 600 16px/1 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wl-tx-amt.is-income { color: var(--income); }
 /* 单行大标题：一种粗细、负字距；窄屏按宽度缩（7.4 字宽，最长 7 字也放得下一行） */
 .login-title.login-title-welcome {
-  padding: 8px 0 32px;
+  padding: 8px 4px 28px;
   font-size: min(2.75rem, calc((100vw - 48px) / 7.4));
   line-height: 1.12;
   letter-spacing: -0.02em;
@@ -4073,7 +4077,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .large-title:focus { outline: none; }             /* 程式移焦点（读屏用；登录成功后移到首页大标题），不显示外框 */
 .login-body .login-title { margin: 8px 0; }
 .login-sub { font: var(--font-body); line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
-.login-body .login-sub { margin-bottom: 24px; }
+.login-body .login-sub { margin-bottom: 16px; }
 .login-sub .nowrap { display: inline-block; white-space: normal; } /* 句尾整组换行；过宽（大字级 / 窄屏）才在段内换行 */
 .login-footnote .nowrap { display: inline-block; white-space: normal; } /* 3f 隐私小字：同上（超大字级不横向溢出） */
 .login-primary {
@@ -4091,13 +4095,14 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .login-secondary { width: 100%; min-height: var(--hit); margin-top: 8px; padding: 0 24px; border-radius: 999px; background: none; color: var(--ink); font: var(--font-subhead); font-weight: 600; }
 .login-secondary[aria-disabled="true"] { opacity: 0.6; }
 .login-link-lead strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
-.login-link-note { margin-bottom: 8px; }
-.login-footnote { margin-top: 14px; text-align: center; font: var(--font-footnote); color: var(--ink-2); }
+.login-link-note { margin: -8px 0 22.5px; }   /* 离上面那段 16、离钮 24 */
+.login-link-note ~ .login-notice:not(:empty), .login-link-note ~ .login-error:not(:empty) { margin: -10.5px 0 13.5px; }   /* 有字才有：上面、离钮都是 16 */
+.login-footnote { margin-top: 13px; text-align: center; font: var(--font-footnote); color: var(--ink-2); }
 .login-body { transition: transform 0.2s var(--ease-out); }
 .login-back {
   width: var(--hit);
   height: var(--hit);
-  margin-left: -10px;
+  margin-left: -14px;   /* 箭头跟大标题对齐：离屏幕边 20 */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4105,10 +4110,10 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 }
 .login-form { display: flex; flex-direction: column; gap: 6px; }
 .login-field { display: block; font: 600 0.7647rem/1.385 var(--font-family); color: var(--ink-2); }
-.login-input + .login-field { margin-top: 10px; }
+.login-input + .login-field { margin-top: 15px; }
 .login-input {
   width: 100%;
-  height: 52px;
+  height: max(52px, calc(1.2em + 18px));   /* 字很大时跟着长高，字的下缘不会被切 */
   box-sizing: border-box;
   padding: 0 15px;
   border-radius: 16px;
@@ -4126,8 +4131,11 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 .login-field-hint { font: var(--font-footnote); color: var(--ink-2); }
 .login-notice { font: var(--font-subhead); color: var(--ink-2); }
 .login-error { font: var(--font-subhead); color: var(--login-error); }
-.login-form .login-primary { margin-top: 14px; }
-.login-code { position: relative; }
+.login-form .login-primary { margin-top: 4px; }
+/* 有字才有：上面、离钮都是 16。空的那个也占一份 gap：红字的在它上面，提示的在它下面，所以两条不一样 */
+.login-form > .login-error:not(:empty) { margin-bottom: 3.5px; }
+.login-form > .login-notice:not(:empty) { margin: 6px 0 -2.5px; }
+.login-code { position: relative; margin-top: -4px; }   /* 说明的字下面空 4：离六格 16 */
 .login-cells { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .login-cell {
   height: 60px;
@@ -4160,9 +4168,9 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   outline: none;
 }
 .login-code-input::selection { background: transparent; }
-.login-resend { min-height: var(--hit); display: flex; align-items: center; font: var(--font-subhead); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.login-resend { min-height: var(--hit); margin-top: -4px; display: flex; align-items: center; font: var(--font-subhead); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* 3f：重发那一行下面的垃圾邮件提示（靠左、跟重发对齐） */
-.login-spam { margin-top: -4px; font: var(--font-footnote); color: var(--ink-2); }
+.login-spam { margin-top: -8px; font: var(--font-footnote); color: var(--ink-2); }
 .login-link { min-height: var(--hit); padding: 0; font: var(--font-subhead); font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
   .wl-hero::before { display: none; }   /* 欢迎页光晕关掉（原本跟首页后叠两张写在首页段，Task 20-4 ② 后叠留着，光晕搬来这里） */

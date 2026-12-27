@@ -160,7 +160,7 @@ test('CSS：搜寻框固定、只有格子会捲；字至少 16px（iOS 聚焦�
   assert.match(rule('.modal-sheet.is-bank .modal-sheet-body'), /overflow: hidden/);
   assert.match(rule('.bank-scroll'), /overflow-y: auto/);
   assert.match(rule('.bank-scroll'), /var\(--keyboard, 0px\)/, '键盘弹出来时最下面的钮捲得到');
-  assert.match(rule('.bank-cell'), /min-height: 112px/);
+  assert.match(rule('.bank-cell .bank-logo'), /height: 58px/, '一格至少有牌子 58 高，够按（不再固定 112，一排跟一排才是 16）');
   assert.match(rule('.bank-own'), /min-height: 54px/);
   assert.match(rule('.bank-logo'), /border-radius: 30%;\s*overflow: hidden/, '小牌子的圆角（照设计 30%）');
   const hc = css.slice(css.indexOf('@media (prefers-contrast: more)'));
@@ -172,7 +172,7 @@ test('最长的字不拆开：格子最小 6.9em、左右不留空；选好那�
   const { css, blockAfter } = await import('./helpers/css-tokens.js');
   assert.equal(Math.max(...BANKS.flatMap((b) => b.name.split(/[ -]/)).map((w) => w.length)), 'Pembangunan'.length, '名单多了更长的字 → 重量');
   assert.match(blockAfter(css, '\n.bank-grid {'), /minmax\(max\(calc\(\(100% - 1px\) \/ 4\), 6\.9em\), 1fr\)/);
-  assert.match(blockAfter(css, '\n.bank-cell {'), /padding: 9px 0 7px;/);
+  assert.match(blockAfter(css, '\n.bank-cell {'), /padding: 5.5px 0 3.5px;/);
   assert.match(blockAfter(css, '\n.bank-grid {'), /font-size: max\(11px, min\(calc\(12\.5rem \/ 17\), 21px\)\);/, '字调到最小（14px）时也不小过 11');
   assert.match(blockAfter(css, '\n.card-bank-name {'), /flex: 1 1 6\.8em;/);
   assert.match(blockAfter(css, '\n.bank-search .entry-input {'), /text-overflow: ellipsis;/);
