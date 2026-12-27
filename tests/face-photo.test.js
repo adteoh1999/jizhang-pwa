@@ -7,7 +7,7 @@ import { cardView, makeCard } from '../js/ui/pocket-card.js';
 import { pocketPeople } from '../js/pocket.js';
 import { FakeNode, fakeDom, fire } from './helpers/fake-dom.js';
 import { P1, member, pocket } from './helpers/pocket-ui.js';
-import { css } from './helpers/css-tokens.js';
+import { attrDark, css, light, mediaDark } from './helpers/css-tokens.js';
 
 const V = (n) => `cccccccc-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const B64 = '/9j/AAAA';
@@ -89,4 +89,12 @@ test('样式：图盖满圆圈、慢慢淡进来（重画的不淡）；有照�
   const hc = s.slice(s.indexOf('@media (prefers-contrast: more)')); assert.match(hc, /\.pk-av\.has-photo, \.pk-av\.is-me\.has-photo \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/, '「我」有照片也要有边：基础那条 .is-me.has-photo 拿掉了线，这里要一样重才赢');
   assert.match(hc, /\.pk-av\.is-md, \.pk-av\.is-md\.is-me\.has-photo \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/, '卡上那种用卡的线色');
   assert.ok(hc.indexOf('.pk-av.is-md, .pk-av.is-md.is-me.has-photo {') > hc.indexOf('.pk-av.has-photo, .pk-av.is-me.has-photo {'));
+});
+
+test('照片边上一圈很淡的细线（白底的照片才看得出是圆的）：盖在照片上面、不挡点按、不占位置；增加对比度不画这条，照旧那圈', () => {
+  assert.deepEqual([light, mediaDark, attrDark].map((x) => x['--photo-line']), ['rgba(40, 40, 40, 0.1)', 'rgba(255, 255, 255, 0.14)', 'rgba(255, 255, 255, 0.14)']);
+  const at = css.indexOf('\n.has-photo::after {'); assert.ok(at > css.indexOf('\n[data-av] > img {'), '写在照片那条后面'); const r = css.slice(at, css.indexOf('}', at));
+  for (const x of ['content: ""', 'position: absolute', 'inset: 0', 'border-radius: 50%', 'box-shadow: inset 0 0 0 1px var(--photo-line)', 'pointer-events: none']) assert.ok(r.includes(x), x);
+  const hc = css.slice(css.lastIndexOf('@media (prefers-contrast: more)', css.indexOf('.pk-av.has-photo, .pk-av.is-me.has-photo {'))); const no = hc.indexOf('\n  .has-photo::after { display: none; }');
+  assert.ok(no > 0 && no < hc.indexOf('\n}'), '写在增加对比度那一块里');
 });

@@ -85,7 +85,7 @@
   --row-over-dot: var(--over-text);
   --pk-name: #0B6070;            /* 首页那一列的 Pocket 名字（用户 2026-12-22 挑甲：青色的字） */
   /* Pocket：第二层的字（底色的 R、G、B 各减 144，算好的实色，不用半透明，才不会灰）；明细的灰底圆圈、两列中间的细线、「谁花了多少」横条的底 */
-  --pk-ink-2: #616356; --pk-ic: #E5E7DA; --pk-line: rgba(40, 40, 40, 0.09); --pk-track: #DDDFD2; --pk-btn: #FAFBF5;
+  --pk-ink-2: #616356; --pk-ic: #E5E7DA; --pk-line: rgba(40, 40, 40, 0.09); --pk-track: #DDDFD2; --pk-btn: #FAFBF5; --photo-line: rgba(40, 40, 40, 0.1);
   /* 增加对比度时圆环底圈加深到 .2（设计 §4.3；规则在档尾增加对比度区，Task 20-2）：首页圆环、欢迎页小圆环在柠檬卡上，三块同值；
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
@@ -175,7 +175,7 @@
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --row-over-dot: var(--red);
     --pk-name: #BFE8EC;
-    --pk-ink-2: #A9A9A6; --pk-ic: rgba(255, 255, 255, 0.08); --pk-line: rgba(255, 255, 255, 0.09); --pk-track: rgba(255, 255, 255, 0.12); --pk-btn: #26271F;
+    --pk-ink-2: #A9A9A6; --pk-ic: rgba(255, 255, 255, 0.08); --pk-line: rgba(255, 255, 255, 0.09); --pk-track: rgba(255, 255, 255, 0.12); --pk-btn: #26271F; --photo-line: rgba(255, 255, 255, 0.14);
     --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
@@ -223,7 +223,7 @@
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --row-over-dot: var(--red);
   --pk-name: #BFE8EC;
-  --pk-ink-2: #A9A9A6; --pk-ic: rgba(255, 255, 255, 0.08); --pk-line: rgba(255, 255, 255, 0.09); --pk-track: rgba(255, 255, 255, 0.12); --pk-btn: #26271F;
+  --pk-ink-2: #A9A9A6; --pk-ic: rgba(255, 255, 255, 0.08); --pk-line: rgba(255, 255, 255, 0.09); --pk-track: rgba(255, 255, 255, 0.12); --pk-btn: #26271F; --photo-line: rgba(255, 255, 255, 0.14);
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
@@ -3171,6 +3171,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* 照片（js/ui/face-photo.js；个人页的圆圈也用）：盖在字上面，载好才淡进来；重画时浏览器手上还有，直接在 */
 [data-av] > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; opacity: 0; transition: opacity 200ms ease; }
 .has-photo > img { opacity: 1; }
+.has-photo::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--photo-line); pointer-events: none; }   /* 白底的照片才看得出是圆的 */
 .is-still > img { transition: none; }
 .pk-av.is-me.has-photo { box-shadow: none; }
 
@@ -4194,6 +4195,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .pk-tone { background: linear-gradient(170deg, var(--tone-1), var(--tone-2) 46%, var(--tone-3)); box-shadow: 0 0 0 1px var(--card-ink-2); }
   .pkc.is-front, .pkc.is-strip { box-shadow: 0 0 0 1px var(--card-ink-2); }
   .pk-av, .pk-ic, .pk-inv, .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
+  .has-photo::after { display: none; }   /* 下面、.me-avatar 那条已经有一圈实线 */
   .pk-av.has-photo, .pk-av.is-me.has-photo { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-av.is-md, .pk-av.is-md.is-me.has-photo { box-shadow: 0 0 0 1px var(--card-ink-2); }
   .pk-bar { box-shadow: inset 0 0 0 1px var(--ink-2); }
