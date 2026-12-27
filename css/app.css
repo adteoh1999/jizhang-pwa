@@ -3163,7 +3163,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-av.is-lg { width: 44px; height: 44px; font: 650 17px/1 var(--font-family); }   /* 一列的左边 */
 .pk-av.is-lg.is-me { box-shadow: inset 0 0 0 2px var(--sel-bg); }
 /* 卡上：40＋外面一圈 2 的边（画成同一块底，中间才不会有缝）；一个盖一个，每个露出 32 */
-.pk-av.is-md { width: 44px; height: 44px; border: 2px solid transparent; background: linear-gradient(var(--who), var(--who)) padding-box, #FBFCF6 border-box; box-shadow: none; font: 650 16px/1 var(--font-family); }
+.pk-av.is-md { width: 44px; height: 44px; border: 2px solid transparent; background: linear-gradient(var(--who), var(--who)) padding-box, #FBFCF6 border-box; background-size: 100% 100%; box-shadow: none; font: 650 16px/1 var(--font-family); }
 .pk-av.is-more { --who: #E3E7D3; --who-ink: #282828; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pk-av + .pk-av.is-md { margin-left: -12px; }
 .pk-av.is-narrow { display: none; }   /* 最窄的手机少放一个头像：换成这个「+几」（写在「圆环缩到 88px」那块 359） */
@@ -3172,6 +3172,11 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 [data-av] > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; opacity: 0; transition: opacity 200ms ease; }
 .has-photo > img { opacity: 1; }
 .has-photo::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--photo-line); pointer-events: none; }   /* 白底的照片才看得出是圆的 */
+.me-avatar, .pk-av.is-md { --photo-line: rgba(40, 40, 40, 0.1); }   /* 这两处压在卡上，深色时卡还是亮的：深浅都用浅色那条 */
+/* 照片淡完，下面的底色就拿掉：两个圆叠着，边上半透明的那排像素会漏出底色（「我」是黑的，像断断续续的黑边）。没照片就没有 has-photo，底色自己回来 */
+[data-av].has-photo { background-color: transparent; }
+.pk-av.is-md.has-photo { background-color: #FBFCF6; background-size: 0 0; }   /* 卡上那种：颜色画在上面那层，外面那圈 2 的边留着 */
+[data-av].has-photo:not(.is-still) { transition: background-color 0s 200ms, background-size 0s 200ms; }
 .is-still > img { transition: none; }
 .pk-av.is-me.has-photo { box-shadow: none; }
 

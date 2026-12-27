@@ -98,3 +98,18 @@ test('照片边上一圈很淡的细线（白底的照片才看得出是圆的�
   const hc = css.slice(css.lastIndexOf('@media (prefers-contrast: more)', css.indexOf('.pk-av.has-photo, .pk-av.is-me.has-photo {'))); const no = hc.indexOf('\n  .has-photo::after { display: none; }');
   assert.ok(no > 0 && no < hc.indexOf('\n}'), '写在增加对比度那一块里');
 });
+
+test('深色时个人页的卡、Pocket 的卡还是亮的：上面的照片深浅都用浅色那条细线；别的地方照旧跟着换', () => {
+  const at = css.indexOf('\n.me-avatar, .pk-av.is-md { --photo-line: '); assert.ok(at > 0); const line = css.slice(at + 1, css.indexOf('\n', at + 1));
+  assert.ok(line.startsWith(`.me-avatar, .pk-av.is-md { --photo-line: ${light['--photo-line']}; }`), line);
+  assert.equal(css.split('--photo-line: ').length - 1, 4, '浅、深、深，加上卡上这一条');
+});
+
+test('照片淡完，下面的底色就拿掉（两个圆叠着，边上会漏出底色，「我」是黑的看得到）；没有 has-photo 就没有这几条，底色自己回来', () => {
+  const rule = (sel) => { const at = css.indexOf(`\n${sel} {`); assert.ok(at >= 0, sel); return css.slice(at, css.indexOf('}', at)); };
+  assert.match(rule('[data-av].has-photo'), /\{ background-color: transparent; $/, '要比 .me-avatar 重：它写在后面');
+  assert.match(rule('.pk-av.is-md'), /padding-box, #FBFCF6 border-box; background-size: 100% 100%;/, '写成 100% 才能等 200 毫秒再换（auto 会马上换）');
+  assert.match(rule('.pk-av.is-md.has-photo'), /\{ background-color: #FBFCF6; background-size: 0 0; $/, '卡上那种：外面那圈 2 的边要留着');
+  const fade = rule('[data-av] > img').match(/transition: opacity (\d+ms)/)?.[1]; assert.ok(fade, '照片淡进来写的是几毫秒');
+  assert.ok(rule('[data-av].has-photo:not(.is-still)').endsWith(`{ transition: background-color 0s ${fade}, background-size 0s ${fade}; `), '等照片淡完才拿掉；重画的马上拿掉');
+});
