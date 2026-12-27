@@ -85,7 +85,7 @@ test('嵌套圆角：统计分类卡最后一列的下两角 18（父 .stats-dra
   const drawer = rulesFor('.stats-drawer');
   assert.equal(drawer.length, 1);
   assert.ok(drawer[0].d.some(([k, v]) => k === 'border-radius' && v === '30px'));
-  assert.ok(drawer[0].d.some(([k, v]) => k === 'padding' && v === '18px 12px 12px'));
+  assert.ok(drawer[0].d.some(([k, v]) => k === 'padding' && v === '21px 12px 12px'));
 });
 
 // ---------- 三、--check 的判定（scripts/radius-audit/report.mjs），用合成资料测（Task 5b 审核修正回合 1）----------

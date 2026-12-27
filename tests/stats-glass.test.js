@@ -133,13 +133,15 @@ function rule(sel) {
 const rem = (px) => `calc\\(${px}rem / 17\\)`;
 const allRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
 
-test('摘要卡（样品 v3 .sum-card）：圆角 26、内距 18/10；每格间距 6、左右 10；名称 13/1.2 一般字重、三格都是 --card-ink-2（「结余」金字拿掉）', () => {
+test('摘要卡（样品 v3 .sum-card）：圆角 26、四边看起来 24、名称到金额 8（v5.4）；名称 13/1.2 一般字重、三格都是 --card-ink-2（「结余」金字拿掉）', () => {
   const s = rule('.stats-summary');
   assert.match(s, /border-radius:\s*26px;/);
-  assert.match(s, /padding:\s*18px 10px;/);
+  assert.match(s, /margin-top:\s*6px;/);
+  assert.match(s, /padding:\s*22\.5px 12px 21\.5px;/);
+  for (const r of allRules.filter((x) => /(^|\s)\.stats-summary(\.is-long)?$/.test(x.sel) && /grid-template-columns:\s*1fr/.test(x.body))) assert.match(r.body, /padding:\s*9px 23\.5px/, '一列一个的那种');
   const item = rule('.stats-sum-item');
-  assert.match(item, /gap:\s*6px;/);
-  assert.match(item, /padding:\s*0 10px;/);
+  assert.match(item, /gap:\s*1\.5px;/);
+  assert.match(item, /padding:\s*0 4px 0 11\.5px;/);
   const k = rule('.stats-sum-k');
   assert.match(k, /font:\s*400 0\.7647rem\/1\.2 var\(--font-family\);/);
   assert.match(k, /color:\s*var\(--card-ink-2\);/);
@@ -155,7 +157,7 @@ test('摘要卡格间分隔线 --card-line：柠檬卡上用深灰 14%（样品 
   }
 });
 
-test('分类列 CSS（样品 v3 .cat-row）：列间距 8；列内距 10/14/10/10、圆角 20、半白底；圆环 → 文字（名称 17/22、百分比 13/18 纯灰字）→ 金额 17/22；字级 ÷17 rem', () => {
+test('分类列 CSS（样品 v3 .cat-row）：列间距 8；列内距看起来 12/16/12/12、图示到字 12、圆角 20、半白底；圆环 → 文字（名称 17/22、百分比 13/18 纯灰字）→ 金额 17/22；字级 ÷17 rem', () => {
   const g = rule('.stats-group');
   assert.match(g, /display:\s*grid;/);
   assert.match(g, new RegExp(`gap:\\s*${rem(8)};`));
@@ -163,13 +165,13 @@ test('分类列 CSS（样品 v3 .cat-row）：列间距 8；列内距 10/14/10/1
   const row = rule('.stats-row');
   assert.match(row, /display:\s*flex;/);
   assert.match(row, /align-items:\s*center;/);
-  assert.match(row, new RegExp(`gap:\\s*${rem(14)};`));
-  assert.match(row, new RegExp(`padding:\\s*${rem(10)} ${rem(14)} ${rem(10)} ${rem(10)};`));
+  assert.match(row, /gap:\s*min\(calc\(11\.5rem \/ 17\), 16px\);/);
+  assert.match(row, /padding:\s*calc\(12rem \/ 17\) min\(calc\(16rem \/ 17\), 16px\) calc\(12rem \/ 17\) min\(calc\(12rem \/ 17\), 12px\);/);
   assert.match(row, /border-radius:\s*20px;/);
   assert.match(row, /background:\s*var\(--aqua-row\);/);
   assert.ok(!css.includes('.stats-row + .stats-row'), '列之间不再画细线（每列一张小卡）');
   const text = rule('.stats-row-text');
-  for (const d of [/min-width:\s*0;/, /display:\s*grid;/, new RegExp(`gap:\\s*${rem(3)};`)]) assert.match(text, d);   // flex 见下一条
+  for (const d of [/min-width:\s*0;/, /display:\s*grid;/, /gap:\s*calc\(0\.5rem \/ 17\);/]) assert.match(text, d);   // flex 见下一条
   const name = rule('.stats-row-name');
   for (const d of [/font:\s*var\(--font-body\);/, /font-weight:\s*500;/, /line-height:\s*calc\(1rem \* 22 \/ 17\);/,
     /overflow:\s*hidden;/, /text-overflow:\s*ellipsis;/, /white-space:\s*nowrap;/]) assert.match(name, d);
@@ -207,7 +209,7 @@ test('分类列不溢出（大字级、窄屏、长金额）：列宽锁在卡�
 test('统计小圆环 token（样品 v3 --sm-*、--aqua-card-shadow）：浅 #9AA7A8（冷一点的灰，用户 2026-12-23；不透明，起点那颗圆头才不会叠出一颗灰点）→ ink、深 青 → 柠檬；三块都有、两块深色相同；分类条的旧 token 拿掉', () => {
   assert.deepEqual(
     ['--ring-s-from', '--ring-s-to', '--ring-s-track', '--ring-s-icon', '--aqua-row', '--aqua-shadow'].map((n) => light[n]),
-    ['#9AA7A8', '#282828', 'rgba(40, 40, 40, 0.1)', 'rgba(255, 255, 255, 0.72)', 'rgba(255, 255, 255, 0.5)',
+    ['#9AA7A8', '#282828', '#BFD4D6', 'rgba(255, 255, 255, 0.72)', 'rgba(255, 255, 255, 0.5)',
       'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 -18px 30px -24px rgba(20, 80, 90, 0.5)']);
   for (const [name, t] of [['系统深色', mediaDark], ['data-theme 深色', attrDark]]) {
     assert.deepEqual(

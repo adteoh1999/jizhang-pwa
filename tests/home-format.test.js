@@ -283,10 +283,10 @@ test('CSS：飘字在标签那一行（眼睛左边），不压在结余数字�
   const blockOf = (src, marker) => { const i = src.indexOf(marker); assert.ok(i >= 0, marker); return src.slice(i, src.indexOf('}', i)); };
   const f = css.slice(css.indexOf('\n.home-card > .home-float {'));
   const body = f.slice(0, f.indexOf('}'));
-  // 改版 C：卡片上内距 22px、标签行高 20px（样品 v3）→ 标签中线 32px；飘字一行 22px（headline），top 21 → 中线 32，跟标签同一行
-  // Task 20-4 ⑬：top 改成 rem 算式（17px 时照样 21；大字级跟着那一行，对齐检查在 float-align.test.js）
-  assert.match(blockOf(css, '\n.home-card {'), /padding:\s*22px 24px;/);
-  assert.match(body, /top:\s*calc\(22px \+ 1rem \* 10 \/ 17 - 1rem \* 11 \/ 17\);/);
+  // 卡片上内距 21px、标签行高 20px → 标签中线 31px；飘字一行 22px（headline），top 20 → 中线 31，跟标签同一行
+  // Task 20-4 ⑬：top 改成 rem 算式（17px 时 20；大字级跟着那一行，对齐检查在 float-align.test.js）
+  assert.match(blockOf(css, '\n.home-card {'), /padding:\s*21px 24px 24px;/);
+  assert.match(body, /top:\s*calc\(21px \+ 1rem \* 10 \/ 17 - 1rem \* 11 \/ 17\);/);
   assert.match(body, /right:\s*60px/);
   // 不压到眼睛：眼睛（44 宽）右距＋44 ≤ 飘字右距
   const eyeRight = Number(blockOf(css, '\n.home-card > .home-eye {').match(/\bright:\s*(\d+)px/)[1]);
@@ -312,19 +312,19 @@ test('CSS：版面左右边距一律 16（样品 v3；用户 2026-12-02 决定 d
   assert.deepEqual(decls, ['16px'], `--margin 只宣告一次、值 16px：${decls.join(', ')}`);
 });
 
-test('CSS：柠檬卡离月份列 8（＋月份列下距 4 ＝ 样品 12）；「本月结余」行高 20/17rem、眼睛 top 10/17rem（17px 时 10，样品同一行置中）', async () => {
+test('CSS：柠檬卡上距 6；「本月结余」行高 20/17rem、眼睛 top 10/17rem − 1（17px 时 9，跟那一行同一条中线）', async () => {
   const css = await cmp4Css();
-  assert.match(cmp4Block(css, '\n.home-card-wrap {'), /margin-top:\s*8px;/);
+  assert.match(cmp4Block(css, '\n.home-card-wrap {'), /margin-top:\s*6px;/);
   assert.match(cmp4Block(css, '\n.month-switch {'), /margin-bottom:\s*4px;/);
   const label = cmp4Block(css, '\n.home-card-label {');
   const iFont = label.search(/font:\s*600 0\.8235rem /);
   const iLh = label.search(/line-height:\s*calc\(1rem \* 20 \/ 17\);/);
   assert.ok(iFont >= 0 && iLh > iFont, label);   // 行高写在 font 简写后面
-  // 眼睛 top＝行高的一半、同一条 rem 算式（Task 20-3 R3-4：大字级时跟着那一行往下；17px 时照样 10，对齐检查在 eye-align.test.js）
-  assert.match(cmp4Block(css, '\n.home-card > .home-eye {'), /\btop:\s*calc\(1rem \* 10 \/ 17\);/);
+  // 眼睛 top＝行高的一半、同一条 rem 算式（Task 20-3 R3-4：大字级时跟着那一行往下；17px 时 9，对齐检查在 eye-align.test.js）
+  assert.match(cmp4Block(css, '\n.home-card > .home-eye {'), /\btop:\s*calc\(1rem \* 10 \/ 17 - 1px\);/);
 });
 
-test('CSS：结余金额字级 50/24（÷17 的 rem）、上限 56/27；窄屏一般档同倍数、上限 44/21；RM 不加字距；上距 9；超支负号 −6', async () => {
+test('CSS：结余金额字级 50/24（÷17 的 rem）、上限 56/27；窄屏一般档同倍数、上限 44/21；RM 不加字距；上距 −3（看起来离标签 8）；超支负号 −6', async () => {
   const css = await cmp4Css();
   assert.match(cmp4Block(css, '\n.home-balance-int {'), /font:\s*600 min\(calc\(1rem \* 2\.9412\), 56px\)\/1 var\(--font-family\);/);
   assert.match(cmp4Block(css, '\n.home-balance-dec {'), /font:\s*600 min\(calc\(1rem \* 1\.4118\), 27px\)\/1 var\(--font-family\);/);
@@ -334,7 +334,7 @@ test('CSS：结余金额字级 50/24（÷17 的 rem）、上限 56/27；窄屏�
   assert.match(narrow, /\n {2}\.home-balance-int \{ font-size: min\(calc\(1rem \* 2\.9412\), 44px\); \}/);
   assert.match(narrow, /\n {2}\.home-balance-dec \{ font-size: min\(calc\(1rem \* 1\.4118\), 21px\); \}/);
   assert.ok(!/letter-spacing/.test(cmp4Block(css, '\n.home-balance-cur {')), 'RM 不加字距（样品 normal）');
-  assert.match(cmp4Block(css, '\n.home-balance {'), /margin-top:\s*9px;/);
+  assert.match(cmp4Block(css, '\n.home-balance {'), /margin-top:\s*-3px;/);
   // 负号跟 RM 连在一起：抵掉 flex 间距 6px
   assert.match(cmp4Block(css, '\n.home-balance {'), /column-gap:\s*6px;/);
   assert.match(cmp4Block(css, '\n.home-balance-sign {'), /margin-right:\s*-6px;/);

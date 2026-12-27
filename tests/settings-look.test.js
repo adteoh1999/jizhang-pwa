@@ -167,19 +167,19 @@ test('分组卡＝米白浮起卡：--drawer、--row-shadow、圆角 22，没有
   assert.match(g, /overflow:\s*hidden;/);
 });
 
-test('分组列：最小高 54、内距 8／16／8／18（样品 .set-row）；列不铺底色，卡片上缘的亮边才露得出来（样品 .set-row 没有底色）', () => {
+test('分组列：最小高 54、内距 8／16；列不铺底色，卡片上缘的亮边才露得出来（样品 .set-row 没有底色）', () => {
   const r = blockAfter(css, '\n.inset-row {');
   assert.match(r, /min-height:\s*54px;/);
-  assert.match(r, /padding:\s*8px 16px 8px 18px;/);
+  assert.match(r, /padding:\s*8px 16px;/);
   assert.doesNotMatch(r, /background/);
   assert.doesNotMatch(blockAfter(css, '\n.cat-row-main {'), /background/);
   assert.match(blockAfter(css, '\nbutton.inset-row:active {'), /background:\s*var\(--press-bg\)/);
   assert.match(blockAfter(css, '\n.cat-row-main:active {'), /background:\s*var\(--press-bg\)/);
 });
 
-test('组内分隔线照旧内缩到文字起点（设计 §5.9；样品满宽，阶段末标「有意不同」）：列左内距 18，线也从 18 开始', () => {
+test('组内分隔线照旧内缩到文字起点（设计 §5.9；样品满宽，阶段末标「有意不同」）：列左内距 16，线也从 16 开始', () => {
   const s = blockAfter(css, '\n.inset-row + .inset-row::before {');
-  assert.match(s, /left:\s*18px;/);
+  assert.match(s, /left:\s*16px;/);
   assert.match(s, /right:\s*0;/);
   assert.match(s, /background:\s*var\(--hairline\);/);
 });
@@ -198,12 +198,12 @@ for (const sel of ['.inset-row', '.cat-row-main', '.cat-row-delete']) {
 }
 
 // ---------- 说明页卡片（裁定 12；cfull.css .info-card） ----------
-test('说明页卡片＝同样的新卡：底色照写 var(--bg-grouped-secondary)（＝--drawer）、--row-shadow、圆角 22、内距 4／18，没有淡框', () => {
+test('说明页卡片＝同样的新卡：底色照写 var(--bg-grouped-secondary)（＝--drawer）、--row-shadow、圆角 22、四边看起来 16，没有淡框', () => {
   const c = blockAfter(css, '\n.info-card {');
   assert.match(c, /background:\s*var\(--bg-grouped-secondary\);/);
   assert.match(c, /box-shadow:\s*var\(--row-shadow\);/);
   assert.match(c, /border-radius:\s*22px;/);
-  assert.match(c, /padding:\s*4px 18px;/);
+  assert.match(c, /padding:\s*3px 16px 1px;/);
   assert.doesNotMatch(c, /--hairline/);
 });
 

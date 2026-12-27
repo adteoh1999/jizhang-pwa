@@ -53,9 +53,9 @@ test('分段控件：轨道圆角 14、滑块 10、按钮（焦点框的形状�
   assert.match(blockAfter(css, '\n.segment {'), /border-radius:\s*10px/);
 });
 
-test('分段控件字色：没选的 --ink-2、选中的 --ink；字色过渡照留，减少动态效果时关掉', () => {
+test('分段控件字色：没选的 --ink-2-fill（压在灰轨道上）、选中的 --ink；字色过渡照留，减少动态效果时关掉', () => {
   const b = blockAfter(css, '\n.segment {');
-  assert.match(b, /color:\s*var\(--ink-2\)/);
+  assert.match(b, /color:\s*var\(--ink-2-fill\)/);
   assert.match(b, /transition:\s*color 0\.2s ease/);
   assert.match(blockAfter(css, '\n.segment[aria-checked="true"] {'), /color:\s*var\(--ink\)/);
   const rm = [...css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{/g)].map((m) => blockAfter(css, m[0], m.index)).join('\n');
@@ -121,11 +121,11 @@ test('「储存」字重 700（设计写「粗体」）、--accent-text', () => 
   assert.match(save, /color:\s*var\(--accent-text\)/);
 });
 
-test('面板内容（样品 .sheet-body）：上距 2、左右 16（加安全区）、下距照旧含 --keyboard；元素间距 14；面板里的分段控件不另加上下距', () => {
+test('面板内容（样品 .sheet-body）：上距 2、左右 16（加安全区）、下距照旧含 --keyboard；块跟块 16（v5.4）；面板里的分段控件不另加上下距', () => {
   assert.match(blockAfter(css, '\n.modal-sheet-body {'),
     /padding:\s*2px calc\(var\(--margin\) \+ var\(--safe-right\)\) calc\(var\(--safe-bottom\) \+ 24px \+ var\(--keyboard, 0px\)\) calc\(var\(--margin\) \+ var\(--safe-left\)\)/);
   const entry = blockAfter(css, '\n.entry {');
-  assert.match(entry, /gap:\s*14px/);
+  assert.match(entry, /gap:\s*16px/);
   assert.ok(!/padding/.test(entry), '.entry 不另加上距');
   assert.match(blockAfter(css, '\n.modal-sheet-body .segmented {'), /margin:\s*0/);
 });
@@ -149,10 +149,10 @@ test('记一笔的卡片：米白浮起卡（--drawer、圆角 22、--row-shadow
   }
 });
 
-test('金额卡（样品 .e-amt）：最小高 76、内距 14／16、米白浮起卡；RM 用 title3（600 20/25）--ink-2；数字字重 500、字距 -0.02em、字级照旧', () => {
+test('金额卡（样品 .e-amt）：最小高 76、RM 看起来离左 16、米白浮起卡；RM 用 title3（600 20/25）--ink-2；数字字重 500、字距 -0.02em、字级照旧', () => {
   const row = blockAfter(css, '\n.entry-amount-row {');
   assert.match(row, /min-height:\s*76px/);
-  assert.match(row, /padding:\s*14px 16px/);
+  assert.match(row, /padding:\s*13px 16px 15px 15px/);
   assert.match(row, /border-radius:\s*22px/);
   assert.match(row, /background:\s*var\(--drawer\)/);
   assert.match(row, /box-shadow:\s*var\(--row-shadow\)/);
@@ -169,11 +169,12 @@ test('金额错误：红框跟 --row-shadow 叠在一起（浮起阴影不被盖
   assert.match(blockAfter(css, '\n.entry-amount.has-error .entry-amount-row {'), /box-shadow:\s*inset 0 0 0 1px var\(--red\),\s*var\(--row-shadow\)/);
 });
 
-test('区段标题（样品 .e-label）：footnote 13/18、--ink-2，离下面的卡片 8', () => {
+test('区段标题：footnote 13/18、--ink-2，页边 20、看起来离上一块 24、离下面的卡 8；面板最上面那个上面不多加', () => {
   const lab = blockAfter(css, '\n.entry-section-label {');
   assert.match(lab, /font:\s*var\(--font-footnote\)/);
   assert.match(lab, /color:\s*var\(--ink-2\)/);
-  assert.match(lab, /padding:\s*0 16px 8px/);
+  assert.match(lab, /padding:\s*4\.5px 4px 5\.5px/);
+  assert.match(blockAfter(css, '\n.entry > .entry-section:first-child > .entry-section-label {'), /padding-top:\s*0/);
 });
 
 test('增加对比度：分类卡现在也是卡片，跟其他卡一起加实线边（不再排除 .cat-card）', () => {

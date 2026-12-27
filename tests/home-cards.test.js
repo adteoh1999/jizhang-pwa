@@ -51,15 +51,15 @@ test('首页账单区没有米白底板：没有底色、圆角、阴影、满�
 });
 
 // 原本锁「统计抽屉 Task 13 前不动」；Task 13 改成锁新的青色分类卡（清单外，主控 2026-12-03 同意改这一条）
-test('统计页分类卡（改版 C Task 13，样品 v3 .cat-card）：上距 18、内距 18/12/12、四角 30、青色底＋青色卡投影；不再满版、不再撑到底、没有顶端阴影', () => {
+test('统计页分类卡：离上一块 16、标题看起来离卡边 24、列离卡边 12、四角 30、青色底＋青色卡投影；不再满版、不再撑到底、没有顶端阴影', () => {
   const s = flat(rule('.stats-drawer'));
-  for (const decl of ['margin-top: 18px;', 'padding: 18px 12px 12px;', 'border-radius: 30px;', 'background: var(--aqua);',
+  for (const decl of ['margin-top: 16px;', 'padding: 21px 12px 12px;', 'border-radius: 30px;', 'background: var(--aqua);',
     'box-shadow: var(--aqua-shadow);']) assert.ok(s.includes(decl), `分类卡少了 ${decl}`);
   assert.doesNotMatch(s, /calc\(-1|shell-pad-bottom|flex:/, '不再往左右、往下伸出去，也不撑到底');
   assert.ok(!css.includes('.stats-drawer::before'), '没有顶端阴影');
-  // 标题行：统计页另开 .stats-drawer .home-drawer-head（样品 .cat-card .list-head：左右缩 8、下距 10）；基础规则照旧
+  // 标题行：统计页另开 .stats-drawer .home-drawer-head（看起来离卡边 24、离第一列 16）；基础规则照旧
   const h = rule('.stats-drawer .home-drawer-head');
-  assert.match(h, new RegExp(`margin:\\s*0 8px ${rem(10)};`));
+  assert.match(h, /margin:\s*0 11\.5px calc\(13\.5rem \/ 17\);/);
   assert.match(h, /padding:\s*0;/);
   assert.match(rule('.home-drawer-head'), /padding:\s*4px calc\(20px \+ var\(--safe-right\)\) 6px calc\(20px \+ var\(--safe-left\)\);/);
 });
@@ -81,9 +81,9 @@ test('「账单」标题行：左右缩 4px、下距 4（样品 .list-head）', 
   assert.match(h, /padding:\s*0;/);
 });
 
-test('日期标题在卡片外：上 18、左右 4px、下 8；13/18 灰字、数字等宽（样品 .day）', () => {
+test('日期标题在卡片外：看起来上 16、下 8、左右 4px（页边 20）；13/18 灰字、数字等宽（样品 .day）', () => {
   const h = rule('.home-day-header');
-  assert.match(h, new RegExp(`margin:\\s*${rem(18)} 4px ${rem(8)};`));
+  assert.match(h, /margin:\s*calc\(12\.5rem \/ 17\) 4px calc\(5\.5rem \/ 17\);/);
   assert.match(h, /padding:\s*0;/);
   assert.match(h, /font:\s*var\(--font-footnote\);/);
   assert.match(h, /color:\s*var\(--ink-2\);/);

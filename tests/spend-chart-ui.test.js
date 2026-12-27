@@ -3,13 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
-import { color, contrast, over, parse, ratio, resolve } from './helpers/contrast.js';
+import { color, contrast, parse, ratio, resolve } from './helpers/contrast.js';
 import { FakeNode, fakeDom, fire } from './helpers/fake-dom.js';
 
 // ---------------- 样子 ----------------
 const rule = (sel) => blockAfter(css, `\n${sel} {`);
 const stops = (theme, name) => [...resolve(theme, name).matchAll(/#[0-9A-F]{6}/gi)].map((m) => parse(m[0]).rgb);
-const alphaOf = (sel) => Number(/opacity:\s*([\d.]+)/.exec(rule(sel))[1]);
 
 test('颜色照 chart.json，浅色一份、深色两块一样', () => {
   const want = {
@@ -18,7 +17,7 @@ test('颜色照 chart.json，浅色一份、深色两块一样', () => {
     '--sc-track': ['rgba(40, 40, 40, 0.05)', 'rgba(241, 243, 230, 0.055)'], '--sc-track-next': ['rgba(40, 40, 40, 0.032)', 'rgba(241, 243, 230, 0.035)'],
     '--sc-bar': ['linear-gradient(180deg, #CFF0F3, #BFE8EC 40%, #A6DBE1)', 'linear-gradient(180deg, #3F868D, #2F6B72 40%, #24565C)'],
     '--sc-line': ['rgba(231, 254, 84, 0)', 'rgba(231, 254, 84, 0.62)'], '--sc-edge': ['rgba(231, 254, 84, 0)', 'rgba(231, 254, 84, 0.7)'],
-    '--sc-num': ['0.82', '0.9'], '--sc-num-4': ['0.82', '1'],
+    '--sc-n1': ['#434F4E', '#D4E0E0'], '--sc-n2': ['#324F52', '#C8E5E8'], '--sc-n3': ['#184D53', '#BCE9EF'], '--sc-n4': ['#004851', '#F1F3E6'],
   };
   for (const [name, [l, d]] of Object.entries(want)) {
     assert.equal(light[name], l, name);
@@ -32,41 +31,40 @@ for (const theme of ['light', 'dark']) {
     const ink = color(theme, '--ink').rgb;
     for (const n of [1, 2, 3, 4]) {
       const bg = color(theme, `--sc-${n}`).rgb;
-      const a = Number(resolve(theme, n === 4 ? '--sc-num-4' : '--sc-num'));
-      const day = contrast({ rgb: ink, a }, bg);
+      const day = contrast(color(theme, `--sc-n${n}`), bg);
       assert.ok(day >= 4.5, `第 ${n} 级的几号 ${day.toFixed(2)}`);
       assert.ok(ratio(ink, bg) >= 4.5, `第 ${n} 级的金额`);
     }
     for (const s of stops(theme, '--sc-tile')) assert.ok(ratio(color(theme, '--sc-tile-ink').rgb, s) >= 4.5, '选中那格');
     const card = color(theme, '--drawer').rgb;
-    const zero = ratio(over(card, ink, alphaOf('.sc-bar.is-zero .sc-bar-v')), card);
-    assert.ok(zero >= 4.5, `没账的 0：${zero.toFixed(2)}`);
-    const dec = ratio(over(card, ink, alphaOf('.sc-amt i')), card);
-    assert.ok(dec >= 4.5, `小数：${dec.toFixed(2)}`);
+    assert.ok(ratio(color(theme, '--ink-2-card').rgb, card) >= 4.5, '没账的 0、小数、平常的几号');
   });
 }
-test('几号多浓：第 4 级另外给（深色淡了不够清楚）；没账的照次要字；还没到的更淡、不能点', () => {
-  assert.match(rule('.sc-day[class*="lv"] span'), /opacity:\s*var\(--sc-num\)/);
-  assert.match(rule('.sc-day.lv4 span'), /opacity:\s*var\(--sc-num-4\)/);
-  assert.ok(css.indexOf('\n.sc-day.lv4 span {') > css.indexOf('\n.sc-day[class*="lv"] span {'), '同优先度，要写在后面');
-  assert.match(rule('.sc-day span'), /opacity:\s*0\.72/);
-  assert.equal(alphaOf('.sc-day:disabled span'), 0.4);
+test('几号的颜色都是实色、不靠变淡（v5.4）：四级各照自己的底；没账的照次要字；还没到的更淡、不能点；选中的跟黑块上的字', () => {
+  for (const n of [1, 2, 3, 4]) assert.match(rule(`.sc-day.lv${n} span`), new RegExp(`color:\\s*var\\(--sc-n${n}\\)`));
+  assert.match(rule('.sc-day span'), /color:\s*var\(--ink-2\)/);
+  assert.match(rule('.sc-day:disabled span'), /color:\s*var\(--ink-3\)/);
+  assert.match(css, /\.sc-card:not\(\[data-wait\]\) \.sc-day\[aria-pressed="true"\] span \{ color:\s*inherit; \}/);
+  for (const sel of ['.sc-amt i', '.sc-bar.is-zero .sc-bar-v']) assert.match(rule(sel), /color:\s*var\(--ink-2\)/, sel);
+  assert.match(rule('.sc-bar.is-next .sc-bar-m'), /color:\s*var\(--ink-3\)/);
+  const faded = [...css.matchAll(/([^{}]*\.sc-(?:day|amt|bar)[^{}]*)\{([^{}]*)\}/g)].filter(([, , b]) => /opacity:\s*0?\.\d/.test(b)).map(([, s]) => s.trim()).filter((s) => !s.endsWith(':active'));
+  assert.deepEqual(faded, []);
 });
 
-test('格子：圆角 14（卡 28 − 内距 14）、点的范围补到缝和 48 高；字不会超出格子', () => {
+test('格子：圆角 12（卡 28 − 内距 16）、点的范围补到缝和 48 高；字不会超出格子', () => {
   assert.match(rule('.sc-card'), /border-radius:\s*28px/);
-  assert.match(rule('.sc-day::before, .sc-tile'), /border-radius:\s*14px/);
+  assert.match(rule('.sc-day::before, .sc-tile'), /border-radius:\s*12px/);
   assert.match(rule('.sc-day::after'), /inset:\s*-2\.5px -3px/);
   assert.match(rule('.sc-day'), /white-space:\s*nowrap/);
 });
 
 test('会左右滑的那层：上面多留 40（圆扣跳起来不会被切掉）；看每天时不收手指、不能滑；超过 6 根左边才淡掉', () => {
-  assert.match(rule('.sc-roll'), /inset:\s*-40px -18px -14px/);
+  assert.match(rule('.sc-roll'), /inset:\s*-40px -16px -16px/);
   assert.match(rule('.sc-roll'), /pointer-events:\s*none/);
   assert.match(rule('.sc-roll'), /overflow:\s*hidden/);
   assert.match(rule('.sc-card.is-month .sc-roll'), /pointer-events:\s*auto/);
   assert.match(rule('.sc-card.is-month.is-many .sc-roll'), /overflow-x:\s*auto/);
-  assert.match(rule('.sc-card.is-month.is-many .sc-roll'), /mask-image:\s*linear-gradient\(90deg, transparent 18px, #000 calc\(18px \+ var\(--fade, 34px\)\)\)/);
+  assert.match(rule('.sc-card.is-month.is-many .sc-roll'), /mask-image:\s*linear-gradient\(90deg, transparent 16px, #000 calc\(16px \+ var\(--fade, 34px\)\)\)/);
   assert.match(rule('.sc-x'), /pointer-events:\s*none/);
 });
 
@@ -101,11 +99,11 @@ test('减少动态效果：过渡全关；增加对比度：卡、有账的格�
   assert.match(hc, /^\.home-add, \.sc-card, \.inset-group, \.info-card \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/);
   assert.match(hc, /\.sc-day\[class\*="lv"\]::before, \.sc-trk::after, \.sc-q, \.sc-see \{ box-shadow: inset 0 0 0 1px var\(--ink-2\); \}/);
   assert.match(hc, /\.sc-x \.bot-edge \{ stroke: var\(--ink-2\); \}/);
-  assert.match(hc, /\.sc-bar\.is-next \.sc-bar-m \{ opacity: 1; \}/, '还没到的月份：字不再淡');
+  assert.match(hc, /\.sc-bar\.is-next \.sc-bar-m \{ color: var\(--ink-2\); \}/, '还没到的月份：字不再淡');
 });
 
-test('第二行：左 58、右 42、隔 10；字很大放不下就分两行', () => {
-  assert.match(rule('.stats-segs'), /display:\s*flex[^}]*flex-wrap:\s*wrap[^}]*gap:\s*10px[^}]*margin:\s*16px 0 0/s);
+test('第二行：左 58、右 42、隔 12；字很大放不下就分两行', () => {
+  assert.match(rule('.stats-segs'), /display:\s*flex[^}]*flex-wrap:\s*wrap[^}]*gap:\s*12px[^}]*margin:\s*16px 0 0/s);
   assert.match(rule('.stats-segs > .segmented'), /flex:\s*42 1 5\.88rem[^}]*margin:\s*0/s);
   assert.match(rule('.stats-segs > .segmented:first-child'), /flex:\s*58 1 8\.12rem/);
   assert.match(rule('.stats-segs .segment'), /line-height: 1\.2;/, '两组的字一样高（不然差 1px）');
@@ -238,7 +236,7 @@ test('按「每月」：柱子高低照最多的那个月、不到 6 个月后�
   assert.deepEqual(c.bars().map((b) => b.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false', 'false', 'false']);
   assert.equal(c.bars()[2].getAttribute('aria-label'), '2027 年 1 月，还没到');
   assert.equal(c.at('.sc-x'), 27 + 63.6 - 24);
-  assert.equal(c.at('.sc-y'), 12, '满的那根：圆扣就是它的头');
+  assert.equal(c.at('.sc-y'), 11, '满的那根：圆扣就是它的头');
   assert.equal(c.at('.sc-size'), 1);
   assert.equal(c.body.style.height, '266px');
   assert.deepEqual(c.line(), ['12 月 · 23 笔', '平均一天 RM 61.19']);
@@ -321,7 +319,7 @@ test('整个月没有账：不选哪天、没有圆扣黑块、没有「看这�
   assert.deepEqual(c.bars().map((b) => b.querySelector('.sc-bar-v').textContent).slice(0, 4), ['50', '0', '742', '1,530']);
   assert.ok(c.bars()[1].classList.contains('is-zero'));
   assert.deepEqual(c.bars().map((b) => b.getAttribute('aria-disabled')), ['false', 'false', 'false', 'false', 'true', 'true'], '过去没账的月份照样能选');
-  assert.equal(c.at('.sc-y'), 12 + 206 - 48);
+  assert.equal(c.at('.sc-y'), 11 + 206 - 48);
 }));
 
 test('同步进来、刚记一笔：数字直接换，不重播、选中那天不变、元素不重建（焦点不会掉）', (t) => play(t, (c) => {
@@ -448,7 +446,7 @@ test('超过 6 个月：可以滑、一打开停在最右边；换到画面外�
   const roll = c.$('.sc-roll');
   assert.ok(c.chart.card.classList.contains('is-many'));
   assert.equal(c.bars().length, 12);
-  assert.equal(c.$('.sc-strip').style.width, `${692 + 36}px`);
+  assert.equal(c.$('.sc-strip').style.width, `${692 + 32}px`);
   assert.equal(roll.scrollLeft, 692 - 372);
   assert.equal(c.at('.sc-x'), 27 + 58 * 11 - 24);
   assert.deepEqual([0, 5, 6, 8].map((i) => c.bars()[i].querySelector('.sc-fil').style.transitionDelay), ['0ms', '0ms', '0ms', '120ms'], '看得到的第一根先长');

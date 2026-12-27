@@ -17,7 +17,7 @@ test('第二张小卡的透明度读得到', () => {
 
 for (const theme of ['light', 'dark']) {
   for (const sky of SKIES) {
-    for (const fg of ['--ink', '--ink-2', '--income']) {
+    for (const fg of ['--ink', '--ink-2-card', '--income']) {
       for (const op of [1, TX2_OPACITY]) {
         test(`${theme} 欢迎页小卡 ${fg}（不透明度 ${op}）：${sky}＋白面板 ≥ 4.5`, () => {
           const under = color(theme, sky).rgb;

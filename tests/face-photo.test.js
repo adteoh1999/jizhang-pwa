@@ -87,7 +87,7 @@ test('样式：图盖满圆圈、慢慢淡进来（重画的不淡）；有照�
   assert.match(rule('.pk-av.is-me.has-photo'), /box-shadow: none;/);
   assert.ok(s.indexOf('\n.pk-av.is-me.has-photo {') > s.indexOf('\n.pk-av.is-lg.is-me {'), '一样重：写在后面才赢');
   const hc = s.slice(s.indexOf('@media (prefers-contrast: more)')); assert.match(hc, /\.pk-av\.has-photo, \.pk-av\.is-me\.has-photo \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/, '「我」有照片也要有边：基础那条 .is-me.has-photo 拿掉了线，这里要一样重才赢');
-  assert.match(hc, /\.pk-av\.is-md, \.pk-av\.is-md\.is-me\.has-photo \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/, '卡上那种用卡的线色');
+  assert.match(hc, /\.pk-av\.is-md, \.pk-av\.is-md\.is-me\.has-photo \{ box-shadow: 0 0 0 1px var\(--tone-ink-2\); \}/, '卡上那种用卡的线色');
   assert.ok(hc.indexOf('.pk-av.is-md, .pk-av.is-md.is-me.has-photo {') > hc.indexOf('.pk-av.has-photo, .pk-av.is-me.has-photo {'));
 });
 

@@ -1549,7 +1549,7 @@ function reducedRules() {
 }
 const reducedOf = (sel) => reducedRules().filter((r) => r.sel.split(',').map((s) => s.trim()).includes(sel));
 
-test('CSS 清单：ul 是 grid、grid-template-columns: minmax(0, 1fr)（项目错误记录 12-03）、间距 8、没有项目符号、自成层叠；标题照预览 .cp-section', () => {
+test('CSS 清单：ul 是 grid、grid-template-columns: minmax(0, 1fr)（项目错误记录 12-03）、间距 8、没有项目符号、自成层叠；标题左右 4（页边 20）', () => {
   const ul = rule('.cards-list').d;
   assert.equal(ul.display, 'grid');
   assert.equal(ul['grid-template-columns'], 'minmax(0, 1fr)');
@@ -1559,10 +1559,10 @@ test('CSS 清单：ul 是 grid、grid-template-columns: minmax(0, 1fr)（项目�
   const title = rule('.cards-list-title').d;
   assert.equal(title.font, 'var(--font-footnote)');
   assert.equal(title.color, 'var(--ink-2)');
-  assert.equal(title.padding, '18px 4px 8px');
+  assert.equal(title.padding, '8.5px 4px 5.5px');
 });
 
-test('CSS 列：米白 20 圆角、--row-shadow；main 最小高 66、内距 10/14/10/12、间距 12、放不下就换行（状态与按钮整块换到下一行靠右）', () => {
+test('CSS 列：米白 20 圆角、--row-shadow；main 最小高 66、内距 10/16/10/12、间距 12、放不下就换行（状态与按钮整块换到下一行靠右）', () => {
   const li = rule('.card-row').d;
   assert.equal(li['border-radius'], '20px');
   assert.equal(li.background, 'var(--drawer)');
@@ -1570,7 +1570,7 @@ test('CSS 列：米白 20 圆角、--row-shadow；main 最小高 66、内距 10/
   assert.equal(li.position, 'relative');
   const main = rule('.card-row-main').d;
   assert.equal(main['min-height'], '66px');
-  assert.equal(main.padding, '10px 14px 10px 12px');
+  assert.equal(main.padding, '10px 16px 10px 12px');
   assert.equal(main.gap, '12px');
   assert.equal(main['flex-wrap'], 'wrap');
   assert.equal(main.width, '100%');
@@ -1613,13 +1613,14 @@ test('CSS 状态：已过期小圆点 --row-over-dot（浅 --over-text、深 --r
   assert.equal(none.color, 'var(--ink-2)');
 });
 
-test('CSS「我还了」小按钮：看起来 28 高（最少）、点按范围用伪元素放大到 ≥ 44（不改看起来的大小）；叠在 main 上、对齐 main 的右下内距；占位跟按钮同一组尺寸、看不见', () => {
+test('CSS「我还了」小按钮：看起来 28 高（最少）、点按范围用伪元素放大到 ≥ 44（不改看起来的大小）；叠在 main 上、离列的右边 16、下面 12；占位跟按钮同一组尺寸、看不见', () => {
   const pay = rule('.card-row-pay').d;
   assert.equal(pay.position, 'absolute');
   assert.equal(pay['z-index'], '1');
   const pad = rule('.card-row-main').d.padding.split(/\s+/);
   assert.equal(pay.right, pad[1], '右边对齐 main 的右内距');
-  assert.equal(pay.bottom, pad[2], '下面对齐 main 的下内距');
+  assert.equal(pay.bottom, '12px', '离列的下面 12');
+  assert.equal(parseFloat(pad[2]) + parseFloat(rule('.card-row-side.has-pay').d['padding-bottom']), 12, '占位也在下面 12：按钮才叠得准');
   const box = rule('.card-row-pay, .card-row-ghost').d;
   assert.equal(box['min-height'], 'max(28px, 1.6em)');
   assert.equal(box.padding, '0 12px');

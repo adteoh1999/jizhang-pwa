@@ -103,7 +103,7 @@ export function openKeywordEditor(store, { keyword: rec = null, onSaved, onClose
     h('h3', { class: 'entry-section-label', id: `${uid}-kw-label` }, '关键词'),
     h('div', { class: 'entry-card entry-list' }, kwRow),
     kwError,
-    h('p', { class: 'settings-footer kw-help', id: `${uid}-kw-help` }, KEYWORD_HELP));
+    h('p', { class: 'settings-footer', id: `${uid}-kw-help` }, KEYWORD_HELP));
 
   function clearError() {
     if (kwError.hidden) return;

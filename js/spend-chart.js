@@ -105,7 +105,7 @@ export function chartGeo(width, root, rows, count) {
   const pillH = 206;
   return {
     k, cw, ch, gridY, colStep: cw + 6, rowStep: ch + 5, dayH: gridY + rows * (ch + 5) - 5,
-    many, pill, step, pillH, barY: 12, inner: many ? 54 + 58 * (count - 1) : width, monthH: 12 + pillH + 8 + 36 * k + 4,
+    many, pill, step, pillH, barY: 11, inner: many ? 54 + 58 * (count - 1) : width, monthH: 11 + pillH + 8 + 1 + 36 * k + 4,
     label: Math.min(13 * k, (step - 4) / 2.6),        // 「12 月」最多 2.6 个字宽
     center: (i) => pill / 2 + 3 + step * i,
     // 小圆扣（22）的中心：右边界左 4；格子窄就往右让，不压到几号（两位数 13 宽），最多坐在两格中间

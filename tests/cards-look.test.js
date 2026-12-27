@@ -36,17 +36,18 @@ test('新 token --card-btn-fg：浅 :root、@media 深色、[data-theme="dark"] 
   }
 });
 
-test('.cards-hero 盖掉首页卡的 min-height 与内距（min-height: auto、padding: 20px 22px），写在 .home-card 规则后面；不写成 .home-card.cards-hero、不带 transition', () => {
+test('.cards-hero 盖掉首页卡的 min-height 与内距（min-height: auto、看起来四边 24），写在 .home-card 规则后面；不写成 .home-card.cards-hero、不带 transition', () => {
   const hero = rule('.cards-hero');
   assert.equal(hero.d['min-height'], 'auto');
-  assert.equal(hero.d.padding, '20px 22px');
+  assert.equal(hero.d.padding, '20.5px 24px 24px');
+  assert.equal(rule('.cards-hero-main::before').d.inset, '-20.5px -24px -24px', '铺满整张卡的那层跟着内距');
   const home = rule('.home-card');
   assert.ok(hero.at > home.at, '同优先度靠文件顺序才盖得过');
   assert.ok(!/\.home-card\.cards-hero/.test(css), '不准写成 .home-card.cards-hero');
   for (const r of allRules.filter((x) => x.parts.some((p) => /^\.cards-hero(?![\w-])/.test(p)))) {
     assert.ok(!/transition/.test(r.body), `${r.sel} 不能带 transition（按压的 transition 只留首页卡那两条）`);
   }
-  assert.equal(rule('.cards-hero-wrap').d['margin-top'], '6px', '同预览 .cp-hero-wrap');
+  assert.equal(rule('.cards-hero-wrap').d['margin-top'], '16px', '离分段 16');
 });
 
 test('大卡上的字色只用 --card-*（浅深都是柠檬卡；已过期也一样）；底色、外框、焦点框也只用 --card-*，不写死颜色；--over-text 只准用在已过期的小圆点（外圈用户 2026-12-10 拿掉）', () => {
@@ -333,7 +334,7 @@ test('大卡名称＋类型那一排（.cards-hero-top）放不下就把类型�
   assert.equal(type['overflow-wrap'], 'anywhere', '类型一个长英文字也能在字中间换行');
   // 模型（同一排的条件：min(内容宽, N × 名称字级) ＋ 间距 ＋ 类型字数 × 类型字级 ≤ 内容宽）；页边距、大卡内距、类型字级从 CSS 读
   const { margin, padL, padR, caption } = heroModelInputs();
-  assert.equal(rule('.cards-hero').d.padding, '20px 22px', '大卡内距还是 20px 22px（改了要重看这个模型与量测截图）');
+  assert.equal(rule('.cards-hero').d.padding, '20.5px 24px 24px', '大卡内距（改了要重看这个模型与量测截图）');
   assert.equal(margin, 16, '页边距 --margin 还是 16px（改了要重看这个模型）');
   assert.equal(caption, 0.7059, '类型字级 --font-caption 还是 12/16（改了要重看这个模型）');
   const heroInner = (vw) => vw - 2 * margin - padL - padR;
@@ -356,19 +357,22 @@ test('大卡金额那行（.cards-hero-amt）放不下就在字中间换行（ov
 
 // ---------- Task 17 修正轮 1（主控 16:51）：卡号照样品 ----------
 // 样品 tp_cp.css:46 .cp-num（大卡卡号）、:47 .cp-num .cp-mid（中间 **** 变淡、字距宽一点）、:133 .d3 .cp-rtext .cp-sub .cp-num（清单副行卡号）
-test('卡号中间「****」（.card-num-mid，大卡与清单共用）照样品 tp_cp.css:47：字距 0.12em、不透明度 0.72；不另外写颜色（跟着所在那行的字色）', () => {
+test('卡号中间「****」（.card-num-mid，大卡与清单共用）照样品 tp_cp.css:47：字距 0.12em、不透明度 0.72；清单那行不另外写颜色；大卡上换成柠檬卡的小字实色（v5.4）', () => {
   const mid = rule('.card-num-mid').d;
   assert.equal(mid['letter-spacing'], '0.12em');
   assert.equal(mid.opacity, '0.72');
   for (const p of ['color', 'background', 'font', 'font-size', 'font-family']) assert.ok(!(p in mid), `.card-num-mid 不写 ${p}`);
   // 修正轮 2（主控 17:27 准改）：基础一条＋顶层增加对比度区块一条（opacity 1、排在基础之后），不在别处另外盖掉
   const parts = allRules.filter((r) => r.parts.some((p) => /(^|\s)\.card-num-mid(?![\w-])/.test(p)));
-  assert.equal(parts.length, 2, `基础一条＋增加对比度一条（现在 ${parts.length} 条）`);
+  assert.equal(parts.length, 4, `基础一条＋大卡一条＋增加对比度两条（现在 ${parts.length} 条）`);
+  assert.deepEqual(rule('.cards-hero-num .card-num-mid').d, { color: 'var(--card-ink-2)', opacity: '1' });
   const base = rule('.card-num-mid');
   const hc = parts.filter((r) => outer(r.at) === '@media (prefers-contrast: more)');
-  assert.equal(hc.length, 1, '另一条在顶层的 @media (prefers-contrast: more) 区块（不在别的 @media 里）');
+  assert.equal(hc.length, 2, '另两条在顶层的 @media (prefers-contrast: more) 区块（不在别的 @media 里）');
   assert.equal(hc[0].sel, '.card-num-mid', '选择器单独一条');
   assert.deepEqual(decls(hc[0].body), { opacity: '1' }, '增加对比度时不变淡，别的都不改');
+  assert.equal(hc[1].sel, '.cards-hero-num .card-num-mid');
+  assert.deepEqual(decls(hc[1].body), { color: 'inherit' }, '大卡上的跟卡号同一个颜色');
   assert.ok(hc[0].at > base.at, '要排在基础规则之后（同优先度靠文件顺序才盖得过）');
 });
 

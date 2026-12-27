@@ -175,7 +175,7 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
     card.style.setProperty('--pill', px(pill));
     card.style.setProperty('--label', px(geo.label));
     body.style.height = px(view === 'day' ? geo.dayH : geo.monthH);
-    strip.style.width = px(geo.inner + 36);
+    strip.style.width = px(geo.inner + 32);
 
     sum.style.fontSize = '';
     const base = Math.min(root * 1.8824, 44);

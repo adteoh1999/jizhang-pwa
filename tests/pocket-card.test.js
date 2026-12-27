@@ -225,12 +225,12 @@ test('「邀请」和下面那颗大钮：浅色 #FAFBF5、深色 #26271F（比�
 
 test('增加对比度：卡没有白光、一圈实线；头像、横条、灰底圆圈、按钮都有线', () => {
   for (const re of [
-    /\n\s*\.pk-tone \{ background: linear-gradient\(170deg, var\(--tone-1\), var\(--tone-2\) 46%, var\(--tone-3\)\); box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
-    /\n\s*\.pkc\.is-front, \.pkc\.is-strip \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
+    /\n\s*\.pk-tone \{ background: linear-gradient\(170deg, var\(--tone-1\), var\(--tone-2\) 46%, var\(--tone-3\)\); box-shadow: 0 0 0 1px var\(--tone-ink-2\); \}/,
+    /\n\s*\.pkc\.is-front, \.pkc\.is-strip \{ box-shadow: 0 0 0 1px var\(--tone-ink-2\); \}/,
     /\n\s*\.pk-av, \.pk-ic, \.pk-inv, \.pk-invite > button \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/,
-    /\n\s*\.pk-av\.is-md, \.pk-av\.is-md\.is-me\.has-photo \{ box-shadow: 0 0 0 1px var\(--card-ink-2\); \}/,
+    /\n\s*\.pk-av\.is-md, \.pk-av\.is-md\.is-me\.has-photo \{ box-shadow: 0 0 0 1px var\(--tone-ink-2\); \}/,
     /\n\s*\.pk-bar \{ box-shadow: inset 0 0 0 1px var\(--ink-2\); \}/,
-    /\n\s*\.pkc-bar \{ box-shadow: inset 0 0 0 1px var\(--card-ink-2\); \}/,
+    /\n\s*\.pkc-bar \{ box-shadow: inset 0 0 0 1px var\(--tone-ink-2\); \}/,
   ]) assert.match(more, re);
   assert.ok(more.indexOf('.pk-tone {') > more.indexOf('.home-card, .stats-summary, .wl-card, .me-card { background'), '要压得过柠檬卡那条');
   assert.ok(css.indexOf('\n.pk-tone {') > css.indexOf('\n.home-card,'), '要排在柠檬卡共用规则后面才压得过');

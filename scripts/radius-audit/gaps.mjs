@@ -1,11 +1,14 @@
 // 间距量测（v5.3）：量「看得见的边」到「看得见的边」。量法：把那个东西藏起来，前后各拍一张，差在哪里就是它看得见的边。
 //   node scripts/radius-audit/gaps.mjs [--tmp=<暂存资料夹>] [--md=<表存哪里>] [--all]（--all＝过的也印）
 // 先量一页自己写的、间距已经知道的小页（校准），量得准才量 App。跟目标差 1 以内算过；有不过、有量不到 → exit 1。
-// 目标照设计档 sizes.json 的 gaps（440 宽、字 17px）。改了 css 里 Pocket 的间距就跑一次。只连 127.0.0.1。
+// 目标照设计档 sizes.json 的 gaps（440 宽、字 17px）。Pocket 的写在这里，其他页的在 gaps-app.mjs（v5.4）。改了 css 里的间距就跑一次；只跑一部分：--only=pocket、--only=app、--at=home,stats。只连 127.0.0.1。
 import { writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { launch, serve, REPO, sleep } from './cdp.mjs';
-import { FAKE_NOW, ENV_INIT, backendMocks, seed } from './env.mjs';
+import { FAKE_NOW, ENV_INIT, FAKE_TG_SDK, backendMocks, seed } from './env.mjs';
+import { SCENARIOS, PAGE_HELPERS } from './screens.mjs';
+import { helper } from './app.mjs';
+import { APP_SCENES, APP_ROWS, APP_CATS } from './gaps-app.mjs';
 
 const W = 440;
 const H = 1700; // 够高：里面整页不用捲，下面那截淡出也盖不到要量的
@@ -65,9 +68,10 @@ const STILL = '*, *::before, *::after { box-shadow: none !important; transition:
 
 /** 看得见的边。what：选择器；{ s, at, peek }：第几个；peek＝只藏它的 ::before／::after。 */
 async function edges(b, what) {
-  const { s, at = 0, peek = false } = typeof what === 'string' ? { s: what } : what;
-  const q = `[...document.querySelectorAll(${JSON.stringify(s)})].filter((e) => e.getClientRects().length)[${at}]`;
-  const box = await b.run(`(() => { const e = ${q}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; })()`);
+  const { s, at = 0, last = false, peek = false, box: rect = false, text = false } = typeof what === 'string' ? { s: what } : what;
+  const q = `[...document.querySelectorAll(${JSON.stringify(s)})].filter((e) => e.getClientRects().length).at(${last ? -1 : at})`;
+  const box = await b.run(`(() => { const e = ${q}; if (!e) return null; const g = document.createRange(); g.selectNodeContents(e); const r = (${text} ? g : e).getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; })()`);
+  if (box && (rect || text)) return { l: box.x, t: box.y, r: box.x + box.width, b: box.y + box.height };
   if (!box) throw new Error(`找不到 ${s} 第 ${at + 1} 个`);
   // 只看它自己的框（多 1）：藏起一个有圆角裁切的东西，旁边的字会换一种反锯齿画法，差一点点，不能算进来
   const x = Math.max(0, Math.floor(box.x) - 1);
@@ -85,9 +89,10 @@ async function edges(b, what) {
 }
 
 /** 一条：[名称, 目标, 上面（左边）那个, 下面（右边）那个, 方向]。方向：y 下→上、x 右→左、top／bottom／left／right 是「外面的框」到「里面的东西」。 */
-async function gap(b, [name, want, a, c, dir = 'y']) {
-  const A = a === 'page' ? { l: 0, t: 0, r: W, b: H } : await edges(b, a);
-  const C = await edges(b, c);
+async function gap(b, [name, want, a, c, dir = 'y'], seen = new Map()) {
+  const at = async (what) => { const k = JSON.stringify(what); if (!seen.has(k)) seen.set(k, what === 'page' ? { l: 0, t: 0, r: W, b: H } : await edges(b, what)); return seen.get(k); }; // 同一个东西只量一次
+  const A = await at(a);
+  const C = await at(c);
   const got = { y: C.t - A.b, x: C.l - A.r, top: C.t - A.t, bottom: A.b - C.b, left: C.l - A.l, right: A.r - C.r }[dir];
   return { name, want, got: Math.round(got * 10) / 10, ok: Math.abs(got - want) <= 1.05 }; // 0.05：dpr 3 的一格是 0.33，刚好差 1 的不要因为小数被挡
 }
@@ -178,63 +183,123 @@ const SOLO = [
   ['邀请朋友 → 明细（区跟区）', 32, `${IN}.pk-invite > button`, `${IN}.pk-sec h3`],
 ];
 
+// ---------- 开画面、量 ----------
 const PORT = 8261;
 const base = `http://127.0.0.1:${PORT}/`;
-const srv = await serve(REPO, PORT, 'gaps');
-let b;
-const table = [];
-let bad = 0;
-try {
-  b = await launch({ port: 9461, allowPorts: [PORT], label: 'gaps' });
-  await b.viewport(W, H, { dpr: DPR });
+
+/** 开一个浏览器做完 fn，页面有错误就丢出来。 */
+async function browser(port, label, fn) {
+  const b = await launch({ port, allowPorts: [PORT], label });
+  try {
+    await b.viewport(W, H, { dpr: DPR });
+    await fn(b);
+    if (b.all.consoleErrors.length || b.all.blocked.length) throw new Error(`页面有错误（${label}）：${[...b.all.consoleErrors, ...b.all.blocked].join('；')}`);
+  } finally { await b.close(); }
+}
+async function start(b, withData, ...inits) {
+  for (const x of [FAKE_NOW, ENV_INIT(true), ...inits, "document.addEventListener('readystatechange', () => { document.documentElement.style.fontSize = '17px'; });"]) await b.addInit(x);
+  await b.media({ motion: 'reduce' });
+  await seed(b, base, { withData });
+}
+/** 量一个画面 → 表里的几行。 */
+async function measure(b, scene, gaps, within = 'body') {
+  // 金额不算逗号：拿掉再量（字宽变了，高低不变）；Pocket 只有大金额不算（within）。输入框不留选取的底色
+  await b.run(`(() => { if (!document.getElementById('__gap')) { const s = document.createElement('style'); s.id = '__gap'; s.textContent = ${JSON.stringify(STILL)}; document.head.append(s); } document.activeElement?.blur(); for (const box of document.querySelectorAll('${within}')) { const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (/\\d,\\d|^,$/.test(w.currentNode.data)) w.currentNode.data = w.currentNode.data.replace(/,/g, ''); } })()`);
+  const seen = new Map();
+  const rows = [];
+  for (const g of gaps) {
+    try { rows.push({ scene, ...await gap(b, g, seen) }); } catch (e) { rows.push({ scene, name: g[0], want: g[1], got: null, ok: false, why: e.message }); }
+  }
+  return rows;
+}
+
+async function calibrate(b) {
   await b.goto(`${base}css/app.css`, 200);
   await b.run(`(() => { document.body.innerHTML = ${JSON.stringify(CAL)}; const s = document.createElement('style'); s.textContent = ${JSON.stringify(STILL)}; document.head.append(s); })()`);
   for (const g of CAL_GAPS) { const r = await gap(b, g); if (Math.abs(r.got - r.want) > 0.34) throw new Error(`校准不准：${r.name} 应该 ${r.want}，量到 ${r.got}`); }
   if ((await gap(b, ['故意写错的', 14, '#a', '#c'])).ok) throw new Error('校准：故意写错的没有抓到');
   console.log(`校准过了：${CAL_GAPS.length} 个已知的间距都对，故意写错的抓得到`);
   b.all.consoleErrors.length = 0; // 校准页没有图示，浏览器自己要的 favicon 404 不算
+}
 
+/** Pocket：清单和里面。part 0：清单、里面；1：结束了、只有自己。 */
+async function pocketPart(b, part) {
   const mock = (match, body) => ({ re: /^\/functions\/v1\/pocket$/, match: (x) => x?.action === match, body });
   b.mocks.push(mock('list', () => ({ pockets: LIST })), mock('rows', (x) => ({ pocket: LIST.find((p) => p.id === x.pocket), rows: ROWS[x.pocket], more: false })), ...backendMocks());
-  await b.addInit(FAKE_NOW);
-  await b.addInit(ENV_INIT(true));
-  await b.addInit("document.addEventListener('readystatechange', () => { document.documentElement.style.fontSize = '17px'; });");
-  await b.media({ motion: 'reduce' });
-  await seed(b, base, { withData: false });
+  await start(b, false);
   await b.run(`(async () => { const s = window.__store; for (const [n, occurredOn, amountMinor, categoryId, note] of ${JSON.stringify(MINE)}) await s.saveTransaction({ kind: 'expense', amountMinor, categoryId, occurredOn, note, pocketId: 'aaaaaaaa-0000-4000-8000-0000000001' + n }); return 1; })()`);
   const click = async (sel, text = null) => {
     if (!await b.run(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getClientRects().length && (${JSON.stringify(text)} === null || x.textContent.includes(${JSON.stringify(text)}))); if (!e) return false; e.click(); return true; })()`)) throw new Error(`按不到 ${sel}「${text ?? ''}」`);
     await sleep(900);
-  };
-  const measure = async (scene, gaps) => {
-    // 大金额不算逗号：拿掉再量（字宽变了，高低不变）
-    await b.run(`(() => { if (!document.getElementById('__gap')) { const s = document.createElement('style'); s.id = '__gap'; s.textContent = ${JSON.stringify(STILL)}; document.head.append(s); } for (const e of document.querySelectorAll('.pkc-num > b')) e.textContent = e.textContent.replace(/,/g, ''); })()`);
-    for (const g of gaps) {
-      let r;
-      try { r = await gap(b, g); } catch (e) { r = { name: g[0], want: g[1], got: null, ok: false, why: e.message }; }
-      table.push({ scene, ...r });
-      if (!r.ok) bad += 1;
-    }
   };
   const front = async (name) => { // 换到最前面，再点进去
     await b.goto(base, 1500);
     await click('#tab-cards'); await click('.pk-seg .segment', 'Pocket');
     if (!await b.run(`document.querySelector('.pk-stack > .is-front').textContent.includes(${JSON.stringify(name)})`)) await click('.pk-stack > .is-strip .pkc-hit[aria-label*="' + name + '"]');
   };
-  await front('示例家庭');
-  await measure('清单', [...LISTED, ...card('', F)]);
-  await click('.pk-stack > .is-front .pkc-hit');
-  await measure('里面', [...card('', `${IN}.pkc `), ...MONTHLY]);
-  await front('示例旅行'); await click('.pk-stack > .is-front .pkc-hit');
-  await measure('里面（结束了）', ENDED);
-  await front('示例车子'); await click('.pk-stack > .is-front .pkc-hit');
-  await measure('里面（只有自己）', SOLO);
-  if (b.all.consoleErrors.length || b.all.blocked.length) throw new Error(`页面有错误：${[...b.all.consoleErrors, ...b.all.blocked].join('；')}`);
-} finally {
-  if (b) await b.close();
-  await srv.stop();
+  const inside = async (scene, gaps) => { await click('.pk-stack > .is-front .pkc-hit'); return measure(b, scene, gaps, '.pkc-num'); };
+  if (part === 0) {
+    await front('示例家庭');
+    return [...await measure(b, '清单', [...LISTED, ...card('', F)], '.pkc-num'), ...await inside('里面', [...card('', `${IN}.pkc `), ...MONTHLY])];
+  }
+  await front('示例旅行');
+  const ended = await inside('里面（结束了）', ENDED);
+  await front('示例车子');
+  return [...ended, ...await inside('里面（只有自己）', SOLO)];
 }
+
+/** Pocket 以外的页（清单在 gaps-app.mjs），画面照 screens.mjs 打开。 */
+async function appPart(b, scenes) {
+  b.tgSdk = FAKE_TG_SDK;
+  // 后端给的那几笔要等 seed 放好假资料才给（先到的话，seed 以为已经有账就不放了）；只给一次
+  const wait = { transactions: APP_ROWS, categories: APP_CATS };
+  let ready = false;
+  const got = (name) => ({ re: new RegExp(`^/rest/v1/${name}`), method: 'GET', body: (_b, u) => { const rows = ready ? wait[name] : []; if (ready) wait[name] = []; const cols = (new URL(u).searchParams.get('select') ?? '').split(','); return rows.map((r) => Object.fromEntries(cols.map((k) => [k, r[k] ?? null]))); } });
+  b.mocks.push(got('transactions'), got('categories'), ...backendMocks());
+  await start(b, true, PAGE_HELPERS);
+  ready = true;
+  await b.goto(base, 2500);
+  const S = helper(b);
+  const rows = [];
+  for (const { at, id, state, gaps } of scenes) {
+    const sc = SCENARIOS.find((x) => x.id === id);
+    for (let i = 0; ; i += 1) { // 几个浏览器抢着跑时，资料有时晚一点才到：再开一次、等久一点
+      try {
+        await b.goto(base, 1800 + i * 2000);
+        await sc.open(S);
+        if (state) await sc.states.find((x) => x.id === state).apply(S);
+        break;
+      } catch (e) { if (i === 2) throw e; }
+    }
+    await sleep(500);
+    rows.push(...await measure(b, at, gaps));
+  }
+  return rows;
+}
+
+// 几个浏览器同时量，表照清单的顺序
+const only = arg('only');
+const jobs = [];
+if (only !== 'app') jobs.push((b) => pocketPart(b, 0), (b) => pocketPart(b, 1));
+if (only !== 'pocket') {
+  const at = arg('at')?.split(','); // 只量哪几个画面
+  const list = APP_SCENES.filter((x) => !at || at.includes(x.id));
+  const total = list.reduce((n, x) => n + x.gaps.length + 8, 0); // 开一个画面大约等于量 8 个
+  const parts = [[]];
+  let n = 0;
+  for (const x of list) { if (n >= total / 4 && parts.length < 4) { parts.push([]); n = 0; } parts.at(-1).push(x); n += x.gaps.length + 8; }
+  jobs.push(...parts.map((scenes) => (b) => appPart(b, scenes)));
+}
+const srv = await serve(REPO, PORT, 'gaps');
+const table = [];
+try {
+  await browser(9461, 'gaps-cal', calibrate);
+  const done = await Promise.allSettled(jobs.map(async (job, i) => { let rows; await browser(9462 + i, `gaps-${i}`, async (b) => { rows = await job(b); }); return rows; }));
+  for (const d of done) if (d.status === 'rejected') throw d.reason;
+  table.push(...done.flatMap((d) => d.value));
+} finally { await srv.stop(); }
+const bad = table.filter((r) => !r.ok);
 for (const r of table) if (!r.ok || process.argv.includes('--all')) console.log(`${r.ok ? '✓' : '✗'} ${r.scene}｜${r.name}：目标 ${r.want}，量到 ${r.got ?? `量不到（${r.why}）`}`);
 if (arg('md')) writeFileSync(arg('md'), ['| 画面 | 哪里到哪里 | 目标 | 量到 | 差 1 以内 |', '|---|---|---:|---:|:-:|', ...table.map((r) => `| ${r.scene} | ${r.name} | ${r.want} | ${r.got ?? '量不到'} | ${r.ok ? '✓' : '✗'} |`)].join('\n') + '\n');
-console.log(`共 ${table.length} 个间距，${bad} 个不过`);
-process.exitCode = bad ? 1 : 0;
+console.log(`共 ${table.length} 个间距，${bad.length} 个不过`);
+process.exitCode = bad.length ? 1 : 0;

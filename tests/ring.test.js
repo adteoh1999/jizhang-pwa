@@ -632,7 +632,7 @@ test('CSS 隐藏不露超支：红层默认 opacity 0；让红层显形、或用
 
 test('圆环 token：--ring-*、--over-* 在三块都有（卡片浅深都是柠檬，三块同值）', () => {
   const want = {
-    '--ring-from': '#BFE8EC', '--ring-to': '#282828', '--ring-track': 'rgba(40, 40, 40, 0.12)',
+    '--ring-from': '#BFE8EC', '--ring-to': '#282828', '--ring-track': '#C7DE34',
     '--over-from': '#F6C3C9', '--over-to': '#C42B41', '--over-text': '#A11F33',
   };
   for (const [name, t] of [['浅色', light], ['系统深色', mediaDark], ['data-theme 深色', attrDark]]) {

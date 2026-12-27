@@ -311,7 +311,8 @@ test('叠层假设：遮罩 .overlay 底是 --dim、对话框 .alert 底是 --al
     return decls(rs[0].body, props);
   };
   assert.deepEqual(only('.overlay', 'background|background-color'), ['var(--dim)']);
-  assert.deepEqual(only('.alert', 'background|background-color'), ['var(--alert-material)']);
+  // .alert 另有一条只换字色 token 的（v5.4，见 v54-look.test.js）：所有规则加起来，底色只写一次
+  assert.deepEqual(topRules().filter((r) => parts(r).includes('.alert')).flatMap((r) => decls(r.body, 'background|background-color')), ['var(--alert-material)']);
   assert.deepEqual(only('.alert-buttons', 'background|background-color'), []);
 });
 

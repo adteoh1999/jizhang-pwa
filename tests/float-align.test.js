@@ -1,8 +1,8 @@
 // 改版 C Task 20-4 ⑬：记一笔后柠檬卡右上飘出的「−RM x」跟眼睛一样跟着字级移动（用户 2026-12-05「要，跟眼睛一样跟着字级移动。」）。
-// 几何（同 eye-align.test.js）：卡片上内距 22（px，不跟字级）；标签行高 calc(1rem * 20 / 17)；飘字 absolute，top 从卡顶算；
+// 几何（同 eye-align.test.js）：卡片上内距 21（px，不跟字级）；标签行高 calc(1rem * 20 / 17)；飘字 absolute，top 从卡顶算；
 // 飘字一行＝--font-headline 的行高 1.294 倍字级（17px 时 22）。
-// 飘字中线＝top＋飘字行高÷2；标签第一行中线＝22＋标签行高÷2 → top＝22px＋标签行高一半（1rem × 10 ÷ 17）−飘字行高一半（1rem × 11 ÷ 17），
-// 17px 时算出来照旧 21。原本写死 21px：字越大飘字中线越往下偏（公式：23／28／33px 低 0.35／0.65／0.94px）。
+// 飘字中线＝top＋飘字行高÷2；标签第一行中线＝21＋标签行高÷2 → top＝21px＋标签行高一半（1rem × 10 ÷ 17）−飘字行高一半（1rem × 11 ÷ 17），
+// 17px 时算出来 20。原本写死 21px：字越大飘字中线越往下偏（公式：23／28／33px 低 0.35／0.65／0.94px）。
 // right 60 照旧（眼睛右距 12＋44 宽再空 4）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,10 +44,10 @@ function px(v, fs) {
 }
 const FLOAT = '.home-card > .home-float';
 
-test('飘字 top＝卡片上内距 22px＋标签行高一半（1rem × 10 ÷ 17）−飘字行高一半（1rem × 11 ÷ 17），17px 时算出来照旧 21；right 60 照旧', () => {
+test('飘字 top＝卡片上内距 21px＋标签行高一半（1rem × 10 ÷ 17）−飘字行高一半（1rem × 11 ÷ 17），17px 时算出来 20；right 60 照旧', () => {
   const f = only(FLOAT);
-  assert.deepEqual(decls(f.body, 'top'), ['calc(22px + 1rem * 10 / 17 - 1rem * 11 / 17)']);
-  assert.equal(px(decls(f.body, 'top')[0], 17), 21);
+  assert.deepEqual(decls(f.body, 'top'), ['calc(21px + 1rem * 10 / 17 - 1rem * 11 / 17)']);
+  assert.equal(px(decls(f.body, 'top')[0], 17), 20);
   assert.deepEqual(decls(f.body, 'right'), ['60px']);
   assert.deepEqual(decls(f.body, 'position'), ['absolute']);
 });

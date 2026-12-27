@@ -44,11 +44,11 @@ const GONE_TOKENS = ['--card-1', '--card-2', '--card-3', '--card-sheen-mint', '-
   '--meter-from', '--meter-over-from', '--meter-over-to'];
 
 // ---------- token ----------
-test('柠檬卡 token：卡上字三块同值（--card-ink-dec 是 .72，审核 R5）；后叠两张与投影浅深各一组；深绿卡、比例线专用 token 拿掉', () => {
+test('柠檬卡 token：卡上字三块同值（小字、金额小数是柠檬 −150 的实色，v5.4）；后叠两张与投影浅深各一组；深绿卡、比例线专用 token 拿掉', () => {
   for (const t of [light, mediaDark, attrDark]) {
     assert.equal(t['--card-ink'], '#282828');
-    assert.equal(t['--card-ink-2'], 'rgba(40, 40, 40, 0.72)');
-    assert.equal(t['--card-ink-dec'], 'rgba(40, 40, 40, 0.72)');
+    assert.equal(t['--card-ink-2'], '#516800');
+    assert.equal(t['--card-ink-dec'], '#516800');
     for (const n of GONE_TOKENS) assert.ok(!(n in t), `still has ${n}`);
   }
   // 后叠：青、米（用户 2026-12-02 试样品后加深第二张）；两张的投影（样品 v3 的 --peek-shadow）
@@ -131,7 +131,7 @@ test('首页卡：flex 直排、圆角 30；底部（收入支出＋圆环）沉
   assert.match(card, /min-height:\s*246px/);   // 最矮 246（同样品 v3），内容多了由内容撑高
   assert.match(card, /display:\s*flex/);
   assert.match(card, /flex-direction:\s*column/);
-  assert.match(card, /padding:\s*22px 24px;/);
+  assert.match(card, /padding:\s*21px 24px 24px;/);
   assert.match(card, /border-radius:\s*30px/);
   assert.ok(!/(^|[\s;])(height|max-height|overflow|contain)\s*:/.test(card), '不能有固定高度、overflow、contain');
   for (const r of rules().filter((x) => selList(x.sel).includes('.home-card'))) {
@@ -187,9 +187,9 @@ test('首页卡：眼睛的焦点框在柠檬卡上看得见（全域焦点框 -
 });
 
 // ---------- 首页卡后叠两张 ----------
-test('首页卡后叠两张（用户 2026-12-02 真机后改，设计 §5.1）：青露 20px、左右缩 22、下圆角 24；米露 36px、左右缩 42、下圆角 20；都有投影；下方留 42px', () => {
-  assert.equal(declsOf('.home-card-wrap')['margin-bottom'], '42px');
-  // 下方 42 ＝ 米露 36 ＋ 空 6：紧接着的「记一笔」不另加上间距（样品 v3 的 .add 没有 margin-top），不然空隙变 24
+test('首页卡后叠两张（用户 2026-12-02 真机后改，设计 §5.1）：青露 20px、左右缩 22、下圆角 24；米露 36px、左右缩 42、下圆角 20；都有投影；下方留 56px', () => {
+  assert.equal(declsOf('.home-card-wrap')['margin-bottom'], '56px');
+  // 下方 56 ＝ 米露 36 ＋ 空 20：紧接着的「记一笔」不另加上间距
   assert.match(homeJs, /h\('div', \{ class: 'home-body' \}, cardWrap, addRow,/);
   const addTop = declsOf('.home-add')['margin-top'] ?? '0';
   assert.equal(parseFloat(addTop), 0, `.home-add margin-top ${addTop}`);
