@@ -3127,7 +3127,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-columns: repeat(auto-fill, minmax(max(calc((100% - 21px) / 6), min(calc((100% - 9px) / 3), calc((6 * max(44px, 1.7rem) + 20px - 100%) * 999))), 1fr));
   gap: 4px;
-  margin: -6.5px 0 -8.5px;   /* 每颗上下的 6 是给手指按的：圆离标题 8、字离说明 8 */
+  margin: -6.5px 0 -0.5px;   /* 每颗上下的 6 是给手指按的：圆离标题 8、字离说明 16（比圆到字的 8 远，才不会看成连在一起） */
 }
 .pk-tone-opt { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; min-height: var(--hit); padding: 6px 0; border-radius: 14px; font: var(--font-footnote); color: var(--ink); }
 .pk-tone-opt:focus-visible { outline-offset: -1px; }
@@ -3858,14 +3858,14 @@ button.inset-row:active { background: var(--press-bg); }
 .stepper-value { min-width: 2.5ch; text-align: center; font: var(--font-body); font-weight: 600; font-variant-numeric: tabular-nums; }
 .invite-result { text-align: center; }
 .invite-big-code {
-  margin: -6.5px 0 0; color: var(--label); white-space: nowrap;
+  margin: -3px 0 0; color: var(--label); white-space: nowrap;   /* 码是主角，旁边空一点：标题 24、小字 12 */
   /* 保持一行：9 个等宽字（字宽约 0.6em＋字距 0.06em）约 6em，13vw 在 320 宽约 41px 刚好放得下；换字体要重算（2f 截图⑤） */
   font: 700 min(2.2rem, 13vw)/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em;
 }
 /* 复制失败时可以长按选取：只有看得见的码可选，读屏用的 .sr-only 不可选（不然会一起被复制） */
 .invite-big-code-text { -webkit-user-select: all; user-select: all; }
 .invite-big-code .sr-only { -webkit-user-select: none; user-select: none; }
-.invite-result-hint { margin: -19px 0 -3px; padding: 0 8px; font: var(--font-subhead); color: var(--secondary-label); }
+.invite-result-hint { margin: -14.5px 0 5px; padding: 0 8px; font: var(--font-subhead); color: var(--secondary-label); }
 .invite-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .invite-action {
   flex: 1 1 8rem; min-height: 52px; padding: 0 20px; border-radius: 999px;
