@@ -63,6 +63,7 @@ export function openSheet({
   const onViewport = () => {
     const kb = vv ? window.innerHeight - vv.height - vv.offsetTop : 0;
     panel.style.setProperty('--keyboard', `${kb > 0 ? Math.round(kb) : 0}px`);
+    if (kb > 0) panel.style.removeProperty('--keyboard-guess'); // 先垫的估计高度（ai-sheet.js、pay-sheet.js）：量到真的了
   };
   if (vv) {
     vv.addEventListener('resize', onViewport);

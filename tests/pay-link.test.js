@@ -7,8 +7,8 @@ import { parsePayLink, watchPayLinks } from '../js/pay-link.js';
 const ID = '66666666-6666-4666-8666-66666666abcd';
 
 test('认得的写法：记好的、油站、要先问的、记一笔（没金额、有金额、收入）', () => {
-  assert.deepEqual(parsePayLink(`#tx=${ID}`), { open: 'tx', id: ID, hold: false });
-  assert.deepEqual(parsePayLink(`#tx=${ID}&hold`), { open: 'tx', id: ID, hold: true });
+  assert.deepEqual(parsePayLink(`#tx=${ID}`), { open: 'tx', id: ID });
+  assert.deepEqual(parsePayLink(`#tx=${ID}&hold`), { open: 'tx', id: ID });
   assert.deepEqual(parsePayLink(`#ask=${ID}`), { open: 'ask', id: ID });
   assert.deepEqual(parsePayLink('#add'), { open: 'add', amountMinor: null, kind: 'expense' });
   assert.deepEqual(parsePayLink('#add=1640'), { open: 'add', amountMinor: 1640, kind: 'expense' });

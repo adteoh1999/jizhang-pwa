@@ -301,6 +301,16 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         return copy(rec);
       });
     },
+    /** 只改金额（油站先扣的那笔填实际的，v5.5）。没被改过才写，不然回 null；同 recategorize。 */
+    setAmount(id, { amountMinor, ifUpdatedAt }) {
+      return enqueue(async () => {
+        const t = txs.get(id);
+        if (!t || t.deleted || t.updated_at !== ifUpdatedAt) return null;
+        const rec = buildTransaction({ kind: t.kind, amountMinor, categoryId: t.category_id, occurredOn: t.occurred_on, note: t.note }, t, ctx());
+        await commit({ transactions: [rec] }, { local: true });
+        return copy(rec);
+      });
+    },
     deleteTransaction(id) {
       return enqueue(async () => {
         const t = txs.get(id);

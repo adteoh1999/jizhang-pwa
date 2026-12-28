@@ -1,6 +1,7 @@
 // 画面清单（每次从程式重新产生，裁定 18、22②）＋每个画面怎么打开（情境）。
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { UID } from './env.mjs';
 
 // ---------- 画面清单：grep js/ 里 open／mount／render／show 开头的函数、role dialog、overlay ----------
 export function inventory(repo) {
@@ -45,6 +46,7 @@ export const NOT_SCREEN = {
   'js/ui/entry-sheet.js#showError': '记一笔的错误状态（.has-error）：在 entry-new 的 error 状态量',
   'js/ui/ai-sheet.js#openPick': 'AI 记账卡里的分类格：在 ai 的 pick 状态量',
   'js/ui/pay-sheet.js#openPick': '小面板「自动记账」里的分类格：在 pay 的 pick 状态量',
+  'js/ui/pay-sheet.js#openFill': '小面板「自动记账」里打实际金额那格：在 pay-fuel 的 fill、over 状态量',
   'js/ui/card-sheet.js#showError': '卡片面板的错误状态（.has-error）：在 card-new 的 error 状态量',
   'js/ui/settings.js#renderSync': '设置页同步列：在 me 量',
   'js/ui/settings.js#renderAccount': '个人页账号区：在 me 量',
@@ -124,6 +126,8 @@ const PAY_STUB = `(() => {
   window.setTimeout = (f, ms, ...a) => later(f, !String(f).includes('beat = 0') ? ms : ms === 15000 ? 0 : ms === 11300 ? 1e9 : ms, ...a); // 只认它的计时器：连线逾时也是 15 秒
   return 1;
 })()`;
+const PAY_FUEL_ID = 'aaaaaaaa-0000-4000-9100-000000000003';
+const PAY_FUEL = `(() => { const at = new Date().toISOString(); return window.__store.applyRemote('transactions', [{ id: '${PAY_FUEL_ID}', kind: 'expense', amount_minor: 20000, category_id: window.__store.categories('expense')[0].id, occurred_on: '2026-12-18', note: 'SHELL CONTOH · 示例卡', created_at: at, updated_at: at, deleted: false, source: 'bot', via: 'applepay' }], { owner: '${UID}' }).then(() => 1); })()`;
 const openPay = (hash) => async (S) => { await S.run(PAY_STUB); await S.run(`(() => { location.hash = ${hash}; return 1; })()`); await S.sleep(1800); };
 
 export const SCENARIOS = [
@@ -256,6 +260,12 @@ export const SCENARIOS = [
     states: [
       { id: 'pick', apply: async (S) => { await S.click('.ai-btn', '改分类'); } },
       { id: 'undone', apply: async (S) => { await S.click('.ai-btn', '撤销'); } },
+    ] },
+  // 油站先扣 RM 200（v5.5）：会多一笔账，排在后面
+  { id: 'pay-fuel', covers: [], ready: '.ai-two.is-fuel', open: async (S) => { await S.run(PAY_FUEL); await openPay(`'#tx=${PAY_FUEL_ID}'`)(S); },
+    states: [
+      { id: 'fill', apply: async (S) => { await S.click('.ai-btn', '填实际金额', 1200); } },
+      { id: 'over', apply: async (S) => { await S.run(`(() => { const i = document.querySelector('.pay-amt input'); i.value = '15333'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.pay-save', undefined, 700); } },
     ] },
   // pay-toast 会改资料（把一张卡标成这期还了，卡包分页的红点跟着消失）：放最后，同一组合里它后面没有别的画面；下个组合会重新放假资料
   { id: 'pay-toast', covers: ['js/ui/toast.js#showToast'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-pay', undefined, 1200); } },

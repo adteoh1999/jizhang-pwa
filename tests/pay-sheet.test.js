@@ -3,12 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { withDom, makeStore, flush, said, A } from './helpers/pocket-ui.js';
+import { withDom, makeStore, flush, said, A, P1 } from './helpers/pocket-ui.js';
 import { fire } from './helpers/fake-dom.js';
 import { css, blockAfter } from './helpers/css-tokens.js';
 import { openPaySheet, openPayLink, askWhy } from '../js/ui/pay-sheet.js';
 import { openAiSheet } from '../js/ui/ai-sheet.js';
 import { createAutoAsks } from '../js/auto-asks.js';
+import { createFuel } from '../js/fuel.js';
 import { takeFloats, takeSavedForList } from '../js/ui/motion.js';
 import { depth } from '../js/ui/nav.js';
 
@@ -73,15 +74,16 @@ const sheet = (t, fn, { asks: list = [], rows = [], local = [], link = null, ope
       return reply(200, action === 'list' ? { asks: server.asks } : await server.answer(body));
     },
   });
+  const fuel = createFuel({ store, asks });
   const pull = () => store.applyRemote('transactions', server.rows.map((r) => ({ ...r })), { owner: A });
   const sync = { result: 'ok', async syncNow() { server.syncs += 1; if (sync.hold) await sync.hold.p; if (sync.result === 'ok') await pull(); return sync.result; } };
   const calls = [];
   let away = false; // 同 home.js：已经借走就回 false
   const homeBot = { rect: () => geo.home, hide() { const was = away; away = true; calls.push('hide'); return !was; }, show() { away = false; calls.push('show'); } };
-  const go = (l) => openPaySheet(store, { asks, sync, link: l, homeBot, isOnline: () => server.online });
+  const go = (l) => openPaySheet(store, { asks, fuel, sync, link: l, homeBot, isOnline: () => server.online });
   const q = (sel) => document.querySelectorAll(sel);
   const s = {
-    ...x, store, server, asks, sync, pull, calls, geo, anims, q, go, homeBot,
+    ...x, store, server, asks, fuel, sync, pull, calls, geo, anims, q, go, homeBot,
     said: () => [...q('.pay-big'), ...q('.pay-small')].map(x.dom.textOf),
     btns: () => q('.ai-two .ai-btn').map((b) => [x.dom.textOf(b), b.disabled]),
     bar: () => [...q('.ai-undone-text').map(x.dom.textOf), ...q('.ai-back').map((b) => [x.dom.textOf(b), b.disabled])],
@@ -286,22 +288,13 @@ test('要撤销吗：不用 → 好，不撤销，账还在、可以改分类；
 }, structuredClone(cancelled))));
 
 // ---------------- 记好的 ----------------
-const tx1 = { open: 'tx', id: ID(1), hold: false };
-test('点「已记」的通知：记好了、分类不对可以改；圆扣坐好以后笑一下、不跳；油站那种提醒他改金额', async (t) => {
-  await sheet(t, async (s) => {
-    assert.deepEqual([s.said(), s.btns(), s.server.syncs, s.server.sent], [['记好了', '分类不对可以改'], [['改分类', false], ['撤销', false]], 0, []]);
-    await s.land();
-    assert.deepEqual([s.mood(), s.bot().classList.contains('is-happy')], ['smile', false]);
-    assert.deepEqual(takeFloats(), [], '首页不会再飘一次');
-  }, { local: [row(1)], link: tx1 });
-  await sheet(t, async (s) => {
-    assert.deepEqual(s.said(), ['记好了', '可能是油站先扣的，加完油记得改成实际金额']);
-    await s.press('改分类');
-    s.click('.ai-cat', '交通');
-    await flush();
-    assert.equal(s.said()[1], '分类不对可以改', '改过就不用再提');
-  }, { local: [row(1)], link: { ...tx1, hold: true } });
-});
+const tx1 = { open: 'tx', id: ID(1) };
+test('点「已记」的通知：记好了、分类不对可以改；圆扣坐好以后笑一下、不跳', (t) => sheet(t, async (s) => {
+  assert.deepEqual([s.said(), s.btns(), s.server.syncs, s.server.sent], [['记好了', '分类不对可以改'], [['改分类', false], ['撤销', false]], 0, []]);
+  await s.land();
+  assert.deepEqual([s.mood(), s.bot().classList.contains('is-happy')], ['smile', false]);
+  assert.deepEqual(takeFloats(), [], '首页不会再飘一次');
+}, { local: [row(1)], link: tx1 }));
 
 test('改分类：格子是他自己的分类、现在这个亮着；选了就收起来、换好、圆扣跳一下；再按一次「改分类」也收', (t) => sheet(t, async (s) => {
   await s.land();
@@ -377,6 +370,338 @@ test('点卡片：打开现在的编辑画面；在那里改了金额，回来�
   assert.deepEqual([s.said()[0], s.bar()[0]], ['撤销了', 'RM 50.00 没有记']);
 }, { local: [row(1)], link: tx1 }));
 
+
+// ---------------- 油站先扣 RM 200（v5.5） ----------------
+const shell = (n, o = {}) => row(n, { amount_minor: 20000, category_id: 'transport', note: 'FAKE SHELL · FAKEBANK · 柔佛州 FAKETOWN', via: 'applepay', ...o });
+const ASKING = ['加好油了吗？', '油站先扣了 RM 200.00，填实际的就好'];
+const TWO = [['填实际金额', false], ['就是 RM 200.00', false]];
+const input = (s) => s.q('.pay-fill input')[0];
+const hint = (s) => s.q('.pay-hint').map(s.dom.textOf).join('');
+const saveBtn = (s) => s.q('.pay-save').map((b) => [s.dom.textOf(b), b.disabled])[0];
+const amounts = (s) => s.store.transactions().map((r) => r.amount_minor);
+/** 打开金额那一格、打字。 */
+const typeIn = async (s, text) => { if (!input(s)) await s.press('填实际金额'); s.type(input(s), text); };
+const fillOne = { local: [shell(1)], link: { open: 'tx', id: ID(1) } };
+
+test('油站先扣的：点通知进来就问「加好油了吗？」，两颗钮（填实际金额是黑的）；圆扣坐好歪头；首页那条点进来也一样；卡片照样点得开', async (t) => {
+  for (const link of [fillOne.link, null]) {
+    await sheet(t, async (s) => {
+      if (!link) s.go(null);
+      await flush();
+      assert.deepEqual([s.said(), s.btns(), s.server.syncs, s.server.sent], [ASKING, TWO, 0, []]);
+      assert.deepEqual(s.q('.pay-small .nb').map(s.dom.textOf), ['RM 200.00'], '字很大要换行：不从 RM 后面断开');
+      assert.deepEqual([s.q('.ai-btn').map((b) => b.classList.contains('is-main')), s.q('.ai-two')[0].classList.contains('is-fuel')], [[true, false], true]);
+      assert.deepEqual([s.q('button.ai-card-head').length, s.q('.home-row-amount').map(s.dom.textOf), s.rest()], [1, ['−RM 200.00'], []]);
+      await s.land();
+      assert.deepEqual([s.bot().classList.contains('is-ask'), s.mood()], [true, null]);
+    }, { local: [shell(1)], link, open: !!link });
+  }
+});
+
+test('同步才拿到的那笔、问「要记吗」按了要记的那笔，也接着问加好油了没有', async (t) => {
+  await sheet(t, async (s) => assert.deepEqual([s.said(), s.btns()], [ASKING, TWO]), { rows: [shell(1)], link: fillOne.link });
+  await sheet(t, async (s) => {
+    s.server.answer = () => { s.server.asks = []; s.server.rows = [shell(1)]; return { state: 'yes', tx: txOf(shell(1)) }; };
+    await s.press('要记');
+    assert.deepEqual([s.said(), s.btns()], [ASKING, TWO]);
+  }, { asks: [ask(1, { amount_minor: 20000, src: 'applepay', reason: 'similar' })] });
+});
+
+test('油站那笔问「要撤销吗」，按了撤销、手机还没跟上：写撤销了，不会又问加好油了没有', (t) => sheet(t, async (s) => {
+  await s.land();
+  assert.equal(s.said()[0], '要撤销吗？');
+  s.sync.hold = gate();
+  await s.press('撤销');
+  assert.deepEqual([s.said()[0], s.live(), s.bot().classList.contains('is-ask')], ['撤销了', [ID(1)], false]);
+  s.sync.hold.open();
+  await flush();
+  assert.deepEqual([s.said()[0], s.live()], ['撤销了', []]);
+}, { local: [shell(1)], rows: [shell(1)], asks: [ask(1, { ask: 'undo', reason: 'cancelled', amount_minor: 20000, src: 'applepay' })] }));
+
+test('按「填实际金额」：同一下就把光标放进去（iPhone 才会跳键盘），是有小数点的数字键盘；还没填，「存」按不下去', (t) => sheet(t, async (s) => {
+  await s.land();
+  s.click('button', '填实际金额'); // 不等：光标要在同一下
+  const i = input(s);
+  assert.equal(document.activeElement, i);
+  assert.deepEqual(['type', 'inputmode', 'placeholder', 'autocomplete', 'autocorrect', 'spellcheck', 'enterkeyhint', 'aria-label'].map((k) => i.getAttribute(k)), ['text', 'decimal', '0.00', 'off', 'off', 'false', 'done', '实际金额（RM）']);
+  assert.deepEqual([s.said(), saveBtn(s), hint(s), s.q('.ai-two').length], [ASKING, ['存', true], '', 0]);
+  fire(i, 'keydown', { key: 'Enter' });
+  assert.equal(hint(s), '', '空的按 Enter：什么都不说');
+  s.type(i, '1');
+  assert.deepEqual(saveBtn(s), ['存', false]);
+  s.type(i, ' ');
+  assert.deepEqual(saveBtn(s), ['存', true]);
+  assert.equal(fire(s.q('.pay-save')[0], 'mousedown').defaultPrevented, true, '按「存」不抢走光标，键盘不会先收');
+}, fillOne));
+
+test('填好按一下就存：改好了、圆扣笑一下（不跳）；只有金额变，分类、日子、备注、Pocket 都不变；光标离开那格，键盘会收', (t) => sheet(t, async (s) => {
+  await s.land();
+  const [before] = s.store.transactions();
+  await typeIn(s, '153.33');
+  said();
+  await s.press('存');
+  assert.deepEqual([s.said(), s.btns(), s.q('.home-row-amount').map(s.dom.textOf)], [['改好了', '分类不对可以改'], [['改分类', false], ['撤销', false]], ['−RM 153.33']]);
+  assert.equal(s.q('.ai-two')[0].classList.contains('is-fuel'), false);
+  const { amount_minor, updated_at, dirty, ...rest } = s.store.transactions()[0];
+  const { amount_minor: a0, updated_at: u0, dirty: d0, ...was } = before;
+  assert.deepEqual([rest, amount_minor, dirty, a0, d0 ?? 0], [was, 15333, 1, 20000, 0]);
+  assert.equal(was.pocket_id, P1);
+  assert.ok(updated_at > u0);
+  assert.deepEqual([s.mood(), s.bot().classList.contains('is-happy'), s.bot().classList.contains('is-ask')], ['smile', false, false]);
+  assert.deepEqual([document.activeElement, s.q('.pay-fill').length, s.fuel.list(), s.server.sent, s.logs], [s.q('.pay-q')[0], 0, [], [], []]);
+  await s.press('改分类');
+  s.click('.ai-cat', '餐饮');
+  await flush();
+  assert.deepEqual([s.said()[0], s.store.transactions()[0].amount_minor], ['记好了', 15333]);
+}, { ...fillOne, local: [shell(1, { pocket_id: P1 })] }));
+
+test('刚好填 200：等于「就是 RM 200.00」；按 Enter 也会存，选字还没选好的 Enter 不算', async (t) => {
+  await sheet(t, async (s) => {
+    await s.land();
+    await typeIn(s, '200');
+    await s.press('存');
+    assert.deepEqual([s.said(), amounts(s), s.fuel.list(), await s.store.getMeta('fuelOk')], [['记好了', '分类不对可以改'], [20000], [], [ID(1)]]);
+  }, fillOne);
+  await sheet(t, async (s) => {
+    await s.land();
+    await typeIn(s, '43.1');
+    fire(input(s), 'keydown', { key: 'Enter', isComposing: true });
+    fire(input(s), 'keydown', { key: 'Enter', keyCode: 229 });
+    fire(input(s), 'keydown', { key: '1' });
+    await flush();
+    assert.deepEqual(amounts(s), [20000]);
+    const enter = fire(input(s), 'keydown', { key: 'Enter' });
+    await flush();
+    assert.deepEqual([amounts(s), enter.defaultPrevented], [[4310], true]);
+  }, fillOne);
+});
+
+test('比 200 大：先问一句、还没存，圆扣歪头；再按一次才存（手抖连按两下不算）。改了数字就重新来：还是比 200 大再问一次，小的直接存', async (t) => {
+  await sheet(t, async (s) => {
+    await s.land();
+    await typeIn(s, '15333');
+    said();
+    await s.press('存');
+    assert.deepEqual([hint(s), saveBtn(s), amounts(s), s.said()], ['比先扣的还多，没打错吗？', ['没错，存', false], [20000], ASKING]);
+    assert.equal(said(), '比先扣的还多，没打错吗？');
+    assert.equal(document.activeElement, input(s), '键盘还在');
+    s.type(input(s), '1533.3');
+    assert.deepEqual([hint(s), saveBtn(s)], ['', ['存', false]]);
+    await s.press('存');
+    assert.deepEqual([hint(s), amounts(s)], ['比先扣的还多，没打错吗？', [20000]]);
+    for (const ms of [120, 500]) { // 500 是从上一下算起
+      s.tick(ms);
+      await s.press('没错，存');
+      assert.deepEqual([hint(s), saveBtn(s), amounts(s)], ['比先扣的还多，没打错吗？', ['没错，存', false], [20000]], String(ms));
+    }
+    s.tick(501);
+    await s.press('没错，存');
+    assert.deepEqual([s.said()[0], amounts(s)], ['改好了', [153330]]);
+  }, fillOne);
+  await sheet(t, async (s) => {
+    await s.land();
+    await typeIn(s, '200.01');
+    await s.press('存');
+    assert.equal(hint(s), '比先扣的还多，没打错吗？');
+    s.type(input(s), '20.01');
+    await s.press('存');
+    assert.deepEqual(amounts(s), [2001]);
+  }, fillOne);
+});
+
+test('打的不是金额：说格式不对、不存、键盘还在；再打字那句就收掉', (t) => sheet(t, async (s) => {
+  await s.land();
+  for (const bad of ['0', '1.234', '1.2.3', 'abc', '99999999999']) {
+    await typeIn(s, bad);
+    said();
+    await s.press('存');
+    assert.deepEqual([hint(s), said(), amounts(s), saveBtn(s)], ['金额格式不对', '金额格式不对', [20000], ['存', false]], bad);
+    assert.equal(document.activeElement, input(s));
+    s.type(input(s), '1');
+    assert.equal(hint(s), '');
+  }
+}, fillOne));
+
+test('按「就是 RM 200.00」：记好了、不再提醒、金额不动；存不进就说一声，两颗钮还在', async (t) => {
+  await sheet(t, async (s) => {
+    await s.land();
+    s.one('button', '就是 RM 200.00').focus();
+    await s.press('就是 RM 200.00');
+    assert.deepEqual([s.said(), s.btns(), amounts(s), s.fuel.list(), s.mood()], [['记好了', '分类不对可以改'], [['改分类', false], ['撤销', false]], [20000], [], 'smile']);
+    assert.deepEqual([document.activeElement, s.store.transactions()[0].dirty ?? 0, takeFloats()], [s.q('.pay-q')[0], 0, []]);
+    s.view.close();
+    await s.land();
+    s.go(fillOne.link);
+    await flush();
+    assert.deepEqual(s.said(), ['记好了', '分类不对可以改'], '再点同一则通知也不问了');
+  }, fillOne);
+  await sheet(t, async (s) => {
+    await s.land();
+    const { setMeta } = s.store;
+    s.store.setMeta = async () => { throw new TypeError('FAKE SHELL'); };
+    await s.press('就是 RM 200.00');
+    assert.deepEqual([s.said(), s.btns(), s.logs], [['加好油了吗？', '没存成功，再试一次'], TWO, ['[pay-sheet] 没存成：TypeError']]);
+    s.store.setMeta = setMeta;
+    await s.press('就是 RM 200.00');
+    assert.equal(s.said()[0], '记好了');
+  }, fillOne);
+});
+
+test('没存成功：说一声、打的数字还在，再按就好；连按两下只存一次', (t) => sheet(t, async (s) => {
+  await s.land();
+  const { setAmount } = s.store;
+  s.store.setAmount = async () => { throw new TypeError('FAKE SHELL'); };
+  await typeIn(s, '153.33');
+  await s.press('存');
+  assert.deepEqual([hint(s), input(s).value, saveBtn(s), s.said(), s.logs], ['没存成功，再试一次', '153.33', ['存', false], ASKING, ['[pay-sheet] 没存成：TypeError']]);
+  let saves = 0;
+  s.store.setAmount = (...a) => { saves += 1; return setAmount(...a); };
+  const b = s.q('.pay-save')[0];
+  fire(b, 'click');
+  fire(b, 'click');
+  await flush();
+  assert.deepEqual([saves, s.said(), amounts(s), s.logs.length], [1, ['改好了', '分类不对可以改'], [15333], 1]);
+}, fillOne));
+
+test('没存成功，改成填 200：写记好了，不写改好了', (t) => sheet(t, async (s) => {
+  await s.land();
+  s.store.setAmount = async () => { throw new TypeError('FAKE SHELL'); };
+  await typeIn(s, '153.33');
+  await s.press('存');
+  s.type(input(s), '200');
+  await s.press('存');
+  assert.deepEqual([s.said()[0], amounts(s)], ['记好了', [20000]]);
+}, fillOne));
+
+test('正在打字，别的手机先改了：改了分类 → 格子和数字都留着，存得进；改了金额 → 收起来写记好了；删了 → 撤销了', async (t) => {
+  const later = (o) => shell(1, { updated_at: '2026-12-24T12:30:00.000Z', ...o });
+  await sheet(t, async (s) => {
+    await s.land();
+    await typeIn(s, '153.33');
+    s.server.rows = [later({ category_id: 'food' })];
+    await s.pull();
+    await flush();
+    assert.deepEqual([s.said(), input(s).value, document.activeElement], [ASKING, '153.33', input(s)]);
+    await s.press('存');
+    assert.deepEqual([s.said()[0], s.store.transactions().map((r) => [r.amount_minor, r.category_id])], ['改好了', [[15333, 'food']]]);
+  }, fillOne);
+  await sheet(t, async (s) => {
+    await s.land();
+    await typeIn(s, '99');
+    s.server.rows = [later({ amount_minor: 15333 })];
+    await s.pull();
+    await flush();
+    assert.deepEqual([s.said(), s.btns(), s.q('.pay-fill').length, s.bot().classList.contains('is-ask')], [['记好了', '分类不对可以改'], [['改分类', false], ['撤销', false]], 0, false]);
+  }, fillOne);
+  await sheet(t, async (s) => {
+    await s.land();
+    await typeIn(s, '99');
+    s.server.rows = [later({ deleted: true })];
+    await s.pull();
+    await flush();
+    assert.deepEqual([s.said()[0], s.q('.pay-fill').length], ['撤销了', 0]);
+    await s.press('放回去');
+    assert.deepEqual([s.said(), s.btns(), s.q('.pay-fill').length], [ASKING, TWO, 0], '放回来：重新问，不会停在打字');
+  }, fillOne);
+});
+
+test('点卡片进去改了金额：回来是记好了，头回正；再点旧的通知也不再提', (t) => sheet(t, async (s) => {
+  await s.land();
+  s.click('button.ai-card-head');
+  await flush();
+  s.type(s.q('.entry-amount-input')[0], '153.33');
+  s.click('.modal-sheet-action', '储存');
+  await flush();
+  assert.deepEqual([s.said(), s.btns(), s.bot().classList.contains('is-ask')], [['记好了', '分类不对可以改'], [['改分类', false], ['撤销', false]], false]);
+}, fillOne));
+
+test('还有几笔：问句先、油站那笔后，点「还有 1 笔 ›」就换过去；正在打字时不写这行', async (t) => {
+  await sheet(t, async (s) => {
+    await s.land();
+    assert.deepEqual([s.said()[0], s.rest()], ['这笔要记吗？', [['P', '还有 1 笔']]]);
+    await s.press('不用');
+    await s.press('还有 1 笔 ›');
+    assert.deepEqual([s.said(), s.rest(), s.server.syncs, s.bot().classList.contains('is-ask')], [ASKING, [], 0, true]);
+  }, { local: [shell(1)], asks: [ask(2)] });
+  await sheet(t, async (s) => {
+    await s.land();
+    assert.deepEqual(s.rest(), [['BUTTON', '还有 2 笔 ›']]);
+    await s.press('填实际金额');
+    assert.deepEqual(s.rest(), []);
+    s.type(input(s), '50');
+    await s.press('存');
+    assert.deepEqual(s.rest(), [['BUTTON', '还有 2 笔 ›']]);
+    await s.press('还有 2 笔 ›');
+    assert.equal(s.said()[0], '这笔要记吗？');
+    await s.press('不用');
+    await s.press('还有 1 笔 ›');
+    assert.deepEqual([s.said()[0], s.q('.pay-fill').length, s.rest()], ['加好油了吗？', 0, []]);
+    await s.press('填实际金额');
+    assert.equal(input(s).value, '', '上一笔打的不会留着');
+  }, { local: [shell(1), shell(3)], asks: [ask(2)], link: fillOne.link });
+});
+
+test('键盘：触控手机先垫一个估计的高度（格子不会落在键盘下面被整页往上推），量到真的、或 0.7 秒都没有就拿掉；用鼠标的不垫', async (t) => {
+  const guess = (s) => s.q('.modal-sheet')[0].style.getPropertyValue('--keyboard-guess');
+  await sheet(t, async (s) => {
+    await s.land();
+    await s.press('填实际金额');
+    assert.equal(guess(s), '');
+  }, fillOne);
+  await sheet(t, async (s) => {
+    await s.land();
+    globalThis.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' });
+    const { style } = s.q('.modal-sheet-body')[0];
+    const log = [];
+    Object.defineProperty(style, 'transition', { configurable: true, set: (v) => log.push([v, guess(s), document.activeElement === input(s)]) });
+    s.click('button', '填实际金额');
+    assert.deepEqual(log, [['none', '', false], ['', '338px', true]], '垫高、放光标时没有动画，之后才还给它（键盘收起要慢慢降）');
+    assert.equal(guess(s), '338px', '844 的四成');
+    s.tick(699);
+    assert.equal(guess(s), '338px');
+    s.tick(1);
+    assert.equal(guess(s), '');
+  }, fillOne);
+});
+
+test('键盘出来、收起：打字那格捲到看得到；没在打字不捲；面板关了就不再听', (t) => sheet(t, async (s) => {
+  const fns = new Set();
+  window.visualViewport = { height: 844, offsetTop: 0, addEventListener: (k, f) => { if (k === 'resize') fns.add(f); }, removeEventListener: (k, f) => fns.delete(f) };
+  s.go(fillOne.link);
+  await flush();
+  await s.land();
+  const [scroll] = s.q('.pay-scroll');
+  Object.defineProperty(scroll, 'scrollHeight', { get: () => 480 });
+  const resize = (h) => { window.visualViewport.height = h; for (const f of [...fns]) f(); };
+  resize(500);
+  assert.equal(scroll.scrollTop ?? 0, 0);
+  resize(844);
+  globalThis.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' });
+  await s.press('填实际金额');
+  assert.equal(scroll.scrollTop, 480);
+  scroll.scrollTop = 0;
+  const { style } = s.q('.modal-sheet')[0];
+  resize(844);
+  assert.equal(style.getPropertyValue('--keyboard-guess'), '338px', '键盘还没出来');
+  resize(520);
+  assert.deepEqual([scroll.scrollTop, style.getPropertyValue('--keyboard'), style.getPropertyValue('--keyboard-guess')], [480, '324px', '']);
+  s.click('.modal-sheet-action', '完成');
+  assert.equal(fns.size, 0);
+}, { local: [shell(1)], open: false }));
+
+test('样式：金额那格一行、放不下「存」就换行；字至少 16（不然 iPhone 会放大整页）；键盘上面留 16；两颗钮在最窄的手机还是并排', () => {
+  const b = (sel) => { assert.equal(css.split(`\n${sel} {`).length, 2, sel); return blockAfter(css, `\n${sel} {`).replace(/\s+/g, ' ').trim(); };
+  assert.match(b('.pay-fill'), /display: flex; flex-wrap: wrap; gap: 8px;/);
+  assert.match(b('.pay-amt input'), /font-size: max\(16px, min\(/);
+  assert.match(b('.modal-sheet.is-pay .modal-sheet-body'), /padding-bottom: max\(0px, calc\(max\(var\(--keyboard, 0px\), var\(--keyboard-guess, 0px\)\) - 35px\)\);/, '.pay-scroll 下面自己有 51');
+  assert.match(b('.ai-two.is-fuel'), /grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 7\.2rem\), 1fr\)\);/);
+  assert.match(css, /\n {2}\.pay-amt \{ box-shadow: inset 0 0 0 1px var\(--ink-2\); \}/, '增加对比度：一圈实线');
+  assert.match(b('.pay-small .nb'), /white-space: nowrap;/);
+  // 字最大（53）＋最窄（320）：两颗钮一行放得下，那句提醒、金额、「没错，存」都在键盘上面
+  assert.match(b('.modal-sheet.is-pay .ai-btn'), /font-size: min\(0\.8824rem, 34px\);/);
+  assert.match(b('.pay-hint'), /font: 600 min\(0\.8824rem, 24px\)\/1\.4 var\(--font-family\);/);
+  assert.match(css, /\n@media \(max-height: 700px\) \{\n {2}\.pay-scroll:has\(\.pay-fill\) \.pay-q \{ display: none; \}\n\}/, '矮的手机打字时：那两句话先收起来，不要切一半');
+});
 // ---------------- 找那一笔 ----------------
 test('手机还没拿到那笔：正在找这一笔 → 同步完就有；真的没有 → 这笔已经删除了', async (t) => {
   await sheet(t, async (s) => {
@@ -535,7 +860,7 @@ test('还在找的时候又点了另一则：先找的那笔回来，不会把�
   assert.deepEqual([s.said()[0], s.q('.home-row-amount').map(s.dom.textOf)], ['记好了', ['−RM 1,200.00']]);
   s.sync.hold = gate();
   s.server.rows.push(row(4));
-  s.go({ open: 'tx', id: ID(4), hold: false });
+  s.go({ open: 'tx', id: ID(4) });
   await flush();
   s.go({ open: 'ask', id: ID(2) });
   await flush();
@@ -749,7 +1074,7 @@ test('登录过期：说要去哪里重新登录，不说「等一下再按」',
 
 test('圆扣已经被「AI 记账」借走：不飞、也不还，首页不会多出一颗', (t) => sheet(t, async (s) => {
   const calls = [];
-  const view = openPaySheet(s.store, { asks: s.asks, sync: s.sync, homeBot: { rect: () => s.geo.home, hide: () => { calls.push('hide'); return false; }, show: () => calls.push('show') }, isOnline: () => true });
+  const view = openPaySheet(s.store, { asks: s.asks, fuel: s.fuel, sync: s.sync, homeBot: { rect: () => s.geo.home, hide: () => { calls.push('hide'); return false; }, show: () => calls.push('show') }, isOnline: () => true });
   await flush();
   assert.deepEqual([s.q('.bot-fly').length, s.q('.pay-bot')[0].classList.contains('is-away'), s.bot().classList.contains('is-ask')], [0, false, true]);
   view.close();
@@ -763,7 +1088,7 @@ test('点通知：记好的、要问的开小面板；没记到的开「记一�
   const add = (o) => ({ open: 'add', amountMinor: null, kind: 'expense', ...o });
   for (const [link, amount, kind] of [[add(), '', '支出'], [add({ amountMinor: 1640 }), '16.40', '支出'], [add({ amountMinor: 2000, kind: 'income' }), '20.00', '收入']]) {
     await sheet(t, async (s) => {
-      openPayLink(s.store, { link, asks: s.asks, sync: s.sync, homeBot: null, onAddCategory: () => {} });
+      openPayLink(s.store, { link, asks: s.asks, fuel: s.fuel, sync: s.sync, homeBot: null, onAddCategory: () => {} });
       await flush();
       assert.deepEqual([s.q('.modal-sheet-title').map(s.dom.textOf), s.q('.entry-amount-input')[0].value], [['记一笔'], amount]);
       assert.deepEqual(s.q('.segmented button').filter((b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true').map(s.dom.textOf), [kind]);
@@ -774,7 +1099,7 @@ test('点通知：记好的、要问的开小面板；没记到的开「记一�
     }, { open: false });
   }
   await sheet(t, async (s) => {
-    openPayLink(s.store, { link: tx1, asks: s.asks, sync: s.sync, homeBot: s.homeBot, onAddCategory: () => {} });
+    openPayLink(s.store, { link: tx1, asks: s.asks, fuel: s.fuel, sync: s.sync, homeBot: s.homeBot, onAddCategory: () => {} });
     await flush();
     assert.deepEqual([s.q('.modal-sheet-title').map(s.dom.textOf), s.said()[0]], [['自动记账'], '记好了']);
   }, { local: [row(1)], open: false });
@@ -785,7 +1110,7 @@ test('点通知开「记一笔」先选哪个分类：退款选「其他收入�
     let out;
     await sheet(t, async (s) => {
       await before(s.store);
-      openPayLink(s.store, { link: { open: 'add', amountMinor: 1640, kind }, asks: s.asks, sync: s.sync, homeBot: null, onAddCategory: () => {} });
+      openPayLink(s.store, { link: { open: 'add', amountMinor: 1640, kind }, asks: s.asks, fuel: s.fuel, sync: s.sync, homeBot: null, onAddCategory: () => {} });
       await flush();
       out = [s.q('.cat-tile').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-cat')), s.store.categories(kind)[0].id];
     }, { open: false });
@@ -800,7 +1125,8 @@ test('app.js 接线：问句层只问用自动记账的人（从通知进来的�
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\s+/g, ' ');
   assert.ok(app.includes('enabled: async () => fromPush || await usesAuto(store, session.user_id),'));
   assert.ok(app.includes('followSync(asks, sync);'));
-  assert.ok(app.includes("watchPayLinks({ stopped: () => blockingShown, open: (link) => { fromPush = true; openPayLink(store, { link, asks, sync, homeBot: homeView.homeBot, onAddCategory }); }, });"));
+  assert.ok(app.includes("watchPayLinks({ stopped: () => blockingShown, open: (link) => { fromPush = true; openPayLink(store, { link, asks, fuel, sync, homeBot: homeView.homeBot, onAddCategory }); }, });"));
+  assert.ok(app.includes('const fuel = createFuel({ store, asks });'));
   const at = (s) => { assert.equal(app.split(s).length, 2, s); return app.indexOf(s); };
   assert.ok(at('followSync(asks, sync);') < at("window.addEventListener('jizhang:blocked', () => {"), '要在停掉同步之前就听着');
   assert.ok(at('watchPayLinks({ stopped') > at('sync.start();'));
@@ -881,7 +1207,7 @@ test('样式照设计档：面板高度照内容、不超过画面；圆扣 84�
   assert.match(b('.pay-box > *'), /margin-top: 13px;/);   // 加上小字下面自己空的 3＝16
   assert.match(b('.pay-q > *'), /animation: pay-in 0\.34s cubic-bezier\(0\.23, 1, 0\.32, 1\)/);
   assert.match(css, /@keyframes pay-in \{ from \{ opacity: 0; transform: translateY\(8px\); \} to \{ opacity: 1; transform: none; \} \}/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.pay-q > \* \{ animation: none; \}\s*\}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.pay-q > \* \{ animation: none; \}\s*\.modal-sheet\.is-pay \.modal-sheet-body \{ transition: none; \}\s*\}/);
   assert.match(b('button.pay-rest'), /min-height: var\(--hit\);/);
 });
 

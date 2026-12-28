@@ -131,7 +131,7 @@ test('app.js：首页没有大标题右边的月份；同一个 viewMonth 给两
   const tabs = slice(app, 'const TABS = [', '];');
   assert.ok(!/aside/.test(tabs), 'TABS 不再有 aside');
   assert.ok(!/large-title-aside|large-title-row|t\.aside/.test(app), '骨架不再有大标题右边的月份');
-  assert.match(app, /const homeView = mountHome\(home\.querySelector\('\.screen-content'\), store, \{ viewMonth, openAi, asks, openPay \}\);/);
+  assert.match(app, /const homeView = mountHome\(home\.querySelector\('\.screen-content'\), store, \{ viewMonth, openAi, asks: fuel, openPay \}\);/);
   assert.match(app, /if \(id === 'home'\) homeView\.enter\(\);/);
   assert.match(app, /viewMonth\.subscribe\(\(\) => \{ for \(const id of \['home', 'stats'\]\) if \(id !== active\) scrollPos\.delete\(id\); \}\);/);
 });

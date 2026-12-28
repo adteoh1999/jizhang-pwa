@@ -1949,7 +1949,13 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   overflow: visible;
 }
 .modal-sheet.is-pay::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 60vh; background: var(--sky-top); }   /* 变矮时面板先高一截再滑下来：下面不要露出后面那页 */
-.modal-sheet.is-pay .modal-sheet-body { display: flex; flex-direction: column; overflow: visible; padding-bottom: 0; }
+.modal-sheet.is-pay .modal-sheet-body {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  padding-bottom: max(0px, calc(max(var(--keyboard, 0px), var(--keyboard-guess, 0px)) - 35px));   /* 键盘上面看起来留 16：.pay-scroll 下面自己有 51 */
+  transition: padding-bottom 0.3s cubic-bezier(0.32, 0.72, 0, 1);   /* 键盘收起：跟着降，不要一下掉下去 */
+}
 .pay { min-height: 0; display: flex; flex-direction: column; }
 .pay-face { flex: none; display: flex; justify-content: center; }
 .pay-bot { --s: 84px; }
@@ -1971,6 +1977,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .pay-q > * { animation: pay-in 0.34s cubic-bezier(0.23, 1, 0.32, 1) both; }
 .pay-big { font: 600 min(1.2941rem, 44px)/1.364 var(--font-family); }   /* 22/30，同 AI 记账那句 */
 .pay-small { font: 400 min(0.8824rem, 30px)/1.4 var(--font-family); color: var(--ink-2); font-variant-numeric: tabular-nums; text-wrap: balance; }   /* 15/21 */
+.pay-small .nb { white-space: nowrap; }
 .pay-box > * { margin-top: 13px; }
 .pay-box > .ai-undone { flex-wrap: wrap; }   /* 字很大：按钮换到下一行 */
 .pay-box .ai-back { margin-left: auto; }
@@ -1979,10 +1986,40 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 button.pay-rest { min-height: var(--hit); font-weight: 600; color: var(--ink); }
 button.pay-rest:active, button.ai-card-head:active { opacity: 0.6; }
 button.ai-card-head { width: 100%; text-align: left; color: inherit; }
+.modal-sheet.is-pay .ai-btn { font-size: min(0.8824rem, 34px); }   /* 字最大＋最窄的手机：「就是 RM 200.00」还是一行 */
+/* 油站先扣的：填实际的（v5.5）。放不下就换行，「存」自己一排 */
+.ai-two.is-fuel { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.2rem), 1fr)); }
+.pay-fill { display: flex; flex-wrap: wrap; gap: 8px; }
+.pay-amt { flex: 999 1 min(100%, 8rem); min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 15px; border-radius: 11px; background: var(--seg-track); cursor: text; }
+.pay-amt:focus-within { box-shadow: 0 0 0 2px var(--ink); }
+.pay-rm { font: 600 min(0.8824rem, 24px)/1.4 var(--font-family); color: var(--ink-2); }
+.pay-amt input {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  caret-color: var(--ink);
+  font-family: var(--font-family);
+  font-size: max(16px, min(1.2941rem, 40px));   /* 22 */
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pay-amt input::placeholder { color: var(--tertiary-label); opacity: 1; }
+.pay-amt input::selection { background: var(--ink-sel); color: var(--ink); }
+.pay-save { flex: 1 0 auto; min-width: 4.6rem; padding: 0 16px; }
+.pay-hint { flex: 1 0 100%; padding: 1px 4px 2px; font: 600 min(0.8824rem, 24px)/1.4 var(--font-family); text-wrap: balance; }
+.pay-hint:empty { display: none; }
+@media (max-height: 700px) {
+  .pay-scroll:has(.pay-fill) .pay-q { display: none; }
+}
 .ai-btn:disabled, .ai-back:disabled { opacity: 0.4; }
 @keyframes pay-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .pay-q > * { animation: none; }
+  .modal-sheet.is-pay .modal-sheet-body { transition: none; }
 }
 
 /* 首页「2 笔等你决定」（v5.1，js/ui/pay-bar.js）：前面排着小圆扣。从圆扣那里放大出来，尖角对准圆扣中心（右边数 27）。
@@ -4208,6 +4245,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .ai-bar:focus-within { box-shadow: 0 0 0 2px var(--ink); }
   .ai-card .home-row-mark > :first-child, .ai-btn, .ai-cat { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .ai-undone, .ai-me-text { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  .pay-amt { box-shadow: inset 0 0 0 1px var(--ink-2); }
   /* 柠檬卡：投影与上缘亮边拿掉，只留一圈实线；右上白光拿掉，背景只留 170deg 三段柠檬（色号同柠檬卡共用规则，测试锁两边一样）；
      按压亮光也关掉（按压下沉照旧） */
   .home-card, .stats-summary, .wl-card, .me-card { box-shadow: 0 0 0 1px var(--card-ink-2); }

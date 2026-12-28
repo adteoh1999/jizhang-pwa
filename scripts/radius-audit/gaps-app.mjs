@@ -201,6 +201,13 @@ export const APP_SCENES = [
   { at: '自动记账（记好了）', id: 'pay', gaps: [
     ['圆扣 → 大字', 20, '.pay-bot .bot-skin', '.pay-big'], ['大字 → 小字', 8, '.pay-big', '.pay-small'], ['小字 → 卡', 16, '.pay-small', '.ai-card'], ['卡里：左（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'left'], ['卡里：上（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'top'], ['图示 → 字', 12, '.ai-card .home-row-icon', '.ai-card .home-row-name', 'x'], ['名字 → 小字', 8, '.ai-card .home-row-name', '.ai-card-sub'], ['图示 → 钮', 16, '.ai-card .home-row-icon', '.ai-btn'], ['卡 → 还有几笔', 16, '.ai-card', '.pay-rest'],
   ] },
+  { at: '自动记账（油站先扣的）', id: 'pay-fuel', gaps: [
+    ['圆扣 → 大字', 20, '.pay-bot .bot-skin', '.pay-big'], ['大字 → 小字', 8, '.pay-big', '.pay-small'], ['小字 → 卡', 16, '.pay-small', '.ai-card'], ['图示 → 钮', 16, '.ai-card .home-row-icon', '.ai-btn'], ['卡里：左（填实际金额）', 12, '.ai-card', '.ai-btn', 'left'], ['卡里：下（填实际金额）', 12, '.ai-card', '.ai-btn', 'bottom'], ['两颗钮中间', 8, '.ai-btn', nth('.ai-btn', 1), 'x'],
+  ] },
+  { at: '自动记账（填实际金额）', id: 'pay-fuel', state: 'fill', gaps: [
+    ['图示 → 金额那格', 16, '.ai-card .home-row-icon', '.pay-amt'], ['卡里：左（金额那格）', 12, '.ai-card', '.pay-amt', 'left'], ['卡里：下（金额那格）', 12, '.ai-card', '.pay-amt', 'bottom'], ['金额那格 → 存', 8, '.pay-amt', '.pay-save', 'x'], ['卡里：右（存）', 12, '.ai-card', '.pay-save', 'right'], ['那格里：左（RM）', 16, '.pay-amt', '.pay-rm', 'left'],
+  ] },
+  { at: '自动记账（比先扣的多）', id: 'pay-fuel', state: 'fill+over', gaps: [['金额那格 → 那句', 12, '.pay-amt', '.pay-hint'], ['卡里：左（那句）', 16, '.ai-card', '.pay-hint', 'left'], ['卡里：下（那句）', 16, '.ai-card', '.pay-hint', 'bottom']] },
   { at: '自动记账（撤销了）', id: 'pay', state: 'undone', gaps: [['小字 → 没有记那条', 16, '.pay-small', '.ai-undone'], ['那条里：左（字）', 16, '.ai-undone', '.ai-undone-text', 'left'], ['那条里：右（放回去）', 16, '.ai-undone', '.ai-back', 'right'], ['那条 → 还有几笔', 16, '.ai-undone', '.pay-rest']] },
   { at: '欢迎页', id: 'welcome', gaps: [
     ['页边：标志', 20, P, '.wl-badge', 'left'], ['标志 → 字', 12, '.wl-badge', '.wl-name', 'x'], ['页边：大标题', 20, P, text('.login-title-welcome'), 'left'], ['页边：钮', 16, P, '.login-welcome .login-primary', 'left'], ['大标题 → 钮', 32, '.login-title-welcome', '.login-welcome .login-primary'], ['钮 → 小字', 16, '.login-welcome .login-primary', '.login-welcome .login-footnote'],

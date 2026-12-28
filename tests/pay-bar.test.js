@@ -209,8 +209,8 @@ test('没给清单：没有那一条，首页照旧三块', (t) => withDom(t, as
 
 test('接线：app.js 把清单和打开小面板的函数交给首页', () => {
   const js = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(js, /mountHome\([^;]*\{ viewMonth, openAi, asks, openPay \}\);/);
-  assert.match(js, /const openPay = \(o\) => openPaySheet\(store, \{ asks, sync, onAddCategory, \.\.\.o \}\);/);
+  assert.match(js, /mountHome\([^;]*\{ viewMonth, openAi, asks: fuel, openPay \}\);/);
+  assert.match(js, /const openPay = \(o\) => openPaySheet\(store, \{ asks, fuel, sync, onAddCategory, \.\.\.o \}\);/);
 });
 
 test('小圆扣：几笔就几颗，三笔以上都是三颗；跟大圆扣同一个画法；读屏不念', (t) => home(t, ({ q, all, minis, words, set }) => {

@@ -13,6 +13,7 @@ import { openAiSheet } from './ui/ai-sheet.js';
 import { createAiNote } from './ai-note.js';
 import { openPayLink, openPaySheet } from './ui/pay-sheet.js';
 import { createAutoAsks, followSync } from './auto-asks.js';
+import { createFuel } from './fuel.js';
 import { watchPayLinks } from './pay-link.js';
 import { usesAuto } from './owner-check.js';
 import { mountStats } from './ui/stats-view.js';
@@ -208,8 +209,9 @@ function mountShell(root, store, session, { telegram = null } = {}) {
     enabled: async () => fromPush || await usesAuto(store, session.user_id),
   });
   followSync(asks, sync);
-  const openPay = (o) => openPaySheet(store, { asks, sync, onAddCategory, ...o });   // 首页「1 笔等你决定」
-  const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth, openAi, asks, openPay });
+  const fuel = createFuel({ store, asks });   // 问句＋油站先扣 RM 200 还没填的（v5.5）
+  const openPay = (o) => openPaySheet(store, { asks, fuel, sync, onAddCategory, ...o });   // 首页「1 笔等你决定」
+  const homeView = mountHome(home.querySelector('.screen-content'), store, { viewMonth, openAi, asks: fuel, openPay });
   // 统计页「看这天」：首页换成那天，切过去
   const seeDay = (day) => {
     const had = screens.get('stats').contains(document.activeElement);   // 键盘按的：这一页藏起来以后焦点会掉
@@ -334,7 +336,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   // 点付款通知进来（v5.1）：画面、浮层的监听都挂好了才看网址
   watchPayLinks({
     stopped: () => blockingShown,
-    open: (link) => { fromPush = true; openPayLink(store, { link, asks, sync, homeBot: homeView.homeBot, onAddCategory }); },
+    open: (link) => { fromPush = true; openPayLink(store, { link, asks, fuel, sync, homeBot: homeView.homeBot, onAddCategory }); },
   });
 
   // Telegram：确认这个 Telegram 还连着这个账号（启动后一次；回前景时 ok 之后最多 30 分钟一次、skip 之后 1 分钟，r1-S11；
