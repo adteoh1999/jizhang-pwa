@@ -184,6 +184,8 @@ test('问不到：一句和重试；重试就再问', (t) => withAuto(t, async (
   env.find('重试').focus();
   await env.tap('重试');
   assert.equal(env.say(), `${HEAD}正在载入…`, '马上看得到有反应');
+  assert.equal(env.doc.activeElement.textContent, '自动记账', '按的那颗不见了：焦点放到页标题，不掉出这一页');
+  assert.equal(env.doc.activeElement.getAttribute('tabindex'), '-1', '标题要这样才放得进焦点');
   go(); await env.settle();
   assert.match(env.say(), /连上了\|等第一则付款通知/);
 }));
@@ -345,14 +347,14 @@ test('回到 App 会重问；关页以后不问、晚到的不画；监听都拿
   srv.st.seen_at = iso(NOW); srv.st.state = 'on';
   await env.leave(); await env.back();
   assert.match(env.say(), /最近收到：/);
-  const n = srv.log.length;
   srv.down = true;
   await env.leave(); await env.back();
   assert.match(env.say(), /最近收到：.*付款通知\|Telegram\|/, '回来刚好没网：照旧');
   page.close();
   assert.equal(env.docListeners('visibilitychange'), docs);
+  const n = srv.log.length;
   await env.leave(); await env.back(); await env.wait(60_000);
-  assert.ok(srv.log.length <= n + 2);
+  assert.equal(srv.log.length, n);
   assert.equal(depth(), 0);
 }));
 

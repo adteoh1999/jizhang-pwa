@@ -222,7 +222,11 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
         off ? group([row(T.oldPhone, () => { sub = openOldPhonePage({ toBot }); })]) : null,
       ].filter(Boolean));
       // 从下面那颗［停用］按的：那颗跟着收起来，焦点一样要放到上面
-      if (had || (!v.main && main.contains(document.activeElement))) top.querySelector('.ap-big')?.focus({ preventScroll: true });
+      if (had || (!v.main && main.contains(document.activeElement))) {
+        const to = top.querySelector('.ap-big') || page.querySelector('.nav-page-title'); // 载入中、问不到：没有大字
+        to.setAttribute('tabindex', '-1');
+        to.focus({ preventScroll: true });
+      }
       main.hidden = !v.main;
     }
     if (!v.main) return;

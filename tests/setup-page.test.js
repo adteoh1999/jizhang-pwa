@@ -28,7 +28,6 @@ async function open(env, srv, store, opts = {}) {
   await env.settle();
   return page;
 }
-const only = (srv, ...names) => assert.deepEqual(srv.actions().filter((a, i, all) => a !== 'status' || !names.includes('status') || i === all.indexOf('status')), names);
 const noKey = (env, store) => {
   const seen = (n) => (typeof n === 'string' ? n : `${Object.values(n.attrs || {}).join(' ')} ${(n.children || []).map(seen).join(' ')}`);
   assert.ok(!seen(env.doc.body).includes('jza_'), '画面、属性里不能有密钥');
@@ -216,6 +215,21 @@ test('复制不到：停在第 1 步、写一句，密钥不画出来；再按�
   assert.equal(env.say(), SCREEN2);
 }, { clipboard: 'no' }));
 
+test('等剪贴簿的时候已经连上了：后来说没复制到也不管，不留纪录', (t) => withAuto(t, async (env) => {
+  const srv = autoServer(null);
+  const store = autoStore();
+  await open(env, srv, store);
+  let fail;
+  env.clip.writeText = () => new Promise((_, no) => { fail = no; });
+  await env.tap('复制，去添加');
+  srv.st.tested_at = iso(NOW);
+  await env.wait(2000);
+  assert.equal(env.say(), DONE);
+  fail(new Error('NotAllowed')); await env.settle();
+  assert.equal(store.meta.get('autoSetup'), null);
+  assert.equal(env.toast(), null);
+}));
+
 test('没网络时按「复制，去添加」：挡下、写一句；有网络了照样能做', (t) => withAuto(t, async (env) => {
   const srv = autoServer(null);
   await open(env, srv, autoStore());
@@ -229,16 +243,53 @@ test('没网络时按「复制，去添加」：挡下、写一句；有网络�
   assert.deepEqual(env.board, srv.keys);
 }));
 
-test('开页的时候没网：看得到第 1 步；网络回来自己拿好密钥', (t) => withAuto(t, async (env) => {
+test('开页的时候没网：还不知道连上了没有，不画步骤、只说原因；网络回来自己接着做', (t) => withAuto(t, async (env) => {
   const srv = autoServer(null);
-  const store = autoStore();
   env.win.navigator.onLine = false;
-  await open(env, srv, store);
-  assert.equal(env.toast(), '暂时连不上，请稍后再试');
-  assert.match(env.say(), new RegExp(S1));
+  await open(env, srv, autoStore());
+  assert.equal(env.say(), `${HEAD}暂时连不上，请稍后再试`);
+  assert.equal(env.toast(), null, '同一句不写两次');
+  assert.equal(env.announced().filter((x) => x === '暂时连不上，请稍后再试').length, 1);
+  await env.wait(2000);
+  assert.deepEqual(env.announced(), [], '再问不到：不重复念');
   env.win.navigator.onLine = true;
   await env.wait(2000);
   assert.equal(srv.keys.length, 1);
+  assert.equal(env.say(), SCREEN1);
+}));
+
+test('做到一半、开页没网：照停在那一步，原因写在提示条', (t) => withAuto(t, async (env) => {
+  env.win.navigator.onLine = false;
+  await open(env, autoServer({}), autoStore({ meta: { autoSetup: { userId: USER, step: 2, tapped: false, copied: true, seenAt: null, old: false } } }));
+  assert.equal(env.toast(), '暂时连不上，请稍后再试');
+  assert.ok(env.say().startsWith(SCREEN2));
+}));
+
+test('剪贴簿还没回应、页面就被关掉：记得按过，再打开是第 2 步', (t) => withAuto(t, async (env) => {
+  const srv = autoServer(null);
+  const store = autoStore();
+  const p = await open(env, srv, store);
+  env.clip.writeText = () => new Promise(() => {}); // iPhone 切去「快捷指令」，这一页等不到回应
+  await env.tap('复制，去添加');
+  p.close(); await env.wait(500);
+  await open(env, srv, store);
+  assert.equal(env.say(), SCREEN2);
+}));
+
+test('剪贴簿后来说没复制到：关了页也还原，再打开还是第 1 步', (t) => withAuto(t, async (env) => {
+  const srv = autoServer(null);
+  const store = autoStore();
+  const p = await open(env, srv, store);
+  let fail;
+  env.clip.writeText = () => new Promise((_, no) => { fail = no; });
+  await env.tap('复制，去添加');
+  p.close();
+  fail(new Error('NotAllowed')); await env.settle();
+  assert.equal(env.toast(), null, '页都关了：不再跳提示条');
+  assert.deepEqual([store.meta.get('autoSetup').tapped, store.meta.get('autoSetup').copied], [false, false]);
+  await env.wait(500);
+  await open(env, srv, store);
+  assert.equal(env.say(), SCREEN1);
 }));
 
 test('还在拿密钥：按钮写正在准备…、按了不离开；好了才能按', (t) => withAuto(t, async (env) => {
@@ -251,6 +302,7 @@ test('还在拿密钥：按钮写正在准备…、按了不离开；好了才�
   assert.deepEqual(env.board, []);
   release(); await env.settle();
   assert.ok(env.has('复制，去添加'));
+  assert.ok(!env.announced().includes('复制，去添加'), '开页自己拿的：不出声');
 }));
 
 test('拿了密钥、没复制就重新载入：开页 5 次都不会换新的；按了才换，不用问', (t) => withAuto(t, async (env) => {
@@ -274,6 +326,18 @@ test('关掉这一页再打开：还是同一把密钥，不用再拿', (t) => w
   await env.tap('复制，去添加');
   assert.deepEqual(env.board, srv.keys);
   assert.equal(srv.keys.length, 1);
+}));
+
+test('拿好密钥、关掉这一页以后被停用了：再打开要拿新的一把，不复制作废的那把', (t) => withAuto(t, async (env) => {
+  const srv = autoServer(null);
+  const store = autoStore();
+  const p = await open(env, srv, store);
+  p.close(); await env.wait(500);
+  srv.st = null; // 在「自动记账」按了［停用］
+  await open(env, srv, store);
+  await env.tap('复制，去添加');
+  assert.equal(srv.keys.length, 2);
+  assert.deepEqual(env.board, [srv.keys[1]]);
 }));
 
 test('两台设备：这台拿了没复制，另一台换新的、贴好了 → 这台打开只看到连上了', (t) => withAuto(t, async (env) => {
@@ -365,6 +429,18 @@ test('手上有密钥、还没连上，按再加一次：直接打开第 1 步�
   assert.equal(srv.keys.length, 1);
 }));
 
+test('第一次拿，服务器其实给了、回应没到：写没准备好，再按一次就换一把，不用问', (t) => withAuto(t, async (env) => {
+  const srv = autoServer(null);
+  srv.hook.create = (act) => { act(); throw new Error('timeout'); };
+  await open(env, srv, autoStore());
+  assert.equal(env.toast(), '没准备好，再按一次');
+  assert.ok(env.say().startsWith(SCREEN1));
+  await env.tap('复制，去添加'); await env.settle();
+  await env.tap('复制，去添加');
+  assert.deepEqual(env.board, [srv.keys[1]]);
+  assert.deepEqual(srv.actions().filter((a) => a !== 'status'), ['create', 'reset']);
+}));
+
 test('换新的，服务器其实换好了、回应没到：写没准备好，再按一次就接着做', (t) => withAuto(t, async (env) => {
   const srv = autoServer({ state: 'on', tested_at: iso(NOW - 9000), seen_at: iso(NOW - 8000) });
   const store = autoStore();
@@ -428,6 +504,51 @@ test('问状态：回来后 0、2、4、6、8 秒，之后 5 秒一次，最多 
   assert.equal(srv.log.length, n);
 }));
 
+/** 第 3 步、还没连上：第二次问状态卡在路上的时候按［试一下］，再放行。 */
+async function stuck(env) {
+  const srv = autoServer({});
+  const page = await open(env, srv, autoStore({ meta: { autoSetup: { userId: USER, step: 3, tapped: false, copied: true, seenAt: null, old: false } } }));
+  let release;
+  srv.hook.status = async (act) => { delete srv.hook.status; await new Promise((r) => { release = r; }); return act(); };
+  await env.wait(2000);
+  await env.tap('试一下');
+  release(); await env.settle();
+  return { srv, page };
+}
+test('问到一半又按［试一下］：还是只有一条在问', (t) => withAuto(t, async (env) => {
+  const { srv } = await stuck(env);
+  const at = [];
+  for (let s = 1; s <= 30; s += 1) { const n = srv.log.length; await env.wait(1000); for (let i = n; i < srv.log.length; i += 1) at.push(s); }
+  assert.deepEqual(at, [2, 4, 6, 8, 13, 18, 23, 28]);
+}));
+test('问到一半又按［试一下］、然后关页：一次都不再问', (t) => withAuto(t, async (env) => {
+  const { srv, page } = await stuck(env);
+  await env.wait(1000);
+  page.close();
+  const n = srv.log.length;
+  await env.wait(60_000);
+  assert.equal(srv.log.length, n);
+}));
+
+test('读屏：换成「还没连上…」念一次；他按了才拿的密钥，拿好了念一次；没变的字不重写', (t) => withAuto(t, async (env) => {
+  const srv = autoServer({});
+  await open(env, srv, autoStore({ meta: { autoSetup: { userId: USER, step: 3, tapped: true, copied: true, seenAt: null, old: false } } }));
+  env.announced();
+  const text = env.page().querySelector('.su-text');
+  let writes = 0;
+  const real = text.replaceChildren;
+  text.replaceChildren = (...a) => { writes += 1; real.apply(text, a); }; // 假 DOM 改字就是叫这个
+  let heard = [];
+  for (let i = 0; i < 3; i += 1) { await env.wait(2000); heard = heard.concat(env.announced()); }
+  assert.ok(!heard.includes(LATE));
+  assert.equal(writes, 0, '问了三次、字没变：不动它，读屏的光标才不会掉');
+  for (let i = 0; i < 10; i += 1) { await env.wait(2000); heard = heard.concat(env.announced()); }
+  assert.equal(heard.filter((x) => x === LATE).length, 1);
+  assert.equal(writes, 1);
+  await env.tap('再加一次'); await env.tap('换新的'); await env.wait(500);
+  assert.equal(env.announced().filter((x) => x === '复制，去添加').length, 1);
+}));
+
 test('停在第 1 步时他自己按了 ▶：一样换成连上了', (t) => withAuto(t, async (env) => {
   const srv = autoServer(null);
   await open(env, srv, autoStore());
@@ -446,6 +567,7 @@ test('关页以后：没有计时器再问、没有留着监听；晚到的回�
   assert.ok(env.winListeners.length > 0);
   p.close();
   release();
+  await env.settle(); // 先让晚到的回应走完，再推时间：不然排好的下一次还没排上，看不出来
   await env.wait(60_000);
   assert.equal(srv.log.length, 1);
   assert.equal(env.winListeners.length, 0);

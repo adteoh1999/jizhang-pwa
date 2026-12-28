@@ -117,7 +117,6 @@ export async function withAuto(t, run, { clipboard = 'ok', online = true } = {})
   const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise((r) => { setImmediate(r); }); };
   const env = {
     ...dom, win, clip, board, logs, scrolled, settle, winListeners,
-    timersLeft: () => 0,
     async wait(ms) { t.mock.timers.tick(ms); await settle(); },
     /** 离开 App 再回来。 */
     async leave(ms = 1000) {

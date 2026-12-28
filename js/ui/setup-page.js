@@ -50,6 +50,7 @@ export const SETUP_TEXT = Object.freeze({
   ]),
 });
 const T = SETUP_TEXT;
+const put = (el, text) => { if (el.textContent !== text) el.textContent = text; }; // 没变就不动：读屏的光标才不会掉
 
 const BACK_MS = 300;                 // 回到 App 先停一下，让他看得到换步
 const LATE_MS = 8000;
@@ -139,6 +140,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
   let failToast = null;
   let pollTimer = 0;
   let pollCount = 0;
+  let turn = 0;          // 第几轮：重新开始问，上一轮就停
   let since = Date.now(); // 这一轮问状态从什么时候开始
   let backTimer = 0;
 
@@ -198,9 +200,9 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
       const look = `${kind}${ok}`;
       if (card.dataset.look !== look) { drawCard(card, n, kind); card.dataset.look = look; }
       if (kind !== 'on') return;
-      card.querySelector('.su-text').textContent = n === 1 && rec?.old ? T.oldFirst : n === 3 && late ? T.late : T.steps[i].text;
+      put(card.querySelector('.su-text'), n === 1 && rec?.old ? T.oldFirst : n === 3 && late ? T.late : T.steps[i].text);
       const go = card.querySelector('.su-go');
-      go.textContent = n === 1 && busy ? T.preparing : T.steps[i].go;
+      put(go, n === 1 && busy ? T.preparing : T.steps[i].go);
       if (n === 1 && busy) go.setAttribute('aria-disabled', 'true'); else go.removeAttribute('aria-disabled');
     });
     loading.hidden = true;
@@ -267,11 +269,11 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     const s = await loadStatus(deps);
     if (!gate.isLatest(my)) return; // 关页也会让它作废
     if (!s.ok) {
-      if (loud) toast(s.message);
-      if (!shown) move();
+      if (shown) { if (loud) toast(s.message); } else if (loading.textContent !== s.message) { put(loading, s.message); announce(s.message); } // 还不知道连上了没有：不画步骤
       return;
     }
     st = s.st;
+    if (st.state === 'off') held = null; // 停用了：手上那把已经作废
     save(setupSeen(rec, st));
     writeAutoFlag(store, userId, st);
     if (connected()) {
@@ -282,19 +284,20 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
       if (rec) save(null);
       return;
     }
-    if (rec?.step === 3 && rec.tapped && Date.now() - since >= LATE_MS) late = true;
+    if (!late && rec?.step === 3 && rec.tapped && Date.now() - since >= LATE_MS) { late = true; announce(T.late); }
     if (st.state === 'off' && !created) { prepare(false); return; }
     move();
   }
 
   /** 马上问一次，之后照 POLL_MS 排；看不见、连上了、满 3 分钟就停。 */
   function poll({ loud = false } = {}) {
+    const my = ++turn;
     clearTimeout(pollTimer);
     pollCount = 0;
     since = Date.now();
     const round = async (opts) => {
       if (!busy) await ask(opts);
-      if (closed || connected() || Date.now() - since >= POLL_MAX_MS) return;
+      if (closed || my !== turn || connected() || Date.now() - since >= POLL_MAX_MS) return;
       pollTimer = setTimeout(() => { if (!document.hidden) round(); }, POLL_MS[pollCount] ?? POLL_REST_MS);
       pollCount += 1;
     };
@@ -338,7 +341,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
         st = r.st.state === 'error' ? before.st : r.st;
       }
       if (closed) return;
-      if (r.lost) toast(T.lost); else if (r.message) toast(r.message);
+      if (r.lost) toast(T.lost); else if (r.message) toast(r.message); else if (asked && r.key) announce(T.steps[0].go);
     } finally {
       busy = false;
       move();
@@ -353,9 +356,13 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     if (n === 1) {
       if (!online()) { e.preventDefault(); toast(T.offline); return; }
       if (!held) { e.preventDefault(); prepare(true); return; }
+      const { tapped, copied } = rec;
+      late = false;
+      save(setupTap(rec, 1)); // 先记：他马上就离开了，iPhone 可能等不到下面那句
       copying = copyText(held.key, win.navigator.clipboard).then((ok) => {
-        if (closed) return;
-        if (ok) { late = false; save(setupTap(rec, 1)); } else failToast = toast(T.copyFail, { duration: Infinity }); // 他可能已经离开了：回来还要看得到
+        if (ok || !rec) return; // 没有 rec＝等的时候已经连上了
+        save({ ...rec, tapped, copied });
+        if (!closed) failToast = toast(T.copyFail, { duration: Infinity }); // 他可能已经离开了：回来还要看得到
       });
       return;
     }
