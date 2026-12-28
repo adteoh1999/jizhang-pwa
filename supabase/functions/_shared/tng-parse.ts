@@ -131,8 +131,10 @@ const TNG_PAY_TOPUP = new RegExp(String.raw`^已从您的\s?TNG\s?eWallet\s?中�
 const TNG_TAIL = /(?<=[。.\s])点击此处查看交易详情[。.]?$/;
 // 收到转账：〈名字〉已转账 RM〈金额〉 给您。别的尾巴照旧认不出
 const TNG_TRANSFER_IN = new RegExp(String.raw`^(.+?)\s?(?:已经|已)转账\s?RM\s?` + TNG_AMT + String.raw`\s?(?:给|至)\s?您[。.]?$`);
-// 收到转账的另一种写法（第四批）：您已收到 RM〈金额〉 来自 〈名字〉 用于 资金转账。「用于」后面是别的字没见过，不猜
-const TNG_RECEIVED = new RegExp(String.raw`^您(?:已经|已)收到\s?RM\s?` + TNG_AMT + String.raw`\s?来自\s?(.+?)\s?用于\s?资金转账[。.]?$`);
+// 收到转账的另一种写法（第四批）：您已收到 RM〈金额〉 来自 〈名字〉 用于 资金转账。「用于」后面不管写什么（至少一个字）都算（用户 2026-12-28；
+// 一律先问，写的字不取）；整句写着失败、待接收、取消那些（TNG_FAIL_WORDS、TNG_NOT_DONE）→ 只提醒：不当收到、不送 AI、也不略过
+const TNG_RECEIVED = new RegExp(String.raw`^您(?:已经|已)收到\s?RM\s?` + TNG_AMT + String.raw`\s?来自\s?(.+?)\s?用于\s?.+$`);
+const TNG_NOT_DONE = /[未不没]成功|待[^。]{0,4}(?:接收|领取|处理|确认)|处理中|取消|已(?:退回|撤回|撤销)|(?<![a-z])(?:pending|cancell?ed)(?![a-z])/i;
 // 付款④（汇款，只认往外付，2026-12-02）：RM〈金额〉已成功汇款到〈名字〉。只认「到」，不猜「至／给」（没有样本）。
 const TNG_REMIT_OUT = new RegExp(String.raw`^RM\s?` + TNG_AMT + String.raw`\s?已成功汇款到\s?(.+)$`);
 // 转账给别人（第四批）：您已成功转账RM 〈金额〉 给〈名字〉。规则全照汇款；只认「给」
@@ -185,16 +187,17 @@ const TNG_FAIL_WORDS: readonly string[] = ['失败', 'failed', 'unsuccessful', '
 const TNG_TOPUP_OTHER_DROP: readonly string[] = TNG_DROP_WORDS.filter((w) => !TNG_RELOAD_WORDS.includes(w) && !TNG_FAIL_WORDS.includes(w));
 
 // 广告（第四批，用户 2026-12-28）：有活动字眼（要丢的字眼里的积分、优惠券那些，加下面这些），而且一点都不像钱动过
-// （TNG_MOVED：已、扣、收到、成功…；或金额写到仙，真的通知都写到仙）→ 静静略过。拿不准就照旧提醒，不漏掉真的付款。
+// （TNG_MOVED：已、扣（折扣、回扣不算，退回扣款算）、收到、成功…；或金额写到仙，真的通知都写到仙）→ 静静略过。拿不准就照旧提醒，不漏掉真的付款。
 // 比对照 tngHasWord：英文、马来文要整个词。
 const TNG_AD_WORDS: readonly string[] = [
   ...TNG_TOPUP_OTHER_DROP, '优惠', '抽奖', '大奖', '奖品', '赢取', '赢得', '免费', '限时', '折扣', '立减', '高达',
+  '奖励', '新用户', '首次', '获取', 'reward', 'rewards',   // 只读看过他收到的广告补的；「领取」不加：红包也这样写，那是真的钱
   'win', 'free', 'discount', 'discounts', 'deal', 'deals', 'offer', 'offers', 'sale', 'giveaway', 'lucky draw',
   'menang', 'percuma', 'diskaun', 'tawaran', 'cabutan', 'hadiah',
 ];
-const TNG_MOVED = new RegExp('已|(?<!折)扣|收到|成功|交易|到账|入账|存入|余额|账户|退款|退还|了\\s?rm'
+const TNG_MOVED = new RegExp('已|(?<!折)(?:扣[款除费]|(?<!回)扣)|收到|成功|交易|到账|入账|存入|余额|账户|退款|退还|了\\s?rm'
   + '|paid|payment|deduct|receiv|transferred|sent|refund|success|transaction|credited|debited|balance|has been'
-  + '|telah|sudah|dibayar|bayaran|terima|berjaya|transaksi|baki|rm\\s?[\\d,]+\\.\\d{2}');
+  + '|earned|发放|telah|sudah|dibayar|bayaran|terima|berjaya|transaksi|baki|rm\\s?[\\d,]+\\.\\d{2}');
 function tngAd(lower: string): boolean {
   return TNG_AD_WORDS.some((w) => tngHasWord(lower, w)) && !TNG_MOVED.test(lower);
 }
@@ -309,6 +312,7 @@ export function tngRemitSelf(normText: string): boolean {
 // 充话费金额不合格 → 同 RFID，不回 null、接着比汇款（充话费句以「已从」开头，对不上汇款 → 交给后面的规则）；
 // 待商家接收（Task 16）对上句型但不合格 → 直接回 has_number（Task 16c；拿不到金额才认不出、moneyish false），不交给后面的规则；
 // 商家取消（Task 16）金额不合格 → 同 RFID，接着比（以「您的」开头，对不上后面的整句 → 交给后面的规则）；
+// 「您已收到…用于…」写着失败、待接收那些 → 不回 null，直接回认不出（只提醒），不交给后面的规则；
 // 名字取自原文的出口都包 tngNamed（号码不进账名；第四批起拿掉号码照样记，前面的名字像他自己的才 has_number）
 function tngWholeSentence(t: string): TngResult | null {
   let m = t.match(TNG_TRANSFER_IN);
@@ -321,7 +325,10 @@ function tngWholeSentence(t: string): TngResult | null {
   if (m) {
     const amountMinor = tngMinor(m[1]);
     const name = tngCleanName(m[2]);
-    return amountMinor !== null && name !== '' ? tngNamed({ type: 'transfer_in', amountMinor, name }) : null;
+    if (amountMinor === null || name === '') return null;
+    const r = tngNamed({ type: 'transfer_in', amountMinor, name });
+    const notDone = TNG_NOT_DONE.test(t) || TNG_FAIL_WORDS.some((w) => tngHasWord(t.toLowerCase(), w));
+    return notDone && r.type === 'transfer_in' ? tngUnknown(t, amountMinor, false) : r;
   }
   m = t.match(TNG_PAY_AMOUNT_FIRST);
   if (m) {
@@ -414,7 +421,7 @@ export function tngParse(text: string): TngResult {
   // 没有其他丢掉字眼、有合格的 RM 金额 →
   // topup_failed（取第一个 RM 金额）。充值字眼、其他丢掉字眼、RM 金额照旧看整则（正规化后）；failed（整则有没有失败字眼）照旧给
   // payLike、分不出的充值、丢掉用。不要求扣钱字眼；有退款字眼也算（失败退款也是失败）。放在算 payLike 之前：
-  // 「充值＋支付＋失败」也算。失败字眼只用 TNG_FAIL_WORDS（「未成功、不成功、没成功」这次不加，等样本）
+  // 「充值＋支付＋失败」也算。失败字眼只用 TNG_FAIL_WORDS（「未成功、不成功、没成功」这次不加，等样本；只有「您已收到…用于…」那条看，见 TNG_NOT_DONE）
   const failClean = failed && tngSentences(text).some((s) => TNG_FAIL_WORDS.some((w) => tngHasWord(s, w))
     && !TNG_COND_WORDS.some((w) => tngHasWord(s, w)));
   if (failClean && TNG_RELOAD_WORDS.some((w) => tngHasWord(lower, w))
@@ -434,7 +441,7 @@ export function tngParse(text: string): TngResult {
   return tngUnknown(t, tngRmAmounts(t)[0] ?? null, TNG_MONEY_WORDS.some((w) => lower.includes(w)));
 }
 
-// 认不出的结果：tngParse 的两个出口（付款⑧不合格又拿不到金额、最后）都经过这里（修正 I-1）。t＝正规化后的文字；
+// 认不出的结果：tngParse 的三个出口（收到转账写着失败／待接收、付款⑧不合格又拿不到金额、最后）都经过这里（修正 I-1）。t＝正规化后的文字；
 // 有「账户号码」→ 不送 AI：rmMinor 不是 null 时，原本 moneyish 是 true（有钱字眼）或有扣钱字眼（TNG_DEDUCT_WORDS，照 tngHasWord：
 // 英文整个词、不分大小写，中文照包含；Task 16e 修正第 1 轮，主控裁定 B）→ has_number（Task 16c，用户 12-20：发「带账户或电话号码」提醒）；
 // 两者都没有 → acct_only（Task 16e，用户 12-20 答 U9：发「…带账户号码，我没处理…」提醒），amountMinor 都是 rmMinor；

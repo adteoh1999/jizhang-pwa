@@ -3527,6 +3527,21 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((y) => [y.p_text, y.p_result]), [['您已收到 RM1,000.00 来自 xxx用于 资金转账', 'transfer_in']]);
   });
 
+  test(`${label}：认字补齐：「…用于」后面写别的也先问（写的字不进备注、问句）；写着失败、待接收的 → 只发看不懂的提醒，不记、不问 AI`, async () => {
+    const f = routes({ begin: beginWith({ ai_ok: true }) });
+    const r = await run(note('您已收到 RM20.00 来自 FAKE PERSON 用于 FAKE LUNCH'), f);
+    assertOk(r, '用于别的');
+    assert.deepEqual([rec1(f).p_mode, rec1(f).p_kind, rec1(f).p_amount_minor, rec1(f).p_note], ['ask', 'income', 2000, 'FAKE PERSON']);
+    assert.ok(!JSON.stringify([r.jobs.map((j) => j.job), f.calls.map((c) => c.body)]).includes('FAKE LUNCH'));
+    for (const t of ['您已收到 RM20.00 来自 FAKE PERSON 用于 资金转账 失败', '您已收到 RM20.00 来自 FAKE PERSON 用于 资金转账 待接收']) {
+      const g = routes({ begin: beginWith({ ai_ok: true }) });
+      const q = await run(note(t), g);
+      assertOk(q, t);
+      assert.equal(g.callsTo('svc_auto_record').length, 0, t);
+      assert.deepEqual(q.jobs.map((j) => [j.job.kind, j.job.rmMinor]), [['notice', 2000]], t);
+    }
+  });
+
   test(`${label}：认字补齐：收到转账、对方只有号码 → 照样先问，备注和问句的名字都是空的（号码不进记账、job、日志）`, async () => {
     for (const t of ['0123456789已转账 RM100.00 给您。', '您已收到 RM100.00 来自 0123456789 用于 资金转账']) {
       const f = routes({ record: asked('big') });
@@ -3556,6 +3571,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：认字补齐：广告 → 只写 event 'drop'，不提醒、不叫 AI；验证码 → 只写 event 'otp'、不存样本`, async () => {
     for (const [t, kind, samples] of [
       ['今天用 TNG 付款，赢取 RM500 现金', 'drop', ['drop']],
+      ['首次用 TNG 付款，获取 RM5 回扣', 'drop', ['drop']],
       ['Your PIN is 123456', 'otp', []],
       ['您的動態驗證碼是 123456', 'otp', []],
     ]) {

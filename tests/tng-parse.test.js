@@ -1628,14 +1628,14 @@ test('修正 I-1／整段审核 I-1：有「账户号码」、名字不取自原
 
 // Task 16c 改写（不删）：tngNamed 遇到「账户号码」改回 has_number、不再经过 tngUnknown；付款⑧不合格拿得到金额也直接回 has_number，
 // 拿不到才经过 tngUnknown。护栏照留：以后新增的 pay／transfer_in 出口一定要包 tngNamed（下面 tngNamed 那几行与 pay 总数）
-test('修正 I-1／整段审核 I-1／Task 16c：tng-parse.ts 组「认不出」结果的地方只有 tngUnknown 一个（「账户号码」保险在里面）、两个出口（付款⑧拿不到金额、最后）都经过它；组 has_number 的只有三处（tngNamed、付款⑧不合格、tngUnknown）；名字取自原文的 7 个出口都包 tngNamed，没包的 pay 只有付款⑧合格与话费充值', () => {
+test('修正 I-1／整段审核 I-1／Task 16c：tng-parse.ts 组「认不出」结果的地方只有 tngUnknown 一个（「账户号码」保险在里面）、三个出口（收到转账写着失败／待接收、付款⑧拿不到金额、最后）都经过它；组 has_number 的只有三处（tngNamed、付款⑧不合格、tngUnknown）；名字取自原文的 7 个出口都包 tngNamed，没包的 pay 只有付款⑧合格与话费充值', () => {
   const raw = readFileSync(new URL('../supabase/functions/_shared/tng-parse.ts', import.meta.url), 'utf8');
   const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
   const n = (s) => code.split(s).length - 1;
   assert.ok(code.length > 1000 && code.includes('export function tngParse('), '去注释后还要读得到程式');
   assert.equal(n("type: 'unknown',"), 1, '只能有一个地方组 unknown 结果');
   assert.equal(n('function tngUnknown('), 1, 'tngUnknown 的定义');
-  assert.equal(n('tngUnknown('), 3, '一个定义＋两个出口（付款⑧拿不到金额、最后）');
+  assert.equal(n('tngUnknown('), 4, '一个定义＋三个出口（收到转账写着失败／待接收（第四批第 3 题）、付款⑧拿不到金额、最后）');
   // Task 16c：has_number 只在这三处组（型别清单那行用分号，不算）
   assert.equal(n("type: 'has_number',"), 3, 'tngNamed、付款⑧不合格、tngUnknown');
   const named = code.slice(code.indexOf('function tngNamed('), code.indexOf('\n}\n', code.indexOf('function tngNamed(')));
@@ -1726,7 +1726,7 @@ test('Task 16e 对照：其他种类照旧不受影响——要丢的字眼、�
   assert.deepEqual(tngParse(pendText('FAKE TELCO', { amt: 'RM0.00' })), unknown(null, false));
 });
 
-test('Task 16e：tng-parse.ts 组 acct_only 的地方只有一处、在 tngUnknown 里面（不另开出口；tngUnknown 呼叫次数不变）', () => {
+test('Task 16e：tng-parse.ts 组 acct_only 的地方只有一处、在 tngUnknown 里面（不另开出口）', () => {
   const raw = readFileSync(new URL('../supabase/functions/_shared/tng-parse.ts', import.meta.url), 'utf8');
   const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
   const start = code.indexOf('function tngUnknown(');
@@ -1734,7 +1734,7 @@ test('Task 16e：tng-parse.ts 组 acct_only 的地方只有一处、在 tngUnkno
   assert.ok(start >= 0 && end > start, '切得到 tngUnknown');
   assert.equal(code.split("{ type: 'acct_only',").length - 1, 1, '组 acct_only 的只有一处');
   assert.ok(code.slice(start, end).includes("{ type: 'acct_only',"), '在 tngUnknown 里面');
-  assert.equal(code.split('tngUnknown(').length - 1, 3, '一个定义＋两个出口（照旧）');
+  assert.equal(code.split('tngUnknown(').length - 1, 4, '一个定义＋三个出口');
 });
 
 // 认字补齐（用户 2026-12-28）改了下面这两组的预期：以前带「账户号码」一律 has_number，现在拿前面的名字照样记、号码不留。
@@ -2242,10 +2242,25 @@ test('收到转账的另一种写法：「您已收到 RM… 来自 〈名字〉
   assert.deepEqual(tngParse('您已经收到 RM5.00 来自 张三 用于 资金转账。点击此处查看交易详情。'), { type: 'transfer_in', amountMinor: 500, name: '张三' });
 });
 
-test('收到转账的另一种写法：金额 0、没有名字、「用于」后面是别的、后面多了话 → 照旧认不出', () => {
-  for (const s of ['您已收到 RM0.00 来自 张三 用于 资金转账', '您已收到 RM5.00 来自 用于 资金转账', '您已收到 RM5.00 来自 张三 用于 午餐', '您已收到 RM5.00 来自 张三', `${RECV}，余额 RM 5.00`]) {
+test('收到转账的另一种写法：金额 0、没有名字、没有「用于…」、前面多了话 → 照旧认不出', () => {
+  for (const s of ['您已收到 RM0.00 来自 张三 用于 资金转账', '您已收到 RM0.00 来自 张三 用于 午餐', '您已收到 RM5.00 来自 用于 资金转账', '您已收到 RM5.00 来自 张三', '您已收到 RM5.00 来自 张三 用于', `提醒：${RECV}`]) {
     assert.equal(tngParse(s).type, 'unknown', s);
   }
+});
+
+test('收到转账的另一种写法：「用于」后面不管写什么都算（用户 2026-12-28 第 3 题），金额取第一个，后面写的字不进结果', () => {
+  for (const what of ['午餐', '午餐。', 'lunch', '还你 RM 3.00', '资金转账，余额 RM 9.00', '充值', '退款', '优惠券', '用于 房租', 'spending money', '退回多付的钱', '0123456789', '张三 账户号码 0000000000', '订单 1234。谢谢', '🍜']) {
+    assert.deepEqual(tngParse(`您已收到 RM5.00 来自 张三 用于 ${what}`), { type: 'transfer_in', amountMinor: 500, name: '张三' }, what);
+    assert.deepEqual(tngParse(`您已收到RM5.00来自张三用于${what}`), { type: 'transfer_in', amountMinor: 500, name: '张三' }, `没有空格：${what}`);
+  }
+});
+
+test('收到转账的另一种写法：写着失败、待接收、处理中、取消的 → 只提醒（不当收到、不送 AI，也不会静静略过）', () => {
+  for (const what of ['资金转账 失败', '资金转账，转账未成功', '不成功', '没成功', '资金转账 failed', 'FAILED', 'unsuccessful', 'gagal', '资金转账 待接收', '资金转账，正待您接收', '待领取', '待处理', '待银行确认', '处理中', '已取消', 'pending', '(Pending)', 'cancelled', 'canceled', '资金转账，对方已撤回', '已退回', '已撤销']) {
+    assert.deepEqual(tngParse(`您已收到 RM5.00 来自 张三 用于 ${what}`), unknown(500, false), what);
+  }
+  assert.deepEqual(tngParse('您已收到 RM5.00 来自 张三(待接收) 用于 午餐'), unknown(500, false), '写在前面也算');
+  assert.deepEqual(tngParse('您已收到 RM5.00 来自 张三 账户号码 0000000000 用于 午餐 失败'), { type: 'acct_only', amountMinor: 500 }, '带账户号码的也只提醒');
 });
 
 test('扫码付款：「TNG e-wallet」有横线、「商家参考号」少一个字 → 两种都认，四种搭配都一样；规则照旧（店名检查、编号必要、句号）', () => {
@@ -2401,12 +2416,26 @@ test('广告：每个活动字眼都算；同一句加上任何一个「钱动�
     'deal', 'deals', 'offer', 'offers', 'sale', 'giveaway', 'lucky draw', 'menang', 'percuma', 'diskaun', 'tawaran', 'cabutan', 'hadiah', 'WIN']) {
     assert.deepEqual(tngParse(`FAKE RM20 ${w} !`), { type: 'drop' }, w);
   }
+  for (const w of ['奖励', '新用户', '首次', '获取', 'reward', 'rewards', 'Reward']) assert.deepEqual(tngParse(`FAKE RM20 ${w} !`), { type: 'drop' }, w);   // 用户 2026-12-28 第 2 题补的
   assert.deepEqual(tngParse('FAKE RM20 !'), unknown(2000, false), '对照：没有活动字眼');
   for (const w of ['已', '扣', '收到', '成功', '交易', '到账', '入账', '存入', '余额', '账户', '退款', '退还', '了 RM5', '了RM5', 'paid', 'payment',
     'deducted', 'received', 'transferred', 'sent', 'refund', 'success', 'transaction', 'credited', 'debited', 'balance', 'has been', 'telah', 'sudah',
-    'dibayar', 'bayaran', 'diterima', 'berjaya', 'transaksi', 'baki']) {
+    'dibayar', 'bayaran', 'diterima', 'berjaya', 'transaksi', 'baki', 'earned', '发放']) {
     assert.equal(tngParse(`FAKE RM20 优惠 ${w} !`).type, 'unknown', w);
   }
+});
+
+test('广告：「回扣」跟「折扣」一样不是扣钱 → 略过；同一句真的有扣、或写到仙的照旧提醒；没有活动字眼的「回扣」照旧提醒', () => {
+  for (const s of ['下个月付款，获取 RM5 回扣', '首次用 TNG 付款满 RM20，回扣等着你', '优惠回扣 RM5']) assert.deepEqual(tngParse(s), { type: 'drop' }, s);
+  for (const s of ['获取 RM5 回扣，扣款 RM20', '获取回扣 RM5.00', '奖励回扣 RM5 已到账', '首次使用奖励：将退回扣款 RM20', '奖励：收回扣除 RM20', '奖励：撤回扣费 RM20']) assert.equal(tngParse(s).type, 'unknown', s);
+  assert.deepEqual(tngParse('RM5 回扣'), unknown(500, true));
+});
+
+test('广告：没有活动字眼的照旧提醒（用户 2026-12-28 第 1 题）；红包写「领取」是真的钱，不当广告', () => {
+  assert.deepEqual(tngParse('满 RM50 送礼物'), unknown(5000, false));
+  assert.deepEqual(tngParse('用 TNG 支付满 RM50 送 FAKE 礼物'), unknown(5000, true));
+  assert.deepEqual(tngParse('张三送您 RM8 红包，快领取'), unknown(800, false));
+  assert.deepEqual(tngParse('新用户首次交易 RM20 有奖励'), unknown(2000, false), '有「交易」：分不出，照旧提醒');
 });
 
 test('广告：金额写到仙（RM20.00）的不当广告（真的付款都写到仙）→ 照旧提醒；对照：写整数的略过', () => {
@@ -2454,7 +2483,7 @@ test('样本打码 ⑤：「您已收到 RM… 来自〈名字〉用于…」的
 
 test('效能：认字补齐的几种句型，刁难输入（500 字）每则 < 50 ms', () => {
   for (const s of [
-    ('您已收到RM1来自' + 'A 用于 '.repeat(200)), ('您已成功转账RM1给' + '1 -'.repeat(300)), ('1 '.repeat(249) + 'a'),
+    ('您已收到RM1来自' + 'A 用于 '.repeat(200)), ('您已收到RM1来自A用于' + '待'.repeat(480)), ('您已成功转账RM1给' + '1 -'.repeat(300)), ('1 '.repeat(249) + 'a'),
     ('F: RM1已从您的TNG e-wallet中扣除。'.repeat(30)), ('PIN is '.repeat(100)), ('PIN' + ' '.repeat(490)), ('账户号码'.repeat(125)),
     ('您已支付了RM1给 ' + '(1)-'.repeat(130)), ('您已支付了RM1给 ' + '- '.repeat(240) + 'A 0123456789'), ('已收到来自'.repeat(100)), ('1234 is '.repeat(70)),
   ].map((x) => x.slice(0, 500))) {
