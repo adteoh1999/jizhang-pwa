@@ -76,6 +76,21 @@ test('四个画面的字逐字照设计档；复制、打开、跑一次、连�
   assert.equal(depth(), before - 1);
 }));
 
+test('换成「连上了」：Safari 按钮不留焦点，焦点一样要到「连上了」；他在「弄不好？」里就不抢', (t) => withAuto(t, async (env) => {
+  for (const help of [false, true]) {
+    const srv = autoServer({ tested_at: null });
+    const page = await open(env, srv, autoStore({ meta: { autoSetup: { userId: USER, step: 3, tapped: true, copied: true, seenAt: null, old: false } } }));
+    if (help) await env.tap('弄不好？'); else env.doc.activeElement.blur();
+    const was = env.doc.activeElement;
+    srv.st.tested_at = iso(NOW + 5000);
+    await env.leave(); await env.back();
+    assert.equal(env.doc.activeElement === was, help);
+    if (!help) assert.equal(env.doc.activeElement.textContent, '连上了');
+    if (help) await env.tap('返回');
+    page.close(); await env.wait(500);
+  }
+}));
+
 test('回来只算一次：几个「回来」的事件一起来，也只往下一步；没按过大按钮，回来不动', (t) => withAuto(t, async (env) => {
   const srv = autoServer(null);
   await open(env, srv, autoStore());

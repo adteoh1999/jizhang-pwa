@@ -230,7 +230,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     const from = parts.map(top);
     const was = cards.map((c) => c.className);
     const wasDone = !hero.hidden;
-    const lost = cards.some((c) => c.contains(document.activeElement));
+    const lost = document.activeElement === document.body || cards.some((c) => c.contains(document.activeElement)); // Safari 按钮不留焦点，会在 body
     const { open, ok } = paint();
     shown = true;
     const opened = cards.filter((c, i) => c.className.includes('is-on') && !was[i].includes('is-on'))[0];
