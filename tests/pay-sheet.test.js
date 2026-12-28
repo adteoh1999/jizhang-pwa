@@ -375,6 +375,8 @@ test('点卡片：打开现在的编辑画面；在那里改了金额，回来�
 const shell = (n, o = {}) => row(n, { amount_minor: 20000, category_id: 'transport', note: 'FAKE SHELL · FAKEBANK · 柔佛州 FAKETOWN', via: 'applepay', ...o });
 const ASKING = ['加好油了吗？', '油站先扣了 RM 200.00，填实际的就好'];
 const TWO = [['填实际金额', false], ['就是 RM 200.00', false]];
+const FIXED = ['改好了', '不对可以再改'];
+const AGAIN = [['改分类', false], ['再改金额', false]];
 const input = (s) => s.q('.pay-fill input')[0];
 const hint = (s) => s.q('.pay-hint').map(s.dom.textOf).join('');
 const saveBtn = (s) => s.q('.pay-save').map((b) => [s.dom.textOf(b), b.disabled])[0];
@@ -440,8 +442,9 @@ test('填好按一下就存：改好了、圆扣笑一下（不跳）；只有�
   await typeIn(s, '153.33');
   said();
   await s.press('存');
-  assert.deepEqual([s.said(), s.btns(), s.q('.home-row-amount').map(s.dom.textOf)], [['改好了', '分类不对可以改'], [['改分类', false], ['撤销', false]], ['−RM 153.33']]);
-  assert.equal(s.q('.ai-two')[0].classList.contains('is-fuel'), false);
+  assert.deepEqual([s.said(), s.btns(), s.q('.home-row-amount').map(s.dom.textOf)], [FIXED, AGAIN, ['−RM 153.33']]);
+  assert.equal(said(), '', '焦点回到「改好了」那句就会念，不会先多念一次「加好油了吗？」');
+  assert.equal(s.q('.ai-two')[0].classList.contains('is-fuel'), true, '字很大放不下：跟前面那两颗钮一样上下排');
   const { amount_minor, updated_at, dirty, ...rest } = s.store.transactions()[0];
   const { amount_minor: a0, updated_at: u0, dirty: d0, ...was } = before;
   assert.deepEqual([rest, amount_minor, dirty, a0, d0 ?? 0], [was, 15333, 1, 20000, 0]);
@@ -452,8 +455,143 @@ test('填好按一下就存：改好了、圆扣笑一下（不跳）；只有�
   await s.press('改分类');
   s.click('.ai-cat', '餐饮');
   await flush();
-  assert.deepEqual([s.said()[0], s.store.transactions()[0].amount_minor], ['记好了', 15333]);
+  assert.deepEqual([s.said(), s.btns(), s.store.transactions()[0].category_id, s.store.transactions()[0].amount_minor], [FIXED, AGAIN, 'food', 15333], '改了分类，那颗钮不会变回「撤销」');
+  assert.equal(s.bot().classList.contains('is-happy'), true);
 }, { ...fillOne, local: [shell(1, { pocket_id: P1 })] }));
+
+/** 填好 153.33，停在「改好了」。 */
+const filled = async (s) => { await s.land(); await typeIn(s, '153.33'); await s.press('存'); assert.deepEqual([s.said(), s.btns()], [FIXED, AGAIN]); await s.land(); };
+
+test('按「再改金额」：回到打字那格，先放好刚才填的数字、同一下就有光标；改了再存也是只有金额变，圆扣再笑一下', (t) => sheet(t, async (s) => {
+  await filled(s);
+  const [before] = s.store.transactions();
+  s.click('button', '再改金额'); // 不等：光标要在同一下
+  assert.deepEqual([document.activeElement, input(s).value, saveBtn(s), hint(s), s.said(), s.q('.ai-two').length], [input(s), '153.33', ['存', false], '', ASKING, 0]);
+  assert.deepEqual([s.bot().classList.contains('is-ask'), s.mood()], [true, null], '跟第一次填的时候一样歪着头');
+  s.type(input(s), '163.33'); // 比刚才填的多，但没有比先扣的多：不用再问
+  s.tick(1000);
+  said();
+  await s.press('存');
+  assert.equal(said(), '');
+  const [{ amount_minor, updated_at, dirty, ...rest }] = s.store.transactions();
+  const { amount_minor: a0, updated_at: u0, dirty: d0, ...was } = before;
+  assert.deepEqual([rest, a0, amount_minor, updated_at > u0], [was, 15333, 16333, true]);
+  assert.deepEqual([s.said(), s.btns(), s.q('.pay-fill').length, s.fuel.list(), document.activeElement], [FIXED, AGAIN, 0, [], s.q('.pay-q')[0]]);
+  assert.deepEqual([s.bot().classList.contains('is-ask'), s.mood()], [false, 'smile']);
+}, fillOne));
+
+test('改分类没存成功，再按「再改金额」：那句不会留在打字那格，存好了也不会还写着', (t) => sheet(t, async (s) => {
+  await filled(s);
+  s.store.recategorize = async () => { throw new TypeError('FAKE SHELL'); };
+  await s.press('改分类');
+  s.click('.ai-cat', '餐饮');
+  await flush();
+  assert.deepEqual([s.said(), s.btns()], [['改好了', '没存成功，再试一次'], AGAIN]);
+  await s.press('再改金额');
+  assert.deepEqual(s.said(), ASKING);
+  await s.press('存');
+  assert.deepEqual(s.said(), FIXED);
+}, fillOne));
+
+test('按了「再改金额」没改就按存：不存、回到改好了；一千以上的数字不带逗号，照样存得进', async (t) => {
+  await sheet(t, async (s) => {
+    await filled(s);
+    s.store.setAmount = async () => { throw new Error('不该存'); };
+    await s.press('再改金额');
+    await s.press('存');
+    assert.deepEqual([s.said(), s.btns(), amounts(s), s.logs, s.mood(), s.bot().classList.contains('is-ask')], [FIXED, AGAIN, [15333], [], 'smile', false]);
+  }, fillOne);
+  await sheet(t, async (s) => {
+    await s.land();
+    await typeIn(s, '1533.3');
+    await s.press('存');
+    s.tick(501);
+    await s.press('没错，存');
+    await s.press('再改金额');
+    assert.deepEqual([input(s).value, saveBtn(s), hint(s)], ['1533.30', ['存', false], ''], '上一次问的那句不会留着');
+    s.type(input(s), '1533.4');
+    await s.press('存');
+    assert.deepEqual([hint(s), amounts(s)], ['比先扣的还多，没打错吗？', [153330]], '还是比先扣的多：一样先问');
+    s.type(input(s), '153.33');
+    await s.press('存');
+    assert.deepEqual([s.said(), amounts(s)], [FIXED, [15333]]);
+  }, fillOne);
+});
+
+test('再改成 200：存好了，不会又问「加好油了吗？」，首页也不再提醒；存不进就说一声、数字还在，再按就好', async (t) => {
+  await sheet(t, async (s) => {
+    await filled(s);
+    const seen = [];
+    s.fuel.subscribe((l) => seen.push(l.length));
+    await s.press('再改金额');
+    s.type(input(s), '200');
+    await s.press('存');
+    assert.deepEqual([s.said(), s.btns(), amounts(s), s.fuel.list(), seen, await s.store.getMeta('fuelOk')], [FIXED, AGAIN, [20000], [], [], [ID(1)]]);
+  }, fillOne);
+  for (const what of ['setAmount', 'setMeta']) {
+    await sheet(t, async (s) => {
+      await filled(s);
+      const keep = s.store[what];
+      s.store[what] = async () => { throw new TypeError('FAKE SHELL'); };
+      await s.press('再改金额');
+      s.type(input(s), '200');
+      await s.press('存');
+      assert.deepEqual([hint(s), input(s).value, s.said(), amounts(s), s.logs], ['没存成功，再试一次', '200', ASKING, [15333], ['[pay-sheet] 没存成：TypeError']], what);
+      s.store[what] = keep;
+      await s.press('存');
+      assert.deepEqual([s.said(), amounts(s), s.fuel.list()], [FIXED, [20000], []], what);
+    }, fillOne);
+  }
+});
+
+test('按了「再改金额」没打字，别的手机改了金额：按存不会把旧的数字盖回去；改回 200 的重新问', async (t) => {
+  for (const [amount_minor, words, btns] of [[9900, FIXED, AGAIN], [20000, ASKING, TWO]]) {
+    await sheet(t, async (s) => {
+      await filled(s);
+      await s.press('再改金额');
+      s.server.rows = [shell(1, { amount_minor, updated_at: '2026-12-24T12:30:00.000Z' })];
+      await s.pull();
+      await flush();
+      assert.deepEqual([input(s).value, amounts(s)], ['153.33', [amount_minor]]);
+      await s.press('存');
+      assert.deepEqual([s.said(), s.btns(), amounts(s), s.store.transactions()[0].dirty ?? 0, await s.store.getMeta('fuelOk') ?? null], [words, btns, [amount_minor], 0, null], String(amount_minor));
+    }, fillOne);
+  }
+});
+
+test('分类的格子开着就按「再改金额」：先收起来，存好回来不会还开着', (t) => sheet(t, async (s) => {
+  await filled(s);
+  await s.press('改分类');
+  assert.equal(s.q('.ai-cats')[0].hidden, false);
+  await s.press('再改金额');
+  await s.press('存');
+  assert.deepEqual([s.said(), s.q('.ai-cats')[0].hidden, s.one('button', '改分类').getAttribute('aria-expanded')], [FIXED, true, 'false']);
+}, fillOne));
+
+test('按了「再改金额」正在打字，别的手机先动了：改了金额 → 打的数字留着，照他打的存；删了 → 撤销了，放回来是改好了', async (t) => {
+  const later = (o) => shell(1, { amount_minor: 15333, updated_at: '2026-12-24T12:30:00.000Z', ...o });
+  await sheet(t, async (s) => {
+    await filled(s);
+    await s.press('再改金额');
+    s.type(input(s), '143.33');
+    s.server.rows = [later({ amount_minor: 9900 })];
+    await s.pull();
+    await flush();
+    assert.deepEqual([s.said(), input(s).value, document.activeElement, amounts(s)], [ASKING, '143.33', input(s), [9900]]);
+    await s.press('存');
+    assert.deepEqual([s.said(), amounts(s)], [FIXED, [14333]]);
+  }, fillOne);
+  await sheet(t, async (s) => {
+    await filled(s);
+    await s.press('再改金额');
+    s.server.rows = [later({ deleted: true })];
+    await s.pull();
+    await flush();
+    assert.deepEqual([s.said()[0], s.q('.pay-fill').length, s.bot().classList.contains('is-ask')], ['撤销了', 0, false]);
+    await s.press('放回去');
+    assert.deepEqual([s.said(), s.btns(), s.q('.pay-fill').length], [FIXED, AGAIN, 0]);
+  }, fillOne);
+});
 
 test('刚好填 200：等于「就是 RM 200.00」；按 Enter 也会存，选字还没选好的 Enter 不算', async (t) => {
   await sheet(t, async (s) => {
@@ -568,7 +706,7 @@ test('没存成功：说一声、打的数字还在，再按就好；连按两�
   fire(b, 'click');
   fire(b, 'click');
   await flush();
-  assert.deepEqual([saves, s.said(), amounts(s), s.logs.length], [1, ['改好了', '分类不对可以改'], [15333], 1]);
+  assert.deepEqual([saves, s.said(), amounts(s), s.logs.length], [1, FIXED, [15333], 1]);
 }, fillOne));
 
 test('没存成功，改成填 200：写记好了，不写改好了', (t) => sheet(t, async (s) => {

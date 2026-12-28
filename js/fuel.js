@@ -3,7 +3,7 @@
 const STATION = new RegExp('(?:^|[^a-z0-9])(?:'
   + ['shell', 'petronas', 'petron', 'caltex', 'bhpetrol', 'bhp'].map((w) => [...w].join('\\s*')).join('|')
   + ')(?![a-z0-9])', 'i');
-const HOLD_MINOR = 20000;
+export const HOLD_MINOR = 20000;
 const FOR_MS = 14 * 86400000; // 14 天后不再提醒
 const OK_KEY = 'fuelOk';      // 按过「就是 RM 200.00」的那几笔；只记在这台手机
 

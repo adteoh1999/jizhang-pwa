@@ -1,4 +1,4 @@
-// 付款通知的小面板「自动记账」（v5.1）：点通知、点首页「1 笔等你决定」打开。记好的可以改分类、撤销；要先问的按「要记」「不用」「撤销」；油站先扣 RM 200 的填实际金额（v5.5）。
+// 付款通知的小面板「自动记账」（v5.1）：点通知、点首页「1 笔等你决定」打开。记好的可以改分类、撤销；要先问的按「要记」「不用」「撤销」；油站先扣 RM 200 的填实际金额，填好了可以再改（v5.5）。
 // 问句在 js/auto-asks.js，油站那几笔在 js/fuel.js。这里不写新的账：服务器记好、同步拿回来才有，所以跟 Telegram 两边都按也只有一笔。
 import { h } from './dom.js';
 import { openSheet } from './sheet.js';
@@ -8,7 +8,8 @@ import { carryBot, cardHead, catCells } from './note-card.js';
 import { failText } from './pocket-sheets.js';
 import { announce } from './announce.js';
 import { animate, cancelAnims, markSaved, reducedMotion, unmarkSaved, EASE_OUT } from './motion.js';
-import { formatRM, parseAmount } from '../money.js';
+import { formatRM, minorToDecimalString, parseAmount } from '../money.js';
+import { HOLD_MINOR } from '../fuel.js';
 import { formatDayHeader, todayLocal } from '../dates.js';
 
 const WHY = {
@@ -26,6 +27,7 @@ const WHY = {
   topup_failed: 'TNG 说这笔充值没成功',
 };
 const EDIT = '分类不对可以改';
+const FIXED = ['改好了', '不对可以再改'];
 const FUEL = ['加好油了吗？', '油站先扣了 RM 200.00，填实际的就好'];
 const NOT_SAVED = '没存成功，再试一次';
 const ELSEWHERE = '别的地方先按了';
@@ -60,11 +62,11 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
 
   let sheet = null;
   let closed = false;
-  let saving = false; // 填的金额正在存：连按两下只存一次
+  let saving = 0; // 正在存的金额：连按两下只存一次
   let seated = false; // 圆扣飞过来坐好了
   let said = '';      // 现在画着的大字小字和那张卡
   const pressed = new Set(); // 在这里按过的：结果到了不会说「别的地方先按了」
-  // 正在看的那笔。phase：find 找、lost 找不到、ask 问他、out 有结果。tx：卡上画的。want：服务器说的结果，手机那份还没跟上（按钮先不能按）；跟上了＝null。hold：油站先扣的，还没填；fill：正在打金额；over：比先扣的多，什么时候问的
+  // 正在看的那笔。phase：find 找、lost 找不到、ask 问他、out 有结果。tx：卡上画的。want：服务器说的结果，手机那份还没跟上（按钮先不能按）；跟上了＝null。hold：油站先扣的，还没填；fill：正在打金额；over：比先扣的多，什么时候问的；from：再改时格子里先放的金额；filled：在这里填过了，不放「撤销」（打错金额的人会以为只是改回去）
   let cur = null;
 
   const face = h('div', { class: 'bot pay-bot', 'aria-hidden': 'true' });
@@ -77,6 +79,7 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
   const undoBtn = button('撤销', () => change(() => store.deleteTransaction(cur.id)));
   const fillBtn = button('填实际金额', openFill, ' is-main');
   const keepBtn = button('就是 RM 200.00', keep);
+  const againBtn = button('再改金额', openFill);
   const amount = h('input', {
     type: 'text', inputmode: 'decimal', enterkeyhint: 'done', placeholder: '0.00', 'aria-label': '实际金额（RM）', 'aria-describedby': 'pay-hint', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false',
     on: {
@@ -125,8 +128,9 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     if (phase === 'find') return ['正在找这一笔', ''];
     if (phase === 'ask') return [big || (a.ask === 'undo' ? '要撤销吗？' : '这笔要记吗？'), small || askWhy(a, { today: todayLocal() })];
     if (phase === 'lost') return [big, small];
-    if (cur.hold) return [big || FUEL[0], small || FUEL[1]];
-    if (cur.on) return [big || (cur.filled ? '改好了' : '记好了'), small || EDIT];
+    if (cur.hold || cur.fill) return [big || FUEL[0], small || FUEL[1]];
+    const [done, tip] = cur.filled ? FIXED : ['记好了', EDIT];
+    if (cur.on) return [big || done, small || tip];
     return [big || (never ? '好，不记' : '撤销了'), small || (never ? '按错了可以改回来' : '按错了可以放回去')];
   }
 
@@ -136,7 +140,9 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     cur.on = phase === 'out' && (want ?? !!row);
     if (row) { cur.tx = row; cur.never = false; }
     cur.hold = cur.on && fuel.has(cur.id);
-    if (!cur.hold) Object.assign(cur, { fill: false, over: 0, hint: '' });
+    const canFill = cur.hold || (cur.on && cur.filled);
+    if (!canFill || cur.tx.amount_minor === saving) cur.fill = false; // 存进去了就收起来
+    if (!cur.fill) Object.assign(cur, { over: 0, hint: '' });
     const { tx, on } = cur;
     const [big, small] = words();
     let line = '';
@@ -154,8 +160,8 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
         }
         card.top.replaceChildren(...top.els);
       }
-      put(two, cur.hold ? [fillBtn, keepBtn] : on ? [editBtn, undoBtn] : [yesBtn, noBtn]);
-      two.classList.toggle('is-fuel', cur.hold);
+      put(two, cur.hold ? [fillBtn, keepBtn] : on ? [editBtn, cur.filled ? againBtn : undoBtn] : [yesBtn, noBtn]);
+      two.classList.toggle('is-fuel', canFill);
       put(card.el, cur.fill ? [head, form] : [head, two, grid]);
       inside = [card.el];
     } else if (phase === 'out') {
@@ -200,12 +206,13 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     else announce(now);
   }
   const toForm = () => { if (cur.fill) scroll.scrollTop = scroll.scrollHeight; }; // 手机很矮、字很大：打字那格一定看得到
+  const asking = () => cur.hold || cur.fill;
   function show(o) {
-    const { hold } = cur;
+    const was = asking();
     Object.assign(cur, o);
     slide(draw);
     toForm();
-    if (cur.hold !== hold) pose();
+    if (asking() !== was) pose();
   }
   const edit = () => openEntrySheet(store, { transaction: cur.tx, onAddCategory, onClosed: () => { if (!closed && !cur.on) q.focus({ preventScroll: true }); } }); // 在里面删了：卡片不见了
 
@@ -214,13 +221,13 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     bot.idle();
     bot.ask(false);
     if (!seated) return;
-    if (cur.phase === 'ask' || cur.hold) bot.ask(true);
+    if (cur.phase === 'ask' || asking()) bot.ask(true);
     else if (cur.on) bot.smile();
   }
 
   // ---------- 换到一笔、找那一笔 ----------
   function begin({ open, id }) {
-    cur = { id, open, phase: 'find', a: null, tx: null, want: null, busy: false, big: '', small: '', never: false, on: false, hold: false, fill: false, over: 0, hint: '', filled: false, card: { el: h('div', { class: 'ai-card', role: 'group' }), mark: '' } };
+    cur = { id, open, phase: 'find', a: null, tx: null, want: null, busy: false, big: '', small: '', never: false, on: false, hold: false, fill: false, over: 0, hint: '', from: 0, filled: false, card: { el: h('div', { class: 'ai-card', role: 'group' }), mark: '' } };
     locate(cur);
   }
 
@@ -290,14 +297,15 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     console.warn(`[pay-sheet] 没存成：${e?.name || 'Error'}`); // 只记种类
     if (!closed && cur === me) show(me.fill ? { hint: NOT_SAVED } : { small: NOT_SAVED });
   }
-  /** 改分类、撤销、放回去、填金额（filled）：在手机上做。存不进就说一声，画面不动。 */
-  async function change(work, filled = false) {
+  /** 改分类、撤销、放回去、填金额：在手机上做。存不进就说一声，画面不动。 */
+  async function change(work) {
     const me = cur;
-    me.filled = filled;
+    const { fill, filled } = me;
+    me.filled = filled || fill;
     try {
       if (await work() === null && live(me.id)) throw new Error('Changed'); // 同一下被同步改过
     } catch (e) {
-      me.filled = false;
+      me.filled = filled;
       failed(me, e);
       return;
     }
@@ -305,7 +313,7 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     if (row) markSaved(me.id, true); else unmarkSaved(me.id);
     if (closed || cur !== me) return;
     show({ big: '', small: '' });
-    if (!row) bot.wink(1); else if (!filled) bot.happy(); // 填好了：show 那边笑过了
+    if (!row) bot.wink(1); else if (!fill) bot.happy(); // 填好了：show 那边笑过了
   }
 
   // ---------- 油站先扣的：填实际的 ----------
@@ -313,16 +321,19 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     const { panel } = sheet;
     const { style } = panel.children[1];
     const touch = matchMedia('(pointer: coarse)').matches;
-    amount.value = '';
-    cur.fill = true;
+    const from = cur.hold ? 0 : cur.tx.amount_minor; // 再改：先放好刚才填的
+    amount.value = from ? minorToDecimalString(from) : '';
+    Object.assign(cur, { fill: true, from, big: '', small: '' });
     style.transition = 'none'; // 垫高要马上到位，等一下键盘收起才慢慢降
     slide(() => { // 先垫一个估计的高度：光标落在键盘会盖住的地方，iPhone 会把整页往上推（同 ai-sheet.js）。量到真的就拿掉（sheet.js）
       if (touch) panel.style.setProperty('--keyboard-guess', `${Math.round(window.innerHeight * 0.4)}px`);
+      closePick();
       draw();
       cancelAnims(panel, { id: 'pay' });
       amount.focus({ preventScroll: true }); // 滑动开始以前放：iPhone 照这一刻的位置决定要不要推整页
     });
     toForm();
+    if (!cur.hold) pose();
     void panel.offsetHeight;
     style.transition = '';
     if (touch) setTimeout(() => panel.style.removeProperty('--keyboard-guess'), 700);
@@ -332,15 +343,19 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     if (cur.hint) show({ hint: '', over: 0 });
   }
   function fill() {
-    const { id, tx, over } = cur;
+    const { id, tx, over, from } = cur;
     if (saving) return;
     const minor = parseAmount(amount.value);
     if (minor === null) show({ hint: '金额格式不对' });
-    else if (minor === tx.amount_minor) keep();
-    else if (minor > tx.amount_minor && !(over && Date.now() - over > 500)) show({ over: Date.now(), hint: '比先扣的还多，没打错吗？' }); // 手抖连按两下不算「再按一次」
+    else if (cur.hold && minor === tx.amount_minor) keep();
+    else if (minor === tx.amount_minor || minor === from) show({ fill: false }); // 没改：不存。from：打字的时候别的手机改了，不要盖回去
+    else if (minor > HOLD_MINOR && !(over && Date.now() - over > 500)) show({ over: Date.now(), hint: '比先扣的还多，没打错吗？' }); // 手抖连按两下不算「再按一次」
     else {
-      saving = true;
-      change(() => store.setAmount(id, { amountMinor: minor, ifUpdatedAt: tx.updated_at }), true).finally(() => { saving = false; });
+      saving = minor;
+      change(async () => {
+        if (minor === HOLD_MINOR) await fuel.keep(id); // 再改成 200：先记下是真的 200，存好才不会又问
+        return store.setAmount(id, { amountMinor: minor, ifUpdatedAt: tx.updated_at });
+      }).finally(() => { saving = 0; });
     }
   }
   function keep() {
