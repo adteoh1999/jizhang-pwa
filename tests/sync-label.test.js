@@ -118,10 +118,10 @@ test('设置页接线：同步列、登出带 fetchFn 与 stopSync、「正在�
   assert.ok(shell.lastIndexOf('sync.start()') > shell.indexOf('mountTabBar('));
 });
 
-test('版本 v5.5（油站先扣 RM 200 的填实际金额）：version.js 与 sw.js 相同', () => {
+test('版本 v5.6（自动记账一列、一键设定）：version.js 与 sw.js 相同', () => {
   const v = readFileSync(new URL('../js/version.js', import.meta.url), 'utf8').match(/'(v[^']+)'/)[1];
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.match(v, /^v5\.5-2026-12-28$/); // 上传日期不同就一起改（用户 12-21 同意）
+  assert.match(v, /^v5\.6-2026-12-28$/); // 上传日期不同就一起改（用户 12-21 同意）
   assert.ok(sw.includes(`'${v}'`));
 });
 

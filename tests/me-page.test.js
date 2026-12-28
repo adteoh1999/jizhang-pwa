@@ -706,6 +706,7 @@ test('设置「自动记账」：按了推入那一页，关掉以后右边跟�
         await flush();
         const row = () => autoSec(root).querySelector('.inset-row');
         assert.equal(row().textContent, '自动记账关着', '先照快取画');
+        assert.ok(one(row(), '.inset-row-detail.is-end .inset-row-chevron'), '› 跟右边的字一起');
         await api.enter(); await wait();
         assert.equal(calls.filter((c) => c === 'auto-key:status').length, 1);
         assert.equal(row().textContent, '自动记账还没开');

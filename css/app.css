@@ -3503,6 +3503,7 @@ button.inset-row:active { background: var(--press-bg); }
 /* 版本、邀请码的使用次数和有效期：字很大、一行放不下时，整句落到下一行靠右，不把数字、日期拆开 */
 .inset-row.is-drop { flex-wrap: wrap; row-gap: 2px; }
 .inset-row.is-drop > .inset-row-detail { margin-inline-start: auto; word-break: keep-all; }
+.inset-row-detail.is-end { display: flex; align-items: center; gap: 12px; }   /* 右边的字＋›：要换行就一起换，› 不会自己掉下去 */
 .sync-row .inset-row-label { flex: 1 0 auto; white-space: nowrap; }   /* 2e 同步列：标签不换行，状态文字可缩、可换行（窄屏、大字级） */
 .sync-row .inset-row-detail { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: right; }
 

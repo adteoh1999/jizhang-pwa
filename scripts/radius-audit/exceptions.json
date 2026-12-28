@@ -20,5 +20,21 @@
   "pin": { "r": 20 },
   "kind": "有变形，人工看",
   "reason": "同上：示意账单列有旋转（.wl-layer-tx1 .wl-tx { transform: rotate(2deg) } 等），父是看不到边的光球，不是嵌套的盒子，维持。钉「有变形」这一类和现在 r 20。"
+ },
+ {
+  "child": "div.su-dash",
+  "parent": "div.su-scr.is-edit",
+  "status": "fix",
+  "pin": { "R": 22, "d": 12, "r": 20, "target": 11 },
+  "kind": "示意图（iPhone 自己的画面）",
+  "reason": "一键设定第 2 步的示意图照他手机上「快捷指令」的样子画（设计档样稿），虚线框是苹果的圆角，不照 App 的嵌套圆角。"
+ },
+ {
+  "child": "em",
+  "parent": "div.su-dash",
+  "status": "variant",
+  "pin": { "r": 7 },
+  "kind": "示意图（iPhone 自己的画面）",
+  "reason": "同上：句子里的小标签（TNG eWallet、钱包），照苹果的样子圆角 7，跟虚线框不是嵌套。"
  }
 ]

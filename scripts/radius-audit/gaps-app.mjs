@@ -72,10 +72,10 @@ export const APP_SCENES = [
   ] },
   { at: '设置', id: 'settings', gaps: [
     ['页边：卡', 16, P, '.inset-group', 'left'], ['页边：区标题', 20, P, text('.settings-header'), 'left'], ['页边：说明', 20, P, '.settings-footer', 'left'],
-    ['大标题 → 第一张卡', 16, '.large-title', '.inset-group'], ['卡 → 下一区标题（区跟区）', 32, '.inset-group', '.settings-header'], ['区标题 → 卡', 8, '.settings-header', nth('.inset-group', 1)],
-    ['卡 → 说明', 8, nth('.inset-group', 1), '.settings-footer'], ['说明 → 下一区标题（区跟区）', 32, '.settings-footer', nth('.settings-header', 1)],
-    ['列里：左（字）', 16, nth('.inset-group', 1), nth('.inset-row-label', 1), 'left'], ['列里：右（版本）', 16, nth('.inset-group', 6), { s: '.inset-row-detail', last: true }, 'right'],
-    ['字 → 细线', 20, nth('.inset-row-label', 1), line('.inset-group .inset-row + .inset-row', 0)], ['字 → 箭头', 16, '.inset-row-detail', '.inset-row-chevron', 'x'], ['列里：右（箭头）', 16, '.inset-group', '.inset-row-chevron', 'right'],
+    ['大标题 → 第一张卡', 16, '.large-title', '.inset-group'], ['外观 → 自动记账', 24, '.inset-group', nth('.inset-group', 1)], ['卡 → 下一区标题（区跟区）', 32, nth('.inset-group', 2), nth('.settings-header', 1)], ['区标题 → 卡', 8, '.settings-header', nth('.inset-group', 2)],
+    ['卡 → 说明', 8, nth('.inset-group', 1), '.settings-footer'], ['说明 → 下一区标题（区跟区）', 32, '.settings-footer', '.settings-header'],
+    ['列里：左（字）', 16, nth('.inset-group', 1), { ...nth('.inset-row-label', 1), text: true }, 'left'], ['列里：右（版本）', 16, nth('.inset-group', 6), { s: '.inset-row-detail', last: true }, 'right'],
+    ['字 → 细线', 20, nth('.inset-row-label', 3), line('.inset-group .inset-row + .inset-row', 0)], ['字 → 箭头', 16, '.inset-row-detail', '.inset-row-chevron', 'x'], ['列里：右（箭头）', 16, '.inset-group', '.inset-row-chevron', 'right'],
   ] },
   { at: '外观', id: 'appearance', gaps: [
     ['上面那条线 → 手机图', 16, BAR, `${N}.appearance-thumb.is-shown .appearance-frame`], ['手机图 → 字', 8, `${N}.appearance-thumb.is-shown .appearance-frame`, `${N}.appearance-thumb-label`],
@@ -211,8 +211,8 @@ export const APP_SCENES = [
   ] },
   { at: 'Pocket 成员', id: 'pocket-members', gaps: [['标题 → 卡', 20, M + '.modal-sheet-title', M + '.pk-members'], ['列里：左（头像）', 16, M + '.pk-members', M + '.pk-av', 'left'], ['头像 → 名字', 12, M + '.pk-av', text(M + '.pk-member-n'), 'x'], ['列里：右（建的人）', 16, M + '.pk-members', M + '.use-tag', 'right'], ['列里：右（移出）', 16, M + '.pk-members', M + '.use-remove', 'right']] },
   { at: '付款通知', id: 'pay-notify', gaps: [
-    ['上面那条线 → 「发到哪里」', 24, BAR, N + '.settings-header'], ['「发到哪里」→ 卡', 8, N + '.settings-header', N + '.inset-group'], ['列里：左（字）', 16, N + '.inset-group', N + '.inset-row-label', 'left'], ['列里：右（打勾）', 16, N + '.inset-group', N + '.appearance-check svg', 'right'], ['卡 → 发一则测试通知', 16, N + '.inset-group', nth(N + '.inset-group', 1)],
-    ['卡 → 「这台手机」（区跟区）', 32, nth(N + '.inset-group', 1), nth(N + '.settings-header', 1)], ['「这台手机」→ 卡', 8, nth(N + '.settings-header', 1), nth(N + '.inset-group', 2)], ['卡 → 说明', 8, nth(N + '.inset-group', 2), N + '.settings-footer'], ['说明跟说明', 8, N + '.settings-footer', nth(N + '.settings-footer', 1)], ['说明跟说明（第 2、3 句）', 8, nth(N + '.settings-footer', 1), nth(N + '.settings-footer', 2)],
+    ['上面那条线 → 「发到哪里」', 24, { s: TOP + '.nav-page-bar', box: true }, TOP + '.settings-header'], ['「发到哪里」→ 卡', 8, TOP + '.settings-header', TOP + '.inset-group'], ['列里：左（字）', 16, TOP + '.inset-group', TOP + '.inset-row-label', 'left'], ['列里：右（打勾）', 16, TOP + '.inset-group', TOP + '.appearance-check svg', 'right'], ['卡 → 发一则测试通知', 16, TOP + '.inset-group', nth(TOP + '.inset-group', 1)],
+    ['卡 → 「这台手机」（区跟区）', 32, nth(TOP + '.inset-group', 1), nth(TOP + '.settings-header', 1)], ['「这台手机」→ 卡', 8, nth(TOP + '.settings-header', 1), nth(TOP + '.inset-group', 2)], ['卡 → 说明', 8, nth(TOP + '.inset-group', 2), TOP + '.settings-footer'], ['说明跟说明', 8, TOP + '.settings-footer', nth(TOP + '.settings-footer', 1)], ['说明跟说明（第 2、3 句）', 8, nth(TOP + '.settings-footer', 1), nth(TOP + '.settings-footer', 2)],
   ] },
   { at: '首页（几笔等你决定）', id: 'pay-bar', gaps: [
     ['记一笔 → 等你决定', 16, '.home-add', '.pay-bar'], ['页边：等你决定', 16, P, '.pay-bar', 'left'], ['等你决定 → 账单（区跟区）', 32, '.pay-bar', '.home-drawer-title'], ['里面：左（小圆扣）', 12, '.pay-bar', '.pay-mini .bot-skin', 'left'], ['小圆扣 → 字', 12, nth('.pay-mini .bot-skin', 1), '.pay-bar-text', 'x'], ['里面：右（箭头）', 16, '.pay-bar', '.pay-bar > svg', 'right'],

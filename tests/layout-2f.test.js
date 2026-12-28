@@ -31,6 +31,13 @@ test('字最大：版本、使用次数、有效期一行放不下就整句换�
   assert.ok(mid > css.indexOf('\n.inset-row.has-long-detail > .inset-row-detail {'), '一样强，写在后面才盖得过靠右');
 });
 
+test('要换到下一行的那种列（自动记账、付款通知）：右边的字和 › 一起换，› 不会自己掉下去', () => {
+  const r = rule('.inset-row-detail.is-end');
+  assert.match(r, /display: flex;/);
+  assert.match(r, /gap: 12px;/);
+  assert.match(rule('.inset-row'), /gap: 12px;/, '跟列里的间距一样');
+});
+
 test('③ 导航列返回字不换行；左栏至少放得下返回字（不和标题黏在一起）', () => {
   assert.match(rule('.nav-back'), /white-space: nowrap;/);
   assert.match(rule('.nav-page-bar'), /grid-template-columns: minmax\(max-content, 1fr\) auto 1fr;/);

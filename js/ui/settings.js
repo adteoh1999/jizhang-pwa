@@ -689,14 +689,13 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     buttonRow('Telegram bot', () => onTgBot(), { chevron: true }),
   ], '只有管理的人看得到这一区。');
   // 自动记账（在外观下面，没有标题）：一列「自动记账　开着 ›」；那一页关掉以后重画，右边的字跟着变
-  const autoDetail = h('span', { class: 'inset-row-detail' });
+  const autoDetail = h('span');
   const autoSection = section('', [h('button', {
     type: 'button', class: 'inset-row has-long-detail is-drop',
     on: { click: () => openAutoPage(store, session, { telegram: !!telegram, fetchFn, openAi, onClosed: () => { renderAdmin().catch(() => {}); } }) },
   },
   h('span', { class: 'inset-row-label' }, '自动记账'),
-  autoDetail,
-  h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)))], '用 TNG、Apple Pay 付完钱，账自己记好。');
+  h('span', { class: 'inset-row-detail is-end' }, autoDetail, h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16))))], '用 TNG、Apple Pay 付完钱，账自己记好。');
   adminSection.hidden = true;
   autoSection.hidden = true;
   let hasPay = false; // 在用自动记账的人：卡包提醒那页多一句「付款通知也会一起停」

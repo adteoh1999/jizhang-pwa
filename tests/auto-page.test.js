@@ -403,6 +403,8 @@ test('付款通知右边：没选过写还没选；问不到、旧的服务器�
   const srv = autoServer(ON, { push: { channel: null, tg: false, device: 'none', subs: 0 } });
   const one = await open(env, srv);
   assert.match(env.say(), /付款通知\|还没选\|/);
+  assert.equal(env.page().querySelectorAll('.is-drop .is-end .inset-row-chevron').length, 1, '› 跟右边的字一起换行');
+  assert.equal(env.page().querySelectorAll('.inset-row-chevron').length, 3, '付款通知、没记到？、重新设定各一个');
   one.page.close(); await env.wait(500);
   srv.hook['push:status'] = () => [200, { channel: 'telegram', tg: true, device: 'none', subs: 0 }];
   const two = await open(env, srv);

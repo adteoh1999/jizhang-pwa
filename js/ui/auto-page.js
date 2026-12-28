@@ -122,8 +122,11 @@ const card = (paras) => h('div', { class: 'info-card' }, paras.map((p) => h('p',
 const footer = (text, extra = '') => h('p', { class: `settings-footer${extra}` }, text);
 const group = (rows, foot = null) => h('section', { class: 'settings-section' }, h('div', { class: 'inset-group' }, rows), foot);
 const bigButton = (label, onClick) => h('button', { type: 'button', class: 'info-action ap-go', on: { click: onClick } }, label);
-const row = (label, onClick, detail = null) => h('button', { type: 'button', class: `inset-row is-action${detail ? ' has-long-detail is-drop' : ''}`, on: { click: onClick } },
-  h('span', { class: 'inset-row-label' }, label), detail, h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
+const row = (label, onClick, detail = null) => {
+  const chevron = h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16));
+  return h('button', { type: 'button', class: `inset-row is-action${detail ? ' has-long-detail is-drop' : ''}`, on: { click: onClick } },
+    h('span', { class: 'inset-row-label' }, label), detail ? h('span', { class: 'inset-row-detail is-end' }, detail, chevron) : chevron);
+};
 
 /** 一颗开关：先拨过去再叫服务器，做完照真的画（没成就会拨回来）。write(on, show) 自己决定什么时候先拨。 */
 function toggle(label, read, write) {
@@ -182,7 +185,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     toast(await ctl.ai(on));
   });
   const autoFoot = footer('');
-  const chan = h('span', { class: 'inset-row-detail' });
+  const chan = h('span');
   const goneBox = h('div');
   const againRow = row(T.again, () => toSetup());
   const main = h('div', { class: 'ap-main', hidden: true }, goneBox,
