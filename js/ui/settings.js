@@ -696,7 +696,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   // 自动记账（在外观下面，没有标题）：一列「自动记账　开着 ›」；那一页关掉以后重画，右边的字跟着变
   const autoDetail = h('span');
   const autoSection = section('', [dropRow('自动记账', autoDetail, () => openAutoPage(store, session, {
-    telegram: !!telegram, fetchFn, openAi, onClosed: () => { renderAdmin().catch(() => {}); },
+    telegram: !!telegram, fetchFn, openAi, link, onClosed: () => { renderAdmin().catch(() => {}); },
   }))], '用 TNG、Apple Pay 付完钱，账自己记好。');
   adminSection.hidden = true;
   autoSection.hidden = true;

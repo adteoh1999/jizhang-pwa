@@ -755,7 +755,7 @@ const inviteRow = async (t, { link, reply }) => {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url) => { calls.push(String(url).split('/').pop()); return { status: 200, json: async () => (String(url).endsWith('/auto-key') ? reply : { linked: false }) }; });
   let sec = null;
-  await withPages(t, { owner: false, autoMount: false }, async ({ root, mount, store }) => {
+  await withPages(t, { owner: false, mount: false }, async ({ root, mount, store }) => {
     await store.setMeta('autoFlag', { userId: 'u-A', can: true, state: 'on', checkedAt: 0 }); // 有链接的话，这时该问了
     await mount({ link }).enter();
     for (let i = 0; i < 20; i += 1) await flush();
@@ -780,6 +780,33 @@ test('有母版链接、在名单上的朋友：进设置问一次，看得到�
 test('有母版链接、被拿出名单：问到以后那一列就收起来', async (t) => {
   const r = await inviteRow(t, { link: MASTER, reply: { state: 'off', can: false } });
   assert.deepEqual([r.asked, r.hidden], [1, true]);
+});
+
+test('从设置点进「自动记账」，那一页用的是同一条链接：有才有［一键设定］', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => ({ status: 200, json: async () => (String(url).endsWith('/auto-key') ? { state: 'off', can: true } : { linked: false }) }));
+  const keepRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+  globalThis.requestAnimationFrame = () => 0;
+  try {
+    for (const link of [MASTER, '']) {
+      await withPages(t, { owner: true, mount: false }, async ({ dom, root, mount }) => {
+        try {
+          mount({ link });
+          await flush();
+          const row = autoSec(root).querySelector('.inset-row');
+          for (const l of [...row.listeners]) if (l.type === 'click') l.fn({ type: 'click', target: row, preventDefault() {} });
+          for (let i = 0; i < 40; i += 1) await flush();
+          const page = dom.doc.body.querySelectorAll('.nav-page').at(-1);
+          assert.match(page.textContent, /还没开|没连上|自动记账/, '前提：那一页打开了');
+          assert.equal(page.querySelectorAll('button').some((b) => !b.hidden && b.textContent === '一键设定'), link !== '', link || '没有链接');
+        } finally {
+          for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
+        }
+      });
+    }
+  } finally {
+    if (keepRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', keepRaf);
+    else delete globalThis.requestAnimationFrame;
+  }
 });
 
 // 审核 Minor 5：Telegram 状态变了会重建账号、Telegram、登出三区——连续两次（快取读到一次、enter() 问服务器一次）
