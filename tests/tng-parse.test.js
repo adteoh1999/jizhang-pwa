@@ -183,7 +183,7 @@ test('转账：后面多一句「点击此处查看交易详情。」→ 照样�
     `张三已转账 RM 300.00 给您。点击此处${String.fromCharCode(0x200b)}查看交易详情。`]) {
     assert.deepEqual(tngParse(s), want, JSON.stringify(s));
   }
-  assert.deepEqual(tngParse('FAKE PERSON 账户号码 0000000000 已转账 RM100.00 给您。点击此处查看交易详情。'), { type: 'has_number', amountMinor: 10000 });
+  assert.deepEqual(tngParse('FAKE PERSON 账户号码 0000000000 已转账 RM100.00 给您。点击此处查看交易详情。'), { type: 'transfer_in', amountMinor: 10000, name: 'FAKE PERSON' });
 });
 
 test('转账：只放行那一句，别的尾巴照旧看不懂', () => {
@@ -1546,18 +1546,21 @@ const PEND_BAD = [
   [pendText('您的 FAKE', { name: 'X' }), 10000, '商家有「您」'],
   [pendText('FAKE 钱包', { name: 'X' }), 10000, '商家有钱包字眼'],
   [pendText('FAKE TNG', { name: 'X' }), 10000, '商家有整个词 TNG'],
-  [pendText('FAKE 0000000000', { name: 'X' }), 10000, '商家就是账号（10 位数字）'],
-  [pendText('FAKE 000-000 0000', { name: 'X' }), 10000, '商家里有账号的数字（中间隔着连字号、空格，没有 7 位连续）'],
   [pendText('FAKE 01234', { name: 'X', acct: '01234' }), 10000, '账号刚好 5 位、商家里有'],
-  [pendText('FAKE 0-1-2-3-4-5-6', { name: 'X', acct: 'X0123456' }), 10000, '账号带字母、去掉非数字后商家里有'],
-  [pendText('FAKE 1234567', { name: 'X', acct: 'ABC12' }), 10000, '商家里有 7 位连续数字（跟账号无关）'],
-  [pendText('012-345 6789', { name: 'X', acct: '+60 12-345 6789' }), 10000,
-    '商家的号码跟账号写法不同（账号 +60 开头、商家 0 开头，去掉非数字后不包含）：数字之间只隔空格、标点，累计 7 个以上（修正 M-1）'],
-  [pendText('FAKE 012-345 6789', { name: 'X', acct: '+60 12-345 6789' }), 10000, '同上，号码前面有名字（修正 M-1）'],
   [pendText('FAKE TELCO', { amt: 'RM0.00' }), null, '金额 0（没有合格的 RM 金额 → rmMinor null）'],
   [pendText('FAKE TELCO', { amt: 'RM100,000,000.00' }), null, '金额超过上限'],
   [pendText('...', { name: 'X' }), 10000, '商家只有「.」'],
 ];
+
+// 认字补齐（用户 2026-12-28）：以前商家里像电话的只提醒（has_number）；现在号码拿掉、照样当付款＋pending，号码不留
+for (const [name, acct, left] of [
+  ['FAKE 0000000000', undefined, 'FAKE'], ['FAKE 000-000 0000', undefined, 'FAKE'], ['FAKE 0-1-2-3-4-5-6', 'X0123456', 'FAKE'],
+  ['FAKE 1234567', 'ABC12', 'FAKE'], ['012-345 6789', '+60 12-345 6789', 'TNG 付款'], ['FAKE 012-345 6789', '+60 12-345 6789', 'FAKE'],
+]) {
+  test(`待商家接收（认字补齐）：商家「${name}」像电话 → 号码拿掉、照样记成「${left}」`, () => {
+    assert.deepEqual(tngParse(pendText(name, { name: 'X', acct })), pendPay(10000, left));
+  });
+}
 
 // Task 16c（用户 12-20，方案审核必须改 1）：不合格不管原因，拿得到金额（句型的金额，不合格才第一个 RM 金额）→ has_number；
 // 拿不到任何合格金额（rm 写 null 的两条）→ 照旧认不出＋moneyish false
@@ -1625,7 +1628,7 @@ test('修正 I-1／整段审核 I-1：有「账户号码」、名字不取自原
 
 // Task 16c 改写（不删）：tngNamed 遇到「账户号码」改回 has_number、不再经过 tngUnknown；付款⑧不合格拿得到金额也直接回 has_number，
 // 拿不到才经过 tngUnknown。护栏照留：以后新增的 pay／transfer_in 出口一定要包 tngNamed（下面 tngNamed 那几行与 pay 总数）
-test('修正 I-1／整段审核 I-1／Task 16c：tng-parse.ts 组「认不出」结果的地方只有 tngUnknown 一个（「账户号码」保险在里面）、两个出口（付款⑧拿不到金额、最后）都经过它；组 has_number 的只有三处（tngNamed、付款⑧不合格、tngUnknown）；名字取自原文的 6 个出口都包 tngNamed，没包的 pay 只有付款⑧合格与话费充值', () => {
+test('修正 I-1／整段审核 I-1／Task 16c：tng-parse.ts 组「认不出」结果的地方只有 tngUnknown 一个（「账户号码」保险在里面）、两个出口（付款⑧拿不到金额、最后）都经过它；组 has_number 的只有三处（tngNamed、付款⑧不合格、tngUnknown）；名字取自原文的 7 个出口都包 tngNamed，没包的 pay 只有付款⑧合格与话费充值', () => {
   const raw = readFileSync(new URL('../supabase/functions/_shared/tng-parse.ts', import.meta.url), 'utf8');
   const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
   const n = (s) => code.split(s).length - 1;
@@ -1639,11 +1642,11 @@ test('修正 I-1／整段审核 I-1／Task 16c：tng-parse.ts 组「认不出」
   assert.ok(named.length > 0 && named.includes("type: 'has_number',") && named.includes('TNG_ACCT_WORD'), 'tngNamed 里看「账户号码」、回 has_number');
   // 整段审核 I-1：带名字的出口（收到转账、付款②③、付款①、付款⑤扫码扣款、付款⑥ RFID、汇款）
   assert.equal(n('function tngNamed('), 1, 'tngNamed 的定义');
-  assert.equal(n("tngNamed(t, { type: 'transfer_in',"), 1, '收到转账');
-  assert.equal(n("tngNamed(t, { type: 'pay',"), 5, '付款②③、①、⑤、⑥、汇款');
-  assert.equal(n("{ type: 'transfer_in',"), 1, '组 transfer_in 的只有一处');
+  assert.equal(n("tngNamed({ type: 'transfer_in',"), 2, '收到转账的两种写法');
+  assert.equal(n("tngNamed({ type: 'pay',"), 5, '付款②③、①、⑤、⑥、汇款（转账给别人同一段）');
+  assert.equal(n("{ type: 'transfer_in',"), 2, '组 transfer_in 的只有两处');
   assert.equal(n("{ type: 'pay',"), 7, '组 pay 的一共 7 处（5 处包 tngNamed＋付款⑧合格＋话费充值）');
-  assert.equal(n("{ type: 'pay', amountMinor, merchant, pending: true }"), 1, '付款⑧合格（不包）');
+  assert.equal(n("{ type: 'pay', amountMinor, merchant: name || TNG_PAY_NAME, pending: true }"), 1, '付款⑧合格（不包，自己拿掉号码）');
   assert.equal(n("{ type: 'pay', amountMinor, merchant: TNG_TOPUP_NAME }"), 1, '话费充值（名字固定，不包）');
 });
 
@@ -1734,39 +1737,39 @@ test('Task 16e：tng-parse.ts 组 acct_only 的地方只有一处、在 tngUnkno
   assert.equal(code.split('tngUnknown(').length - 1, 3, '一个定义＋两个出口（照旧）');
 });
 
+// 认字补齐（用户 2026-12-28）改了下面这两组的预期：以前带「账户号码」一律 has_number，现在拿前面的名字照样记、号码不留。
 // 整段审核 I-1（主控裁定 A、放宽）：名字（商家、对方名字）取自原文的结果，正规化后的文字有「账户号码」→ 不记、不送 AI；
 // 付款⑧合格的除外。Task 16c（用户 12-20）起回 has_number（金额照该出口的金额；发「带账户或电话号码」提醒，不再发「看不懂」）。
 // 付款⑤扫码扣款、汇款的名字检查（tngRemitNameOk 挡「账户」）本来就挡得住（往下比到最后、有「支付」或「汇款」也是 has_number），这道是第二层。
 const ACCT_NAMED = [
-  ['您已支付了FAKE TELCO 账户号码 0000000000 RM100.00', 10000, pay(10000, 'FAKE TELCO 0000000000'), '付款①（商家在前）'],
-  ['您已支付了RM100.00给 FAKE TELCO 账户号码 0000000000。', 10000, pay(10000, 'FAKE TELCO 0000000000'), '付款②（给）'],
-  ['您已经支付了 RM100.00 至 FAKE TELCO 账户号码 0000000000。', 10000, pay(10000, 'FAKE TELCO 0000000000'), '付款③（至）'],
-  ['FAKE PERSON 账户号码 0000000000 已转账 RM100.00 给您。', 10000,
-    { type: 'transfer_in', amountMinor: 10000, name: 'FAKE PERSON 0000000000' }, '收到转账'],
-  ['于01-Jan-2026 09:05 通过RFID扣除了RM 0.90账户号码通行费', 90, pay(90, 'RFID 通行费'), '付款⑥ RFID（费用名取自原文）'],
-  ['FAKE TELCO 账户号码 0000000000: RM100.00 已从您的 TNG eWallet 中扣除。商家参考编号 FAKE0000000001', 10000,
-    pay(10000, 'FAKE TELCO 0000000000'), '付款⑤扫码扣款（名字检查本来就挡）'],
-  ['RM 100.00已成功汇款到 FAKE PERSON 账户号码 0000000000。', 10000, pay(10000, 'FAKE PERSON 0000000000'), '汇款（名字检查本来就挡）'],
+  ['您已支付了FAKE TELCO 账户号码 0000000000 RM100.00', pay(10000, 'FAKE TELCO'), '付款①（商家在前）'],
+  ['您已支付了RM100.00给 FAKE TELCO 账户号码 0000000000。', pay(10000, 'FAKE TELCO'), '付款②（给）'],
+  ['您已经支付了 RM100.00 至 FAKE TELCO 账户号码 0000000000。', pay(10000, 'FAKE TELCO'), '付款③（至）'],
+  ['FAKE PERSON 账户号码 0000000000 已转账 RM100.00 给您。',
+    { type: 'transfer_in', amountMinor: 10000, name: 'FAKE PERSON' }, '收到转账'],
+  ['FAKE TELCO 账户号码 0000000000: RM100.00 已从您的 TNG eWallet 中扣除。商家参考编号 FAKE0000000001',
+    pay(10000, 'FAKE TELCO'), '付款⑤扫码扣款'],
+  ['RM 100.00已成功汇款到 FAKE PERSON 账户号码 0000000000。', pay(10000, 'FAKE PERSON'), '汇款'],
 ];
-for (const [s, rm, , why] of ACCT_NAMED) {
-  test(`整段审核 I-1、Task 16c：${why}的名字带「账户号码＋号码」→ 不记、has_number（金额照这个出口的金额；不送 AI）`, () => {
-    assert.deepEqual(tngParse(s), hasNumber(rm), s);
+for (const [s, want, why] of ACCT_NAMED) {
+  test(`认字补齐：${why}的名字带「账户号码＋号码」→ 拿前面的名字照样记，号码不留`, () => {
+    assert.deepEqual(tngParse(s), want, s);
   });
 }
 
 // Task 16c：付款⑤的商家有「账户号码」时名字检查一定挡（有「账户」），这句又没有钱字眼，往下比到最后会是「看不懂」；
 // 所以商家里有「账户号码」就照样交 tngNamed（因为号码才不记 → has_number，金额＝句型金额），不管名字检查还挡了什么
-test('Task 16c：付款⑤商家有「账户号码」（同时有「您」、钱包字眼也一样）→ has_number（句型金额）；对照：商家有「您」、没有「账户号码」→ 照旧认不出＋moneyish false（「看不懂」）', () => {
+test('Task 16c、认字补齐：付款⑤商家有「账户号码」，前面的名字有「您」、钱包字眼 → 照旧 has_number（句型金额）；名字正常 → 照样记；对照：商家有「您」、没有「账户号码」→ 照旧认不出＋moneyish false（「看不懂」）', () => {
   const qr = (merchant) => `${merchant}: RM100.00 已从您的 TNG eWallet 中扣除。商家参考编号 FAKE0000000001`;
-  assert.deepEqual(tngParse(qr('FAKE 账户号码 0000000000')), hasNumber(10000));
+  assert.deepEqual(tngParse(qr('FAKE 账户号码 0000000000')), pay(10000, 'FAKE'));
   assert.deepEqual(tngParse(qr('您的 FAKE 账户号码 0000000000')), hasNumber(10000));
   assert.deepEqual(tngParse(qr('FAKE 钱包 账户号码 0000000000')), hasNumber(10000));
   assert.deepEqual(tngParse(qr('您的 FAKE')), unknown(10000, false));
   assert.deepEqual(tngParse(qr('FAKE 钱包')), unknown(10000, false));
 });
 
-test('整段审核 I-1 对照：同样的句子拿掉「账户号码」四个字 → 照旧记（现在的结果：名字里留着号码，这次不改）；付款⑧合格照旧 pay＋pending', () => {
-  for (const [s, , want, why] of ACCT_NAMED) {
+test('认字补齐：同样的句子拿掉「账户号码」四个字（只剩像电话的号码）→ 照旧记，名字里的号码也拿掉；付款⑧合格照旧 pay＋pending', () => {
+  for (const [s, want, why] of ACCT_NAMED) {
     const t = s.replace('账户号码 ', '').replace('账户号码', '');
     assert.ok(!t.includes('账户号码'), why);
     assert.deepEqual(tngParse(t), want, why);
@@ -2201,4 +2204,264 @@ test('样本打码修正第 2 轮 N-1 对照：逗号后面有空格不受影响
   smEq('账户号码 A1,2', '账户号码 A1,2');
   // 开头有「+」、中间有空白的号码照旧走结尾保护、整串打（不是后备只打到「+00」）
   smEq('账户号码 +00 000 的款项', '账户号码 xxx 的款项');
+});
+
+// ======================= 认字补齐（第四批第 2 段，用户 2026-12-28）=======================
+// 句型照 12-19 只读看到的写法（标点、空格都照抄）；店名、人名、金额、编号全是假的。
+const SENT = '您已成功转账RM 50.00 给FAKE BIN PERSON。';
+const RECV = '您已收到 RM1,000.00 来自 FAKE PERSON 用于 资金转账';
+const QR2 = 'FAKE CAFE SDN BHD：RM118.50已从您的TNG e-wallet中扣除。商家参考号123a4bcd';
+
+test('转账给别人：「您已成功转账RM 50.00 给〈名字〉。」→ 直接记，名字当店名（空格、句号可有可无，「已经」、千分位、后面那句「点击此处…」都认）', () => {
+  assert.deepEqual(tngParse(SENT), pay(5000, 'FAKE BIN PERSON'));
+  assert.deepEqual(tngParse('您已成功转账RM 200.00 给FAKE BIN PERSON。'), pay(20000, 'FAKE BIN PERSON'));
+  assert.deepEqual(tngParse('您已经成功转账 RM1,234.50给 张三'), pay(123450, '张三'));
+  assert.deepEqual(tngParse(`${SENT}点击此处查看交易详情。`), pay(5000, 'FAKE BIN PERSON'));
+});
+
+test('转账给别人：看起来是转给自己的（您、我、钱包、GO+、TNG…）→ 不直接记，退回认不出＋moneyish（先问那条路）；名字规则跟汇款一样', () => {
+  for (const name of ['您的钱包', '我自己', '本人', '钱包', 'GO+', 'TNG eWallet', '余额']) {
+    assert.deepEqual(tngParse(`您已成功转账RM 50.00 给${name}。`), unknown(5000, true), name);
+    assert.deepEqual(tngParse(`RM 50.00已成功汇款到 ${name}。`), unknown(5000, true), `对照汇款：${name}`);
+    assert.equal(tngTopupMod.tngRemitSelf(`您已成功转账RM 50.00 给${name}。`), true, name);
+  }
+  assert.equal(tngTopupMod.tngRemitSelf(SENT), false, '转给别人');
+  assert.equal(tngTopupMod.tngRemitSelf('您已成功转账RM 50.00 给FAKE,来自您的钱包'), false, '句读后面的不看');
+});
+
+test('转账给别人：前后多了别的话、金额 0、没有名字、「转账失败」→ 不直接记', () => {
+  for (const s of [`提醒：${SENT}`, '您已成功转账RM 50.00 给', '您已成功转账RM 0.00 给FAKE。', '您已成功转账RM 50.00 到FAKE。', '您将转账RM 50.00 给FAKE。', '您已成功转账RM 50.00 给FAKE，余额 RM 5.00。']) {
+    assert.equal(tngParse(s).type, 'unknown', s);
+  }
+  assert.deepEqual(tngParse('转账失败 RM 50.00 给FAKE。'), { type: 'drop' });
+});
+
+test('收到转账的另一种写法：「您已收到 RM… 来自 〈名字〉 用于 资金转账」→ 收到转账（先问）；空格、句号可有可无', () => {
+  assert.deepEqual(tngParse(RECV), { type: 'transfer_in', amountMinor: 100000, name: 'FAKE PERSON' });
+  assert.deepEqual(tngParse('您已收到RM 5.00来自张三用于资金转账。'), { type: 'transfer_in', amountMinor: 500, name: '张三' });
+  assert.deepEqual(tngParse('您已经收到 RM5.00 来自 张三 用于 资金转账。点击此处查看交易详情。'), { type: 'transfer_in', amountMinor: 500, name: '张三' });
+});
+
+test('收到转账的另一种写法：金额 0、没有名字、「用于」后面是别的、后面多了话 → 照旧认不出', () => {
+  for (const s of ['您已收到 RM0.00 来自 张三 用于 资金转账', '您已收到 RM5.00 来自 用于 资金转账', '您已收到 RM5.00 来自 张三 用于 午餐', '您已收到 RM5.00 来自 张三', `${RECV}，余额 RM 5.00`]) {
+    assert.equal(tngParse(s).type, 'unknown', s);
+  }
+});
+
+test('扫码付款：「TNG e-wallet」有横线、「商家参考号」少一个字 → 两种都认，四种搭配都一样；规则照旧（店名检查、编号必要、句号）', () => {
+  assert.deepEqual(tngParse(QR2), pay(11850, 'FAKE CAFE SDN BHD'));
+  for (const w of ['eWallet', 'e-wallet']) {
+    for (const no of ['商家参考编号', '商家参考号']) {
+      assert.deepEqual(tngParse(`FAKECHA: RM24.30 已从您的 TNG ${w} 中扣除。${no} tdw001`), pay(2430, 'FAKECHA'), `${w} ${no}`);
+      assert.equal(tngParse(`FAKECHA: RM24.30 已从您的 TNG ${w} 中扣除。${no}`).type, 'unknown', `${w} ${no}：没有编号`);
+      assert.equal(tngParse(`您的 FAKE: RM24.30 已从您的 TNG ${w} 中扣除。${no} tdw001`).type, 'unknown', `${w} ${no}：店名有「您」`);
+    }
+  }
+  for (const s of [QR2.replace('e-wallet', 'e wallet'), QR2.replace('e-wallet', 'wallet'), QR2.replace('商家参考号', '参考号'), QR2.replace('商家参考号', '商家参考码')]) {
+    assert.equal(tngParse(s).type, 'unknown', s);
+  }
+});
+
+// ---- 名字里的号码 ----
+const NO_NAME = 'TNG 付款';
+const NUM_SENTENCES = [
+  [(n) => `您已支付了${n} RM100.00`, (m) => pay(10000, m), '付款①'],
+  [(n) => `您已支付了RM100.00给 ${n}。`, (m) => pay(10000, m), '付款②'],
+  [(n) => `您已经支付了 RM100.00 至 ${n}。`, (m) => pay(10000, m), '付款③'],
+  [(n) => `${n}: RM100.00 已从您的 TNG eWallet 中扣除。商家参考编号 FAKE0001`, (m) => pay(10000, m), '扫码付款'],
+  [(n) => pendText(n, { name: 'X' }), (m) => pendPay(10000, m), '待商家接收'],
+  [(n) => `RM 100.00已成功汇款到 ${n}。`, (m) => pay(10000, m), '汇款'],
+  [(n) => `您已成功转账RM 100.00 给${n}。`, (m) => pay(10000, m), '转账给别人'],
+  [(n) => `${n}已转账 RM100.00 给您。`, (m) => ({ type: 'transfer_in', amountMinor: 10000, name: m === NO_NAME ? '' : m }), '收到转账'],
+  [(n) => `您已收到 RM100.00 来自 ${n} 用于 资金转账`, (m) => ({ type: 'transfer_in', amountMinor: 10000, name: m === NO_NAME ? '' : m }), '收到转账的另一种'],
+];
+
+for (const [say, want, why] of NUM_SENTENCES) {
+  test(`名字里的号码（${why}）：像电话的整段拿掉、照样记；拿掉后没有字 → 付款写「TNG 付款」、收到转账留空的`, () => {
+    for (const [name, left] of [
+      ['FAKE TELCO 0123456789', 'FAKE TELCO'],
+      ['FAKE TELCO 012-345 6789', 'FAKE TELCO'],
+      ['+60 12-345 6789 FAKE TELCO', 'FAKE TELCO'],
+      ['FAKE (012) 345-6789 TELCO', 'FAKE TELCO'],
+      ['FAKE TELCO (012-3456789)', 'FAKE TELCO'],
+      ['FAKE TELCO (1234567-X)', 'FAKE TELCO'],      // 公司注册号
+      ['FAKE TELCO - 0123456789', 'FAKE TELCO'],
+      ['张三0123456789', '张三'],
+      ['0123456789', NO_NAME],
+      ['+60 12-345 6789', NO_NAME],
+      ['(012) 345-6789', NO_NAME],
+    ]) {
+      const r = tngParse(say(name));
+      assert.deepEqual(r, want(left), name);
+      assert.ok(!/\d{4}/.test(JSON.stringify(r).replace('10000', '')), `${name}：结果里没有号码`);
+    }
+  });
+
+  test(`名字里的号码（${why}）：不到 7 位、中间隔着字母的不动，一个字都不改`, () => {
+    for (const name of ['FAKE 123456', '7-FAKE 1234', '99 FAKE MART 24', 'FAKE 123 SHOP 4567', 'FAKE (M) SDN BHD', 'FAKE & CO - PJ', 'A1B2C3D4E5F6G7', '#FAKE!', '7-11']) {
+      assert.deepEqual(tngParse(say(name)), want(name), name);
+    }
+  });
+
+  test(`名字里的号码（${why}）：「账户号码」→ 拿前面的名字照样记，号码不留（短的、带字母的也一样）`, () => {
+    for (const acct of ['0000000000', '00000', 'FAKE0001', '000-000 0000']) {
+      const r = tngParse(say(`FAKE TELCO 账户号码 ${acct}`));
+      assert.deepEqual(r, why === '待商家接收' ? hasNumber(10000) : want('FAKE TELCO'), acct);   // 待接收的店名里再有「账户号码」：没见过，照旧只提醒
+    }
+    if (why !== '待商家接收') assert.deepEqual(tngParse(say('FAKE 012-345 6789 账户号码 00000')), want('FAKE'), '两种都有');
+  });
+}
+
+test('「账户号码」前面的名字像自己的（您、我、钱包…）→ 照旧不记、只提醒带号码（不送 AI）；前面没有字：付款写「TNG 付款」、收到转账留空的，汇款、转账给别人、待接收照旧只提醒', () => {
+  for (const [say, , why] of NUM_SENTENCES) {
+    for (const front of ['您的 FAKE', '我的', 'FAKE 钱包']) {
+      assert.deepEqual(tngParse(say(`${front} 账户号码 0000000000`)), hasNumber(10000), `${why}：${front}`);
+    }
+  }
+  for (const [say, want, why] of NUM_SENTENCES) {
+    const r = tngParse(say('账户号码 0000000000'));
+    assert.deepEqual(r, /^(汇款|转账给别人|待商家接收)$/.test(why) ? hasNumber(10000) : want(NO_NAME), why);
+  }
+});
+
+test('「账户号码」后面除了号码还有别的字（余额、待接收、失败、RM…），或根本没有号码 → 照旧不记、只提醒带号码；前面有没有名字都一样', () => {
+  for (const [say, , why] of NUM_SENTENCES) {
+    for (const front of ['FAKE TELCO ', '']) {
+      for (const tail of [' 0000000000，余额不多', ' 0000000000 的款项正待接收', ' 0000000000 失败', ' 0000000000 FAILED', ' 0000000000 (pending)', ' 0000000000。谢谢', '通行费', ' ABC', '']) {
+        // 汇款、转账给别人一开头就是「账户号码」的照旧往下比，有「失败」就略过（跟以前一样）
+        const failed = front === '' && /^(汇款|转账给别人)$/.test(why) && /失败|FAILED/.test(tail);
+        assert.deepEqual(tngParse(say(`${front}账户号码${tail}`)), failed ? { type: 'drop' } : hasNumber(10000), `${why}：${front}账户号码${tail}`);
+      }
+    }
+  }
+  assert.deepEqual(tngParse('您已支付了RM100.00给 FAKE 账户号码 0000000000，余额 RM 5.00。'), hasNumber(10000));
+  assert.deepEqual(tngParse('RM 100.00已成功汇款到 FAKE 账户号码 0000000000 RM5'), hasNumber(10000));
+  for (const acct of ['+60 12-345 6789', '0000000000)']) assert.deepEqual(tngParse(`您已支付了RM100.00给 FAKE 账户号码 ${acct}`), pay(10000, 'FAKE'), acct);
+});
+
+test('汇款、转账给别人：像转给自己的，名字带不带号码都照旧认不出＋moneyish（先问那条路，这次没改）', () => {
+  for (const say of [(n) => `RM 100.00已成功汇款到 ${n}。`, (n) => `您已成功转账RM 100.00 给${n}。`]) {
+    for (const name of ['我自己 012-345 6789', '我自己 123456']) assert.deepEqual(tngParse(say(name)), unknown(10000, true), name);
+  }
+});
+
+test('待商家接收：账号只有 5、6 位、店名里也有同一串 → 照旧只提醒（短号码认不准，不拿）', () => {
+  assert.deepEqual(tngParse(pendText('FAKE 01234', { name: 'X', acct: '01234' })), hasNumber(10000));
+  assert.deepEqual(tngParse(pendText('FAKE 012345', { name: 'X', acct: '012345' })), hasNumber(10000));
+});
+
+test('名字里的号码：拿掉后头尾不留下怪字（左括号、分号、逗号、冒号…）；「SDN. BHD.」的点、「(M)」的括号照留', () => {
+  for (const [name, left] of [
+    ['FAKE TELCO (账户号码 0000000000)', 'FAKE TELCO'], ['FAKE TELCO, 账户号码 0000000000', 'FAKE TELCO'], ['FAKE TELCO: 账户号码 0000000000', 'FAKE TELCO'],
+    ['张三；0123456789', '张三'], ['0123456789、张三', '张三'], ['FAKE SDN. BHD. 0123456789', 'FAKE SDN. BHD.'], ['FAKE (M) 0123456789', 'FAKE (M)'],
+    ['0123456789 (FAKE)', '(FAKE)'], ['0123456789-FAKE', 'FAKE'], ['FAKE ( 0123456789 ) SHOP', 'FAKE SHOP'],
+    ['FAKE 0123456789 SHOP 0129876543', 'FAKE SHOP'], ['0123456789!', 'TNG 付款'], ['FAKE (M) SDN. BHD. 账户号码 00000', 'FAKE (M) SDN. BHD.'],
+  ]) assert.deepEqual(tngParse(`您已支付了RM10.00给 ${name}。`), pay(1000, left), name);
+});
+
+// ---- 广告 ----
+test('广告：有活动字眼、没有付款句型 → 静静略过（以前有 RM 会发「看不懂」）', () => {
+  for (const s of [
+    '用 TNG 支付满 RM20，享限时优惠！',
+    '今天用 TNG 付款，赢取 RM500 现金',
+    '抽奖开始啦！转账就有机会赢得 RM1,000',
+    '免费停车，满 RM30 限时三天',
+    '支付 RM10 送优惠券',
+    '支付 RM10 送 voucher',
+    'Pay with TNG and win RM500',
+    'Lucky draw! Transfer RM10 now',
+    'Bayar RM10 dan menang hadiah',
+  ]) {
+    assert.deepEqual(tngParse(s), { type: 'drop' }, s);
+  }
+});
+
+test('广告：有活动字眼、但像真的有钱进出（已…、扣、收到、成功、交易、余额、paid、received、telah…）→ 照旧提醒，不会静静不见', () => {
+  for (const [s, moneyish] of [
+    ['您已付款 RM20 给 FAKE，获得限时优惠', true],
+    ['FAKE 优惠店 扣款 RM20', false],
+    ['扫码支付 RM20 成功，下次享优惠', true],
+    ['收到 RM5 转账，来自 FAKE 优惠店', true],
+    ['交易 RM20 FAKE 优惠店 支付', true],
+    ['余额 RM20，支付享优惠', true],
+    ['RM5 退款 FAKE 优惠店', true],
+    ['You paid RM20 to FAKE WIN SHOP', true],
+    ['Payment of RM20 to FREE SHOP', true],
+    ['RM20 transferred to FAKE WIN', true],
+    ['You received RM20, win more', false],
+    ['Anda telah bayar RM20 kepada FAKE MENANG', true],
+    ['Pembayaran RM20 kepada FAKE PERCUMA', true],
+  ]) {
+    assert.deepEqual(tngParse(s), unknown(tngRmAmounts(s)[0], moneyish), s);
+  }
+});
+
+test('广告：每个活动字眼都算；同一句加上任何一个「钱动过」的字（金额写整数）→ 照旧提醒', () => {
+  for (const w of ['优惠', '抽奖', '大奖', '奖品', '赢取', '赢得', '免费', '限时', '折扣', '立减', '高达', 'win', 'free', 'discount', 'discounts',
+    'deal', 'deals', 'offer', 'offers', 'sale', 'giveaway', 'lucky draw', 'menang', 'percuma', 'diskaun', 'tawaran', 'cabutan', 'hadiah', 'WIN']) {
+    assert.deepEqual(tngParse(`FAKE RM20 ${w} !`), { type: 'drop' }, w);
+  }
+  assert.deepEqual(tngParse('FAKE RM20 !'), unknown(2000, false), '对照：没有活动字眼');
+  for (const w of ['已', '扣', '收到', '成功', '交易', '到账', '入账', '存入', '余额', '账户', '退款', '退还', '了 RM5', '了RM5', 'paid', 'payment',
+    'deducted', 'received', 'transferred', 'sent', 'refund', 'success', 'transaction', 'credited', 'debited', 'balance', 'has been', 'telah', 'sudah',
+    'dibayar', 'bayaran', 'diterima', 'berjaya', 'transaksi', 'baki']) {
+    assert.equal(tngParse(`FAKE RM20 优惠 ${w} !`).type, 'unknown', w);
+  }
+});
+
+test('广告：金额写到仙（RM20.00）的不当广告（真的付款都写到仙）→ 照旧提醒；对照：写整数的略过', () => {
+  assert.deepEqual(tngParse('支付 RM20.00 给 FAKE 优惠店'), unknown(2000, true));
+  assert.deepEqual(tngParse('支付 RM20 给 FAKE 优惠店'), { type: 'drop' });
+  assert.deepEqual(tngParse('FAKE 优惠店 RM 1,020.50 bayar'), unknown(102050, true));
+});
+
+test('广告：没有活动字眼的认不出照旧提醒；英文活动字眼要整个词（WINDOW、FREEZE 不算）；有「账户号码」的不当广告', () => {
+  assert.deepEqual(tngParse('用 TNG 支付 RM20 真方便'), unknown(2000, true));
+  assert.deepEqual(tngParse('FAKE WINDOW RM20 pay'), unknown(2000, false));
+  assert.deepEqual(tngParse('FAKE FREEZE RM20 payment'), unknown(2000, true));
+  assert.deepEqual(tngParse('FAKE 优惠 账户号码 0000000000 支付 RM10.00'), hasNumber(1000));
+});
+
+// ---- 验证码 ----
+test('验证码：verification code、security code、PIN、驗證碼、动态码 → 验证码（不记、不留原文、不送 AI）', () => {
+  for (const s of [
+    'Your verification code is 123456', '123456 is your verification code', 'TNG eWallet Security Code: 654321',
+    '您的動態驗證碼是 123456', '123456 是您的驗證碼', '动态码 1234，RM50.00 付款', '123456 为您的动态码',
+    'Your PIN is 123456', 'PIN: 1234', 'PIN码 123456', 'PIN anda ialah 123456', '123456 is your PIN',
+  ]) {
+    assert.deepEqual(tngParse(s), { type: 'otp' }, s);
+  }
+});
+
+test('验证码：PIN 要整个词、数字要紧跟着、中间要有「是／is／:／码」（店名里刚好有 PIN 的不算）；3 位的 security code 不算', () => {
+  for (const s of ['SHOPPING 123456', 'PINE 123456', 'HAIRPIN: 123456', '123456 is SHOPPING', 'TEN PIN BOWLING 2099', '1234 TEN PIN BOWLING', 'TEN PIN 1234', 'PIN: 12345678901', 'security code 123']) {
+    assert.notEqual(tngParse(s).type, 'otp', s);
+  }
+  assert.deepEqual(tngParse('您已支付了RM10.00给 FAKE PIN 1234。'), pay(1000, 'FAKE PIN 1234'), '整句付款在前');
+});
+
+test('样本打码 ⑤：「您已收到 RM… 来自〈名字〉用于…」的名字 → xxx（看不懂的也遮）；没有「来自」的不动', () => {
+  for (const [s, want] of [
+    [RECV, '您已收到 RM1,000.00 来自 xxx用于 资金转账'],
+    ['您已收到RM5.00来自张三用于午餐。', '您已收到RM5.00来自xxx用于午餐。'],
+    ['您已收到 RM5.00 来自 张三。谢谢', '您已收到 RM5.00 来自 xxx。谢谢'],
+    ['您已收到 RM5.00 来自 张三 点击此处查看交易详情。', '您已收到 RM5.00 来自 xxx点击此处查看交易详情。'],
+    [SENT, '您已成功转账RM 50.00 给xxx。'],
+    ['您已收到 RM 26.00 汇款', '您已收到 RM 26.00 汇款'],
+    [QR2, QR2],
+  ]) assert.equal(sampleMask(s), want, s);
+});
+
+test('效能：认字补齐的几种句型，刁难输入（500 字）每则 < 50 ms', () => {
+  for (const s of [
+    ('您已收到RM1来自' + 'A 用于 '.repeat(200)), ('您已成功转账RM1给' + '1 -'.repeat(300)), ('1 '.repeat(249) + 'a'),
+    ('F: RM1已从您的TNG e-wallet中扣除。'.repeat(30)), ('PIN is '.repeat(100)), ('PIN' + ' '.repeat(490)), ('账户号码'.repeat(125)),
+    ('您已支付了RM1给 ' + '(1)-'.repeat(130)), ('您已支付了RM1给 ' + '- '.repeat(240) + 'A 0123456789'), ('已收到来自'.repeat(100)), ('1234 is '.repeat(70)),
+  ].map((x) => x.slice(0, 500))) {
+    const t0 = performance.now();
+    tngParse(s);
+    sampleMask(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `花了 ${ms.toFixed(1)} ms：${s.slice(0, 30)}`);
+  }
 });

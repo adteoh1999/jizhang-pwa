@@ -15,7 +15,7 @@ const AUTO_SRC_TOUCH = /touch\s*['\u2018\u2019\u02BC`\u00B4]?\s*n\s*go/i;
 // 零宽字元（U+200B–U+200D、U+2060、U+FEFF）：先拿掉再判断，只有零宽字元的名称当作没带
 const AUTO_SRC_INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
 // 钱包 App（Apple Pay 付款通知）的名称，小写：英文、简体、繁体、「Apple Wallet」（用户 iPhone 是中文，很可能送「钱包」）
-const AUTO_SRC_WALLET: readonly string[] = ['wallet', '钱包', '錢包', 'apple wallet'];
+const AUTO_SRC_WALLET: readonly string[] = ['wallet', '钱包', '錢包', '銀包', 'apple wallet'];
 
 function autoB64url(bytes: Uint8Array): string {
   let s = '';
