@@ -710,13 +710,32 @@ test('重开 App：30 分钟内、还没连上 → 自己打开到那一步；�
   }
 }));
 
+test('重开 App：第 3 步试成功了 → 也自己打开，看到「连上了」；只有一次', (t) => withAuto(t, async (env) => {
+  // 按 ▶ 收到的，或刚好先来了一则真的通知
+  for (const got of [{ tested_at: iso(NOW - MIN) }, { seen_at: iso(NOW - MIN) }]) {
+    const srv = autoServer(got);
+    const store = autoStore({ meta: left(3) });
+    env.announced();
+    assert.equal(await relaunch(env, srv, store), DONE, Object.keys(got)[0]);
+    assert.deepEqual(env.announced(), ['连上了。下次用 TNG、Apple Pay 付款，会自己记']);
+    assert.deepEqual([...new Set(srv.actions())], ['status'], '不拿新密钥');
+    assert.equal(store.meta.get('autoSetup'), null);
+    await env.tap('完成'); await env.wait(500);
+    assert.equal(depth(), 0);
+    assert.equal(await relaunch(env, srv, store), null, '看过了：再重开一次不会又跳出来');
+  }
+}));
+
 test('重开 App：没复制到就离开的，停在第 1 步', (t) => withAuto(t, async (env) => {
   assert.equal(await relaunch(env, autoServer({}), autoStore({ meta: left(1, MIN, { tapped: false, copied: false }) })), SCREEN1);
 }));
 
 test('重开 App：这几种都不打开', (t) => withAuto(t, async (env) => {
   const none = async (what, srv, meta, opts) => assert.equal(await relaunch(env, srv, autoStore({ meta }), opts), null, what);
-  await none('已经连上了', autoServer({ tested_at: iso(NOW) }), left(3));
+  await none('第 2 步离开、已经连上了', autoServer({ tested_at: iso(NOW) }), left(2));
+  await none('第 3 步连上了，可是超过 30 分钟', autoServer({ tested_at: iso(NOW) }), left(3, 31 * MIN));
+  await none('第 3 步连上了，可是自己按返回离开的', autoServer({ tested_at: iso(NOW) }), left(3, 0, { leftAt: null }));
+  await none('第 3 步离开，后来停用了', autoServer(null), left(3));
   await none('超过 30 分钟', autoServer({}), left(2, 31 * MIN));
   await none('没有纪录', autoServer({}), {});
   await none('自己按返回离开的', autoServer({}), left(2, 0, { leftAt: null }));

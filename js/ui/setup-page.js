@@ -439,6 +439,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
 
 /**
  * App 重新载入时叫：他按了大按钮离开、30 分钟内回来、还没做完，就打开「一键设定」接着做。
+ * 第 3 步离开、已经连上了也打开：让他看到「连上了」（他 12-28 说要）。
  * 问不到状态（没网、太慢）也打开；页面自己会再问。stopped：有盖全屏的画面。
  */
 export async function reopenSetup(store, session, { fetchFn = (url, init) => fetch(url, init), win = globalThis, link = AUTO_SHORTCUT_URL, stopped = () => false } = {}) {
@@ -447,6 +448,6 @@ export async function reopenSetup(store, session, { fetchFn = (url, init) => fet
   if (!link || !setupLeft(rec, userId, Date.now())) return;
   const s = await loadStatus({ store, fetchFn, userId, isOnline: () => win.navigator.onLine !== false }, { timeoutMs: TNG_STATUS_AFTER_FAIL_MS });
   const owner = await readOwnerFlag(store, userId);
-  if ((s.ok && (s.st.state === 'off' || setupConnected(s.st, rec))) || depth() > 0 || stopped()) return; // 钥匙没了：不自己跳出来又拿一把；已经在别的画面：不打断
+  if ((s.ok && (s.st.state === 'off' || (rec.step < 3 && setupConnected(s.st, rec)))) || depth() > 0 || stopped()) return; // 钥匙没了：不自己跳出来又拿一把；已经在别的画面：不打断
   openSetupPage(store, session, { owner, fetchFn, win, link });
 }
