@@ -830,11 +830,12 @@ test('先出卡以后关了面板：AI 回来照样写进那笔，不念、不�
   }
 });
 
-test('画面上不写「没连上」：看起来像没连 Telegram（用户 12-24 定）', () => {
+test('画面上不写「没连上」：看起来像没连 Telegram（用户 12-24 定）；只有「一键设定」那句照他 12-28 的设计档', () => {
   const dir = new URL('../js/', import.meta.url);
   const files = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js'));
   assert.ok(files.length > 50);
-  for (const f of files) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /没连上/, f);
+  const ok = '还没连上。再按一次试试，还是不行就看「弄不好？」。';
+  for (const f of files) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8').replace(ok, ''), /没连上/, f);
 });
 
 test('没同意（问的那一下才发现设置里关了）：没有小字', (t) => sheet(t, async (s) => {

@@ -20,6 +20,7 @@ const ASSETS = [
   './js/auto-api.js',
   './js/auto-control.js',
   './js/auto-setup.js',
+  './js/ui/setup-page.js',
   './js/ui/tng-page.js',
   './js/ui/applepay-page.js',
   './js/ui/remind-page.js',

@@ -53,6 +53,8 @@ test('setupStart：从第 1 步重来；以前复制过（或停用过）的，�
   assert.equal(setupStart('u', { ...rec(), old: true }, st()).old, true, '换了新的、还没复制就重新载入：还是要先删旧的');
   assert.equal(setupStart('u', rec(), st()).old, false, '没复制过：手机上没有旧的');
   assert.equal(setupStart('u', null, st({ seen_at: A })).seenAt, A);
+  assert.equal(setupStart('u', null, st({ tested_at: A })).old, true, '连上过：手机上有一张');
+  assert.equal(setupStart('u', null, st({ seen_at: A })).old, true, '收过通知：手机上有一张');
 });
 
 test('setupSeen：复制以前一直跟着服务器的「最近收到」；复制以后定住；还不知道的补上一次', () => {

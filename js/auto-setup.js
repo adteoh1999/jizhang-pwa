@@ -24,7 +24,7 @@ export function setupKeyPlan({ st, rec, hasKey }) {
 
 /** 拿新的一把密钥之前先存这个：从第 1 步重来。 */
 export function setupStart(userId, rec, st) {
-  return { userId, step: 1, tapped: false, copied: false, seenAt: st?.seen_at ?? null, old: Boolean(rec?.copied || rec?.old) };
+  return { userId, step: 1, tapped: false, copied: false, seenAt: st?.seen_at ?? null, old: Boolean(rec?.copied || rec?.old || st?.tested_at || st?.seen_at) };
 }
 
 /** 问到状态以后：还没复制就跟着「最近收到」走。没变就回原本那个。 */
