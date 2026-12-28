@@ -82,7 +82,7 @@ const PICTURES = [
 let seq = 0;
 
 /** 整页骨架：顶栏、焦点、返回。「一键设定」「弄不好？」「自动记账」那几页共用。onClose 在关的时候叫一次。 */
-export function subPage({ title, from, className, body, onClose = () => {} }) {
+export function subPage({ title, from = T.back, className, body, onClose = () => {} }) {
   const opener = document.activeElement;
   const id = `autopage-${++seq}-title`;
   const top = pageBar({ backLabel: from, onBack: () => handle.close(), title, titleId: id });
@@ -108,9 +108,9 @@ export function subPage({ title, from, className, body, onClose = () => {} }) {
 }
 
 /** 「弄不好？」：六条。 */
-export function openSetupHelp({ from = T.title } = {}) {
+export function openSetupHelp() {
   return subPage({
-    title: T.help, from, className: 'su-help-page',
+    title: T.help, className: 'su-help-page',
     body: h('div', { class: 'nav-page-body' }, h('dl', { class: 'su-faq' },
       T.helpRows.map(([q, a]) => h('div', { class: 'su-faq-row' }, h('dt', null, q), h('dd', null, a))))),
   });
@@ -391,7 +391,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
   win.addEventListener('focus', onBack);
   win.addEventListener('resize', fit);
   const { page, close } = subPage({
-    title: T.title, from: T.back, className: 'su-page', body,
+    title: T.title, className: 'su-page', body,
     onClose: () => {
       closed = true;
       gate.invalidate();

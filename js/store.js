@@ -350,6 +350,16 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       });
     },
 
+    /** 把删掉的分类放回来（「自动记账」页：自动分类被删了），照平常同步。 */
+    restoreCategory(id) {
+      return enqueue(async () => {
+        const c = cats.get(id);
+        if (!c) throw new Error('找不到这个分类');
+        if (!c.deleted) return;
+        await commit({ categories: [markRestored(c, now())] }, { local: true });
+      });
+    },
+
     // ---------- 关键词（3e）：只给 Telegram bot 用；本地 id＝keyword ----------
     /** 没删除的关键词，按关键词字串排序，复制品。 */
     keywords() {

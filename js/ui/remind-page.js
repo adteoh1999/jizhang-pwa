@@ -197,12 +197,21 @@ async function remindCall({ store, fetchFn, userId, win }, action, args = {}, op
   return { reason: 'relogin' };
 }
 
+// 付款通知：旧的 push-sub 不认得 topic，会回卡包的选择 → 当读不到
+const remindGot = (r, topic) => !r.reason && r.status === 200 && statusOk(r.body) && r.body.topic === topic;
+
+/** 「付款通知」现在选哪边（「自动记账」那页用）：{ channel, tg, subs… }，问不到是 null。 */
+export async function payChannel(deps) {
+  const r = await remindCall(deps, 'status', { topic: 'auto' }, { timeoutMs: 4000 });
+  return remindGot(r, 'auto') ? r.body : null;
+}
+
 /**
  * 推入卡包到期提醒页（topic 'auto'＝付款通知页）。telegram：在 Telegram 小程序里（「这个 App」那项改叫「主屏幕的记账 App」、这台手机那区只写 needHome）；
  * hasPay：他也收得到付款通知（卡包那页多说一句「会一起停」）；fetchFn：叫服务器用；win：推送相关的全域（预设 globalThis，测试注入假的）；publicKey：VAPID 公钥（预设 config 的，给测试注入）。
- * 回 { close }。
+ * from：返回键的字；onClosed：关掉时叫。回 { close }。
  */
-export function openRemindPage(store, session, { topic = REMIND_TOPIC, hasPay = false, telegram = false, fetchFn, win = globalThis, publicKey = VAPID_PUBLIC_KEY } = {}) {
+export function openRemindPage(store, session, { topic = REMIND_TOPIC, from = REMIND_TEXT.back, onClosed = () => {}, hasPay = false, telegram = false, fetchFn, win = globalThis, publicKey = VAPID_PUBLIC_KEY } = {}) {
   const T = topic === REMIND_TOPIC ? REMIND_TEXT : PAY_TEXT;
   const which = topic === REMIND_TOPIC ? {} : { topic }; // 卡包那页的请求照旧不写
   const opener = document.activeElement;
@@ -238,7 +247,7 @@ export function openRemindPage(store, session, { topic = REMIND_TOPIC, hasPay = 
   let deviceNotes = [];    // 这台手机那区下面的小字
   let lastState = null;    // 「发到哪里」下面上次说的读取中／读不到那句（换了才念）
 
-  const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
+  const top = pageBar({ backLabel: from, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
 
   // ---- 发到哪里：一组 radiogroup、三列 radio（打勾写法照外观页）----
   const groupHeadId = `${uid}-group`;
@@ -413,8 +422,7 @@ export function openRemindPage(store, session, { topic = REMIND_TOPIC, hasPay = 
     const endpoint = nextSub && typeof nextSub.endpoint === 'string' && nextSub.endpoint ? nextSub.endpoint : null;
     const r = await remindCall(deps, 'status', { ...which, ...(endpoint ? { endpoint } : {}) });
     if (closed || my !== loadSeq) return;
-    // 付款通知：旧的 push-sub 不认得 topic，会回卡包的选择 → 当读不到
-    const got = !r.reason && r.status === 200 && statusOk(r.body) && r.body.topic === which.topic;
+    const got = remindGot(r, which.topic);
     if (quiet && (busy || status !== before || (!got && isObj(status)))) return;
     reg = nextReg;
     sub = nextSub;
@@ -556,6 +564,7 @@ export function openRemindPage(store, session, { topic = REMIND_TOPIC, hasPay = 
       el.addEventListener('transitionend', (e) => { if (e.target === el) remove(); });
       setTimeout(remove, 450); // 后备
       if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus({ preventScroll: true });
+      onClosed();
     },
   });
   function close() { handle.close(); }

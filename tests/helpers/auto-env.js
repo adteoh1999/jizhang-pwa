@@ -25,19 +25,21 @@ export const USER = 'fake-user-1';
 export const SESSION = { user_id: USER, access_token: 'fake-at', refresh_token: 'fake-rt', email: 'a@example.invalid', expires_at: NOW + 3600_000 * 24 };
 const URL_KEY = `${SUPABASE_URL}/functions/v1/auto-key`;
 const URL_PUSH = `${SUPABASE_URL}/functions/v1/push-sub`;
-const FRESH = { state: 'setup', paused: null, tg: false, tested_at: null, seen_at: null, recorded_at: null, ai_ok: false, today: { received: 0, recorded: 0, asked: 0, dropped: 0, unsupported: 0, unnotified: 0 } };
+const FRESH = { state: 'setup', paused: null, tg: false, tested_at: null, seen_at: null, recorded_at: null, ai_ok: {}, today: { received: 0, recorded: 0, asked: 0, dropped: 0, unsupported: 0, unnotified: 0 } };
 
 /** 假服务器：st 是 null＝没有钥匙。hook[动作] 可以换掉回应（回 {status, body}；丢错＝断网；done＝服务器其实做了）。 */
-export function autoServer(st = null, { push = { channel: null, tg: true, device: 'none', subs: 0 }, cats = {} } = {}) {
+export function autoServer(st = null, { push = { channel: null, tg: true, device: 'none', subs: 0 }, extra = {} } = {}) {
   const srv = {
-    st: st && { ...FRESH, ...st }, extra: cats, push, log: [], keys: [], hook: {}, down: false,
+    st: st && { ...FRESH, ...st }, extra, push, log: [], keys: [], hook: {}, down: false,
     actions: () => srv.log.map((x) => x.action),
     async fetchFn(url, init) {
       const body = JSON.parse(init.body);
       if (url === URL_PUSH) {
         srv.log.push({ action: `push:${body.action}`, body });
         if (srv.down || !srv.push) throw new Error('offline');
-        return { status: 200, json: async () => ({ ...srv.push }) };
+        if (srv.hook[`push:${body.action}`]) { const r = await srv.hook[`push:${body.action}`](init); if (r) return { status: r[0], json: async () => r[1] }; }
+        if (body.action === 'set-channel') srv.push = { ...srv.push, channel: body.channel };
+        return { status: 200, json: async () => ({ ...srv.push, topic: body.topic }) };
       }
       assert.equal(url, URL_KEY, `没准备的网址：${url}`);
       srv.log.push({ action: body.action, body });
@@ -57,8 +59,8 @@ export function autoServer(st = null, { push = { channel: null, tg: true, device
         if (body.action === 'pause') srv.st = { ...srv.st, state: 'paused', paused: 'user' };
         else if (body.action === 'resume') srv.st = { ...srv.st, state: 'on', paused: null };
         else if (body.action === 'revoke') srv.st = null;
-        else if (body.action === 'ai-consent') srv.st = { ...srv.st, ai_ok: body.on };
-        else if (body.action === 'keep') srv.st = { ...srv.st, keep: body.on };
+        else if (body.action === 'ai-consent') srv.st = { ...srv.st, ai_ok: body.on ? { [body.src]: true } : {} };
+        else if (body.action === 'keep') srv.extra = { ...srv.extra, keep: body.on };
         else throw new Error(`假服务器不认得的动作：${body.action}`);
         return [200, { ok: true }];
       };
@@ -70,14 +72,18 @@ export function autoServer(st = null, { push = { channel: null, tg: true, device
   return srv;
 }
 
-/** 假资料库：只有 meta 和分类。 */
+/** 假资料库：只有 meta、分类、账。 */
 export function autoStore({ meta = {}, cats = [], txs = [] } = {}) {
   const m = new Map(Object.entries({ session: SESSION, ledgerId: 'L1', ...meta }));
+  const subs = new Set();
   return {
     meta: m,
     getMeta: async (k) => m.get(k),
     setMeta: async (k, v) => { m.set(k, structuredClone(v)); return true; },
-    categories: () => cats, transactions: () => txs, subscribe: () => () => {},
+    subs,
+    categories: () => cats.filter((c) => !c.deleted), categoryById: (id) => cats.find((c) => c.id === id), transactions: () => txs,
+    restoreCategory: async (id) => { if (m.get('full')) throw new Error('存不了'); cats.find((c) => c.id === id).deleted = false; for (const fn of subs) fn(); },
+    subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn); },
   };
 }
 

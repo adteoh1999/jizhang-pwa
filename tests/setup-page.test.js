@@ -446,10 +446,10 @@ test('做完按完成、或返回：告诉打开它的那一页（onDone）', (t
   assert.equal(n, 1);
 }));
 
-test('弄不好？：6 条，照定过的字；返回键写一键设定', (t) => withAuto(t, async (env) => {
+test('弄不好？：6 条，照定过的字；返回键写返回', (t) => withAuto(t, async (env) => {
   await open(env, autoServer(null), autoStore());
   await env.tap('弄不好？');
-  assert.equal(env.say(), ['一键设定', '弄不好？',
+  assert.equal(env.say(), ['返回', '弄不好？',
     '按住空格没有跳出「粘贴」', '先按一下空格，看到光标再按一次。',
     '「快捷指令」里找不到「自动记账」', '按「再加一次」，一直按到加好。',
     '写着密钥不对', '多半是没贴到。按「再加一次」，重新贴。',

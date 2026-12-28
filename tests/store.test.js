@@ -70,6 +70,21 @@ test('删分类后旧账单仍在、名称可查', async () => {
   await assert.rejects(store.deleteCategory('nope'), /找不到这个分类/);
 });
 
+test('放回删掉的分类：照平常同步（dirty 是 1、时间变新）；没删的不写；不存在就说找不到', async () => {
+  const { db, store } = await setup();
+  await store.deleteCategory('food');
+  const gone = store.categoryById('food');
+  await store.restoreCategory('food');
+  assert.ok(store.categories('expense').some((c) => c.id === 'food'));
+  const saved = (await db.getAll('categories')).find((c) => c.id === 'food');
+  assert.deepEqual([saved.deleted, saved.dirty], [false, 1]);
+  assert.ok(saved.updated_at > gone.updated_at);
+  const calls = db.calls.length;
+  await store.restoreCategory('food');
+  assert.equal(db.calls.length, calls);
+  await assert.rejects(store.restoreCategory('nope'), /找不到这个分类/);
+});
+
 test('分类 kind 不符或不存在 → ValidationError category', async () => {
   const { store } = await setup();
   await assert.rejects(store.saveTransaction(input({ categoryId: 'salary' })), (e) => e instanceof ValidationError && e.field === 'category');
