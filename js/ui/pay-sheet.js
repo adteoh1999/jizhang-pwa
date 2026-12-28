@@ -78,7 +78,7 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
   const fillBtn = button('填实际金额', openFill, ' is-main');
   const keepBtn = button('就是 RM 200.00', keep);
   const amount = h('input', {
-    type: 'text', inputmode: 'decimal', enterkeyhint: 'done', placeholder: '0.00', 'aria-label': '实际金额（RM）', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false',
+    type: 'text', inputmode: 'decimal', enterkeyhint: 'done', placeholder: '0.00', 'aria-label': '实际金额（RM）', 'aria-describedby': 'pay-hint', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false',
     on: {
       input: typed,
       keydown: (e) => {
@@ -89,7 +89,7 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     },
   });
   const saveBtn = h('button', { type: 'button', class: 'ai-btn pressable is-main pay-save', on: { mousedown: (e) => e.preventDefault(), click: fill } }); // 不抢走光标，键盘才不会先收
-  const hint = h('p', { class: 'pay-hint' });
+  const hint = h('p', { class: 'pay-hint', id: 'pay-hint' });
   const form = h('div', { class: 'pay-fill' }, h('label', { class: 'pay-amt' }, h('span', { class: 'pay-rm', 'aria-hidden': 'true' }, 'RM'), amount), saveBtn, hint);
   const head = h('div');
   const two = h('div', { class: 'ai-two' });
@@ -319,8 +319,9 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
     slide(() => { // 先垫一个估计的高度：光标落在键盘会盖住的地方，iPhone 会把整页往上推（同 ai-sheet.js）。量到真的就拿掉（sheet.js）
       if (touch) panel.style.setProperty('--keyboard-guess', `${Math.round(window.innerHeight * 0.4)}px`);
       draw();
+      cancelAnims(panel, { id: 'pay' });
+      amount.focus({ preventScroll: true }); // 滑动开始以前放：iPhone 照这一刻的位置决定要不要推整页
     });
-    amount.focus({ preventScroll: true });
     toForm();
     void panel.offsetHeight;
     style.transition = '';
@@ -344,6 +345,7 @@ export function openPaySheet(store, { asks, fuel, sync, link = null, homeBot, on
   }
   function keep() {
     const me = cur;
+    Object.assign(me, { big: '', small: '' });
     fuel.keep(me.id).catch((e) => failed(me, e)); // 存好了清单会变，画面跟着变
   }
 

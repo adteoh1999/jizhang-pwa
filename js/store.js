@@ -820,6 +820,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
             fullSyncAt: null,
             syncPromptDismissed: null,
             ai_note_ok: null, // 可以问 AI 是各人自己答应的（js/ai-note.js）
+            fuelOk: null, // js/fuel.js
           },
         });
         ledgerId = nextLedger;

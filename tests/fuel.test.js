@@ -90,6 +90,14 @@ test('一记好就进清单、改了金额就不见；清单真的变了才通�
   assert.deepEqual([ids(), seen.slice(2)], [[ID(9)], [[ID(9)]]]);
 });
 
+test('同一笔也在问「要撤销吗」：只算一笔（先问撤销）；按了不撤销就轮到它', async () => {
+  const { ids, api, asks } = await setup({ asks: [{ ...ask(1), ask: 'undo' }], txs: [fuel(1), fuel(2)] });
+  await flush();
+  assert.deepEqual([ids(), api.list()[0].ask, api.has(ID(1))], [[ID(1), ID(2)], 'undo', true]);
+  asks.set([]);
+  assert.deepEqual(ids(), [ID(1), ID(2)]);
+});
+
 test('取消订阅后不叫；一个画面出错不影响别的', async () => {
   const { store, api, seen } = await setup();
   await flush();
@@ -117,6 +125,15 @@ test('按过「就是 RM 200.00」：不再提醒，重新打开也记得；别�
   const again = createFuel({ store, asks, now: () => NOW });
   await flush();
   assert.deepEqual([again.list(), store.transactions().map((t) => t.amount_minor)], [[], [20000, 20000]], '两笔都记得；账没动');
+});
+
+test('这台手机换成别人的账本：「按过哪几笔」也清掉', async () => {
+  const { api, store } = await setup({ txs: [fuel(1)] });
+  await flush();
+  await api.keep(ID(1));
+  assert.deepEqual(await store.getMeta('fuelOk'), [ID(1)]);
+  await store.resetForAccount('u-B');
+  assert.equal(await store.getMeta('fuelOk') ?? null, null);
 });
 
 test('还没从手机读出「按过哪几笔」以前不提醒（不会先闪一下）；读不到就照样提醒；存不进就丢出来、照样提醒', async () => {

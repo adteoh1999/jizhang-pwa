@@ -20,7 +20,10 @@ export function createFuel({ store, asks, now = Date.now }) {
   let ok = null; // 还没从手机读出来：先不提醒，按过的才不会闪一下
   let holds = [];
 
-  const list = () => [...asks.list(), ...holds];
+  const list = () => { // 同一笔也在问「要撤销吗」：先问那句，只算一笔
+    const first = asks.list();
+    return [...first, ...holds.filter((t) => !first.some((a) => a.id === t.id))];
+  };
   function tell() {
     for (const fn of [...subs]) {
       try { fn(list()); } catch (e) { console.warn(`[fuel] 画面出错：${e?.name || 'Error'}`); }

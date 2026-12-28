@@ -543,9 +543,17 @@ test('按「就是 RM 200.00」：记好了、不再提醒、金额不动；存�
     assert.deepEqual([s.said(), s.btns(), s.logs], [['加好油了吗？', '没存成功，再试一次'], TWO, ['[pay-sheet] 没存成：TypeError']]);
     s.store.setMeta = setMeta;
     await s.press('就是 RM 200.00');
-    assert.equal(s.said()[0], '记好了');
+    assert.deepEqual(s.said(), ['记好了', '分类不对可以改'], '存成了，不会还写着没存成');
   }, fillOne);
 });
+
+test('问过「要撤销吗」按了不用，接着按「就是 RM 200.00」：写记好了，不会还写着「好，不撤销」', (t) => sheet(t, async (s) => {
+  await s.land();
+  await s.press('不用');
+  assert.deepEqual([s.said()[0], s.btns()], ['好，不撤销', TWO]);
+  await s.press('就是 RM 200.00');
+  assert.deepEqual(s.said(), ['记好了', '分类不对可以改']);
+}, { local: [shell(1)], rows: [shell(1)], asks: [ask(1, { ask: 'undo', reason: 'cancelled', amount_minor: 20000, src: 'applepay' })] }));
 
 test('没存成功：说一声、打的数字还在，再按就好；连按两下只存一次', (t) => sheet(t, async (s) => {
   await s.land();
@@ -663,6 +671,34 @@ test('键盘：触控手机先垫一个估计的高度（格子不会落在键�
     assert.equal(guess(s), '');
   }, fillOne);
 });
+
+test('键盘：放光标的那一刻，面板已经在最后的位置（滑动还没开始，前一段也停了），iPhone 才不会以为格子在键盘下面；也不准捲整页。放好才滑上去', (t) => sheet(t, async (s) => {
+  const make = document.createElement;
+  const log = [];
+  document.createElement = (tag) => {
+    const el = make(tag);
+    const { focus } = el;
+    if (tag === 'input') el.focus = (o) => { log.push([o, moving()]); focus.call(el); };
+    return el;
+  };
+  s.go(fillOne.link);
+  await flush();
+  await s.land();
+  const [panel] = s.q('.modal-sheet');
+  const moving = () => panel.getAnimations().map((x) => x.frames);
+  Object.defineProperty(panel, 'offsetHeight', { get: () => (s.q('.pay-fill').length ? 700 : 402) });
+  panel.animate([], { id: 'pay' }); // 前一段还在滑
+  s.click('button', '填实际金额');
+  assert.deepEqual([log, moving()], [[[{ preventScroll: true }, []]], [[{ transform: 'translateY(298px)' }, { transform: 'none' }]]]);
+}, { local: [shell(1)], open: false }));
+
+test('读屏：到了金额那格，会接着念「比先扣的还多…」那句', (t) => sheet(t, async (s) => {
+  await s.land();
+  await typeIn(s, '1533');
+  await s.press('存');
+  assert.deepEqual([s.q('.pay-hint')[0].getAttribute('id'), hint(s)], [input(s).getAttribute('aria-describedby'), '比先扣的还多，没打错吗？']);
+  assert.ok(input(s).getAttribute('aria-describedby'));
+}, fillOne));
 
 test('键盘出来、收起：打字那格捲到看得到；没在打字不捲；面板关了就不再听', (t) => sheet(t, async (s) => {
   const fns = new Set();
