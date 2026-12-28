@@ -93,7 +93,7 @@ export async function withAuto(t, run, { clipboard = 'ok', online = true } = {})
   const { doc } = dom;
   const mk = doc.createElement;
   const scrolled = [];
-  doc.createElement = (tag) => Object.assign(mk(tag), { scrollIntoView() { scrolled.push(this); }, scrollTop: 0 });
+  doc.createElement = (tag) => Object.assign(mk(tag), { scrollIntoView(o) { scrolled.push([this, o?.block]); }, scrollTop: 0 });
   const winListeners = [];
   const win = {
     navigator: { onLine: online },

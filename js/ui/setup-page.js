@@ -244,7 +244,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
       announce(`${T.done}。${T.doneText}`);
     } else if (opened && !first && (focus || lost)) {
       opened.querySelector('.su-title').focus({ preventScroll: true });
-      opened.scrollIntoView({ block: 'nearest' });
+      opened.scrollIntoView({ block: opened.offsetHeight > body.clientHeight ? 'start' : 'nearest' }); // 字很大、卡比画面高：从标题看起
     } else if (lost && open === 0) heroTitle.focus({ preventScroll: true });
     if (first || looks() === before || reducedMotion()) return;
     parts.forEach((el, i) => {

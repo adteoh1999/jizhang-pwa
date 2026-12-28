@@ -265,6 +265,16 @@ test('做到一半、开页没网：照停在那一步，原因写在提示条',
   assert.ok(env.say().startsWith(SCREEN2));
 }));
 
+test('回来换到下一步：看得到那张卡；字很大、卡比画面高，就从卡的最上面看起', (t) => withAuto(t, async (env) => {
+  await open(env, autoServer(null), autoStore());
+  const cards = env.page().querySelectorAll('.su-card');
+  env.page().querySelector('.su-body').clientHeight = 500;
+  cards[1].offsetHeight = 400; cards[2].offsetHeight = 900;
+  await env.tap('复制，去添加'); await env.leave(); await env.back();
+  await env.tap('打开快捷指令'); await env.leave(); await env.back();
+  assert.deepEqual(env.scrolled.map(([el, block]) => [cards.indexOf(el), block]), [[1, 'nearest'], [2, 'start']]);
+}));
+
 test('剪贴簿还没回应、页面就被关掉：记得按过，再打开是第 2 步', (t) => withAuto(t, async (env) => {
   const srv = autoServer(null);
   const store = autoStore();
