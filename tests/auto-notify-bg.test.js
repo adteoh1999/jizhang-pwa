@@ -26,7 +26,7 @@ const UNK = 'You paid RM16.40 to FAKE KOPI';                    // 认不出、�
 const TAIL = ' · TNG 自动';
 // 用户 2026-12-02 定稿（逐字）：第 3 则提醒直接接这句；超限提醒
 const MORE = '接下来再有看不懂的，我先不一则一则说了。';
-const LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
+const LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App「自动记账」按「停用」。';
 
 const TX = { id: TXID, kind: 'expense', amount_minor: 1640, category_id: 'other', occurred_on: TODAY, note: 'FAKE KOPI SDN BHD', deleted: false };
 const PEND = { id: PID, kind: 'expense', amount_minor: 120000, category_id: 'other', occurred_on: TODAY, note: 'FAKE MART CITY' };
@@ -1018,7 +1018,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   const AP_REFUND_Q = '有一则 RM 43.15 的 Apple Pay 退款通知，我没记，要的话自己记一下。';
   const AP_FOREIGN_Q = '有一则 SGD 10.00 的 Apple Pay 付款不是马币，我没记，要的话自己记一下。';
   const AP_UNCLEAR_Q = '有一则 Apple Pay 通知我看不懂，没记到，截图传给我就好。';
-  const AP_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
+  const AP_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App「自动记账」按「停用」。';
   // 第 3 则提醒的结尾（用户 12-14 答第 14 题，12-21 改字：只改 Apple Pay；TNG 照旧 MORE）
   const AP_MORE = '24 小时内再有这类通知，我就先不一则一则说了。';
 

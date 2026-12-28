@@ -1,4 +1,4 @@
-// Task 5：auto-key（要用户 token：status／create／reset／pause／resume／revoke／ai-consent）
+// auto-key（要用户 token：status／create／reset／pause／resume／revoke／ai-consent／keep；名单＝svc_auto_extra）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -40,6 +40,8 @@ function routes({
   revoke = () => jsonRes(200, true),
   consent = () => jsonRes(200, true),
   status = () => jsonRes(200, ST_ON),
+  extra = () => jsonRes(200, { can: true, keep: false }),
+  keep = () => jsonRes(200, true),
 } = {}) {
   return fakeFetch([
     ['/auth/v1/user', user],
@@ -49,6 +51,8 @@ function routes({
     ['/rpc/svc_auto_key_revoke', revoke],
     ['/rpc/svc_auto_ai_consent', consent],
     ['/rpc/svc_auto_key_status', status],
+    ['/rpc/svc_auto_extra', extra],
+    ['/rpc/svc_auto_keep', keep],
   ]);
 }
 
@@ -67,6 +71,8 @@ async function withTimeouts(fn) {
   try { await fn(); } finally { AbortSignal.timeout = orig; }
   return seen;
 }
+
+const NOT_LISTED = () => jsonRes(200, { can: false, keep: false });
 
 // 日志不能有：token、secret key、邮箱（含大小写原样）、user id、密钥、密钥 hash
 function assertCleanLogs(logs, what, extra = []) {
@@ -90,8 +96,8 @@ test('原始码：顶层名字一律 ak／Ak／AK_ 开头（handleAutoKey 除外
   assert.deepEqual(bad, []);
 });
 
-test('原始码：试用期常数 AK_OWNER_ONLY = true', () => {
-  assert.match(SRC, /^const AK_OWNER_ONLY = true;/m);
+test('原始码：没有「只准站主」的开关了（能不能设定看名单）', () => {
+  assert.doesNotMatch(SRC, /OWNER_ONLY/);
 });
 
 test('原始码：含 _shared 的每一行都是单行 import（打包规则）', () => {
@@ -157,6 +163,16 @@ for (const [label, mod] of await loadBoth('auto-key')) {
     }
   });
 
+  test(`${label}：keep 的 on 一定要是 boolean，否则 400，没叫任何服务器`, async () => {
+    for (const on of [undefined, null, 'true', 1, 0, {}]) {
+      const f = routes();
+      const r = await run({ action: 'keep', on }, f);
+      assert.equal(r.status, 400, JSON.stringify(on));
+      assert.deepEqual(r.body, { error: '看不懂这个请求' });
+      assert.equal(f.calls.length, 0);
+    }
+  });
+
   test(`${label}：缺 SUPABASE_URL／secret key → 500，没叫任何服务器`, async () => {
     for (const env of [envOf({ ...ENV_OBJ, SUPABASE_URL: undefined }), envOf({ ...ENV_OBJ, SUPABASE_SECRET_KEYS: undefined })]) {
       const f = routes();
@@ -176,10 +192,10 @@ for (const [label, mod] of await loadBoth('auto-key')) {
       [() => jsonRes(200, { id: UID, email: EMAIL, app_metadata: { kind: 'anon' } }), 403, { error: '没有权限' }],
       [() => jsonRes(200, { id: UID, email: EMAIL }), 403, { error: '没有权限' }],
     ];
-    for (const action of ['status', 'create', 'reset', 'pause', 'resume', 'revoke']) {
+    for (const action of ['status', 'create', 'reset', 'pause', 'resume', 'revoke', 'keep']) {
       for (const [user, want, body] of cases) {
         const f = routes({ user });
-        const r = await run({ action }, f);
+        const r = await run({ action, on: true }, f);
         assert.equal(r.status, want, `${action} → ${want}`);
         assert.deepEqual(r.body, body);
         assert.equal(rpcCalls(f).length, 0);
@@ -206,7 +222,8 @@ for (const [label, mod] of await loadBoth('auto-key')) {
       await run({ action: 'status' }, routes()),
       await run({ action: 'status' }, routes({ status: () => jsonRes(200, null) })),
       await run({ action: 'create' }, routes()),
-      await run({ action: 'create' }, routes({ owner: () => jsonRes(200, false) })),
+      await run({ action: 'create' }, routes({ owner: () => jsonRes(200, false), extra: NOT_LISTED })),
+      await run({ action: 'keep', on: true }, routes()),
       await run({ action: 'create' }, routes({ set: () => jsonRes(200, 'exists') })),
       await run({ action: 'create' }, routes({ set: () => jsonRes(200, 'limited') })),
       await run({ action: 'pause' }, routes()),
@@ -223,17 +240,46 @@ for (const [label, mod] of await loadBoth('auto-key')) {
     }
   });
 
-  // ---------- create／reset：试用期只准站主 ----------
+  // ---------- create／reset：站主，或名单上的人 ----------
 
-  test(`${label}：不是站主 create／reset → 403 没有权限，没叫 svc_auto_key_set；用小写邮箱问 svc_is_owner`, async () => {
+  test(`${label}：不是站主、也不在名单 create／reset → 403 没有权限，没叫 svc_auto_key_set；用小写邮箱问 svc_is_owner、用 user id 问名单`, async () => {
     for (const action of ['create', 'reset']) {
-      const f = routes({ owner: () => jsonRes(200, false) });
+      const f = routes({ owner: () => jsonRes(200, false), extra: NOT_LISTED });
       const r = await run({ action }, f);
       assert.equal(r.status, 403, action);
       assert.deepEqual(r.body, { error: '没有权限' });
       assert.equal(f.callsTo('/rpc/svc_auto_key_set').length, 0);
       assert.deepEqual(f.callsTo('/rpc/svc_is_owner').map((c) => c.body), [{ p_email: EMAIL }]);
+      assert.deepEqual(f.callsTo('/rpc/svc_auto_extra').map((c) => c.body), [{ p_user: UID }]);
       assert.ok(!r.text.includes('jza_'));
+    }
+  });
+
+  test(`${label}：名单上的人（不是站主）create／reset → 200 {key}；keep_samples 是 false（留原文要他自己打开）`, async () => {
+    for (const [action, out] of [['create', 'created'], ['reset', 'replaced']]) {
+      const f = routes({ owner: () => jsonRes(200, false), set: () => jsonRes(200, out) });
+      const r = await run({ action }, f);
+      assert.equal(r.status, 200, action);
+      assert.ok(autoKeyOk(r.body.key));
+      assert.deepEqual(rpcCalls(f).map((c) => c.url.replace(/^.*\/rpc\//, '')), ['svc_is_owner', 'svc_auto_extra', 'svc_auto_key_set'], action);
+      assert.deepEqual(f.callsTo('/rpc/svc_auto_key_set')[0].body, { p_user: UID, p_key_hash: sha256(r.body.key), p_keep_samples: false, p_mode: action });
+      assertCleanLogs(r.logs, `名单 ${action}`, [r.body.key]);
+    }
+  });
+
+  test(`${label}：不是站主时，名单查不到、出错、格式不对 → 503，不给密钥`, async () => {
+    const bads = [
+      () => jsonRes(404, { code: 'PGRST202' }), () => jsonRes(500, {}), () => { throw new TypeError('net ' + EMAIL); }, hang, () => new Response('', { status: 200 }),
+      () => jsonRes(200, null), () => jsonRes(200, true), () => jsonRes(200, []), () => jsonRes(200, {}), () => jsonRes(200, { can: 'true', keep: false }), () => jsonRes(200, { can: 1, keep: false }), () => jsonRes(200, { can: true }),
+    ];
+    for (const [i, extra] of bads.entries()) {
+      const f = routes({ owner: () => jsonRes(200, false), extra });
+      const r = await run({ action: 'create' }, f);
+      assert.equal(r.status, 503, String(i));
+      assert.deepEqual(r.body, FAIL);
+      assert.equal(f.callsTo('/rpc/svc_auto_key_set').length, 0, String(i));
+      assert.equal(r.logs.length, 1);
+      assertCleanLogs(r.logs, `查名单 ${i}`);
     }
   });
 
@@ -244,7 +290,7 @@ for (const [label, mod] of await loadBoth('auto-key')) {
       [() => jsonRes(500, { code: 'XX000' }), 503], [() => { throw new TypeError('net'); }, 503], [hang, 503],
     ];
     for (const [owner, want] of cases) {
-      const f = routes({ owner });
+      const f = routes({ owner, extra: NOT_LISTED });
       const r = await run({ action: 'create' }, f);
       assert.equal(r.status, want);
       assert.deepEqual(r.body, want === 403 ? { error: '没有权限' } : FAIL);
@@ -350,10 +396,10 @@ for (const [label, mod] of await loadBoth('auto-key')) {
     assert.match(r.logs.join('\n'), /\[auto-key\].*HTTP 500/);
   });
 
-  test(`${label}：非站主照样能 status／pause／resume／revoke／ai-consent（不问 svc_is_owner）`, async () => {
-    const acts = [{ action: 'status' }, { action: 'pause' }, { action: 'resume' }, { action: 'revoke' }, { action: 'ai-consent', src: 'tng', on: false }];
+  test(`${label}：非站主、名单上拿掉了，照样能 status／pause／resume／revoke／ai-consent／keep（不问 svc_is_owner）`, async () => {
+    const acts = [{ action: 'status' }, { action: 'pause' }, { action: 'resume' }, { action: 'revoke' }, { action: 'ai-consent', src: 'tng', on: false }, { action: 'keep', on: false }];
     for (const b of acts) {
-      const f = routes({ owner: () => jsonRes(200, false) });
+      const f = routes({ owner: () => jsonRes(200, false), extra: NOT_LISTED });
       const r = await run(b, f);
       assert.equal(r.status, 200, b.action);
       assert.equal(f.callsTo('/rpc/svc_is_owner').length, 0, b.action);
@@ -399,14 +445,29 @@ for (const [label, mod] of await loadBoth('auto-key')) {
     }
   });
 
+  test(`${label}：keep → svc_auto_keep（user、on）；true → 200 {ok:true}；false（没钥匙）→ 409 {code:'none'}`, async () => {
+    for (const on of [true, false]) {
+      const f = routes();
+      const r = await run({ action: 'keep', on }, f);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { ok: true });
+      assert.deepEqual(f.callsTo('/rpc/svc_auto_keep').map((c) => c.body), [{ p_user: UID, p_on: on }]);
+      assert.equal(rpcCalls(f).length, 1);
+      const g = await run({ action: 'keep', on }, routes({ keep: () => jsonRes(200, false) }));
+      assert.equal(g.status, 409);
+      assert.deepEqual(g.body, { code: 'none' });
+    }
+  });
+
   // （超时走的是同一个 catch：真的等超时只放在 create 那两条，免得这个档跑太久；超时毫秒数另有测试）
-  test(`${label}：pause／resume／revoke／ai-consent 的 rpc 出错、回传不是 boolean → 503`, async () => {
+  test(`${label}：pause／resume／revoke／ai-consent／keep 的 rpc 出错、回传不是 boolean → 503`, async () => {
     const bads = [() => jsonRes(500, { code: '55P03' }), () => { throw new TypeError('x'); },
       () => jsonRes(200, null), () => jsonRes(200, 'true'), () => new Response('', { status: 200 })];
     for (const bad of bads) {
       for (const [b, over] of [
         [{ action: 'pause' }, { pause: bad }], [{ action: 'resume' }, { pause: bad }],
         [{ action: 'revoke' }, { revoke: bad }], [{ action: 'ai-consent', src: 'tng', on: true }, { consent: bad }],
+        [{ action: 'keep', on: true }, { keep: bad }],
       ]) {
         const r = await run(b, routes(over));
         assert.equal(r.status, 503, b.action);
@@ -418,12 +479,41 @@ for (const [label, mod] of await loadBoth('auto-key')) {
 
   // ---------- status ----------
 
-  test(`${label}：status 没钥匙（rpc 回 null）→ 200 {state:'off'}`, async () => {
-    const f = routes({ status: () => jsonRes(200, null) });
-    const r = await run({ action: 'status' }, f);
-    assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { state: 'off' });
-    assert.deepEqual(f.callsTo('/rpc/svc_auto_key_status').map((c) => c.body), [{ p_user: UID }]);
+  test(`${label}：status 没钥匙（rpc 回 null）→ 200 {state:'off', can}（没有 keep）`, async () => {
+    for (const can of [true, false]) {
+      const f = routes({ status: () => jsonRes(200, null), extra: () => jsonRes(200, { can, keep: false }) });
+      const r = await run({ action: 'status' }, f);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { state: 'off', can });
+      for (const name of ['svc_auto_key_status', 'svc_auto_extra']) assert.deepEqual(f.callsTo(`/rpc/${name}`).map((c) => c.body), [{ p_user: UID }], name);
+    }
+  });
+
+  test(`${label}：status 有钥匙 → 多 can、keep，照名单回的`, async () => {
+    for (const extra of [{ can: true, keep: true }, { can: false, keep: false }, { can: false, keep: true }]) {
+      const r = await run({ action: 'status' }, routes({ extra: () => jsonRes(200, { ...extra, more: 1 }) }));
+      assert.deepEqual(r.body, { ...ST_ON, ...extra, state: 'on' });
+    }
+  });
+
+  test(`${label}：资料库还没跑 18（404）、名单出错、格式不对 → status 跟以前一字不差；站主 create 也一样，不问名单`, async () => {
+    const bads = [() => jsonRes(404, { code: 'PGRST202', message: EMAIL }), () => jsonRes(500, {}), () => { throw new TypeError('net ' + EMAIL); }, hang, () => new Response('', { status: 200 }), () => jsonRes(200, null), () => jsonRes(200, { can: 'true', keep: false }), () => jsonRes(200, { can: true, keep: null })];
+    for (const [i, extra] of bads.entries()) {
+      const on = await run({ action: 'status' }, routes({ extra }));
+      assert.equal(on.status, 200, String(i));
+      assert.equal(on.text, JSON.stringify({ ...ST_ON, state: 'on' }), String(i));
+      assert.equal(on.logs.length, 1, String(i));
+      assert.match(on.logs[0], /^\[auto-key\] 查名单: /);
+      assertCleanLogs(on.logs, `名单出错 ${i}`);
+      const off = await run({ action: 'status' }, routes({ extra, status: () => jsonRes(200, null) }));
+      assert.equal(off.text, '{"state":"off"}', String(i));
+      const f = routes({ extra });
+      const mk = await run({ action: 'create' }, f);
+      assert.equal(mk.status, 200);
+      assert.deepEqual(Object.keys(mk.body), ['key']);
+      assert.equal(f.callsTo('/rpc/svc_auto_extra').length, 0);
+      assert.deepEqual(mk.logs, []);
+    }
   });
 
   test(`${label}：status 照顺序决定 state：tg false → tg；paused → paused；没 tested_at 也没 seen_at → setup；没 seen_at → waiting；其他 → on`, async () => {
@@ -451,7 +541,7 @@ for (const [label, mod] of await loadBoth('auto-key')) {
       assert.equal(r.status, 200, want);
       assert.equal(r.body.state, want, JSON.stringify(s));
       // rpc 的栏位原样带上
-      assert.deepEqual(r.body, { ...s, state: want });
+      assert.deepEqual(r.body, { ...s, can: true, keep: false, state: want });
     }
   });
 
@@ -483,19 +573,20 @@ for (const [label, mod] of await loadBoth('auto-key')) {
 
   // ---------- 超时、日志、意外错误 ----------
 
-  test(`${label}：超时：svc_auto_* 是 4000 毫秒（比 SQL 锁 3 秒长），svc_is_owner 3000 毫秒`, async () => {
+  test(`${label}：超时：svc_auto_* 是 4000 毫秒（比 SQL 锁 3 秒长），svc_is_owner、svc_auto_extra 3000 毫秒（合计 3＋3＋3＋4 = 13 秒，比 App 等的 15 秒短）`, async () => {
     const acts = [
       [{ action: 'create' }, 'svc_auto_key_set'], [{ action: 'status' }, 'svc_auto_key_status'],
       [{ action: 'pause' }, 'svc_auto_key_pause'], [{ action: 'revoke' }, 'svc_auto_key_revoke'],
-      [{ action: 'ai-consent', src: 'tng', on: true }, 'svc_auto_ai_consent'],
+      [{ action: 'ai-consent', src: 'tng', on: true }, 'svc_auto_ai_consent'], [{ action: 'keep', on: true }, 'svc_auto_keep'],
     ];
     for (const [b, name] of acts) {
-      const f = routes();
+      const f = routes({ owner: () => jsonRes(200, false) });
       const seen = await withTimeouts(() => run(b, f));
       assert.equal(seen.length, f.calls.length);
       const at = (part) => seen[f.calls.findIndex((c) => c.url.includes(part))];
       assert.equal(at(`/rpc/${name}`), 4000, name);
       if (b.action === 'create') assert.equal(at('/rpc/svc_is_owner'), 3000);
+      if (['create', 'status'].includes(b.action)) assert.equal(at('/rpc/svc_auto_extra'), 3000, b.action);
     }
   });
 
@@ -510,6 +601,10 @@ for (const [label, mod] of await loadBoth('auto-key')) {
       [{ action: 'create' }, { set: () => jsonRes(500, { code: '55P03' }) }],
       [{ action: 'create' }, { set: () => jsonRes(200, 'weird') }],
       [{ action: 'create' }, { owner: () => jsonRes(200, false) }],
+      [{ action: 'create' }, { owner: () => jsonRes(200, false), extra: NOT_LISTED }],
+      [{ action: 'create' }, { owner: () => jsonRes(200, false), extra: () => jsonRes(500, {}) }],
+      [{ action: 'status' }, { extra: () => jsonRes(500, {}) }],
+      [{ action: 'keep', on: true }, { keep: () => jsonRes(500, {}) }],
       [{ action: 'create' }, { owner: () => jsonRes(500, {}) }],
       [{ action: 'status' }, {}],
       [{ action: 'status' }, { status: () => jsonRes(200, 'bad') }],
@@ -529,7 +624,7 @@ for (const [label, mod] of await loadBoth('auto-key')) {
   });
 
   test(`${label}：成功时不写日志`, async () => {
-    for (const b of [{ action: 'create' }, { action: 'status' }, { action: 'pause' }, { action: 'revoke' }, { action: 'ai-consent', src: 'tng', on: true }]) {
+    for (const b of [{ action: 'create' }, { action: 'status' }, { action: 'pause' }, { action: 'revoke' }, { action: 'ai-consent', src: 'tng', on: true }, { action: 'keep', on: true }]) {
       const r = await run(b, routes());
       assert.equal(r.status, 200, b.action);
       assert.deepEqual(r.logs, [], b.action);

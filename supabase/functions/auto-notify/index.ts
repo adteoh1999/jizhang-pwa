@@ -118,8 +118,8 @@ const AN_BIG_MINOR = 100000;
 const AN_WINDOW_AT = 172800;
 const AN_WINDOW_NO_AT = 30;
 const AN_SRC_RAW_MAX = 40;
-const AN_RPC_MS = 4000;          // svc_auto_*（含 svc_auto_category；待商家接收的记号 K 登记例外，见 anPendingClaim；svc_auto_pending_tx 也例外，用 AN_READ_MS）：比 SQL 的 lock_timeout 3 秒长
-const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）；待商家接收的记号 K 登记（整段审核 M-1）；anPendingTx（svc_auto_pending_tx，Task 16b）、推送那几个（选哪边、存问句、交结果）也用它
+const AN_RPC_MS = 4000;          // svc_auto_*（含 svc_auto_category；待商家接收的记号 K 登记例外，见 anPendingClaim；svc_auto_pending_tx、svc_auto_near 也例外，用 AN_READ_MS）：比 SQL 的 lock_timeout 3 秒长
+const AN_READ_MS = 2000;         // svc_bot_categories（只读，同 telegram-bot）；svc_auto_near；待商家接收的记号 K 登记（整段审核 M-1）；anPendingTx（svc_auto_pending_tx，Task 16b）、推送那几个（选哪边、存问句、交结果）也用它
 const AN_SAMPLE_MS = 2000;       // 试用期样本（只是附带的，不让它拖久）
 const AN_ERR_EVENT_MS = 1500;    // record／claim 出错（例如锁超时）之后补写的 'error' event：同一把锁多半还在忙，不久等
 const AN_PENDING_CLAIM_SEC = 30; // 待商家接收那笔的记号 K 用的去重窗口（svc_auto_claim 只收 30／172800；30 秒＝同一则重送才算重复）
@@ -149,12 +149,12 @@ const AN_SAMPLE_BAD = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uD
 
 const AN_MSG_METHOD = '只接受 POST';
 const AN_MSG_BAD = '看不懂这个请求';
-// 快捷指令测试回应（用户 2026-12-02 定稿，逐字）
-const AN_MSG_KEY = '密钥不对。到 App 按「重新产生密钥」，再把新的贴进快捷指令。';
+// 快捷指令测试回应（用户 2026-12-02 定稿，12-28 换掉 KEY、PAUSED、OK 三句，逐字）
+const AN_MSG_KEY = '密钥不对。到 App「自动记账」按「重新设定」，再做一次。';
 const AN_MSG_LIMIT = '测试太多次了，一小时后再试。';
 const AN_MSG_NO_TG = '连上了，不过你还没连 Telegram。先到 App 连好，才会开始自动记。';
-const AN_MSG_PAUSED = '连上了，不过自动记账现在暂停中，到 App 按「继续」就好。';
-const AN_MSG_OK = '✅ 连上了。最后一步：打开自动化开关。';
+const AN_MSG_PAUSED = '连上了，不过自动记账现在关着，到 App 打开就好。';
+const AN_MSG_OK = '✅ 连上了。回记账就好。';
 const AN_MSG_DOWN = '暂时连不上，等一下再试。';
 
 // ---- 背景（Task 7）----
@@ -185,7 +185,7 @@ const AN_AI_CATS: { id: string; name: string; kind: 'expense' | 'income' }[] = [
 // bot 讯息（用户 2026-12-02 定稿，逐字）。认不出：App 上没有认不出的数字，不叫用户去 App 看（整体审核 I-1）
 const anMsgNotice = (amt: string) => `有一则 ${amt} 的 TNG 通知我看不懂，没记到，截图传给我就好。`;
 const AN_MSG_NOTICE_MORE = '接下来再有看不懂的，我先不一则一则说了。';
-const AN_MSG_LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
+const AN_MSG_LIMIT_WARN = 'TNG 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App「自动记账」按「停用」。';
 // 充值失败、找得到自动记的话费（第二批 Task 13，用户答第 7 题逐字定稿）：按钮［撤销］（u:）［不用］（k:）
 const anMsgTopupFail = (amt: string) => `TNG 那笔话费充值 ${amt} 没成功，已经自动记了，要撤销吗？`;
 // 商家取消、找得到自动记的那笔（第二批 Task 16，用户 12-15 答 P3 逐字定稿；who＝「（那笔的备注）」，空的不带括号）：按钮同上
@@ -216,7 +216,7 @@ const AN_AP_MSG_UNCLEAR = '有一则 Apple Pay 通知我看不懂，没记到，
 // 油站加油前先扣的那笔（小轮 A3，用户逐字定稿；amt 照那笔账的金额）
 const anMsgFuelHold = (amt: string): string => `这笔可能是油站加油前先扣的 ${amt}，加完油记得改成实际金额。`;
 const AN_AP_MSG_NOTICE_MORE = '24 小时内再有这类通知，我就先不一则一则说了。';
-const AN_AP_MSG_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App 把密钥作废。';
+const AN_AP_MSG_LIMIT_WARN = 'Apple Pay 自动记账突然收到很多通知，有点不对劲。如果不是你弄的，到 App「自动记账」按「停用」。';
 const AN_RESERVE_WHY = ['src', 'user', 'site'];   // 日志只记这几个认得的原因
 
 const anLog = (step: string, detail: string) => console.error(`[auto-notify] ${step}: ${detail}`);
@@ -392,7 +392,7 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
     const key = anNoteKey(note) === '' ? null : await anPendingKey(parsed.amountMinor, note);
     return await anPay(s, tg, {
       def: AN_TNG_AUTO, mode: 'auto', reason: null, amountMinor: parsed.amountMinor, note,
-      hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'pay', atSec,
+      hash, window, day, today, sampleText: who.keep_samples ? t : null, result: 'pay', atSec, nearText: norm,
       ...(key === null ? {} : parsed.pending === true ? { claimKey: key } : { pendingKey: key }),
     });
   }
@@ -492,41 +492,50 @@ async function anNotify(s: AnState, f: WpFields, at: unknown): Promise<void> {
 // 备注的比对名是空的（Task 16f）也不带；
 // pendingKey（第二批 Task 16b，选填）＝同一个 K：只有 TNG 一般付款（付款①–⑦、备注的比对名不是空的，Task 16f）带，记账前查待接收那笔（anPendingTx）；
 // Apple Pay、分不出的充值、待接收那则自己不带（不查）；
-// similar（第二批 Task 16b，选填）＝查到的待接收那笔（anPay 自己填），交背景时优先用它（没有才用 rpc 回的）；
+// similar（第二批 Task 16b，选填）＝查到的那笔（待接收、或两分钟内同样的字；anPay 自己填），交背景时优先用它（没有才用 rpc 回的）；
+// nearText（v5.6 第 2 段，选填）＝去重用的那份字：本来会直接记的才带，记账前查两分钟内是不是来过一样的（anNear）；
 // hold（小轮 A3，选填）＝像油站加油前先扣的那笔（wpFuelHold，只有 Apple Pay 带；真的直接记了才交给背景，先问的不带）
 type AnPayIn = {
-  def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | 'topup' | 'pending_dup' | null; amountMinor: number; note: string;
+  def: AnAutoDef; mode: 'auto' | 'ask'; reason: 'unsure' | 'topup' | 'pending_dup' | 'similar' | null; amountMinor: number; note: string;
   why?: 'declined' | 'card' | null;   // 'unsure' 分细（v5.1，只给 App）
   hash: string; window: number; day: string; today: string; sampleText: string | null; result: string; atSec: number | null;
   claimKey?: string;
   pendingKey?: string;
-  similar?: AnTx;
+  similar?: AnTx | null;
+  nearText?: string;
   hold?: boolean;
 };
 
 // 付款（TNG 支付／汇款／扫码扣款／RFID 扣款／充话费、TNG 分不出的充值（先问）、Apple Pay 直接记与先问）：只记支出、不套关键词、不叫 AI 猜分类。
 // TNG 与 Apple Pay 共用这一段（同步段拿专用分类只有这一个呼叫点，分类代号、名字、图示由 p.def 决定）。
 // 同时做两件事：拿专用分类（没有就替这个人建，逾时 4 秒）、读分类（bot 讯息用名字、判断有没有连 Telegram，逾时 2 秒）；
-// 带 pendingKey 的（TNG 一般付款，第二批 Task 16b）再一起查待商家接收那笔（anPendingTx，逾时 2 秒），三个并行。
+// 带 pendingKey 的（TNG 一般付款，第二批 Task 16b）再一起查待商家接收那笔（anPendingTx，逾时 2 秒）；
+// 带 nearText 的（本来会直接记的）再一起查两分钟内是不是来过一样的字（anNear，逾时 2 秒），四个并行。
 // 最坏要等 4 秒（以前 2 秒）。专用分类在去重与记账之前就建：重复通知、记账出错、先问后按［不用］都可能留下空分类（无害）。
 // 读分类回 null（没连接）→ 当 no_tg、不记、不问（查到待接收那笔也一样）；读不到（出错）→ 照记（U-2）。
 // 查到待接收那笔（记号还在、账也还在、没删）→ 不直接记，改成先问：mode 'ask'、reason 'pending_dup'、similar＝那笔、样本 'pay_dup'
 // （用户 12-15 答 P3、12-20 答 R3）；查不到（null、已删）→ 照旧；查询出错、逾时、格式不对 → 只记固定日志、照旧
 // （宁可多记一笔让用户按撤销，也不要漏记）。已知：K 登记逾时时服务器可能其实已登记（d887063），读到的结果只会是「多问一次」；
 // K 真的没登记成功时，之后的成功通知会照记第二笔（按撤销就好；不重试，免得同步段再多等 2 秒）。
+// 两分钟内来过一样的字（v5.6 第 2 段：同一则通知送两次、时间差一两秒，去重认不出来）→ 改成先问：reason 'similar'、similar＝那笔
+// （还没记好、没记成都是 null，照样问）；出错、逾时、格式不对 → 只记固定日志、照记。待接收那笔也对上的话照 'pending_dup'。
 // 专用分类不能用（用户删了、不是支出、格式不对、出错、逾时）→ 后备分类（「其他」，没有就第一个支出分类）。
 // 不 claim：record 自己用 p_hash 登记去重；dup、gone、出错都不存样本
 async function anPay(s: AnState, tg: number | null, p: AnPayIn): Promise<void> {
   const { who } = s;
-  const [autoR, catsR, dupR] = await Promise.allSettled([
+  const [autoR, catsR, dupR, nearR] = await Promise.allSettled([
     anAutoCat(s.call, who.user, p.def), anCats(s, tg),
     p.pendingKey === undefined ? null : anPendingTx(s, p.pendingKey, p.amountMinor, p.note),
+    p.nearText === undefined ? null : anNear(s, p.nearText, p.amountMinor),
   ]);
   if (catsR.status === 'fulfilled' && catsR.value === null) return await anEvent(s, 'no_tg');
   if (catsR.status === 'rejected') anLog('categories', anErr(catsR.reason));
   if (dupR.status === 'rejected') anLog('pending_tx', anErr(dupR.reason));
+  if (nearR.status === 'rejected') anLog('near', anErr(nearR.reason));
   if (dupR.status === 'fulfilled' && dupR.value !== null) {
     p = { ...p, mode: 'ask', reason: 'pending_dup', similar: dupR.value, result: 'pay_dup' };
+  } else if (nearR.status === 'fulfilled' && nearR.value !== null) {
+    p = { ...p, mode: 'ask', reason: 'similar', similar: nearR.value.tx };
   }
   const auto = autoR.status === 'fulfilled' ? autoR.value : null;   // anAutoCat 不会 throw
   const cats = catsR.status === 'fulfilled' && catsR.value ? catsR.value : [];
@@ -608,6 +617,16 @@ async function anPendingTx(s: AnState, k: string, amountMinor: number, note: str
   return r.deleted === true ? null : r;
 }
 
+// 两分钟内是不是来过一样的字（svc_auto_near，18-auto-friends.sql；没来过的话它顺便登记这一次）：text＝去重用的那份字、不带时间。
+// 没有 → null；有 → { tx }：上一次记的那笔（还没记好、没记成、已删 → null）。只为了「直接记以前先问一句」，出错、逾时、格式不对都 throw、照记
+async function anNear(s: AnState, text: string, amountMinor: number): Promise<{ tx: AnTx | null } | null> {
+  const r = await s.call('svc_auto_near', { p_user: s.who.user, p_src: s.src, p_hash: await autoDedupeHash(text, null), p_amount_minor: amountMinor }, AN_READ_MS);
+  const o = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
+  if (o.near === false) return null;
+  if (o.near !== true || (o.tx !== null && !anTxOk(o.tx))) throw new Error('rpc svc_auto_near 失败：回传格式不对');
+  return { tx: o.tx === null || o.tx.deleted === true ? null : o.tx };
+}
+
 // ---- TNG 充值失败（第二批 Task 13，用户答第 7 题）----
 // 先 claim 去重（同一则重送只问一次）→ 样本 'topup_fail' → svc_auto_topup_tx 找这个人 48 小时内自动记的、同金额、
 // 备注「话费充值」的那笔（只读，逾时 4 秒）→ event 'drop'（找到、找不到都是：这则通知本身不记账）。
@@ -673,7 +692,8 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number | null, atSec:
   if (otpish && parsed.type === 'none') return await anEvent(s, 'otp');
   if (parsed.type === 'none') return await anEvent(s, 'unknown');
   const window = atSec === null ? AN_WINDOW_NO_AT : AN_WINDOW_AT;
-  const hash = await autoDedupeHash(wpDedupeText(f), atSec);
+  const flat = wpDedupeText(f);
+  const hash = await autoDedupeHash(flat, atSec);
   const day = botToday(atSec ?? now);    // 账的日期：通知的马来西亚当天
   const today = botToday(now);            // 现在的马来西亚当天（给 bot 讯息）
   // 像验证码的不存样本（样本是原文，绝不能存到验证码）
@@ -691,7 +711,7 @@ async function anNotifyWallet(s: AnState, f: WpFields, tg: number | null, atSec:
     return await anPay(s, tg, {
       def: AN_AP_AUTO, mode: sure ? 'auto' : 'ask', reason: sure ? null : 'unsure', amountMinor: parsed.amountMinor, note,
       hash, window, day, today, sampleText, result: sure ? 'pay' : 'unsure', atSec,
-      hold: sure && wpFuelHold(split.name, parsed.amountMinor), why: sure ? null : wpUnsureWhy(f),
+      hold: sure && wpFuelHold(split.name, parsed.amountMinor), why: sure ? null : wpUnsureWhy(f), ...(sure ? { nearText: flat } : {}),
     });
   }
 
@@ -869,14 +889,14 @@ async function anClaim(s: AnState, tg: number | null, hash: string, window: numb
   }
 }
 
-// 试用期样本（SQL 会再查一次是不是站主）：存原文（不正规化），先拿掉 NUL 与落单的代理字元（Postgres 存不了），
+// 样本（留原文开着才存，SQL 会再查一次开关；18-auto-friends.sql）：存原文（不正规化），先拿掉 NUL 与落单的代理字元（Postgres 存不了），
 // 再打码（tngSampleMask，第二批 Task 16d，用户 12-20：「账户号码」后面的号码、像电话的数字换成 xxx；12-25 起转账人、收款人的名字也遮；所有来源的样本都过）。
 // 顺序不能反过来（方案审核必须改 3）：先打码的话，号码中间夹落单代理字元、或「账户号码」四个字与分隔里夹 NUL／落单代理字元时对不上，
 // 拿掉之后完整号码就存进去了（号码中间夹 NUL 不受影响：NUL 是控制字元，本来就算连接字元）。
 // 去重 hash、记账、AI 都照原文（不经过这里）。at 只传 autoAtSec 认过的时间。同步做（不放背景），逾时 2 秒
 async function anSample(s: AnState, t: string, atSec: number | null, result: string): Promise<void> {
   try {
-    await s.call('svc_auto_sample', {
+    await s.call('svc_auto_sample_opt', {
       p_user: s.who.user, p_src: s.src, p_text: tngSampleMask(t.replace(AN_SAMPLE_BAD, '')),
       p_at: atSec === null ? null : new Date(atSec * 1000).toISOString(), p_result: result, p_src_raw: s.sampleSrcRaw,
     }, AN_SAMPLE_MS);
@@ -944,7 +964,7 @@ export async function anBackground(job: AnJob, ctx: AnCtx): Promise<void> {
     // 商家取消（第二批 Task 16）：等一下再找刚自动记的同金额付款，找得到才问要不要撤销
     else if (job.kind === 'pay_cancel') await anBgPayCancel(job, ctx);
     // 只发讯息、不写 event；句子照来源（Apple Pay 那句是第一批 Task 4 加的，其他来源照旧 TNG 那句）
-    else if (job.kind === 'limit_warn') await anSend(ctx, anIsAp(ctx) ? AN_AP_MSG_LIMIT_WARN : AN_MSG_LIMIT_WARN, { title: `突然收到很多 ${anSrcName(ctx)} 通知`, body: '不是你弄的，就到 App 把密钥作废', to: '' });
+    else if (job.kind === 'limit_warn') await anSend(ctx, anIsAp(ctx) ? AN_AP_MSG_LIMIT_WARN : AN_MSG_LIMIT_WARN, { title: `突然收到很多 ${anSrcName(ctx)} 通知`, body: '不是你弄的，就到「设置 › 自动记账」按「停用」', to: '' });
   } catch {
     anLog('背景', '失败');
   }
@@ -1306,7 +1326,7 @@ async function anRecognize(ctx: AnCtx, text: string): Promise<{ kind: 'expense' 
 
 // ---- 送 Telegram ----
 // 纯文字、关预览、不引用讯息。暂时失败（连不上／逾时 status 0、429、5xx）最多试 AN_SEND_TRIES 次（第 2 次前等 1 秒、第 3 次前等 2 秒）；
-// 403（bot 被封锁）→ 钥匙暂停 'tg_blocked'、不重试；其他（400 等）不重试。回传有没有送到、那则讯息的编号（没有就 null）。
+// 403（bot 被封锁）→ 不重试；App 那边也没有一台收到，钥匙才暂停 'tg_blocked'（v5.6 第 2 段：收得到 App 通知的照记）；其他（400 等）不重试。回传有没有送到、那则讯息的编号（没有就 null）。
 // 选哪边（v5.1）：两个都要＝同时送、互不等；只选 App＝先推，一台都没收到才改发 Telegram（跟卡包提醒同一个规则）；
 // 没连 Telegram＝只推；查不到选哪边＝照旧只发 Telegram。ok＝他有没有收到：Telegram 送到就马上算，不然才看推送的结果。
 async function anSend(ctx: AnCtx, text: string, app: AnApp, markup?: BotMarkup): Promise<{ ok: boolean; mid: number | null }> {
@@ -1315,13 +1335,14 @@ async function anSend(ctx: AnCtx, text: string, app: AnApp, markup?: BotMarkup):
   if (ctx.tg === null || (route?.channel === 'app' && await pushed)) return { ok: await pushed, mid: null };
   const payload: Record<string, unknown> = { chat_id: ctx.tg, text, link_preview_options: { is_disabled: true } };
   if (markup) payload.reply_markup = markup;
-  const r = await anTg(ctx, 'sendMessage', payload);
+  const r = await anTg(ctx, 'sendMessage', payload, pushed);
   const mid = (r?.result as { message_id?: unknown } | null | undefined)?.message_id;
   return { ok: r !== null || await pushed, mid: Number.isSafeInteger(mid) ? (mid as number) : null };
 }
 
-// 叫一次 Telegram（送、改讯息共用，重试规则见上面）：成功回 { result }，没成功回 null
-async function anTg(ctx: AnCtx, method: 'sendMessage' | 'editMessageText', payload: unknown): Promise<{ result: unknown } | null> {
+// 叫一次 Telegram（送、改讯息共用，重试规则见上面）：成功回 { result }，没成功回 null。
+// pushed＝App 那边有没有收到（只有送讯息才给）；改讯息的 403 不算被封锁：真的被封锁，下一次送讯息就会知道
+async function anTg(ctx: AnCtx, method: 'sendMessage' | 'editMessageText', payload: unknown, pushed?: Promise<boolean>): Promise<{ result: unknown } | null> {
   if (!tgBotTokenOk(ctx.bot)) {
     anLog('设定', 'bot token 不合格');
     return null;
@@ -1331,7 +1352,7 @@ async function anTg(ctx: AnCtx, method: 'sendMessage' | 'editMessageText', paylo
     const r = await tgBotCallResult(ctx.fetch, ctx.bot, method, payload, AN_SEND_MS);
     if (r.ok) return r;
     anLog(method, `HTTP ${r.status}`);
-    if (r.status === 403 && method === 'sendMessage') await anTgBlocked(ctx); // 改讯息的 403 不算被封锁：真的被封锁，下一次送讯息就会知道
+    if (r.status === 403 && pushed && !(await pushed)) await anTgBlocked(ctx);
     if (!(r.status === 0 || r.status === 429 || r.status >= 500)) return null;
   }
   return null;

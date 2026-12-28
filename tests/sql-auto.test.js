@@ -652,7 +652,7 @@ test('svc_auto_ai_refund：两边各退那一笔，只退这个人的、5 分钟
 test('verify-auto.sql：整段一个 do 区块、最后 raise exception 让一切撤回（带 G 闸门的数字）', () => {
   const s = verify();
   assert.ok(s.startsWith('do $$ declare '), `开头不对：${s.slice(0, 40)}`);
-  assert.match(s, /raise exception 'VERIFY auto: % \/ % PASS。失败: %。G 闸门[^']*样本 % 列[^']*%', pass, total, [^;]*, g_samples, g_keep; end \$\$;$/);
+  assert.match(s, /raise exception 'VERIFY auto: % \/ % PASS。失败: %。G 闸门（没打开的要 0 列）：样本 % 列、没打开留原文却有的 % 列、打开的账号 %', pass, total, [^;]*, g_samples, g_bad, coalesce\(g_keep, '没有'\); end \$\$;$/);
   assert.doesNotMatch(s, /\bcommit\b/i);
 });
 
@@ -742,12 +742,14 @@ test('verify-auto.sql：B0 的 fns 清单刚好是 04-auto.sql 的每个 svc_aut
 
 test('verify-auto.sql：G 闸门在插入任何测试资料之前先数（只列数字，不算 PASS／失败）', () => {
   const s = verify();
-  const g1 = at1(s, 'g_samples := (select count(*) from private.auto_samples);');
-  const g2 = at1(s, 'g_keep := exists (select 1 from private.auto_keys k where k.keep_samples);');
+  const g1 = at1(s, "g_samples := (select count(*) from private.auto_samples);");
+  const g2 = at1(s, "g_bad := (select count(*) from private.auto_samples m where not exists (select 1 from private.auto_keys k where k.user_id = m.user_id and k.keep_samples));");
+  const g3 = at1(s, "g_keep := (select string_agg(left(k.user_id::text, 4), '、' order by k.user_id) from private.auto_keys k where k.keep_samples);");
   const first = s.indexOf('insert into ');
-  assert.ok(first > 0 && g1 < first && g2 < first, 'G 闸门要在第一个 insert 之前');
+  assert.ok(first > 0 && g1 < first && g2 < first && g3 < first, 'G 闸门要在第一个 insert 之前');
   // 只出现在：宣告、数的那一句、最后的 raise（不拿来算 PASS）
   assert.equal(count(s, 'g_samples'), 3);
+  assert.equal(count(s, 'g_bad'), 3);
   assert.equal(count(s, 'g_keep'), 3);
 });
 

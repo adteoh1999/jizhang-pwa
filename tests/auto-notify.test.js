@@ -29,12 +29,12 @@ const AT = '2026-12-01T11:59:30+08:00';                      // = NOW − 30 秒
 const AT_SEC = NOW - 30;
 const SRC = 'TNG eWallet';
 
-// 快捷指令测试回应（用户 2026-12-02 定稿，逐字）；Task 13 起回纯文字（body 就是这句话）
-const MSG_KEY = '密钥不对。到 App 按「重新产生密钥」，再把新的贴进快捷指令。';
+// 快捷指令测试回应（用户 2026-12-02 定稿、12-28 换掉三句，逐字）；Task 13 起回纯文字（body 就是这句话）
+const MSG_KEY = '密钥不对。到 App「自动记账」按「重新设定」，再做一次。';
 const MSG_LIMIT = '测试太多次了，一小时后再试。';
 const MSG_NO_TG = '连上了，不过你还没连 Telegram。先到 App 连好，才会开始自动记。';
-const MSG_PAUSED = '连上了，不过自动记账现在暂停中，到 App 按「继续」就好。';
-const MSG_OK = '✅ 连上了。最后一步：打开自动化开关。';
+const MSG_PAUSED = '连上了，不过自动记账现在关着，到 App 打开就好。';
+const MSG_OK = '✅ 连上了。回记账就好。';
 const MSG_DOWN = '暂时连不上，等一下再试。';
 const MSG_METHOD = '只接受 POST';
 const MSG_BAD = '看不懂这个请求';
@@ -103,6 +103,7 @@ function routes({
   event = () => jsonRes(200, 1),
   sample = () => jsonRes(200, true),
   pendingTx = () => jsonRes(200, null),
+  near = () => jsonRes(200, { near: false }),
 } = {}) {
   return fakeFetch([
     ['/rpc/svc_auto_begin', begin],
@@ -112,8 +113,9 @@ function routes({
     ['/rpc/svc_auto_record', record],
     ['/rpc/svc_auto_claim', claim],
     ['/rpc/svc_auto_event', event],
-    ['/rpc/svc_auto_sample', sample],
+    ['/rpc/svc_auto_sample_opt', sample],
     ['/rpc/svc_auto_pending_tx', pendingTx],
+    ['/rpc/svc_auto_near', near],
   ]);
 }
 const beginWith = (o) => () => jsonRes(200, { ...BEGIN, ...o });
@@ -512,7 +514,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertMsg(r, msg);
       assert.deepEqual(bodiesOf(f, 'svc_auto_begin'), [{ p_key_hash: sha256(AKEY), p_test: true, p_src: 'tng' }]);
       assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'test', p_src_raw: null }]);
-      for (const n of ['svc_auto_record', 'svc_auto_claim', 'svc_bot_categories', 'svc_bot_keywords', 'svc_auto_sample', 'svc_auto_category']) {
+      for (const n of ['svc_auto_record', 'svc_auto_claim', 'svc_bot_categories', 'svc_bot_keywords', 'svc_auto_sample_opt', 'svc_auto_category']) {
         assert.equal(f.callsTo(n).length, 0, n);
       }
       assert.equal(r.jobs.length, 0);
@@ -607,12 +609,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：来源不认得、试用期样本 → 存 result 'unsupported'（p_src null、src_raw 原字串）；像验证码的不存`, async () => {
     const f = routes({ begin: beginWith({ keep_samples: true }) });
     await run(note(PAY2, { src: 'FakeBank' }), f);
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
       p_user: UID, p_src: null, p_text: PAY2, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'unsupported', p_src_raw: 'FakeBank',
     }]);
     const f2 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(note(OTP, { src: 'FakeBank' }), f2);
-    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(eventKinds(f2), ['unsupported']);
   });
 
@@ -623,7 +625,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertOk(r, String(src));
       assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_src, 'tng');
       assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_src, 'tng');
-      assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_src_raw, '');
+      assert.equal(bodiesOf(f, 'svc_auto_sample_opt')[0].p_src_raw, '');
       assert.equal(r.jobs.length, 1);
       const f2 = routes();
       await run(note(OTP, { src }), f2);
@@ -739,10 +741,10 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(rec.length, 1, '直接记一笔');
     assert.equal(rec[0].p_src, 'tng');
     assert.deepEqual(rec, bodiesOf(f0, 'svc_auto_record'), '跟没带 ti／st 的同一笔一模一样');
-    const samples = bodiesOf(f, 'svc_auto_sample');
+    const samples = bodiesOf(f, 'svc_auto_sample_opt');
     assert.equal(samples.length, 1, '试用期照存一份样本');
     assert.equal(samples[0].p_text, PAY2, '样本只存正文（不接标题、副标题）');
-    assert.deepEqual(samples, bodiesOf(f0, 'svc_auto_sample'));
+    assert.deepEqual(samples, bodiesOf(f0, 'svc_auto_sample_opt'));
   });
 
   test(`${label}：同意 AI 也照记 auto_tng（付款不叫 AI）；新分类回 deleted 而且「其他」也删掉 → 第一个支出分类（zz）；「已记」工作只带固定几项（没有原文、关键词）`, async () => {
@@ -979,7 +981,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const hs = bodiesOf(f, 'svc_auto_record').map((b) => b.p_hash);
     assert.equal(hs.length, 2);
     assert.equal(hs[0], hs[1]);
-    assert.equal(f.callsTo('svc_auto_sample').length, 1, '只有第一次存样本');
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 1, '只有第一次存样本');
     assert.equal(f.callsTo('svc_auto_event').length, 0);
   });
 
@@ -1062,7 +1064,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(eventKinds(f), kinds, String(why));
       if (kinds.length) assert.deepEqual(bodiesOf(f, 'svc_auto_event')[0], { p_user: UID, p_src: 'tng', p_kind: kinds[0], p_src_raw: null });
       assert.equal(r.jobs.length, 0);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     }
   });
 
@@ -1084,7 +1086,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertOk(r, 'record 出错');
       assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'error', p_src_raw: null }]);
       assert.equal(r.jobs.length, 0);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
       assertCleanLogs(r.logs, 'record 出错');
     }
     // 连 'error' event 都写不进去 → 还是 200
@@ -1168,18 +1170,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes({ begin: beginWith({ keep_samples: true }) });
     const r = await run(note(PAY2), f);
     const names = rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
-    assert.ok(names.indexOf('svc_auto_record') >= 0 && names.indexOf('svc_auto_sample') > names.indexOf('svc_auto_record'), names.join());
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+    assert.ok(names.indexOf('svc_auto_record') >= 0 && names.indexOf('svc_auto_sample_opt') > names.indexOf('svc_auto_record'), names.join());
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
       p_user: UID, p_src: 'tng', p_text: PAY2, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'pay', p_src_raw: SRC,
     }]);
     assert.equal(r.jobs.length, 1);
     const f2 = routes();
     await run(note(PAY2), f2);
-    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0);
     const f3 = routes({ begin: beginWith({ keep_samples: true }), sample: () => jsonRes(500, { code: '55P03' }) });
     const r3 = await run(note(PAY2, { at: undefined }), f3);
     assertOk(r3, '样本失败');
-    assert.equal(bodiesOf(f3, 'svc_auto_sample')[0].p_at, null);
+    assert.equal(bodiesOf(f3, 'svc_auto_sample_opt')[0].p_at, null);
     assert.equal(r3.jobs.length, 1);
   });
 
@@ -1188,18 +1190,18 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes({ begin: beginWith({ keep_samples: true }) });
     await run(note(t), f);
     assert.equal(bodiesOf(f, 'svc_auto_record')[0].p_note, 'FAKE KOPI');
-    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_text, '您已支付了ＲＭ16.40 给 FAKE KOPI。');
+    assert.equal(bodiesOf(f, 'svc_auto_sample_opt')[0].p_text, '您已支付了ＲＭ16.40 给 FAKE KOPI。');
   });
 
   test(`${label}：样本拿掉落单的代理字元（\\ud800、\\udc00，Postgres 存不了）；成对的表情符号照留`, async () => {
     const t = '您已支付了RM16.40给 FAKE\ud800 KO\udc00PI 😀。';
     const f = routes({ begin: beginWith({ keep_samples: true }) });
     await run(note(t), f);
-    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_text, '您已支付了RM16.40给 FAKE KOPI 😀。');
+    assert.equal(bodiesOf(f, 'svc_auto_sample_opt')[0].p_text, '您已支付了RM16.40给 FAKE KOPI 😀。');
     // 反过来的一对（低在前、高在后）两个都是落单
     const f2 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(note('FAKE \udc00\ud800 RM5'), f2);
-    assert.equal(bodiesOf(f2, 'svc_auto_sample')[0].p_text, 'FAKE  RM5');
+    assert.equal(bodiesOf(f2, 'svc_auto_sample_opt')[0].p_text, 'FAKE  RM5');
   });
 
   // ======================= 收到转账 =======================
@@ -1223,7 +1225,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
         pending: { id: PID, kind: 'income', amount_minor: 30000, category_id: 'other_income', occurred_on: '2026-12-01', note: 'AH FAKE' },
         similar: null, who: 'AH FAKE',
       }]);
-      assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'transfer_in');
+      assert.equal(bodiesOf(f, 'svc_auto_sample_opt')[0].p_result, 'transfer_in');
       assert.equal(f.callsTo('svc_auto_category').length, 0, '收到转账不建 TNG 付款分类');
       assertCleanLogs(r.logs, '转账');
     }
@@ -1275,7 +1277,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const r = await run(note(DROP), f);
     assertOk(r, 'drop');
     assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'drop', p_src_raw: null }]);
-    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'drop');
+    assert.equal(bodiesOf(f, 'svc_auto_sample_opt')[0].p_result, 'drop');
     assert.equal(f.callsTo('svc_auto_claim').length, 0);
     assert.equal(f.callsTo('svc_auto_record').length, 0);
     assert.equal(f.callsTo('svc_auto_category').length, 0, '丢掉的不建分类');
@@ -1288,7 +1290,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, 'unknown');
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(UNK_NONE, AT_SEC), p_window_sec: 172800 }]);
     assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'tng', p_kind: 'unknown', p_src_raw: null }]);
-    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_result, 'unknown');
+    assert.equal(bodiesOf(f, 'svc_auto_sample_opt')[0].p_result, 'unknown');
     assert.equal(f.callsTo('svc_auto_record').length, 0);
     assert.equal(f.callsTo('svc_auto_category').length, 0, '认不出不建分类');
     assert.equal(r.jobs.length, 0);
@@ -1397,7 +1399,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r2, 'dup');
     assert.equal(r1.jobs.length, 1);
     assert.equal(r2.jobs.length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 1);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 1);
     assert.equal(f.callsTo('svc_auto_event').length, 0);
     assert.equal(f.callsTo('svc_bot_categories').length, 1);
   });
@@ -1435,7 +1437,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertOk(r, kinds.join());
       assert.deepEqual(eventKinds(f), kinds);
       assert.equal(r.jobs.length, 0);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
       assertCleanLogs(r.logs, 'claim');
     }
   });
@@ -1601,8 +1603,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
   test(`${label}：rpc 逾时：svc_auto_*（含新分类 svc_auto_category）4000、分类 2000、样本 2000；record／claim 出错后的 'error' event 1500`, async () => {
     const want = {
       svc_auto_begin: 4000, svc_bot_categories: 2000, svc_auto_category: 4000,
-      svc_auto_record: 4000, svc_auto_claim: 4000, svc_auto_event: 4000, svc_auto_sample: 2000,
-      svc_auto_pending_tx: 2000,
+      svc_auto_record: 4000, svc_auto_claim: 4000, svc_auto_event: 4000, svc_auto_sample_opt: 2000,
+      svc_auto_pending_tx: 2000, svc_auto_near: 2000,
     };
     const fail = () => jsonRes(500, { code: '55P03' });
     const cases = [
@@ -1657,7 +1659,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
         p_note: AP_NOTE, p_big_minor: 100000,
       }], src);
       assert.deepEqual(bodiesOf(f, 'svc_bot_categories'), [{ p_telegram_id: TG }], src);
-      for (const n of ['svc_auto_claim', 'svc_auto_event', 'svc_auto_sample', 'svc_bot_keywords']) assert.equal(f.callsTo(n).length, 0, `${src} ${n}`);
+      for (const n of ['svc_auto_claim', 'svc_auto_event', 'svc_auto_sample_opt', 'svc_bot_keywords']) assert.equal(f.callsTo(n).length, 0, `${src} ${n}`);
       assert.deepEqual(r.jobs.map((j) => j.job), [{
         kind: 'recorded', user: UID, tg: TG, eventId: 41,
         tx: { id: TXID, kind: 'expense', amount_minor: 4315, category_id: AP_CAT_ID, occurred_on: '2026-12-01', note: AP_NOTE, deleted: false },
@@ -1756,7 +1758,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const b2 = rec1(f2);
     assert.deepEqual([b2.p_mode, b2.p_note, b2.p_amount_minor, b2.p_category_id], ['ask', '', 4315, AP_CAT_ID]);
     assert.deepEqual(r2.jobs.map((j) => [j.job.kind, j.job.reason, j.job.who]), [['asked', 'unsure', '']]);
-    assert.equal(bodiesOf(f2, 'svc_auto_sample')[0].p_result, 'unsure');
+    assert.equal(bodiesOf(f2, 'svc_auto_sample_opt')[0].p_result, 'unsure');
   });
 
   // 店名带地点（小轮 A2，用户 12-21 答题 2）：备注排成「店名 · 卡名 · 地点」；各段各自先过 tngSafeNote，空的不接
@@ -1781,7 +1783,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const b = rec1(f);
       assert.deepEqual([b.p_mode, b.p_note, b.p_hash], [mode, want, apHash(fields, AT_SEC)], want);
       assert.deepEqual(r.jobs.map((j) => j.job.merchant ?? j.job.who), [want], want);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_text), [wpSampleText(fields)], want);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_text), [wpSampleText(fields)], want);
     }
   });
 
@@ -1850,7 +1852,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, ...extra }], type);
       assert.equal(r.jobs[0].ctx.src, 'applepay', type);
       assert.deepEqual(r.jobs[0].ctx.cats, [], type);
-      for (const n of ['svc_auto_record', 'svc_auto_category', 'svc_bot_categories', 'svc_auto_event', 'svc_auto_sample']) {
+      for (const n of ['svc_auto_record', 'svc_auto_category', 'svc_bot_categories', 'svc_auto_event', 'svc_auto_sample_opt']) {
         assert.equal(f.callsTo(n).length, 0, `${type} ${n}`);
       }
       assertCleanLogs(r.logs, type, [...AP_NEVER, 'SGD', '10.00']);
@@ -1864,7 +1866,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertOk(r, type);
       assert.equal(f.callsTo('svc_auto_claim').length, 1, type);
       assert.equal(r.jobs.length, 0, type);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0, type);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0, type);
       assert.equal(f.callsTo('svc_auto_event').length, 0, type);
     }
     for (const [claim, kinds] of [
@@ -1877,7 +1879,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const r = await run(noteW(AP_NOTICES[0][1]), f);
       assert.deepEqual(bodiesOf(f, 'svc_auto_event'), kinds.map((k) => ({ p_user: UID, p_src: 'applepay', p_kind: k, p_src_raw: null })));
       assert.equal(r.jobs.length, 0);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     }
   });
 
@@ -1901,14 +1903,14 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, '0 元');
     assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'unknown', p_src_raw: null }]);
     assert.equal(f.callsTo('svc_auto_claim').length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event']);
     assert.equal(r.jobs.length, 0);
     assert.deepEqual(r.logs, []);
     const f2 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW(zero, { src: 'FakeBank' }), f2);
     assert.deepEqual(eventKinds(f2), ['unsupported']);
-    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0);
   });
 
   test(`${label}：来源不认得但带了 ti／st（FakeBank）→ 照旧 'unsupported'；样本存「标题／副标题／正文」三段（result 'unsupported'）；拆出来没有像钱的数字、像验证码的不存；ti／st 不是字串当没带（照旧只存 t）`, async () => {
@@ -1917,32 +1919,32 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, 'FakeBank＋ti／st');
     assert.equal(bodiesOf(f, 'svc_auto_begin')[0].p_src, null);
     assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: null, p_kind: 'unsupported', p_src_raw: 'FakeBank' }]);
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
       p_user: UID, p_src: null, p_text: wpSampleText(AP_FIELDS), p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'unsupported', p_src_raw: 'FakeBank',
     }]);
-    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_text, '标题：FAKEBANK\n副标题：FAKE SHELL\n正文：MYR 43.15');
-    assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event', 'svc_auto_sample']);
+    assert.equal(bodiesOf(f, 'svc_auto_sample_opt')[0].p_text, '标题：FAKEBANK\n副标题：FAKE SHELL\n正文：MYR 43.15');
+    assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event', 'svc_auto_sample_opt']);
     assert.equal(r.jobs.length, 0);
     assertCleanLogs(r.logs, 'FakeBank＋ti／st', AP_NEVER);
     // 只带 ti（没有副标题）也算带了
     const f2 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW({ ti: AP_CARD, t: 'FAKE SHELL\nMYR 43.15' }, { src: 'FakeBank' }), f2);
-    assert.equal(bodiesOf(f2, 'svc_auto_sample')[0].p_text, '标题：FAKEBANK\n副标题：\n正文：FAKE SHELL\nMYR 43.15');
+    assert.equal(bodiesOf(f2, 'svc_auto_sample_opt')[0].p_text, '标题：FAKEBANK\n副标题：\n正文：FAKE SHELL\nMYR 43.15');
     // 拆出来是 none（没有像钱的数字）→ 不存（用户答 A9：只留有金额的）
     const f3 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW(AP_NONE, { src: 'FakeBank' }), f3);
     assert.deepEqual(eventKinds(f3), ['unsupported']);
-    assert.equal(f3.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f3.callsTo('svc_auto_sample_opt').length, 0);
     // 正文像验证码 → 不存（拆出来有金额也一样）
     assert.equal(wpParse({ ti: AP_CARD, st: AP_SHOP, t: AP_OTPISH }).type, 'unsure');
     const f4 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW({ ti: AP_CARD, st: AP_SHOP, t: AP_OTPISH }, { src: 'FakeBank' }), f4);
     assert.deepEqual(eventKinds(f4), ['unsupported']);
-    assert.equal(f4.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f4.callsTo('svc_auto_sample_opt').length, 0);
     // ti／st 不是字串 → 当没带：样本照旧只存 t
     const f5 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(note(PAY2, { src: 'FakeBank', ti: 5, st: null }), f5);
-    assert.equal(bodiesOf(f5, 'svc_auto_sample')[0].p_text, PAY2);
+    assert.equal(bodiesOf(f5, 'svc_auto_sample_opt')[0].p_text, PAY2);
   });
 
   test(`${label}：Apple Pay：正文像验证码、拆得出马币金额（unsure）→ 不记、先 claim、交背景「看不懂」提醒（applepay_unclear）、不写 'otp'、不存样本`, async () => {
@@ -1957,7 +1959,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(f.callsTo('svc_auto_record').length, 0);
     assert.equal(f.callsTo('svc_auto_event').length, 0);
     assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: null, msg: 'applepay_unclear' }]);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assertCleanLogs(r.logs, 'otp', [...AP_NEVER, '123456']);
   });
 
@@ -1992,22 +1994,22 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     for (const [fields, result] of cases) {
       const f = apRoutes({ begin: beginWith({ keep_samples: true }) });
       await run(noteW(fields, { src: '钱包' }), f);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
         p_user: UID, p_src: 'applepay', p_text: wpSampleText(fields), p_at: new Date(AT_SEC * 1000).toISOString(), p_result: result, p_src_raw: '钱包',
       }], result);
       const names = apRpcNames(f);
       const before = result === 'pay' || result === 'unsure' ? 'svc_auto_record' : 'svc_auto_claim';
-      assert.ok(names.indexOf(before) >= 0 && names.indexOf('svc_auto_sample') > names.indexOf(before), names.join());
+      assert.ok(names.indexOf(before) >= 0 && names.indexOf('svc_auto_sample_opt') > names.indexOf(before), names.join());
       const f2 = apRoutes();
       await run(noteW(fields), f2);
-      assert.equal(f2.callsTo('svc_auto_sample').length, 0, `${result} 没 keep_samples`);
+      assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0, `${result} 没 keep_samples`);
     }
     const f3 = apRoutes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW(AP_NONE), f3);
-    assert.equal(f3.callsTo('svc_auto_sample').length, 0, 'none 不存');
+    assert.equal(f3.callsTo('svc_auto_sample_opt').length, 0, 'none 不存');
     const f4 = apRoutes({ begin: beginWith({ keep_samples: true }), record: () => jsonRes(200, { status: 'dup' }) });
     await run(noteW(AP_FIELDS), f4);
-    assert.equal(f4.callsTo('svc_auto_sample').length, 0, 'dup 不存');
+    assert.equal(f4.callsTo('svc_auto_sample_opt').length, 0, 'dup 不存');
   });
 
   // ---- Task 3 审核修正 ----
@@ -2025,7 +2027,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       [b.p_mode, b.p_note, b.p_amount_minor, b.p_src, b.p_category_id, b.p_hash],
       ['auto', AP_NOTE, 4315, 'applepay', AP_CAT_ID, apHash(fields, AT_SEC)]);
     assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded']);
-    assert.equal(bodiesOf(f, 'svc_auto_sample')[0].p_text, '标题：FAKEBANK\n副标题：FAKE SHELL\nMYR 43.15\n正文：');
+    assert.equal(bodiesOf(f, 'svc_auto_sample_opt')[0].p_text, '标题：FAKEBANK\n副标题：FAKE SHELL\nMYR 43.15\n正文：');
     assertCleanLogs(r.logs, 't 空', AP_NEVER);
     // 三格都空、只有空白、只送空的正文 → 一行都没有 → 'unknown'（不记、不 claim、不存样本）
     for (const empty of [{ ti: '', st: '', t: '' }, { t: '' }, { ti: ' ', st: '\n', t: ' ' }]) {
@@ -2047,12 +2049,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     await run(note('', { ti: AP_CARD, st: 'FAKE SHELL\nMYR 43.15' }), f4);
     assert.deepEqual(eventKinds(f4), ['unknown']);
     assert.equal(f4.callsTo('svc_auto_record').length, 0);
-    assert.equal(f4.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f4.callsTo('svc_auto_sample_opt').length, 0);
     // 不认得的来源：正文空的照旧不存样本（只写 'unsupported'）
     const f5 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW(fields, { src: 'FakeBank' }), f5);
     assert.deepEqual(eventKinds(f5), ['unsupported']);
-    assert.equal(f5.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f5.callsTo('svc_auto_sample_opt').length, 0);
   });
 
   // 审核 M-3：存样本前的验证码检查看三段接起来（wpDedupeText），不只看正文：验证码字样、数字可能分在标题、副标题
@@ -2075,22 +2077,22 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(eventKinds(f), [], k);
       assert.equal(f.callsTo('svc_auto_claim').length, 1, k);
       assert.deepEqual(r.jobs.map((j) => j.job.msg), ['applepay_unclear'], k);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0, k);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0, k);
       assertCleanLogs(r.logs, k, [...AP_NEVER, '123456']);
       const f2 = routes({ begin: beginWith({ keep_samples: true }) });
       await run(noteW(fields, { src: 'FakeBank' }), f2);
       assert.deepEqual(eventKinds(f2), ['unsupported'], k);
-      assert.equal(f2.callsTo('svc_auto_sample').length, 0, k);
+      assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0, k);
     }
     // 对照：同样排法、有数字但没有验证码字样 → 照存
     const ok = { ti: AP_CARD, st: 'FAKE SHELL 123456', t: 'MYR 43.15' };
     assert.notEqual(tngParse(wpDedupeText(ok)).type, 'otp');
     const f3 = apRoutes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW(ok, { src: '钱包' }), f3);
-    assert.equal(f3.callsTo('svc_auto_sample').length, 1);
+    assert.equal(f3.callsTo('svc_auto_sample_opt').length, 1);
     const f4 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW(ok, { src: 'FakeBank' }), f4);
-    assert.equal(f4.callsTo('svc_auto_sample').length, 1);
+    assert.equal(f4.callsTo('svc_auto_sample_opt').length, 1);
   });
 
   // ---- 第一批 Task 4 Step 0（主控 12-13 裁定）＋审核修正（I-1，主控选做法 A）：Apple Pay 三段（标题 ti、副标题 st、正文 t）
@@ -2109,7 +2111,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, k);
     assert.equal(f.callsTo('svc_auto_record').length, 0, `${k}：不记`);
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: apHash(fields, AT_SEC), p_window_sec: 172800 }], `${k}：先 claim`);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0, `${k}：不存样本`);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0, `${k}：不存样本`);
     assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_claim'], `${k}：不建分类、不读分类、不写 event`);
     assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: null, msg: 'applepay_unclear' }], k);
     assert.equal(r.jobs[0].ctx.src, 'applepay', k);
@@ -2124,7 +2126,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, k);
     assert.equal(f.callsTo('svc_auto_record').length, 0, `${k}：不记`);
     assert.equal(f.callsTo('svc_auto_claim').length, 0, `${k}：不 claim`);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0, `${k}：不存样本`);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0, `${k}：不存样本`);
     assert.deepEqual(bodiesOf(f, 'svc_auto_event'), [{ p_user: UID, p_src: 'applepay', p_kind: 'otp', p_src_raw: null }], k);
     assert.deepEqual(apRpcNames(f), ['svc_auto_begin', 'svc_auto_event'], k);
     assert.equal(r.jobs.length, 0, k);
@@ -2137,7 +2139,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = apRoutes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW(fields, { src: '钱包' }), f);
     assert.equal(rec1(f).p_src, 'applepay', k);
-    assert.equal(f.callsTo('svc_auto_sample').length, 1, k);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 1, k);
   };
 
   test(`${label}：Apple Pay（Step 0）：标题 ti 像验证码、拆得出金额（直接记那种）→ 不记、改发「看不懂」提醒、不存样本`, async () => {
@@ -2220,7 +2222,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, 'dup');
     assert.equal(f.callsTo('svc_auto_claim').length, 1);
     assert.equal(r.jobs.length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assert.equal(f.callsTo('svc_auto_record').length, 0);
     assert.equal(f.callsTo('svc_auto_event').length, 0);
     for (const [claim, kinds] of [
@@ -2233,7 +2235,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const r2 = await run(noteW(fields), f2);
       assert.deepEqual(bodiesOf(f2, 'svc_auto_event'), kinds.map((k) => ({ p_user: UID, p_src: 'applepay', p_kind: k, p_src_raw: null })));
       assert.equal(r2.jobs.length, 0);
-      assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+      assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0);
       assert.equal(f2.callsTo('svc_auto_record').length, 0);
       assertCleanLogs(r2.logs, 'claim', AP_OTP_NEVER);
     }
@@ -2333,12 +2335,12 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const r = await run(noteW(fields, { src: 'FakeBank' }), f);
       assertOk(r, name);
       assert.deepEqual(eventKinds(f), ['unsupported'], name);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => [x.p_text, x.p_result]),
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => [x.p_text, x.p_result]),
         [['标题：\n副标题：\n正文：FAKE SHELL\nMYR 43.15', 'unsupported']], name);
     }
     const f2 = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW({ t }, { src: 'FakeBank' }), f2);
-    assert.deepEqual(bodiesOf(f2, 'svc_auto_sample').map((x) => x.p_text), [t]);
+    assert.deepEqual(bodiesOf(f2, 'svc_auto_sample_opt').map((x) => x.p_text), [t]);
   });
 
   test(`${label}：Apple Pay：暂停中、没连 Telegram → 跟 TNG 一样的 event（applepay）；超过次数 → begin applepay、warn 时交 limit_warn（ctx.src applepay）；读分类回 null → 'no_tg'；record 出错 → 'error'`, async () => {
@@ -2514,14 +2516,14 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     for (const [t, result, record, saved] of [[TOPUP, 'pay', recorded, topupText('50.00', 'xxx')], [TOPUP_ODD, 'unsure', asked('big'), topupText('50.00', 'xxxX')]]) {
       const f = routes({ begin: beginWith({ keep_samples: true }), record });
       await run(note(t), f);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
         p_user: UID, p_src: 'tng', p_text: saved, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: result, p_src_raw: SRC,
       }], result);
       const names = rpcCalls(f).map((c) => c.url.split('/rpc/')[1]);
-      assert.ok(names.indexOf('svc_auto_record') >= 0 && names.indexOf('svc_auto_record') < names.indexOf('svc_auto_sample'), names.join());
+      assert.ok(names.indexOf('svc_auto_record') >= 0 && names.indexOf('svc_auto_record') < names.indexOf('svc_auto_sample_opt'), names.join());
       const f2 = routes({ begin: beginWith({ keep_samples: true }), record: () => jsonRes(200, { status: 'dup' }) });
       await run(note(t), f2);
-      assert.equal(f2.callsTo('svc_auto_sample').length, 0, `${result}：dup 不存`);
+      assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0, `${result}：dup 不存`);
     }
   });
 
@@ -2543,7 +2545,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const hs = bodiesOf(f, 'svc_auto_record').map((b) => b.p_hash);
     assert.deepEqual(hs, [hashOf(TOPUP_ODD, AT_SEC), hashOf(TOPUP_ODD, AT_SEC)]);
     assert.equal(f.callsTo('svc_auto_claim').length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 1, '只有第一次存样本');
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 1, '只有第一次存样本');
   });
 
   test(`${label}：充话费、分不出的充值：备注、job、bot 讯息、日志都没有电话的数字（出错路径的日志一起收）`, async () => {
@@ -2594,13 +2596,13 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, '充值失败');
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(TF_TEXT, AT_SEC), p_window_sec: 172800 }]);
     // Task 16d：样本存打码后的字（客服热线变 xxx）
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
       p_user: UID, p_src: 'tng', p_text: '充值失败，已扣除 RM50.00，请致电服务热线xxx', p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'topup_fail', p_src_raw: SRC,
     }]);
     assert.deepEqual(bodiesOf(f, 'svc_auto_topup_tx'), [{ p_user: UID, p_amount_minor: 5000, p_note: '话费充值' }]);
     assert.deepEqual(eventKinds(f), ['drop']);
     const names = tfNames(f);
-    assert.deepEqual(names, ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample', 'svc_auto_topup_tx', 'svc_auto_event']);
+    assert.deepEqual(names, ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample_opt', 'svc_auto_topup_tx', 'svc_auto_event']);
     assert.equal(ms.length, f.calls.length);
     assert.equal(ms[names.indexOf('svc_auto_topup_tx')], 4000);
     assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'topup_fail', user: UID, tg: TG, tx: TF_TX }]);
@@ -2615,7 +2617,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodiesOf(f, 'svc_auto_topup_tx'), [{ p_user: UID, p_amount_minor: 5000, p_note: '话费充值' }]);
     assert.deepEqual(eventKinds(f), ['drop']);
     assert.equal(r.jobs.length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assert.equal(f.callsTo('svc_auto_record').length, 0);
     assertCleanLogs(r.logs, '找不到', [TF_TEXT, ...TOPUP_NEVER, '50.00']);
   });
@@ -2657,7 +2659,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     let r = await run(note(TF_TEXT), f);
     assert.equal(f.callsTo('svc_auto_claim').length, 1);
     assert.equal(f.callsTo('svc_auto_topup_tx').length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(eventKinds(f), []);
     assert.equal(r.jobs.length, 0);
     for (const [why, kinds] of [['paused', ['paused']], ['no_tg', ['no_tg']], ['no_key', []]]) {
@@ -2749,11 +2751,11 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [PD_CLAIM]);
     assert.notEqual(PD_K, hashOf(PD_TEXT, AT_SEC));
     const names = pdNames(f);
-    assert.deepEqual(names.slice(names.indexOf('svc_auto_record')), ['svc_auto_record', 'svc_auto_claim', 'svc_auto_sample']);
+    assert.deepEqual(names.slice(names.indexOf('svc_auto_record')), ['svc_auto_record', 'svc_auto_claim', 'svc_auto_sample_opt']);
     assert.equal(ms.length, f.calls.length);
     assert.equal(ms[names.indexOf('svc_auto_claim')], 2000);
     assert.equal(f.callsTo('svc_auto_pending_tx').length, 0);
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['pay']);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_result), ['pay']);
     assert.deepEqual(r.jobs.map((j) => [j.job.kind, j.job.merchant, j.job.tx.note]), [['recorded', 'FAKE TELCO', 'FAKE TELCO']]);
     assert.ok(!JSON.stringify([b, r.jobs.map((j) => j.job)]).includes(PD_ACCT));
     assert.deepEqual(eventKinds(f), []);
@@ -2789,7 +2791,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.equal(f.callsTo('svc_auto_claim').length, 0, what);
       assert.deepEqual(eventKinds(f), kinds, what);
       assert.equal(r.jobs.length, 0, what);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0, what);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0, what);
     }
   });
 
@@ -2921,7 +2923,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.equal(f.callsTo('svc_auto_claim').length, 0, m);
       assert.equal(f.callsTo('svc_auto_pending_tx').length, 0, m);
       assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], m);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['pay'], m);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_result), ['pay'], m);
       assert.deepEqual(eventKinds(f), [], m);
       assert.deepEqual(r.logs, [], m);
     }
@@ -2954,7 +2956,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(t, AT_SEC), p_window_sec: 172800 }]);
     assert.deepEqual(r.jobs.map((j) => j.job), [NUM_JOB(10000)]);
     assert.equal(f.callsTo('svc_auto_record').length, 0);
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['has_number']);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_result), ['has_number']);
   });
 
   test(`${label}：有「账户号码」但对不上付款⑧句型（尾巴多一段字、账号 41 字、账号带 *）→ has_number：同意 AI 也不交 ai_unknown、只交 notice tng_number（RM 100.00）；不 record（修正 I-1、Task 16c）；对照：拿掉「账户号码」→ 交 ai_unknown`, async () => {
@@ -2984,7 +2986,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assertOk(r, t);
       assert.deepEqual([rec1(f).p_mode, rec1(f).p_note, rec1(f).p_hash], ['auto', want, hashOf(t, AT_SEC)], t);
       assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], t);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['pay'], t);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_result), ['pay'], t);
       assert.ok(!JSON.stringify([r.jobs.map((j) => j.job), f.calls.map((c) => c.body)]).includes(PD_ACCT), `${t}：号码没有送到任何地方`);
       assertCleanLogs(r.logs, t, [PD_ACCT]);
     }
@@ -3003,10 +3005,10 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes({ begin: beginWith({ ai_ok: true, keep_samples: true }) });
     const r = await run(note(t), f);
     assertOk(r, 'has_number');
-    assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample']);
+    assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample_opt']);
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(t, AT_SEC), p_window_sec: 172800 }]);
     // Task 16d：样本存打码后的字（账户号码后面的号码变 xxx）
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
       p_user: UID, p_src: 'tng', p_text: 'FAKE TELCO 账户号码 xxx RM100.00 已扣除', p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'has_number', p_src_raw: SRC,
     }]);
     assert.deepEqual(r.jobs.map((j) => j.job), [NUM_JOB(10000)]);
@@ -3016,7 +3018,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     // 没开样本 → 不存；照样交 notice
     const f2 = routes({ begin: beginWith({ ai_ok: true }) });
     const r2 = await run(note(t), f2);
-    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(r2.jobs.map((j) => j.job), [NUM_JOB(10000)]);
     // 金额照拆出来的金额（千分位）
     const t3 = 'FAKE TELCO 账户号码 0000000000 RM1,234.50 已扣除';
@@ -3030,14 +3032,14 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     let r = await run(note(t), f);
     assert.equal(f.callsTo('svc_auto_claim').length, 1);
     assert.equal(r.jobs.length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(eventKinds(f), []);
     for (const [why, kinds] of [['paused', ['paused']], ['no_tg', ['no_tg']], ['no_key', []]]) {
       f = routes({ begin: beginWith({ keep_samples: true }), claim: () => jsonRes(200, { status: 'gone', why }) });
       r = await run(note(t), f);
       assert.deepEqual(eventKinds(f), kinds, why);
       assert.equal(r.jobs.length, 0, why);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0, why);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0, why);
     }
     f = routes({ claim: () => jsonRes(500, {}) });
     r = await run(note(t), f);
@@ -3056,9 +3058,9 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = routes({ begin: beginWith({ ai_ok: true, keep_samples: true }) });
     const r = await run(note(ACCT_TEXT), f);
     assertOk(r, 'acct_only');
-    assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample']);
+    assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample_opt']);
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(ACCT_TEXT, AT_SEC), p_window_sec: 172800 }]);
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
       p_user: UID, p_src: 'tng', p_text: 'FAKE 账户号码 xxx 余额 RM10.00', p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'acct_only', p_src_raw: SRC,
     }]);
     assert.deepEqual(r.jobs.map((j) => j.job), [ACCT_JOB(1000)]);
@@ -3068,7 +3070,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     // 没开样本 → 不存；照样交 notice
     const f2 = routes({ begin: beginWith({ ai_ok: true }) });
     const r2 = await run(note(ACCT_TEXT), f2);
-    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(r2.jobs.map((j) => j.job), [ACCT_JOB(1000)]);
     // 金额照拆出来的金额（千分位）
     const r3 = await run(note('FAKE 账户号码 0000000000 余额 RM1,234.50'), routes());
@@ -3086,7 +3088,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const r = await run(note(t), f);
     assertOk(r, '扣除');
     assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'notice', user: UID, tg: TG, rmMinor: 5000, msg: 'tng_number' }]);
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => [x.p_text, x.p_result]), [['FAKE 账户号码 xxx RM50.00 已扣除', 'has_number']]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => [x.p_text, x.p_result]), [['FAKE 账户号码 xxx RM50.00 已扣除', 'has_number']]);
     assert.equal(f.callsTo('svc_auto_record').length, 0);
     const t0 = t.replace('账户号码 ', '');
     const f0 = routes({ begin: beginWith({ ai_ok: true }) });
@@ -3099,21 +3101,21 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     let r = await run(note(ACCT_TEXT), f);
     assert.equal(f.callsTo('svc_auto_claim').length, 1);
     assert.equal(r.jobs.length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(eventKinds(f), []);
     for (const [why, kinds] of [['paused', ['paused']], ['no_tg', ['no_tg']], ['no_key', []]]) {
       f = routes({ begin: beginWith({ keep_samples: true }), claim: () => jsonRes(200, { status: 'gone', why }) });
       r = await run(note(ACCT_TEXT), f);
       assert.deepEqual(eventKinds(f), kinds, why);
       assert.equal(r.jobs.length, 0, why);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0, why);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0, why);
     }
     for (const [what, claim] of [['500', () => jsonRes(500, {})], ['连不上', () => { throw new TypeError('FAKE 0000000000'); }]]) {
       f = routes({ begin: beginWith({ keep_samples: true }), claim });
       r = await run(note(ACCT_TEXT), f);
       assert.deepEqual(eventKinds(f), ['error'], what);
       assert.equal(r.jobs.length, 0, what);
-      assert.equal(f.callsTo('svc_auto_sample').length, 0, what);
+      assert.equal(f.callsTo('svc_auto_sample_opt').length, 0, what);
       assertCleanLogs(r.logs, what, [PD_ACCT, '10.00', '1000']);
     }
   });
@@ -3125,17 +3127,17 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, '商家取消');
     assert.deepEqual(bodiesOf(f, 'svc_auto_claim'), [{ p_user: UID, p_telegram_id: TG, p_hash: hashOf(PC_TEXT, AT_SEC), p_window_sec: 172800 }]);
     // Task 16d：样本存打码后的字（交易参考的长编号变 xxx）
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
       p_user: UID, p_src: 'tng', p_text: '您的RM100.00 交易已被商家取消。交易参考(FAKExxx)。更多详情，请前往交易记录页面。', p_at: new Date(AT_SEC * 1000).toISOString(), p_result: 'pay_cancel', p_src_raw: SRC,
     }]);
-    assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample']);
+    assert.deepEqual(pdNames(f), ['svc_auto_begin', 'svc_auto_claim', 'svc_auto_sample_opt']);
     assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'pay_cancel', user: UID, tg: TG, amountMinor: 10000 }]);
     assert.equal(r.jobs[0].ctx.src, 'tng');
     assert.deepEqual(eventKinds(f), []);
     assertCleanLogs(r.logs, '商家取消', [PC_TEXT, '100.00', '10000']);
     const f2 = routes();
     const r2 = await run(note(PC_TEXT), f2);
-    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(r2.jobs.map((j) => j.job.kind), ['pay_cancel']);
   });
 
@@ -3144,7 +3146,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     let r = await run(note(PC_TEXT), f);
     assert.equal(f.callsTo('svc_auto_claim').length, 1);
     assert.equal(r.jobs.length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(eventKinds(f), []);
     for (const [why, kinds] of [['paused', ['paused']], ['no_tg', ['no_tg']], ['no_key', []]]) {
       f = routes({ claim: () => jsonRes(200, { status: 'gone', why }) });
@@ -3199,7 +3201,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.equal(await pdKey(10000, 'faketelco'), PD_K);
   });
 
-  test(`${label}：Task 16b：svc_auto_pending_tx 跟专用分类、读分类三个一起并行（同步段最坏不多等）`, async () => {
+  test(`${label}：Task 16b：svc_auto_pending_tx、svc_auto_near 跟专用分类、读分类四个一起并行（同步段最坏不多等）`, async () => {
     let inFlight = 0;
     let most = 0;
     const slow = (res) => async () => {
@@ -3209,10 +3211,10 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       inFlight--;
       return res();
     };
-    const f = routes({ cat: slow(() => jsonRes(200, AUTO_CAT)), cats: slow(() => jsonRes(200, [])), pendingTx: slow(() => jsonRes(200, null)) });
+    const f = routes({ cat: slow(() => jsonRes(200, AUTO_CAT)), cats: slow(() => jsonRes(200, [])), pendingTx: slow(() => jsonRes(200, null)), near: slow(() => jsonRes(200, { near: false })) });
     const r = await run(note(PAY_TELCO), f);
     assertOk(r, '并行');
-    assert.equal(most, 3);
+    assert.equal(most, 4);
     assert.equal(f.callsTo('svc_auto_record').length, 1);
   });
 
@@ -3231,14 +3233,14 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(keysOf(job), ASK_KEYS);
     assert.deepEqual(job, { kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'pending_dup', pending: pendOf(b), similar: PD_TX, who: 'FAKE TELCO' });
     assert.equal(ctx.src, 'tng');
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['pay_dup']);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_result), ['pay_dup']);
     assert.equal(f.callsTo('svc_auto_claim').length, 0);
     assert.deepEqual(eventKinds(f), []);
     assert.deepEqual(r.logs, []);
     // 没开样本 → 不存
     const f2 = routes({ pendingTx: pdTxRes, record: asked('big') });
     const r2 = await run(note(PAY_TELCO), f2);
-    assert.equal(f2.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f2.callsTo('svc_auto_sample_opt').length, 0);
     assert.deepEqual(r2.jobs.map((j) => [j.job.reason, j.job.similar]), [['pending_dup', PD_TX]]);
     // record 回的是相似（还带另一笔旧账）→ job 照样是 pending_dup、similar 用待接收那笔（p.similar 优先）
     const f3 = routes({ pendingTx: pdTxRes, record: asked('similar', OLD_TX) });
@@ -3275,7 +3277,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.equal(f.callsTo('svc_auto_pending_tx').length, 1, what);
       assert.equal(rec1(f).p_mode, 'auto', what);
       assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], what);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_result), ['pay'], what);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_result), ['pay'], what);
       assert.deepEqual(eventKinds(f), [], what);
       if (logged) {
         assert.equal(r.logs.length, 1, `${what}：${r.logs.join(' | ')}`);
@@ -3293,7 +3295,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, 'no_tg');
     assert.deepEqual(eventKinds(f), ['no_tg']);
     assert.equal(f.callsTo('svc_auto_record').length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     assert.equal(r.jobs.length, 0);
   });
 
@@ -3386,7 +3388,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ begin: beginWith({ keep_samples: true }) });
       const r = await run(note(t), f);
       assertOk(r, t);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample'), [{
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt'), [{
         p_user: UID, p_src: 'tng', p_text: saved, p_at: new Date(AT_SEC * 1000).toISOString(), p_result: result, p_src_raw: SRC,
       }], t);
       if (hashed) {
@@ -3409,7 +3411,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const fa = routes({ begin: beginWith({ keep_samples: true, ai_ok: true }) });
     const ra = await run(note(ta), fa);
     assert.deepEqual(ra.jobs.map((j) => [j.job.kind, j.job.text]), [['ai_unknown', tngNormalize(ta)]]);
-    assert.deepEqual(bodiesOf(fa, 'svc_auto_sample').map((x) => [x.p_text, x.p_result]), [['You paid RM16.40 to FAKE xxx', 'unknown']]);
+    assert.deepEqual(bodiesOf(fa, 'svc_auto_sample_opt').map((x) => [x.p_text, x.p_result]), [['You paid RM16.40 to FAKE xxx', 'unknown']]);
   });
 
   test(`${label}：Task 16d：Apple Pay 三段（直接记）、来源不认得（三段、只有正文、TNG 句子）的样本也打码；Apple Pay 去重 hash 照原文`, async () => {
@@ -3418,7 +3420,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const f = apRoutes({ begin: beginWith({ keep_samples: true }) });
     const r = await run(noteW(fields, { src: '钱包' }), f);
     assertOk(r, 'Apple Pay');
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => [x.p_src, x.p_text, x.p_result]), [['applepay', savedW, 'pay']]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => [x.p_src, x.p_text, x.p_result]), [['applepay', savedW, 'pay']]);
     assert.equal(rec1(f).p_hash, apHash(fields, AT_SEC));
     for (const [body, saved] of [
       [noteW(fields, { src: 'FakeBank' }), savedW],
@@ -3428,7 +3430,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f2 = routes({ begin: beginWith({ keep_samples: true }) });
       const r2 = await run(body, f2);
       assertOk(r2, saved);
-      assert.deepEqual(bodiesOf(f2, 'svc_auto_sample').map((x) => [x.p_src, x.p_text, x.p_result, x.p_src_raw]),
+      assert.deepEqual(bodiesOf(f2, 'svc_auto_sample_opt').map((x) => [x.p_src, x.p_text, x.p_result, x.p_src_raw]),
         [[null, saved, 'unsupported', 'FakeBank']], saved);
     }
   });
@@ -3447,7 +3449,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ begin: beginWith({ keep_samples: true }) });
       const r = await run(note(t), f);
       assertOk(r, JSON.stringify(t));
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => [x.p_text, x.p_result]), [[saved, result]], JSON.stringify(t));
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => [x.p_text, x.p_result]), [[saved, result]], JSON.stringify(t));
     }
   });
 
@@ -3466,7 +3468,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.equal(r1.jobs.length, 1, `${rpc}：第一次照常`);
       assert.equal(r2.jobs.length, 0, `${rpc}：第二次 dup`);
       assert.deepEqual(bodiesOf(f, rpc).map((b) => b.p_hash).filter((h) => h !== PD_K), [hashOf(t, AT_SEC), hashOf(t, AT_SEC)], rpc);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_text), [saved], rpc);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_text), [saved], rpc);
     }
   });
 
@@ -3479,16 +3481,16 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       const f = routes({ begin: beginWith({ keep_samples: true }) });
       const r = await run(note(t), f);
       assertOk(r, t);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((x) => x.p_text), [saved], t);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_text), [saved], t);
     }
     const fields = { ti: AP_CARD, st: AP_SHOP, t: '账户号码 00000\nMYR 43.15' };
     const fw = apRoutes({ begin: beginWith({ keep_samples: true }) });
     const rw = await run(noteW(fields, { src: '钱包' }), fw);
     assertOk(rw, 'Apple Pay');
-    assert.deepEqual(bodiesOf(fw, 'svc_auto_sample').map((x) => x.p_text), [`标题：FAKEBANK\n副标题：${AP_SHOP}\n正文：账户号码 xxx\nMYR 43.15`]);
+    assert.deepEqual(bodiesOf(fw, 'svc_auto_sample_opt').map((x) => x.p_text), [`标题：FAKEBANK\n副标题：${AP_SHOP}\n正文：账户号码 xxx\nMYR 43.15`]);
     const fu = routes({ begin: beginWith({ keep_samples: true }) });
     await run(noteW({ t: '账户号码\nFAKE SHOP\nMYR 43.15' }, { src: 'FakeBank' }), fu);
-    assert.deepEqual(bodiesOf(fu, 'svc_auto_sample').map((x) => x.p_text), ['账户号码\nxxx\nMYR 43.15']);
+    assert.deepEqual(bodiesOf(fu, 'svc_auto_sample_opt').map((x) => x.p_text), ['账户号码\nxxx\nMYR 43.15']);
   });
 
   // ======================= 认字补齐（第四批第 2 段，用户 2026-12-28）=======================
@@ -3504,7 +3506,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual([x.p_mode, x.p_kind, x.p_amount_minor, x.p_note, x.p_hash], ['auto', 'expense', minor, want, hashOf(t, AT_SEC)], t);
       assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], t);
       assert.equal(f.callsTo('svc_auto_pending_tx').length, 1, t);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((y) => [y.p_text, y.p_result]), [[saved, 'pay']], t);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((y) => [y.p_text, y.p_result]), [[saved, 'pay']], t);
     }
   });
 
@@ -3524,7 +3526,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, t);
     const x = rec1(f);
     assert.deepEqual([x.p_mode, x.p_kind, x.p_amount_minor, x.p_note], ['ask', 'income', 100000, 'FAKE PERSON']);
-    assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((y) => [y.p_text, y.p_result]), [['您已收到 RM1,000.00 来自 xxx用于 资金转账', 'transfer_in']]);
+    assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((y) => [y.p_text, y.p_result]), [['您已收到 RM1,000.00 来自 xxx用于 资金转账', 'transfer_in']]);
   });
 
   test(`${label}：认字补齐：「…用于」后面写别的也先问（写的字不进备注、问句）；写着失败、待接收的 → 只发看不懂的提醒，不记、不问 AI`, async () => {
@@ -3581,7 +3583,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       assert.deepEqual(eventKinds(f), [kind], t);
       assert.equal(r.jobs.length, 0, t);
       assert.equal(f.callsTo('svc_auto_claim').length + f.callsTo('svc_auto_record').length, 0, t);
-      assert.deepEqual(bodiesOf(f, 'svc_auto_sample').map((y) => y.p_result), samples, t);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((y) => y.p_result), samples, t);
     }
   });
 
@@ -3592,6 +3594,115 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assertOk(r, '銀包');
     assert.deepEqual([rec1(f).p_src, rec1(f).p_amount_minor], ['applepay', 4315]);
     assert.deepEqual(eventKinds(f), []);
+  });
+
+  // ======================= 两分钟内同样的字来两次 → 先问（svc_auto_near，v5.6 第 2 段） =======================
+  // 去重看「字＋通知时间」；这个只看字：时间差一两秒的同一则通知，以前会记成两笔
+
+  const nearHash = (text) => sha256('\n' + text);
+  const NEAR_TX = { ...OLD_TX, category_id: CAT_ID, note: 'FAKE KOPI SDN BHD' };
+  const nearIs = (tx) => () => jsonRes(200, { near: true, tx });
+
+  test(`${label}：付款 → 记账以前问 svc_auto_near（人、来源、只算字的 hash、金额；逾时 2 秒）；没有 → 照记`, async () => {
+    const cases = [
+      [note(PAY2), {}, 'tng', nearHash(tngNormalize(PAY2)), 1640], [note(QR), {}, 'tng', nearHash(tngNormalize(QR)), 2430],
+      [note(TOPUP), {}, 'tng', nearHash(tngNormalize(TOPUP)), 5000], [note(PAY2, { at: undefined }), {}, 'tng', nearHash(tngNormalize(PAY2)), 1640],
+      [noteW(AP_FIELDS), { cat: echoCat }, 'applepay', nearHash(wpDedupeText(AP_FIELDS)), 4315],
+    ];
+    for (const [body, o, src, hash, amt] of cases) {
+      const f = routes(o);
+      let r;
+      const ms = await withTimeouts(async () => { r = await run(body, f); });
+      assertOk(r);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_near'), [{ p_user: UID, p_src: src, p_hash: hash, p_amount_minor: amt }]);
+      assert.equal(ms[f.calls.findIndex((c) => c.url.endsWith('/svc_auto_near'))], 2000);
+      assert.equal(rec1(f).p_mode, 'auto');
+      assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded']);
+      assert.deepEqual(r.logs, []);
+    }
+  });
+
+  test(`${label}：通知时间差 1 秒：去重的 hash 不同、near 的 hash 一样；两家店同金额（钱包）、一样的店不同金额 → near 的 hash 不同`, async () => {
+    const both = async (body) => { const f = routes({ cat: echoCat }); await run(body, f); return [rec1(f).p_hash, bodiesOf(f, 'svc_auto_near')[0].p_hash]; };
+    const [d1, n1] = await both(note(PAY2)); const [d2, n2] = await both(note(PAY2, { at: '2026-12-01T11:59:31+08:00' }));
+    assert.notEqual(d1, d2);
+    assert.equal(n1, n2);
+    const near = async (fields) => (await both(noteW(fields)))[1];
+    const a = await near(AP_FIELDS);
+    assert.notEqual(a, await near({ ...AP_FIELDS, st: 'FAKE MART' }));
+    assert.notEqual(a, await near({ ...AP_FIELDS, t: 'MYR 43.16' }));
+    assert.equal(a, await near({ ...AP_FIELDS }));
+  });
+
+  test(`${label}：near 回 true → 不直接记：record 用 'ask'（其他参数照旧）→ job asked、reason 'similar'、similar＝那笔；还没建好（tx null）、已删 → similar null；样本照旧 'pay'`, async () => {
+    for (const [tx, similar] of [[NEAR_TX, NEAR_TX], [null, null], [{ ...NEAR_TX, deleted: true }, null]]) {
+      const f = routes({ begin: beginWith({ keep_samples: true }), near: nearIs(tx), record: asked('big') });
+      const r = await run(note(PAY2), f);
+      assertOk(r);
+      const b = rec1(f);
+      assert.deepEqual(b, {
+        p_user: UID, p_telegram_id: TG, p_src: 'tng', p_hash: hashOf(PAY2, AT_SEC), p_window_sec: 172800,
+        p_mode: 'ask', p_kind: 'expense', p_amount_minor: 1640, p_category_id: CAT_ID, p_occurred_on: '2026-12-01',
+        p_note: 'FAKE KOPI SDN BHD', p_big_minor: 100000,
+      });
+      assert.deepEqual(r.jobs.map((j) => j.job), [{ kind: 'asked', user: UID, tg: TG, eventId: 42, reason: 'similar', pending: pendOf(b), similar, who: 'FAKE KOPI SDN BHD' }]);
+      assert.deepEqual(bodiesOf(f, 'svc_auto_sample_opt').map((x) => x.p_result), ['pay']);
+      assert.deepEqual(eventKinds(f), []);
+      assert.deepEqual(r.logs, []);
+    }
+    // 钱包、没连 Telegram 的人也一样；油站那句不带
+    const w = routes({ cat: echoCat, near: nearIs(null), record: asked('big') });
+    const rw = await run(noteW({ ...AP_FIELDS, t: 'MYR 200.00' }), w);
+    assert.equal(rec1(w).p_mode, 'ask');
+    assert.deepEqual(rw.jobs.map((j) => [j.job.reason, 'hold' in j.job, 'why' in j.job]), [['similar', false, false]]);
+  });
+
+  test(`${label}：near 出错（资料库还没有这个函数、500、连不上、逾时、空内容）、回的不对 → 照记、日志一行固定字、不写 'error' event`, async () => {
+    const cases = [
+      () => jsonRes(404, { code: 'PGRST202' }), () => jsonRes(500, { code: '55P03', message: 'FAKE KOPI 16.40' }), () => { throw new TypeError('FAKE KOPI 16.40'); },
+      () => { const e = new Error('FAKE'); e.name = 'TimeoutError'; throw e; }, () => new Response('', { status: 200 }),
+      () => jsonRes(200, null), () => jsonRes(200, true), () => jsonRes(200, []), () => jsonRes(200, {}), () => jsonRes(200, { near: 'true', tx: null }), () => jsonRes(200, { near: 1, tx: null }),
+      () => jsonRes(200, { near: true }), () => jsonRes(200, { near: true, tx: 'FAKE KOPI' }), () => jsonRes(200, { near: true, tx: { ...NEAR_TX, amount_minor: '1640' } }),
+    ];
+    for (const [i, near] of cases.entries()) {
+      const f = routes({ near });
+      const r = await run(note(PAY2), f);
+      assertOk(r, String(i));
+      assert.equal(rec1(f).p_mode, 'auto', String(i));
+      assert.deepEqual(r.jobs.map((j) => j.job.kind), ['recorded'], String(i));
+      assert.deepEqual(eventKinds(f), [], String(i));
+      assert.equal(r.logs.length, 1, String(i));
+      assert.match(r.logs[0], /^\[auto-notify\] near: rpc svc_auto_near 失败/, String(i));
+      assertCleanLogs(r.logs, `near ${i}`, ['KOPI', '16.40', '1640', '55P03', OLDID]);
+    }
+  });
+
+  test(`${label}：本来就先问的不问 near：分不出的充值、收到转账、钱包排法对不上、退款、认不出；待商家接收那笔对上了 → 照旧 'pending_dup'`, async () => {
+    for (const body of [note(TOPUP_ODD), note(XFER), note(UNK_MONEY), noteW(AP_UNSURE), noteW(AP_NOTICES[0][1])]) {
+      const f = routes({ cat: echoCat, near: nearIs(NEAR_TX), record: asked('big') });
+      await run(body, f);
+      assert.equal(f.callsTo('svc_auto_near').length, 0, JSON.stringify(body));
+    }
+    const f = routes({ pendingTx: pdTxRes, near: nearIs(NEAR_TX), record: asked('big') });
+    const r = await run(note(PAY_TELCO), f);
+    assert.deepEqual(r.jobs.map((j) => [j.job.reason, j.job.similar]), [['pending_dup', PD_TX]]);
+    // 待接收那则自己来两次：第二次先问，记号 K 照样登记
+    const g = routes({ near: nearIs(null), record: asked('big') });
+    const rg = await run(note(PD_TEXT), g);
+    assert.deepEqual(rg.jobs.map((j) => j.job.reason), ['similar']);
+    assert.deepEqual(bodiesOf(g, 'svc_auto_claim').map((b) => b.p_hash), [PD_K]);
+  });
+
+  test(`${label}：near 回 true、record 回 dup（一模一样的重送）→ 什么都不送、不存样本；没连接（读分类 null）→ 照旧 'no_tg'、不记`, async () => {
+    const f = routes({ begin: beginWith({ keep_samples: true }), near: nearIs(NEAR_TX), record: () => jsonRes(200, { status: 'dup' }) });
+    const r = await run(note(PAY2), f);
+    assertOk(r);
+    assert.equal(r.jobs.length, 0);
+    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    const g = routes({ near: nearIs(NEAR_TX), cats: () => jsonRes(200, null) });
+    await run(note(PAY2), g);
+    assert.deepEqual(eventKinds(g), ['no_tg']);
+    assert.equal(g.callsTo('svc_auto_record').length, 0);
   });
 }
 

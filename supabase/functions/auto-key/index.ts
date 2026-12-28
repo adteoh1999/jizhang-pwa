@@ -1,8 +1,10 @@
 // TNG 自动记账密钥管理（Task 5）：要用户 token（邮箱登录）。App 送 { action, src?, on? }。
-//   status       ：没钥匙 → { state: 'off' }；有钥匙 → { state, ...svc_auto_key_status 回传原样 }
-//   create／reset：产生新密钥，只回这一次 { key }；资料库只存 sha256。试用期只准站主（AK_OWNER_ONLY）
+//   status       ：没钥匙 → { state: 'off', can }；有钥匙 → { state, can, keep, ...svc_auto_key_status 回传原样 }
+//                  can＝在名单上（或全部开放）、keep＝留原文开着；名单查不到就没有这两栏，其他照旧（资料库还没跑 18 也一样）
+//   create／reset：产生新密钥，只回这一次 { key }；资料库只存 sha256。站主，或名单上的人（18-auto-friends.sql）
 //   pause／resume：暂停／继续；revoke：作废钥匙（连 AI 同意、样本一起删）
 //   ai-consent   ：{ src: 'tng', on: boolean } 同意／取消把认不出的通知交给 AI；没钥匙 → 409 none
+//   keep         ：{ on: boolean } 留原文帮忙认字；关＝他留的原文马上删；没钥匙 → 409 none
 // 限频只在 SQL：create／reset 24 小时 5 次（'limited' → 429）；其他动作不限。
 // 日志只记「哪一步＋状态码／rpc 固定文字」，绝不记密钥、hash、token、邮箱、user id。
 import { json, secretKey, rpc, corsHeaders } from '../_shared/http.ts';
@@ -16,11 +18,10 @@ type AkDeps = {
 };
 type AkReply = (status: number, obj: unknown) => Response;
 
-const AK_OWNER_ONLY = true;
 const AK_RPC_MS = 4000;          // svc_auto_*：比 SQL 的 lock_timeout 3 秒长
-const AK_OWNER_MS = 3000;        // svc_is_owner（合计 查身份 3＋站主 3＋写入 4 = 10 秒 < 前端 15 秒）
+const AK_OWNER_MS = 3000;        // svc_is_owner、svc_auto_extra（合计 查身份 3＋站主 3＋名单 3＋写入 4 = 13 秒 < 前端 15 秒）
 const AK_FAIL_MSG = '暂时无法连接，请稍后再试';
-const AK_ACTIONS = ['status', 'create', 'reset', 'pause', 'resume', 'revoke', 'ai-consent'];
+const AK_ACTIONS = ['status', 'create', 'reset', 'pause', 'resume', 'revoke', 'ai-consent', 'keep'];
 const AK_SRCS = ['tng'];         // 这次只认 TNG（以后 Apple Pay 共用同一把钥匙、另外同意 AI）
 const AK_SET_REPLY: Record<string, [number, Record<string, string>]> = {
   exists: [409, { code: 'exists' }],
@@ -58,6 +59,7 @@ async function akFlow(req: Request, deps: AkDeps, reply: AkReply): Promise<Respo
   if (action === 'ai-consent' && (!AK_SRCS.includes(input.src) || typeof input.on !== 'boolean')) {
     return reply(400, { error: '看不懂这个请求' });
   }
+  if (action === 'keep' && typeof input.on !== 'boolean') return reply(400, { error: '看不懂这个请求' });
 
   let base: string;
   let key: string;
@@ -85,6 +87,11 @@ async function akFlow(req: Request, deps: AkDeps, reply: AkReply): Promise<Respo
     if (typeof r !== 'boolean') throw new Error(`rpc ${name} 失败：回传格式不对`);
     return r;
   };
+  const extra = async (): Promise<{ can: boolean; keep: boolean }> => {
+    const r: any = await call('svc_auto_extra', { p_user: user.id }, AK_OWNER_MS);
+    if (typeof r?.can !== 'boolean' || typeof r.keep !== 'boolean') throw new Error('rpc svc_auto_extra 失败：回传格式不对');
+    return { can: r.can, keep: r.keep };
+  };
   const fail = (step: string, e: unknown) => {
     akLogFail(step, akErrText(e));
     return reply(503, { error: AK_FAIL_MSG });
@@ -92,6 +99,8 @@ async function akFlow(req: Request, deps: AkDeps, reply: AkReply): Promise<Respo
 
   switch (action) {
     case 'status': {
+      // 名单出错不挡 status：少那两栏，App 当成旧服务器
+      const more = extra().catch((e) => { akLogFail('查名单', akErrText(e)); return null; });
       let s: any;
       try {
         s = await call('svc_auto_key_status', { p_user: user.id });
@@ -101,8 +110,9 @@ async function akFlow(req: Request, deps: AkDeps, reply: AkReply): Promise<Respo
       } catch (e) {
         return fail('status', e);
       }
-      if (s === null) return reply(200, { state: 'off' });
-      return reply(200, { ...s, state: akState(s) });
+      const x = await more;
+      if (s === null) return reply(200, { state: 'off', ...(x && { can: x.can }) });
+      return reply(200, { ...s, ...x, state: akState(s) });
     }
 
     case 'create':
@@ -113,7 +123,13 @@ async function akFlow(req: Request, deps: AkDeps, reply: AkReply): Promise<Respo
       } catch (e) {
         return fail('查站主', e);
       }
-      if (AK_OWNER_ONLY && !owner) return reply(403, { error: '没有权限' });
+      if (!owner) {
+        try {
+          if (!(await extra()).can) return reply(403, { error: '没有权限' });
+        } catch (e) {
+          return fail('查名单', e);
+        }
+      }
       const newKey = autoKeyNew(deps.rand);
       const hash = await autoKeyHash(newKey);
       let result: unknown;
@@ -156,6 +172,16 @@ async function akFlow(req: Request, deps: AkDeps, reply: AkReply): Promise<Respo
         had = await callBool('svc_auto_ai_consent', { p_user: user.id, p_src: input.src, p_on: input.on });
       } catch (e) {
         return fail('ai-consent', e);
+      }
+      return had ? reply(200, { ok: true }) : reply(409, { code: 'none' });
+    }
+
+    case 'keep': {
+      let had: boolean;
+      try {
+        had = await callBool('svc_auto_keep', { p_user: user.id, p_on: input.on });
+      } catch (e) {
+        return fail('keep', e);
       }
       return had ? reply(200, { ok: true }) : reply(409, { code: 'none' });
     }

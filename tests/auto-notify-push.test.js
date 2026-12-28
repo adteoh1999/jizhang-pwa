@@ -56,7 +56,8 @@ function net(o = {}) {
     svc_auto_claim: () => jsonRes(200, { status: 'new' }),
     svc_auto_claim_app: () => jsonRes(200, { status: 'new' }),
     svc_auto_event: () => jsonRes(200, 1),
-    svc_auto_sample: () => jsonRes(200, true),
+    svc_auto_sample_opt: () => jsonRes(200, true),
+    svc_auto_near: () => jsonRes(200, { near: false }),
     svc_auto_pending_tx: () => jsonRes(200, null),
     svc_auto_cancel_tx: () => jsonRes(200, TX),
     svc_auto_notified: () => jsonRes(204),
@@ -421,8 +422,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
 
   test(`${label}：快捷指令按测试——没连 Telegram：有推送金钥就说可以用、暂停照旧说暂停；没有金钥照旧说要先连`, async () => {
     const say = async (o, env) => (await run(net({ svc_auto_begin: begin({ tg: null, ...o }) }), { test: true }, { env })).r;
-    assert.equal((await say({}, ENV_PUSH)).body, '✅ 连上了。最后一步：打开自动化开关。');
-    assert.equal((await say({ paused: 'user' }, ENV_PUSH)).body, '连上了，不过自动记账现在暂停中，到 App 按「继续」就好。');
+    assert.equal((await say({}, ENV_PUSH)).body, '✅ 连上了。回记账就好。');
+    assert.equal((await say({ paused: 'user' }, ENV_PUSH)).body, '连上了，不过自动记账现在关着，到 App 打开就好。');
     assert.equal((await say({}, ENV_OBJ)).body, '连上了，不过你还没连 Telegram。先到 App 连好，才会开始自动记。');
     const f = net({ svc_auto_begin: begin({ tg: null }) });
     await run(f, PAY, { env: ENV_OBJ });
@@ -561,8 +562,8 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       ['D6 外币', { kind: 'notice', rmMinor: null, msg: 'applepay_foreign', amountText: 'SGD 10.00' }, ap, miss, 'Apple Pay SGD 10.00，不是马币', '#add', null],
       ['D7 Apple Pay 看不懂', { kind: 'notice', rmMinor: null, msg: 'applepay_unclear' }, ap, 'Apple Pay 有一则通知看不懂', own, '#add', null],
       ['退款没有金额（防御）', { kind: 'notice', rmMinor: null, msg: 'applepay_refund' }, ap, 'Apple Pay 有一则通知看不懂', own, '#add', null],
-      ['E1 太多通知', { kind: 'limit_warn' }, {}, '突然收到很多 TNG 通知', '不是你弄的，就到 App 把密钥作废', '', null],
-      ['E2 Apple Pay 太多通知', { kind: 'limit_warn' }, ap, '突然收到很多 Apple Pay 通知', '不是你弄的，就到 App 把密钥作废', '', null],
+      ['E1 太多通知', { kind: 'limit_warn' }, {}, '突然收到很多 TNG 通知', '不是你弄的，就到「设置 › 自动记账」按「停用」', '', null],
+      ['E2 Apple Pay 太多通知', { kind: 'limit_warn' }, ap, '突然收到很多 Apple Pay 通知', '不是你弄的，就到「设置 › 自动记账」按「停用」', '', null],
     ];
     const tags = [];
     for (const [name, job, ctx, title, body, to, tag] of rows) {
@@ -667,5 +668,53 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
       await run(Object.assign(g, { names: f.names }), XFER);
     } finally { AbortSignal.timeout = orig; }
     assert.deepEqual(PUSHY.map((n) => ms.get(n)), [2000, 2000, 5000, 2000]);
+  });
+
+  // ======================= Telegram 封锁了 bot（403） =======================
+
+  test(`${label}：Telegram 回 403：App 那边有一台收到 → 不停用自动记账、算有收到；都没收到、只选 Telegram、没有推送金钥、查不到选哪边 → 照旧停`, async () => {
+    const no = () => jsonRes(403, { ok: false });
+    const push = (codes) => (b, n) => new Response(null, { status: codes[n - 1] });
+    const cases = [
+      ['两个都要、一台收到', { r: { channel: 'both', subs: SUBS } }, [410, 201], 0, true], ['两个都要、都没收到', { r: { channel: 'both', subs: SUBS } }, [410, 500], 1, false],
+      ['两个都要、没有手机', { r: { channel: 'both', subs: [] } }, [], 1, false], ['只选 App、都没收到 → 改发 Telegram', { r: { channel: 'app', subs: SUBS } }, [410, 410], 1, false],
+      ['只选 Telegram', { r: { channel: 'telegram', subs: SUBS } }, [201, 201], 1, false], ['没有推送金钥', { push: false }, [], 1, false], ['查不到选哪边', { r: null }, [], 1, false],
+    ];
+    for (const [what, o, codes, stopped, ok] of cases) {
+      for (const job of [recJob(), askJob()]) {
+        const f = net({ sendMessage: no, push: push(codes) });
+        const { logs } = await bg(f, job, o);
+        assert.equal(f.bodies('sendMessage').length, 1, what);
+        assert.deepEqual(f.bodies('svc_auto_tg_blocked'), stopped ? [{ p_user: UID }] : [], what);
+        assert.deepEqual(f.bodies('svc_auto_notified').map((b) => b.p_ok), [ok], what);
+        cleanLogs(logs, what);
+      }
+    }
+  });
+
+  test(`${label}：两个都要、推送很慢、Telegram 403 → 等推送的结果才决定停不停`, async () => {
+    let done;
+    const f = net({ sendMessage: () => jsonRes(403, { ok: false }), push: () => new Promise((r) => { done = () => r(new Response(null, { status: 201 })); }) });
+    const p = bg(f, recJob(), { r: { channel: 'both', subs: [sub(1)] } });
+    await until(() => done && f.bodies('sendMessage').length === 1, '两边都送出');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(f.bodies('svc_auto_tg_blocked').length, 0);
+    done();
+    await p;
+    assert.equal(f.bodies('svc_auto_tg_blocked').length, 0);
+    assert.deepEqual(f.bodies('svc_auto_notified').map((b) => b.p_ok), [true]);
+  });
+
+  test(`${label}：两分钟内同样的字来两次 → Telegram 和 App 都写「已经有一笔」，按钮是［是，记下来］那组；存好「为什么问」和那笔`, async () => {
+    for (const [tx, line] of [[TX, '今天已经有一笔差不多的账：餐饮 RM 16.40（FAKE KOPI）。还要记这一笔吗？'], [null, '已经有一笔差不多的账。还要记这一笔吗？']]) {
+      const f = net({ svc_auto_near: () => jsonRes(200, { near: true, tx }) });
+      await run(f, PAY);
+      const [m] = f.bodies('sendMessage');
+      assert.equal(m.text, '今天 TNG 付款 RM 16.40（FAKE KOPI SDN BHD）。' + line);
+      assert.equal(f.bodies('sendMessage').length, 1);
+      assert.ok(JSON.stringify(m.reply_markup).includes(PID));
+      assert.equal(f.bodies('push')[0].title, 'RM 16.40 要记吗？');
+      assert.deepEqual([...new Set(f.bodies('svc_auto_ask_save').map((b) => `${b.p_ask} ${b.p_reason} ${b.p_similar}`))], [`add similar ${tx?.id ?? null}`]);
+    }
   });
 }

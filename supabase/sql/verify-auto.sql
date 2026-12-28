@@ -2,9 +2,9 @@
 --   A 组：via 栏、auto_asks、auto_mark 触发器
 --   B 组：钥匙建立、开始（认人＋限流）、试用期样本、作废；K 组：钥匙管理；S 组：状态页；E 组：事件；C 组：清旧资料
 --   B5–B13：去重、记账（先问／直接记）、AI 改分类、AI 次数、问句按［要记］、登记（claim）、连接被解除、钥匙暂停／作废
---   G 闸门：样本表有几列、有没有 keep_samples 为真的钥匙（不算 PASS／失败，只在最后列出数字；开放给朋友前要是「0 列、false」）
+--   G 闸门：样本表有几列、没打开「留原文」却有样本的几列（一定要是 0）、打开的是哪几个账号（id 前 4 个字；不算 PASS／失败，只在最后列出来）
 -- 用法：先跑过 04-auto.sql，再 supabase db query --remote -f supabase/sql/verify-auto.sql --yes（或贴到 SQL Editor 按 Run）。
--- 结果：一定会出现一个「错误」，内容是 VERIFY auto: 通过数 / 总数 PASS。失败: …。G 闸门…：样本 N 列、有 keep_samples 为真的钥匙 true／false。
+-- 结果：一定会出现一个「错误」，内容是 VERIFY auto: 通过数 / 总数 PASS。失败: …。G 闸门…：样本 N 列、没打开留原文却有的 0 列、打开的账号 xxxx。
 --       这是故意的：用错误结束，脚本里建的临时用户、连接、账目、问句会全部自动撤回，不留垃圾。
 -- 每一项都包在自己的 begin … exception 里：某一项出错只记成失败，其他项照样检查。
 -- 这里也是 PostgreSQL 行为的实测证据（触发器的 WHEN、模拟 App 的 upsert 不动 via）；不依赖触发器的执行顺序。
@@ -57,7 +57,8 @@ declare
   f   text;
   ts  timestamptz;
   g_samples bigint;
-  g_keep    boolean;
+  g_bad     bigint;
+  g_keep    text;
   -- 以下 B2b、B5–B13、K4、S3 用
   ue  uuid := '00000000-0000-4000-8000-000000000a07';  -- B2b 限流提醒（一开始没连 Telegram）
   uf  uuid := '00000000-0000-4000-8000-000000000a08';  -- B12 连接被解除
@@ -83,7 +84,8 @@ declare
 begin
   -- G 闸门：在插入任何测试资料之前先数（不算 PASS／失败，只在最后列出数字）
   g_samples := (select count(*) from private.auto_samples);
-  g_keep := exists (select 1 from private.auto_keys k where k.keep_samples);
+  g_bad := (select count(*) from private.auto_samples m where not exists (select 1 from private.auto_keys k where k.user_id = m.user_id and k.keep_samples));
+  g_keep := (select string_agg(left(k.user_id::text, 4), '、' order by k.user_id) from private.auto_keys k where k.keep_samples);
 
   insert into auth.users (instance_id, id, aud, role, email, raw_app_meta_data)
   values ('00000000-0000-0000-0000-000000000000', ua, 'authenticated', 'authenticated', 'uaauto@test.invalid', '{"kind":"email"}'),
@@ -1266,7 +1268,7 @@ begin
   end;
 
   -- ======================= 结尾（之后的检查加在这一段前面） =======================
-  raise exception 'VERIFY auto: % / % PASS。失败: %。G 闸门（开放给朋友前要是 0 列、false）：样本 % 列、有 keep_samples 为真的钥匙 %',
-    pass, total, case when cardinality(fails) = 0 then '无' else array_to_string(fails, '；') end, g_samples, g_keep;
+  raise exception 'VERIFY auto: % / % PASS。失败: %。G 闸门（没打开的要 0 列）：样本 % 列、没打开留原文却有的 % 列、打开的账号 %',
+    pass, total, case when cardinality(fails) = 0 then '无' else array_to_string(fails, '；') end, g_samples, g_bad, coalesce(g_keep, '没有');
 end
 $$;
