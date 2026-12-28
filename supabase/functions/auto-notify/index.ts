@@ -160,6 +160,7 @@ const AN_MSG_DOWN = '暂时连不上，等一下再试。';
 // ---- 背景（Task 7）----
 const AN_AI_MS = 8000;           // AI 硬上限：超过就改发「认不出」提醒
 const AN_SEND_MS = 5000;         // 每次 sendMessage
+const AN_NEAR_WAIT_MS = 1000;    // 同一则几乎同时到、第一则还没记好：第二则等一下再记（先走到的话，两则都会变成问、一笔都没直接记）
 const AN_SEND_GAP_MS = 1000;     // 重试前等：第 2 次前 1 秒、第 3 次前 2 秒（每次多 1 秒）
 const AN_SEND_TRIES = 3;         // 暂时失败（连不上／逾时、429、5xx）最多试几次（含第一次）
 const AN_AI_SRC_MAX = 10;        // TNG 每人 24 小时 AI 次数
@@ -518,7 +519,7 @@ type AnPayIn = {
 // （宁可多记一笔让用户按撤销，也不要漏记）。已知：K 登记逾时时服务器可能其实已登记（d887063），读到的结果只会是「多问一次」；
 // K 真的没登记成功时，之后的成功通知会照记第二笔（按撤销就好；不重试，免得同步段再多等 2 秒）。
 // 两分钟内来过一样的字（v5.6 第 2 段：同一则通知送两次、时间差一两秒，去重认不出来）→ 改成先问：reason 'similar'、similar＝那笔
-// （还没记好、没记成都是 null，照样问）；出错、逾时、格式不对 → 只记固定日志、照记。待接收那笔也对上的话照 'pending_dup'。
+// （还没记好、没记成都是 null，等 1 秒让第一则先记，照样问）；出错、逾时、格式不对 → 只记固定日志、照记。待接收那笔也对上的话照 'pending_dup'。
 // 专用分类不能用（用户删了、不是支出、格式不对、出错、逾时）→ 后备分类（「其他」，没有就第一个支出分类）。
 // 不 claim：record 自己用 p_hash 登记去重；dup、gone、出错都不存样本
 async function anPay(s: AnState, tg: number | null, p: AnPayIn): Promise<void> {
@@ -535,6 +536,7 @@ async function anPay(s: AnState, tg: number | null, p: AnPayIn): Promise<void> {
   if (dupR.status === 'fulfilled' && dupR.value !== null) {
     p = { ...p, mode: 'ask', reason: 'pending_dup', similar: dupR.value, result: 'pay_dup' };
   } else if (nearR.status === 'fulfilled' && nearR.value !== null) {
+    if (nearR.value.tx === null) await (s.deps.sleep ?? anSleep)(AN_NEAR_WAIT_MS);
     p = { ...p, mode: 'ask', reason: 'similar', similar: nearR.value.tx };
   }
   const auto = autoR.status === 'fulfilled' ? autoR.value : null;   // anAutoCat 不会 throw

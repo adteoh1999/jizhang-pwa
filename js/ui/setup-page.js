@@ -391,7 +391,9 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     await copying;
     if (closed) return;
     const next = setupReturn(rec);
-    if (next !== rec) { save(next); peek = 0; move({ focus: true }); }
+    const moved = next?.step !== rec?.step;
+    save(next);
+    if (moved) { peek = 0; move({ focus: true }); }
     poll();
   }
   function onBack() {
@@ -413,7 +415,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
       clearTimeout(pollTimer);
       clearTimeout(backTimer);
       failToast?.close();
-      bot.stop();
+      bot.stop({ still: true });
       document.removeEventListener('visibilitychange', onBack);
       win.removeEventListener('pageshow', onBack);
       win.removeEventListener('focus', onBack);
@@ -445,6 +447,6 @@ export async function reopenSetup(store, session, { fetchFn = (url, init) => fet
   if (!link || !setupLeft(rec, userId, Date.now())) return;
   const s = await loadStatus({ store, fetchFn, userId, isOnline: () => win.navigator.onLine !== false }, { timeoutMs: TNG_STATUS_AFTER_FAIL_MS });
   const owner = await readOwnerFlag(store, userId);
-  if ((s.ok && setupConnected(s.st, rec)) || depth() > 0 || stopped()) return; // 已经在别的画面：不打断
+  if ((s.ok && (s.st.state === 'off' || setupConnected(s.st, rec))) || depth() > 0 || stopped()) return; // 钥匙没了：不自己跳出来又拿一把；已经在别的画面：不打断
   openSetupPage(store, session, { owner, fetchFn, win, link });
 }

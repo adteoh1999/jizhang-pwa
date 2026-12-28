@@ -3657,6 +3657,16 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     assert.deepEqual(rw.jobs.map((j) => [j.job.reason, 'hold' in j.job, 'why' in j.job]), [['similar', false, false]]);
   });
 
+  test(`${label}：near 回 true、第一则还没记好（tx null）→ 先等 1 秒才记账，让第一则先记；已经记好、没来过 → 不等`, async () => {
+    for (const [near, want] of [[nearIs(null), [1000]], [nearIs({ ...NEAR_TX, deleted: true }), [1000]], [nearIs(NEAR_TX), []], [() => jsonRes(200, { near: false }), []], [() => jsonRes(500, {}), []]]) {
+      const waits = [];
+      const f = routes({ near, record: near ? asked('big') : undefined });
+      await run(note(PAY2), f, { extra: { sleep: async (ms) => { await new Promise((ok) => setTimeout(ok, 5)); waits.push([ms, f.callsTo('svc_auto_record').length]); } } });
+      assert.deepEqual(waits, want.map((ms) => [ms, 0]), '等的时候还没记账');
+      assert.equal(f.callsTo('svc_auto_record').length, 1);
+    }
+  });
+
   test(`${label}：near 出错（资料库还没有这个函数、500、连不上、逾时、空内容）、回的不对 → 照记、日志一行固定字、不写 'error' event`, async () => {
     const cases = [
       () => jsonRes(404, { code: 'PGRST202' }), () => jsonRes(500, { code: '55P03', message: 'FAKE KOPI 16.40' }), () => { throw new TypeError('FAKE KOPI 16.40'); },
@@ -3698,7 +3708,7 @@ for (const [label, mod] of await loadBoth('auto-notify')) {
     const r = await run(note(PAY2), f);
     assertOk(r);
     assert.equal(r.jobs.length, 0);
-    assert.equal(f.callsTo('svc_auto_sample').length, 0);
+    assert.equal(f.callsTo('svc_auto_sample_opt').length, 0);
     const g = routes({ near: nearIs(NEAR_TX), cats: () => jsonRes(200, null) });
     await run(note(PAY2), g);
     assert.deepEqual(eventKinds(g), ['no_tg']);

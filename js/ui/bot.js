@@ -76,13 +76,13 @@ export function createBot(el) {
   const io = typeof IntersectionObserver === 'function'
     ? new IntersectionObserver((list) => { seen = list[list.length - 1].isIntersecting; next(); }) : null;
 
-  function stop() {
+  function stop({ still = false } = {}) { // still：页面正在滑走，只停下来、样子不变
     on = false;
     if (io) io.disconnect();
     document.removeEventListener('visibilitychange', next);
     clearTimeout(life);
     gaze = [0, 0];
-    idle();
+    if (still) { timers.forEach(clearTimeout); timers.clear(); } else idle();
   }
   return {
     start() {

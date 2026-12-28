@@ -23,7 +23,7 @@ const KEEP = new RegExp(`(${[
   /账自己记好(?=。)/, // 设置那一列底下那句；大字那张太窄，放不下五个字
 ].map((r) => r.source).join('|')})`);
 const WORDS = Intl.Segmenter ? new Intl.Segmenter('zh', { granularity: 'word' }) : null; // iOS 14.5 起；没有就只管 KEEP
-const WJ = String.fromCharCode(0x2060); // 看不见、不占位置，前后不给换行
+const WJ = String.fromCharCode(0x200d); // 看不见、不占位置，前后不给换行。不用 U+2060：有些中文语音会一个字一个字念
 const NBSP = String.fromCharCode(0xa0);
 
 /** 字很大、手机很窄时照「词」换行，不剩一个字掉到下一行：不该拆开的字用看不见的字元黏起来（一个词比一行还宽时照样会断）。 */

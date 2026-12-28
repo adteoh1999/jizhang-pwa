@@ -511,6 +511,17 @@ test('第 3 步按过、满 8 秒没收到：换一句话；没网不算；再�
   assert.equal(env.say(), SCREEN3, '又试一次：先换回来');
 }));
 
+test('回来了、步骤没变：自己翻开的那张不会被收起来', (t) => withAuto(t, async (env) => {
+  const store = autoStore({ meta: { autoSetup: { userId: USER, step: 3, tapped: false, copied: true, seenAt: null, old: false } } });
+  await open(env, autoServer({}), store);
+  await env.tap('试一下'); await env.tap('再打开一次');
+  const seen = env.say();
+  assert.notEqual(seen, SCREEN3);
+  await env.leave(); await env.back();
+  assert.equal(store.meta.get('autoSetup').leftAt, null);
+  assert.equal(env.say(), seen);
+}));
+
 test('问状态：回来后 0、2、4、6、8 秒，之后 5 秒一次，最多 3 分钟；看不见不问', (t) => withAuto(t, async (env) => {
   const srv = autoServer({});
   await open(env, srv, autoStore({ meta: { autoSetup: { userId: USER, step: 2, tapped: false, copied: true, seenAt: null, old: false } } }));
@@ -711,6 +722,7 @@ test('重开 App：这几种都不打开', (t) => withAuto(t, async (env) => {
   await none('自己按返回离开的', autoServer({}), left(2, 0, { leftAt: null }));
   await none('没有母版链接', autoServer({}), left(2), { link: '' });
   await none('出现过阻挡画面', autoServer({}), left(2), { stopped: () => true });
+  await none('钥匙没了（别处停用了）：不要自己跳出来又拿一把', autoServer(null), left(2));
   const quiet = autoServer({});
   await none('超过 30 分钟', quiet, left(2, 31 * MIN));
   assert.equal(quiet.log.length, 0, '不用打开的，连状态都不问');

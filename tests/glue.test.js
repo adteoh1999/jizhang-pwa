@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as dom from '../js/ui/dom.js';
 import { plain } from './helpers/plain.js';
 
-const WJ = String.fromCharCode(0x2060);
+const WJ = String.fromCharCode(0x200d); // 零宽连接。不用 U+2060：有些中文语音会把它念成停顿，一个字一个字念（12-28 用 Mac 的语音量过，时间变两倍）
 const NB = String.fromCharCode(0xa0);
 const show = (s) => dom.glue(s).split(WJ).join('~').split(NB).join('_'); // ~＝这里不能断；_＝不能断的空格
 
@@ -47,6 +47,12 @@ test('分词不认得的词也不拆', () => {
 
 test('只多了看不见的字元，字一个不变；空的、只有一个字照旧', () => {
   for (const s of ['会传给记账服务器的：TNG 和钱包里有小数点的通知，连标题、时间和 App 名字一起。记完不留原文。', '', '好', 'TNG、Apple Pay 都行', '暂停中']) assert.equal(plain(dom.glue(s)), s);
+});
+
+test('放的是零宽连接，不是 U+2060（读屏会念得很慢）', () => {
+  const s = dom.glue('付完钱，账自己记好，RM 1,000 以上先问你');
+  assert.ok(s.includes(WJ));
+  assert.ok(!s.includes(String.fromCharCode(0x2060)) && !s.includes(String.fromCharCode(0x200b)));
 });
 
 test('旧手机没有分词：点名的词和数字还是不拆，其他照旧', async () => {

@@ -75,7 +75,7 @@ export const APP_SCENES = [
     ['大标题 → 第一张卡', 16, '.large-title', '.inset-group'], ['外观 → 自动记账', 24, '.inset-group', nth('.inset-group', 1)], ['卡 → 下一区标题（区跟区）', 32, nth('.inset-group', 2), nth('.settings-header', 1)], ['区标题 → 卡', 8, '.settings-header', nth('.inset-group', 2)],
     ['卡 → 说明', 8, nth('.inset-group', 1), '.settings-footer'], ['说明 → 下一区标题（区跟区）', 32, '.settings-footer', '.settings-header'],
     ['列里：左（字）', 16, nth('.inset-group', 1), { ...nth('.inset-row-label', 1), text: true }, 'left'], ['列里：右（版本）', 16, nth('.inset-group', 6), { s: '.inset-row-detail', last: true }, 'right'],
-    ['字 → 细线', 20, nth('.inset-row-label', 3), line('.inset-group .inset-row + .inset-row', 0)], ['字 → 箭头', 16, '.inset-row-detail', '.inset-row-chevron', 'x'], ['列里：右（箭头）', 16, '.inset-group', '.inset-row-chevron', 'right'],
+    ['字 → 细线', 20, nth('.inset-row-label', 3), line('.inset-group .inset-row + .inset-row', 0)], ['字 → 箭头', 16, '.inset-row-detail.is-end > span:not(.inset-row-chevron)', '.inset-row-chevron', 'x'], ['列里：右（箭头）', 16, '.inset-group', '.inset-row-chevron', 'right'],
   ] },
   { at: '外观', id: 'appearance', gaps: [
     ['上面那条线 → 手机图', 16, BAR, `${N}.appearance-thumb.is-shown .appearance-frame`], ['手机图 → 字', 8, `${N}.appearance-thumb.is-shown .appearance-frame`, `${N}.appearance-thumb-label`],

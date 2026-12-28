@@ -291,7 +291,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     title: T.title, from: T.back, className: 'auto-page', body,
     onClose: () => {
       closed = true;
-      hero?.bot.stop();
+      hero?.bot.stop({ still: true });
       ctl.dispose();
       unsubscribe();
       document.removeEventListener('visibilitychange', onBack);

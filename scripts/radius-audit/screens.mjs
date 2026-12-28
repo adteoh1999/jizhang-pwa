@@ -302,7 +302,7 @@ export const SCENARIOS = [
 // 页面内的找元件、点按小工具（每个页面一载入就有）
 export const PAGE_HELPERS = `(() => {
   const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
-  const txt = (e) => (e.textContent || '').replaceAll(String.fromCharCode(0x2060), '').replace(/\\s+/g, ' ').trim();
+  const txt = (e) => (e.textContent || '').replaceAll(String.fromCharCode(0x200d), '').replace(/\\s+/g, ' ').trim();
   window.__ra = {
     q(sel, text) {
       const list = [...document.querySelectorAll(sel)].filter(vis);

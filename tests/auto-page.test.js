@@ -435,6 +435,19 @@ test('每一段字都黏过：几种样子、没记到？、手机不到 iOS 27�
   }
 }));
 
+test('机器人：关页滑走的时候样子不变（笑着就笑着、闭着就闭着），也不再动', (t) => withAuto(t, async (env) => {
+  for (const [srv, want] of [[autoServer(ON), ['smile', false]], [autoServer({ ...ON, state: 'paused', paused: 'user' }), [null, true]]]) {
+    const { page } = await open(env, srv);
+    const bot = env.page().querySelector('.bot');
+    const look = () => [bot.getAttribute('data-mood'), bot.classList.contains('is-blink')];
+    assert.deepEqual(look(), want);
+    page.close();
+    assert.deepEqual(look(), want);
+    await env.wait(5000);
+    assert.deepEqual(look(), want, '计时器都停了');
+  }
+}));
+
 test('机器人：进来先笑一下，再跟首页那颗一样偶尔眨眼；离开这页就停；暂停是一直闭着', (t) => withAuto(t, async (env) => {
   t.mock.method(Math, 'random', () => 0.5); // 每 4.2 秒眨一次
   const { page } = await open(env, autoServer(ON));
@@ -451,6 +464,7 @@ test('机器人：进来先笑一下，再跟首页那颗一样偶尔眨眼；�
   assert.equal(shut(), false);
   await env.wait(4075);
   assert.equal(shut(), true, '又眨');
+  await env.wait(125);
   page.close();
   let n = 0;
   for (let i = 0; i < 200; i += 1) { await env.wait(50); if (shut()) n += 1; }
