@@ -1,7 +1,10 @@
+// 设置页要显示哪些列的快取：站主（下面这段）、自动记账（最下面）。
 // 站主判断（2f Task 7）：设置页要不要显示「邀请码管理」。真正的权限由服务器判断，这里只是快取。
 // 快取绑账号（审核 M4）：meta ownerFlag = {userId, value, checkedAt}；userId 对不上就当没有。
 import { callInvites, DENIED_ERROR } from './admin-api.js';
 import { getValidSession, loadSession } from './auth.js';
+import { loadStatus } from './auto-control.js';
+import { setupConnected, SETUP_KEY } from './auto-setup.js';
 
 export const OWNER_FLAG_KEY = 'ownerFlag';
 export const OWNER_CHECK_MS = 24 * 60 * 60 * 1000; // 最多一天问一次
@@ -14,8 +17,9 @@ export async function readOwnerFlag(store, userId) {
   return !!f && f.userId === userId && f.value === true;
 }
 
-/** 在用自动记账的人（v5.1）：站主，或本机有自动记的账。要不要问服务器有没有等他按的、设置里有没有「付款通知」都看这个。 */
-export const usesAuto = async (store, userId) => await readOwnerFlag(store, userId) || store.transactions().some((t) => t.via);
+/** 在用自动记账的人（v5.1）：站主、有钥匙，或本机有自动记的账。首页要不要问服务器有没有等他按的，看这个。 */
+export const usesAuto = async (store, userId) => await readOwnerFlag(store, userId)
+  || ((await readAutoFlag(store, userId))?.state ?? 'none') !== 'none' || store.transactions().some((t) => t.via);
 
 let inflight = null; // 回前景、打开设置页可能同时叫：共用同一次
 
@@ -34,7 +38,7 @@ async function run(store, { fetchFn, userId, now = Date.now, isOnline = defaultO
     if (!isOnline()) return null;
     const f = await store.getMeta(OWNER_FLAG_KEY);
     const t = now();
-    if (f && f.userId === userId && t >= f.checkedAt && t - f.checkedAt < OWNER_CHECK_MS) return null;
+    if (f && f.userId === userId && fresh(f, t)) return null;
     const got = await (getSession ? getSession() : getValidSession(store, fetchFn));
     if (!got.session || got.session.user_id !== userId) return null;
     const r = await callInvites(fetchFn, got.session.access_token, 'check');
@@ -50,5 +54,47 @@ async function run(store, { fetchFn, userId, now = Date.now, isOnline = defaultO
   } catch (e) {
     console.warn(`[owner] 站主判断失败：${e && e.name ? e.name : '未知'}`);
     return null;
+  }
+}
+
+/** 自动记账的快取：{ userId, can, state, checkedAt }。state：none 没有钥匙、setup 还没设定完、on 开着、off 暂停。别的账号的当没有。 */
+export const AUTO_FLAG_KEY = 'autoFlag';
+export async function readAutoFlag(store, userId) {
+  const f = await store.getMeta(AUTO_FLAG_KEY);
+  return f && f.userId === userId ? f : null;
+}
+
+const fresh = (f, t) => t >= f.checkedAt && t - f.checkedAt < OWNER_CHECK_MS;
+
+/** 每次问到状态都叫（自动记账、一键设定、refreshAutoFlag）：刚设好马上算数；没变就一天写一次。没回 can 就沿用旧的。不会 reject。 */
+export async function writeAutoFlag(store, userId, st, now = Date.now()) {
+  if (!st || st.state === 'error') return;
+  try {
+    const old = await readAutoFlag(store, userId);
+    const rec = await store.getMeta(SETUP_KEY);
+    let state = 'none';
+    if (st.state !== 'off') state = !setupConnected(st, rec?.userId === userId ? rec : null) ? 'setup' : st.paused ? 'off' : 'on';
+    const can = st.can ?? old?.can ?? false;
+    if (old?.can === can && old.state === state && fresh(old, now)) return;
+    await store.setMeta(AUTO_FLAG_KEY, { userId, can, state, checkedAt: now });
+  } catch (e) {
+    console.warn(`[auto] 没存到：${e?.name || '未知'}`);
+  }
+}
+
+const asked = new Set(); // 这次打开 App 问过的人
+
+/** 需要时问一次：开放了或有钥匙的，一天一次；其他人每次打开 App 一次（刚开放给他，重开就看得到）。不会 reject。 */
+export async function refreshAutoFlag(store, { fetchFn, userId, now = Date.now, isOnline, getSession }) {
+  try {
+    const f = await readAutoFlag(store, userId);
+    const t = now();
+    if (f && (f.can || f.state !== 'none') ? fresh(f, t) : asked.has(userId)) return;
+    asked.add(userId);
+    const s = await loadStatus({ store, fetchFn, userId, isOnline, getSession });
+    if (s.ok) await writeAutoFlag(store, userId, s.st, t);
+    else asked.delete(userId);
+  } catch (e) {
+    console.warn(`[auto] 没问到：${e?.name || '未知'}`);
   }
 }

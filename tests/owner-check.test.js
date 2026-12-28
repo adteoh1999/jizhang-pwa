@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
-import { refreshOwnerFlag, readOwnerFlag, usesAuto, OWNER_CHECK_MS, OWNER_FLAG_KEY } from '../js/owner-check.js';
+import * as oc from '../js/owner-check.js';
 import { adminRows } from '../js/ui/settings.js';
 import { SUPABASE_URL } from '../js/config.js';
 
+const { refreshOwnerFlag, readOwnerFlag, usesAuto, OWNER_CHECK_MS, OWNER_FLAG_KEY } = oc;
+const need = (name) => { assert.equal(typeof oc[name], 'function', `owner-check.js 要 export ${name}`); return oc[name]; };
 const FAR = Date.parse('2099-01-01T00:00:00Z');
 const NOW = Date.parse('2026-11-25T10:00:00Z');
 const sessionOf = (id) => ({ access_token: `tok-${id}`, refresh_token: `ref-${id}`, expires_at: FAR, user_id: id, email: `${id}@example.invalid`, platform: 'pwa' });
@@ -135,16 +137,79 @@ test('readOwnerFlag：没有快取、value 不是 true → false', async () => {
   assert.equal(await readOwnerFlag(store, 'u-A'), false);
 });
 
-test('adminRows：只有站主才有管理用的 5 列（TNG 自动记账、邀请朋友、设定／检查／暂停 Telegram bot；由画的地方分到设置页、个人页、bot 子页面）', () => {
+test('adminRows：只有站主才有管理用的 4 列（邀请朋友、设定／检查／暂停 Telegram bot；由画的地方分到设置页、个人页、bot 子页面）', () => {
   assert.deepEqual(adminRows(false), []);
-  assert.deepEqual(adminRows(true), [{ kind: 'tng-auto', label: 'TNG 自动记账' }, { kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定' }, { kind: 'tg-status', label: '检查' }, { kind: 'tg-pause', label: '暂停' }]);
+  assert.deepEqual(adminRows(true), [{ kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定' }, { kind: 'tg-status', label: '检查' }, { kind: 'tg-pause', label: '暂停' }]);
 });
 
-test('usesAuto（在用自动记账的人，v5.1）：站主，或本机有自动记的账；自己记的、别的账号的站主快取都不算', async () => {
+test('usesAuto（在用自动记账的人）：站主、有钥匙，或本机有自动记的账；自己记的、别的账号的快取都不算', async () => {
   const flag = (value, userId = 'u-A') => ({ userId, value, checkedAt: NOW });
+  const auto = (state, userId = 'u-A') => ({ userId, can: true, state, checkedAt: 0 });
   const mine = { id: '1', via: null };
   for (const [f, rows, want] of [
     [flag(true), [], true], [flag(false), [], false], [null, [], false], [flag(true, 'u-B'), [mine], false],
     [flag(false), [mine], false], [flag(false), [mine, { id: '2', via: 'tng' }], true], [null, [{ id: '3', via: 'applepay' }], true],
-  ]) assert.equal(await usesAuto({ getMeta: async () => f, transactions: () => rows }, 'u-A'), want, JSON.stringify([f, rows]));
+  ]) assert.equal(await usesAuto({ getMeta: async (k) => (k === OWNER_FLAG_KEY ? f : null), transactions: () => rows }, 'u-A'), want, JSON.stringify([f, rows]));
+  // 朋友刚设好、第一笔还没来：昨天写的也算，不然第一则要先问的首页不会问服务器
+  for (const [f, want] of [[auto('setup'), true], [auto('on'), true], [auto('off'), true], [auto('none'), false], [auto('on', 'u-B'), false]]) {
+    assert.equal(await usesAuto({ getMeta: async (k) => (k === 'autoFlag' ? f : null), transactions: () => [] }, 'u-A'), want, JSON.stringify(f));
+  }
+});
+
+// ---------------- 自动记账的快取（设置那一列、首页要不要问服务器） ----------------
+const ON = { state: 'on', paused: null, tested_at: '2026-11-25T09:00:00Z', seen_at: null, can: true };
+const autoOf = (store) => store.getMeta('autoFlag');
+
+test('writeAutoFlag：none 没有钥匙、setup 还没连上、on 开着、off 暂停；没回 can 就沿用旧的；问不到的不写', async () => {
+  const write = need('writeAutoFlag');
+  const { store } = await setup();
+  const flagOf = async (st) => { await write(store, 'u-A', st, NOW); return autoOf(store); };
+  assert.deepEqual(await flagOf({ state: 'off', can: false }), { userId: 'u-A', can: false, state: 'none', checkedAt: NOW });
+  assert.deepEqual(await flagOf(ON), { userId: 'u-A', can: true, state: 'on', checkedAt: NOW });
+  const { can, ...old } = ON;
+  assert.equal((await flagOf({ ...old, state: 'paused', paused: 'user' })).state, 'off');
+  assert.equal((await autoOf(store)).can, true, '旧的服务器没回 can：沿用');
+  assert.equal((await flagOf({ ...ON, state: 'setup', tested_at: null })).state, 'setup');
+  assert.equal((await flagOf({ ...ON, tested_at: null, seen_at: '2026-11-25T09:00:00Z' })).state, 'on', '收过就是连上了');
+  assert.equal((await flagOf({ state: 'error', message: 'x' })).state, 'on', '问不到：不动');
+  await write(store, 'u-A', null);
+  assert.equal((await autoOf(store)).state, 'on');
+  assert.equal((await flagOf({ ...ON, can: false })).can, false, '只有开放改了也要写');
+  await flagOf(ON);
+  // 按了「再加一次」还没做完：旧的那把已经不能用，跟那一页一样算还没开
+  const half = { step: 1, tapped: false, copied: false, seenAt: '2026-11-25T09:00:00Z', old: true };
+  const waiting = { ...ON, tested_at: null, seen_at: '2026-11-25T09:00:00Z' };
+  await store.setMeta('autoSetup', { userId: 'u-A', ...half });
+  assert.equal((await flagOf(waiting)).state, 'setup');
+  await store.setMeta('autoSetup', { userId: 'u-B', ...half });
+  assert.equal((await flagOf(waiting)).state, 'on', '别的账号做到一半的不算');
+  await write(store, 'u-A', ON, NOW + OWNER_CHECK_MS);
+  assert.equal((await autoOf(store)).checkedAt, NOW + OWNER_CHECK_MS, '没变也要记今天问过了，不然以后每次都问');
+  await write(store, 'u-B', { state: 'off' }, NOW);
+  assert.deepEqual(await autoOf(store), { userId: 'u-B', can: false, state: 'none', checkedAt: NOW }, '别的账号的 can 不沿用');
+});
+
+test('refreshAutoFlag：能用、有钥匙的一天问一次；还没开放的，每次打开 App 问一次；没成的下次再问', async () => {
+  const refresh = need('refreshAutoFlag');
+  let who = 0;
+  const run = async (flag, { reply = () => res(200, ON), online = true, times = 1 } = {}) => {
+    who += 1; // 「这次打开 App 问过没有」照人记：每段用不同的人
+    const id = `u-${who}`;
+    const { store, calls, opts } = await setup({ session: sessionOf(id), reply, online });
+    if (flag) await store.setMeta('autoFlag', { userId: id, ...flag });
+    for (let i = 0; i < times; i += 1) await refresh(store, { ...opts, userId: id });
+    return { calls, flag: await autoOf(store) };
+  };
+  const first = await run(null);
+  assert.deepEqual(first.calls.map((c) => [c.url, c.body]), [['/functions/v1/auto-key', { action: 'status' }]]);
+  assert.equal(first.flag.state, 'on');
+  assert.equal((await run({ can: true, state: 'none', checkedAt: NOW - OWNER_CHECK_MS + 1 })).calls.length, 0);
+  assert.equal((await run({ can: true, state: 'none', checkedAt: NOW - OWNER_CHECK_MS })).calls.length, 1);
+  assert.equal((await run({ can: false, state: 'on', checkedAt: NOW - 1 })).calls.length, 0, '拿出名单、钥匙还在：也是一天一次');
+  assert.equal((await run({ can: true, state: 'on', checkedAt: NOW + 1000 })).calls.length, 1, '手机时间往回调过');
+  const closed = await run({ can: false, state: 'none', checkedAt: NOW - 1 }, { reply: () => res(200, { state: 'off', can: false }), times: 3 });
+  assert.equal(closed.calls.length, 1, '刚问过也再问：刚开放给他，重开 App 就看得到；同一次打开不重复问');
+  assert.equal((await run({ can: false, state: 'none', checkedAt: 0 }, { reply: () => res(500, {}), times: 2 })).calls.length, 2);
+  const off = await run({ can: true, state: 'on', checkedAt: 0 }, { online: false });
+  assert.deepEqual([off.calls.length, off.flag.state], [0, 'on']);
 });

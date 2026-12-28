@@ -107,11 +107,29 @@ const REMIND_PUSH_STUB = `(() => {
   Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
   return 1;
 })()`;
-const openRemind = (label) => async (S) => {
+const openRemind = (label, before = null, page = null) => async (S) => {
   await S.run(REMIND_PUSH_STUB);
-  await settingsRow(label)(S);
+  if (before) { await before(S); await S.click(`${page} .inset-row`, label, 900); } else await settingsRow(label)(S);
   await waitUntil(S, `document.querySelector('.nav-page .remind-body [data-act="test"]') && document.querySelector('.nav-page .remind-body [data-act="off"]')`, 8000,
     '「通知已开」（测试、关掉两颗按钮）', `[...document.querySelectorAll('.nav-page .remind-body .inset-group')].map((g) => g.textContent.trim()).join('／') || '没有打开这一页'`);
+};
+
+// 自动记账、一键设定（v5.6）：母版链接还没有、服务器的状态要换好几种，所以直接在页面里开同一个函数，后端用假的（不连网）
+const AUTO_DAY = { state: 'on', paused: null, tested_at: '2026-12-10T00:00:00Z', seen_at: '2026-12-18T11:00:00Z', ai_ok: {}, today: { received: 12, recorded: 6, asked: 2, unsupported: 3, unnotified: 1 } };
+const openIn = (file, fn, st, opts) => `(async () => {
+  const { ${fn} } = await import('/js/ui/${file}.js');
+  const reply = (p) => (p.topic ? { channel: 'both', tg: true, device: 'mine', subs: 1, topic: p.topic } : p.action === 'create' ? { key: 'jza_' + 'k'.repeat(32) } : ${JSON.stringify(st)});
+  const fetchFn = async (url, init) => { const body = reply(JSON.parse(init.body)); return { status: 200, json: async () => body }; };
+  ${fn}(window.__store, await window.__store.getMeta('session'), { fetchFn, link: 'https://example.com/', openAi: () => {}, ${opts} });
+  return 1; })()`;
+const openAuto = (st) => async (S) => { await S.click('#tab-settings'); await S.run(openIn('auto-page', 'openAutoPage', st, '')); await waitUntil(S, "document.querySelector('.auto-page .ap-big')", 8000, '自动记账页', "document.querySelector('.auto-page')?.textContent || '没有打开'"); await S.sleep(700); };
+/** step：1、2、3 停在那一步；0 连上了。 */
+const openSetup = (step) => async (S) => {
+  await S.click('#tab-settings');
+  await S.run(`window.__store.getMeta('session').then((s) => window.__store.setMeta('autoSetup', ${step ? `{ userId: s.user_id, step: ${step}, tapped: false, copied: ${step > 1}, seenAt: null, old: false }` : 'null'})).then(() => 1)`);
+  await S.run(openIn('setup-page', 'openSetupPage', step ? { state: step > 1 ? 'setup' : 'off', tested_at: null, seen_at: null } : AUTO_DAY, 'owner: false'));
+  await waitUntil(S, "document.querySelector('.su-steps:not([hidden]), .su-done:not([hidden])')", 8000, '一键设定', "document.querySelector('.su-page')?.textContent || '没有打开'");
+  await S.sleep(900);
 };
 
 // 付款通知（v5.1）：问句只在这几个画面里有（页面里换掉 auto-ask 那一个请求；其他画面照 env.mjs 回空的，首页不会多一条）
@@ -204,16 +222,22 @@ export const SCENARIOS = [
   { id: 'invite-new', covers: ['js/ui/invites-page.js#openNewInviteSheet'], open: async (S) => { await meRow('邀请朋友')(S); await S.click('.nav-page .cat-row-add .cat-row-main', undefined, 1000); } },
   { id: 'invite-result', covers: ['js/ui/invites-page.js#openResultSheet'], open: async (S) => { await meRow('邀请朋友')(S); await S.click('.nav-page .cat-row-add .cat-row-main', undefined, 1000); await S.click('.modal-sheet .modal-sheet-bar button:last-of-type', undefined, 1500); } },
   { id: 'invite-detail', covers: ['js/ui/invites-page.js#openInviteDetail', 'js/ui/invites-page.js#openInviteDetail（dialog）'], open: async (S) => { await meRow('邀请朋友')(S); await S.click('.nav-page .invite-row', undefined, 1200); } },
-  { id: 'tng', covers: ['js/ui/tng-page.js#openTngPage', 'js/ui/tng-page.js#openTngPage（dialog）'], open: settingsRow('TNG 自动记账'),
-    states: [{ id: 'switch-on', apply: async (S) => { await S.click('.nav-page .tng-switch-row', undefined, 900); } }] },
-  // 第一批 Task 5：Apple Pay 自动记账子页（管理的人、从设置页「自动记账」区打开）。假后端 auto-key 回 on（有 tested_at），画的是「密钥跟 TNG 共用」那种：没有［重试］，有「TNG 自动记账 ›」入口列（Task 5b：每种状态都有）
-  { id: 'applepay', covers: ['js/ui/applepay-page.js#openApplePayPage', 'js/ui/applepay-page.js#openApplePayPage（dialog）'], open: settingsRow('Apple Pay 自动记账') },
+  // 自动记账、一键设定（v5.6）。从设置进去是「开着」；其他样子见 openAuto
+  { id: 'auto', covers: ['js/ui/auto-page.js#openAutoPage'], open: settingsRow('自动记账') },
+  { id: 'auto-off', covers: [], open: openAuto({ state: 'off' }) },
+  { id: 'auto-missed', covers: [], open: async (S) => { await openAuto({ ...AUTO_DAY, keep: false })(S); await S.click('.auto-page .inset-row', '没记到？', 900); } },
+  { id: 'auto-old-phone', covers: [], open: async (S) => { await openAuto({ state: 'off' })(S); await S.click('.auto-page .inset-row', '手机不到 iOS 27', 900); } },
+  { id: 'setup', covers: ['js/ui/setup-page.js#openSetupPage', 'js/ui/setup-page.js#subPage（dialog）'], open: openSetup(1) },
+  { id: 'setup-2', covers: [], open: openSetup(2) },
+  { id: 'setup-3', covers: [], open: openSetup(3) },
+  { id: 'setup-done', covers: [], open: openSetup(0) },
+  { id: 'setup-help', covers: ['js/ui/setup-page.js#openSetupHelp'], open: async (S) => { await openSetup(1)(S); await S.click('.su-page button', '弄不好？', 900); } },
   // 第二批 Task 7：卡包到期提醒子页（有登录就有，从设置页「提醒」区打开）。先装 REMIND_PUSH_STUB（上面），假后端 push-sub status 回
   // 「两个都要、有连 Telegram、这台已开（mine）、1 台」→「这台手机」画「通知已开」三列＋两句小字。
   // 量之前等页面读完：「这台手机」区出现测试、关掉两颗按钮（不量到「正在读取…」）；8 秒等不到就让这个情境失败，印出那区当下的字
   { id: 'remind', covers: ['js/ui/remind-page.js#openRemindPage', 'js/ui/remind-page.js#openRemindPage（dialog）'],
     open: openRemind('卡包到期提醒') },
-  { id: 'pay-notify', covers: [], open: openRemind('付款通知') }, // 同一页，换了字、多一句说明
+  { id: 'pay-notify', covers: [], open: openRemind('付款通知', settingsRow('自动记账'), '.auto-page') }, // 同一页，换了字、多一句说明；从自动记账那页进
   { id: 'info-privacy', covers: ['js/ui/info-page.js#openInfoPage', 'js/ui/info-page.js#openInfoPage（dialog）'], open: settingsRow('隐私说明') },
   { id: 'info-telegram', covers: [], open: meRow('在 Telegram 记账') },
   { id: 'appearance', covers: ['js/ui/appearance-page.js#openAppearancePage', 'js/ui/appearance-page.js#openAppearancePage（dialog）'], open: settingsRow('外观'),

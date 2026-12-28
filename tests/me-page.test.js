@@ -19,10 +19,9 @@ const syncStatus = (...a) => {
   assert.equal(typeof settingsMod.syncStatus, 'function', 'settings.js 要 export syncStatus');
   return settingsMod.syncStatus(...a);
 };
-// 第一批 Task 5 新增：设置页「自动记账」区的列（还没写之前同上，红在「功能缺失」）
-const autoRows = (...a) => {
-  assert.equal(typeof settingsMod.autoRows, 'function', 'settings.js 要 export autoRows');
-  return settingsMod.autoRows(...a);
+const autoRowState = (...a) => {
+  assert.equal(typeof settingsMod.autoRowState, 'function', 'settings.js 要 export autoRowState');
+  return settingsMod.autoRowState(...a);
 };
 
 const S = { user_id: 'u-A', email: 'me@x.com' };
@@ -54,31 +53,25 @@ test("meGroups：PWA 已连接 → account ['sync']、telegram ['tg','tg-help','
   assert.deepEqual(meGroups(accountRows(null)), { account: [], telegram: [], signout: null });
 });
 
-test('adminRows(true)：照旧 5 列，kind 顺序不变', () => {
+test('adminRows(true)：4 列，kind 顺序不变', () => {
   const rows = adminRows(true);
-  assert.deepEqual(kinds(rows), ['tng-auto', 'invites', 'tg-setup', 'tg-status', 'tg-pause']);
-  assert.deepEqual(rows.map((r) => r.label), ['TNG 自动记账', '邀请朋友', '设定', '检查', '暂停']);
+  assert.deepEqual(kinds(rows), ['invites', 'tg-setup', 'tg-status', 'tg-pause']);
+  assert.deepEqual(rows.map((r) => r.label), ['邀请朋友', '设定', '检查', '暂停']);
   assert.deepEqual(adminRows(false), []);
 });
 
-// 第一批 Task 5（设计 §5.7）：「自动记账」区的列另外由 autoRows 产生，adminRows 照旧 5 列（上面那条）
-test('autoRows：管理的人 → TNG 在上、Apple Pay 在下；一般人 → 空的；adminRows 不受影响', () => {
-  assert.deepEqual(autoRows(true), [
-    { kind: 'tng-auto', label: 'TNG 自动记账' },
-    { kind: 'applepay-auto', label: 'Apple Pay 自动记账' },
-  ]);
-  assert.deepEqual(autoRows(false), []);
-  assert.equal(adminRows(true).length, 5, 'adminRows 照旧 5 列');
-  assert.ok(!adminRows(true).some((r) => r.kind === 'applepay-auto'), 'Apple Pay 不进 adminRows');
-});
-
-// 审核 M-5：TNG 那列在两处（个人页管理区 adminRows、设置页自动记账区 autoRows）的字要一样，改一边另一边跟着改
-test('autoRows 与 adminRows 的「TNG 自动记账」列：label 相同', () => {
-  const inAuto = autoRows(true).filter((r) => r.kind === 'tng-auto');
-  const inAdmin = adminRows(true).filter((r) => r.kind === 'tng-auto');
-  assert.equal(inAuto.length, 1, '前提：autoRows 有一列 tng-auto');
-  assert.equal(inAdmin.length, 1, '前提：adminRows 有一列 tng-auto');
-  assert.equal(inAuto[0].label, inAdmin[0].label);
+test('「自动记账」那一列：站主一直有；朋友要开放了（或有钥匙）、而且有母版链接；右边写开着／关着／还没开，还没问到先空着', () => {
+  const f = (can, state) => ({ can, state });
+  for (const [name, o, want] of [
+    ['站主、还没问到', { owner: true, flag: null, link: '' }, { show: true, detail: '' }],
+    ['站主、开着、没有链接', { owner: true, flag: f(true, 'on'), link: '' }, { show: true, detail: '开着' }],
+    ['名单里、还没设', { owner: false, flag: f(true, 'none'), link: 'x' }, { show: true, detail: '还没开' }],
+    ['名单里、还没连上', { owner: false, flag: f(true, 'setup'), link: 'x' }, { show: true, detail: '还没开' }],
+    ['拿出名单、钥匙还在', { owner: false, flag: f(false, 'off'), link: 'x' }, { show: true, detail: '关着' }],
+    ['没开放', { owner: false, flag: f(false, 'none'), link: 'x' }, { show: false, detail: '还没开' }],
+    ['名单里、没有链接', { owner: false, flag: f(true, 'none'), link: '' }, { show: false, detail: '还没开' }],
+    ['没有快取', { owner: false, flag: null, link: 'x' }, { show: false, detail: '' }],
+  ]) assert.deepEqual(autoRowState(o), want, name);
 });
 
 // ---- Task 5c：身份卡同步胶囊的字（syncStatus，只写状态、不写动作；用户 12-12 停点 1 答复） ----
@@ -362,6 +355,7 @@ function fakeStore({ owner, tg, session }) {
     keywords: () => [],
     myPhoto: () => null,
     transactions: () => [],
+    categoryById: () => undefined,
     subscribe: () => () => {},
   };
 }
@@ -446,6 +440,7 @@ const sectionNamed = (root, title) => {
   assert.equal(found.length, 1, `「${title}」区要刚好一个（现在 ${found.length} 个）`);
   return found[0];
 };
+const autoSec = (root) => sections(root)[1]; // 没有标题（图 01）：外观下面那一区
 const labels = (root) => root.querySelectorAll('.inset-row-label').map((l) => l.textContent);
 const one = (root, sel) => {
   const found = root.querySelectorAll(sel);
@@ -559,6 +554,7 @@ test('Telegram 胶囊：跟「解除 Telegram 连接」那列同一份资料—�
 test('Telegram 胶囊：已连接 → 服务器说没连接（enter() 重建账号区）时跟着藏起来；fetch 换成假的，绝不连网', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url) => {
     if (String(url).includes('tg-link')) return { status: 200, json: async () => ({ linked: false }) };
+    if (String(url).includes('auto-key')) return { status: 200, json: async () => ({ state: 'off' }) };
     throw new Error(`测试没准备这个网址：${url}`);
   });
   await withPages(t, {}, async ({ meRoot, api, asked }) => {
@@ -656,17 +652,18 @@ test('个人页：管理区标题「管理」、小字「只有管理的人看�
     }
     assert.equal(one(rows[0], '.inset-row-detail').textContent, '邀请码');
     assert.equal(rows[1].querySelectorAll('.inset-row-detail').length, 0);
-    // 三列 bot 动作不画在这两页（Task 6 的子页面）；TNG 那列画在设置页
-    for (const gone of ['设定', '检查', '暂停', 'TNG 自动记账']) assert.ok(!labels(meRoot).includes(gone), gone);
-    const auto = sectionNamed(root, '自动记账');
+    // 三列 bot 动作不画在这两页（Task 6 的子页面）；自动记账那列画在设置页
+    for (const gone of ['设定', '检查', '暂停', '自动记账']) assert.ok(!labels(meRoot).includes(gone), gone);
+    const auto = autoSec(root);
     assert.equal(auto.hidden, false);
-    assert.deepEqual(labels(auto), ['TNG 自动记账', 'Apple Pay 自动记账']);
-    assert.equal(one(auto, '.settings-footer').textContent, '试用期间只有你看得到。');
+    assert.deepEqual(labels(auto), ['自动记账'], '两列合成一列');
+    assert.equal(auto.querySelectorAll('.inset-row-chevron').length, 1);
+    assert.equal(one(auto, '.settings-footer').textContent, '用 TNG、Apple Pay 付完钱，账自己记好。');
   });
   for (const owner of [false, null]) {
     await withPages(t, { owner }, ({ root, meRoot }) => {
       assert.equal(sectionNamed(meRoot, '管理').hidden, true, `owner ${owner}：管理区藏起来`);
-      assert.equal(sectionNamed(root, '自动记账').hidden, true, `owner ${owner}：自动记账区藏起来`);
+      assert.equal(autoSec(root).hidden, true, `owner ${owner}：自动记账区藏起来`);
     });
   }
 });
@@ -674,81 +671,76 @@ test('个人页：管理区标题「管理」、小字「只有管理的人看�
 test('设置页：区的顺序＝外观、自动记账、提醒、分类、数据、关于；没有账号、登出、删除账号', async (t) => {
   await withPages(t, { owner: true }, ({ root }) => {
     const secs = sections(root);
-    assert.deepEqual(secs.map(headerOf), ['', '自动记账', '提醒', '分类', '数据', '关于']);
+    assert.deepEqual(secs.map(headerOf), ['', '', '提醒', '分类', '数据', '关于']);
     assert.deepEqual(labels(secs[0]), ['外观']);
-    assert.deepEqual(labels(root), ['外观', 'TNG 自动记账', 'Apple Pay 自动记账', '卡包到期提醒', '付款通知', '管理分类', '关键词', '导出 CSV', '导入 CSV', '版本', '环境', '隐私说明']);
+    assert.deepEqual(labels(root), ['外观', '自动记账', '卡包到期提醒', '管理分类', '关键词', '导出 CSV', '导入 CSV', '版本', '环境', '隐私说明']);
     for (const gone of ['账号', 'Telegram', '管理']) assert.ok(!secs.map(headerOf).includes(gone), gone);
     assert.equal(root.querySelectorAll('.sync-row').length, 0, '没有同步列');
     assert.equal(root.querySelectorAll('.me-card').length, 0, '没有身份卡');
   });
 });
 
-// 第一批 Task 5（设计 §5.7）：自动记账区两列都推入子页面；Apple Pay 那列开 Apple Pay 页、TNG 那列照旧开 TNG 页。
-// 子页面开页会问一次 auto-key 的 status：全域 fetch 换成假的（只认 auto-key、回「没有密钥」），绝不连网；
-// 子页面用 requestAnimationFrame 播进场：换成不做事的假函数，结束还原；推入的层在结束前全部关掉（nav 的堆叠是模组状态）。
-test('设置页自动记账区：「TNG 自动记账」「Apple Pay 自动记账」两列都是推入子页面的列（有 ›）；按 Apple Pay 那列开 Apple Pay 页、按 TNG 那列开 TNG 页；个人页没有 Apple Pay 列', async (t) => {
+// 子页面开页会问 auto-key、push-sub：全域 fetch 换成假的，绝不连网；推入的层在结束前全部关掉（nav 的堆叠是模组状态）。
+test('设置「自动记账」：按了推入那一页，关掉以后右边跟着变；［用机器人写一句］交给 app.js 的 openAi；进设置会问一次状态', async (t) => {
   const calls = [];
+  let st = { state: 'off', can: true };
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    calls.push({ url: String(url), action: init && init.body ? JSON.parse(init.body).action : null });
-    if (String(url).includes('/functions/v1/auto-key')) return { status: 200, json: async () => ({ state: 'off' }) };
-    if (String(url).includes('/functions/v1/tg-link')) return { status: 200, json: async () => ({ linked: true, label: '@zed' }) }; // TNG 页开页会问
-    throw new Error(`测试没准备这个网址：${url}`);
+    const name = String(url).split('/').pop();
+    calls.push(`${name}:${JSON.parse(init.body).action}`);
+    if (name === 'auto-key') return { status: 200, json: async () => st };
+    if (name === 'push-sub') return { status: 200, json: async () => ({ channel: null, tg: true, device: 'none', subs: 0, topic: 'auto' }) };
+    return { status: 200, json: async () => ({ linked: false }) }; // tg-link、invites
   });
-  const akCalls = () => calls.filter((c) => c.url.endsWith('/functions/v1/auto-key'));
   const keepRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
   globalThis.requestAnimationFrame = () => 0;
   const click = (el) => { for (const l of [...el.listeners]) if (l.type === 'click') l.fn({ type: 'click', target: el, preventDefault() {} }); };
-  const titleOfTop = (dom) => {
-    const pages = dom.doc.body.querySelectorAll('.nav-page');
-    assert.ok(pages.length > 0, '有子页面');
-    return one(pages.at(-1), '.nav-page-title').textContent;
-  };
+  const wait = async () => { for (let i = 0; i < 40; i += 1) await flush(); };
+  const top = (dom) => dom.doc.body.querySelectorAll('.nav-page').at(-1);
+  const press = (dom, text) => click(top(dom).querySelectorAll('button').find((x) => x.textContent.includes(text)));
   try {
-    await withPages(t, { owner: true }, async ({ dom, root, meRoot }) => {
+    await withPages(t, { owner: true, mount: false }, async ({ dom, root, mount, store }) => {
       try {
-        assert.equal(depth(), 0, '前提：没有浮层');
-        const auto = sectionNamed(root, '自动记账');
-        const rows = auto.querySelectorAll('.inset-row');
-        assert.deepEqual(rows.map((r) => one(r, '.inset-row-label').textContent), ['TNG 自动记账', 'Apple Pay 自动记账']);
-        for (const r of rows) {
-          assert.equal(r.tagName, 'BUTTON');
-          assert.equal(r.querySelectorAll('.inset-row-chevron').length, 1, '推入子页面的列有 ›');
-        }
-        assert.ok(!labels(meRoot).includes('Apple Pay 自动记账'), '个人页没有 Apple Pay 列');
-        // 按 Apple Pay 那列 → Apple Pay 页（问一次 status）
-        click(rows[1]);
-        assert.equal(depth(), 1, '推入一层');
-        assert.equal(titleOfTop(dom), 'Apple Pay 自动记账');
-        for (let i = 0; i < 50 && !calls.length; i += 1) await flush();
-        for (let i = 0; i < 10; i += 1) await flush();
-        assert.deepEqual(calls.map((c) => c.action), ['status'], 'Apple Pay 页只问一次 auto-key 的 status，不问别的');
-        assert.ok(calls[0].url.endsWith('/functions/v1/auto-key'));
-        popLayer();
-        assert.equal(depth(), 0);
-        // 按 TNG 那列 → TNG 页（照旧）；等它开页的两个请求（tg-link、auto-key）都回来才关，不留在路上的请求
-        click(rows[0]);
+        await store.setMeta('autoFlag', { userId: 'u-A', can: true, state: 'off', checkedAt: 0 }); // 昨天以前问的
+        let ai = 0;
+        const api = mount({ openAi: () => { ai += 1; } });
+        await flush();
+        const row = () => autoSec(root).querySelector('.inset-row');
+        assert.equal(row().textContent, '自动记账关着', '先照快取画');
+        await api.enter(); await wait();
+        assert.equal(calls.filter((c) => c === 'auto-key:status').length, 1);
+        assert.equal(row().textContent, '自动记账还没开');
+        st = { state: 'on', can: true, tested_at: '2026-12-01T00:00:00Z', seen_at: new Date().toISOString(), paused: null, today: {}, ai_ok: {} };
+        click(row()); await wait();
         assert.equal(depth(), 1);
-        assert.equal(titleOfTop(dom), 'TNG 自动记账');
-        for (let i = 0; i < 50 && !(akCalls().length === 2 && calls.length === 3); i += 1) await flush();
-        assert.equal(akCalls().length, 2, 'TNG 页问了 status');
-        assert.equal(calls.length, 3, 'TNG 页问了 tg-link');
-        for (let i = 0; i < 10; i += 1) await flush();
-        popLayer();
+        assert.equal(one(top(dom), '.nav-page-title').textContent, '自动记账');
+        popLayer(); await wait();
+        assert.equal(row().textContent, '自动记账开着', '关掉那页就跟着变，不用离开设置再回来');
+        click(row()); await wait();
+        press(dom, '没记到？'); await wait();
+        press(dom, '用机器人写一句');
+        assert.deepEqual([ai, depth()], [1, 0]);
+        assert.ok(calls.every((c) => !/create|reset|pause|revoke/.test(c)), calls.join('、'));
       } finally {
         for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
       }
     });
-    // 一般人：自动记账区（含 Apple Pay 那列）整区藏起来
-    for (const owner of [false, null]) {
-      await withPages(t, { owner }, ({ root }) => {
-        const auto = sectionNamed(root, '自动记账');
-        assert.equal(auto.hidden, true, `owner ${owner}：自动记账区藏起来`);
-      });
-    }
   } finally {
     if (keepRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', keepRaf);
     else delete globalThis.requestAnimationFrame;
   }
+});
+
+test('还没开放（不是站主、没有母版链接）：进设置不问 auto-key', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => { calls.push(String(url).split('/').pop()); return { status: 200, json: async () => ({ linked: false }) }; });
+  await withPages(t, { owner: false }, async ({ root, api, store }) => {
+    await store.setMeta('autoFlag', { userId: 'u-A', can: true, state: 'on', checkedAt: 0 }); // 有链接的话，这时该问了
+    await api.enter();
+    for (let i = 0; i < 20; i += 1) await flush();
+    assert.ok(calls.includes('tg-link'), '前提：真的走完一轮');
+    assert.ok(!calls.includes('auto-key'), calls.join('、'));
+    assert.equal(autoSec(root).hidden, true);
+  });
 });
 
 // 审核 Minor 5：Telegram 状态变了会重建账号、Telegram、登出三区——连续两次（快取读到一次、enter() 问服务器一次）
@@ -758,6 +750,7 @@ test('护栏：Telegram 状态连续重建两次（快取 → 服务器）：个
   t.mock.method(globalThis, 'fetch', async (url) => {
     calls.push(String(url));
     if (String(url).includes('tg-link')) return { status: 200, json: async () => ({ linked: false }) };
+    if (String(url).includes('auto-key')) return { status: 200, json: async () => ({ state: 'off' }) };
     throw new Error(`测试没准备这个网址：${url}`);
   });
   await withPages(t, {}, async ({ meRoot, api, store }) => {
@@ -819,7 +812,7 @@ test('app.js：mountSettings 传 meRoot＝个人页的 .screen-content', () => {
 test('邀请码页关页的 restoreFocus 找个人页的大标题（不是设置页）', () => {
   const src = stripJs(read('../js/ui/settings.js'));
   const at = src.indexOf("case 'invites':");
-  const end = src.indexOf("case 'tng':", at);
+  const end = src.indexOf('default:', at);
   assert.ok(at >= 0 && end > at, '找得到 invites 那一段');
   const body = src.slice(at, end);
   assert.match(body, /restoreFocus: \(\) => \{/);

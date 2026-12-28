@@ -238,6 +238,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   const settings = mountSettings(screens.get('settings').querySelector('.screen-content'), store, {
     session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), telegram, aiNote, pockets,
     meRoot: screens.get('me').querySelector('.screen-content'),
+    openAi: () => { tabbar.select('home'); openAi({ homeBot: homeView.homeBot }); }, // 自动记账「用机器人写一句」：切到首页打开 AI 记账
   });
 
   const tabbar = mountTabBar(root, {

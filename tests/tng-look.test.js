@@ -93,33 +93,8 @@ test('dark 开关关着：白钮压轨道 ≥ 3', () => {
   assert.ok(r >= 3, `${r.toFixed(2)} < 3`);
 });
 
-// ---------- 密钥框（设计 §5.10「密钥框淡底圆角 14」；裁定 5，照 cfull.css .tng-key） ----------
-test('密钥框：淡底 --ink-tint、圆角 14、字照旧 --label', () => {
-  const k = rule('.tng-key');
-  assert.match(k, /(?:^|;)\s*background:\s*var\(--ink-tint\);/);
-  assert.match(k, /(?:^|;)\s*border-radius:\s*14px;/);
-  assert.match(k, /(?:^|;)\s*color:\s*var\(--label\);/);
-});
-
-for (const theme of ['light', 'dark']) {
-  test(`${theme} 密钥字压在「说明卡＋密钥框淡底」≥ 4.5`, () => {
-    const bg = stackBg(theme, [tokenOf('.info-card', 'background'), tokenOf('.tng-key', 'background')]);
-    const r = contrast(color(theme, tokenOf('.tng-key', 'color')), bg);
-    assert.ok(r >= 4.5, `${r.toFixed(2)} < 4.5`);
-  });
-}
-
-// ---------- 卡片（设计 §5.10「状态文字卡、开关列、按钮组都用 §5.9 的卡片」；共用元件 Task 15 已换好，裁定 6 不准动） ----------
-test('状态文字卡、开关列、按钮组都用 §5.9 的共用卡（.info-card／.inset-group）；TNG 自己的规则不改卡的底色、投影、圆角、框', () => {
-  const src = readFileSync(new URL('../js/ui/tng-page.js', import.meta.url), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
-  assert.ok(src.includes("h('div', { class: 'info-card tng-card', tabindex: '-1' },"), '状态文字卡是 .info-card');
-  assert.ok(src.includes("h('div', { class: 'inset-group' }, sw)"), '开关列在 .inset-group 里');
-  assert.ok(src.includes("h('div', { class: 'inset-group' }, rows)"), '一般列在 .inset-group 里');
-  assert.ok(src.includes("h('div', { class: 'inset-group' }, keyRows)"), '密钥那组在 .inset-group 里');
-  const own = allRules().filter((r) => /\.tng-(card|body|switch-row)(?![-\w])/.test(r.sel) && !/\.tng-switch(?![-\w])/.test(r.sel));
-  assert.ok(own.length >= 3, `TNG 卡片／列的规则只找到 ${own.length} 条`);
-  for (const r of own) {
-    assert.doesNotMatch(r.body, /(^|[;\s])(background|box-shadow|border|border-radius)(-[\w-]+)?\s*:/, `${r.sel} 不能改卡片的样子`);
-  }
+test('开关列自己的规则不改卡的底色、投影、圆角、框', () => {
+  const own = allRules().filter((r) => /\.tng-switch-row(?![-\w])/.test(r.sel) && !/\.tng-switch(?![-\w])/.test(r.sel));
+  assert.ok(own.length >= 1);
+  for (const r of own) assert.doesNotMatch(r.body, /(^|[;\s])(background|box-shadow|border|border-radius)(-[\w-]+)?\s*:/, r.sel);
 });

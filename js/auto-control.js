@@ -1,5 +1,5 @@
 // 自动记账跟服务器（auto-key）说话的部分：不碰画面。「自动记账」页、「一键设定」页共用。
-// 密钥只在回传值和 createTngController 的闭包里：不写进 console、localStorage、IndexedDB、网址。
+// 密钥只在 keyAction 的回传值里：不写进 console、localStorage、IndexedDB、网址。
 import { callAutoKey } from './auto-api.js';
 import { getValidSession } from './auth.js';
 
@@ -35,7 +35,6 @@ export function tngWhen(iso, now = new Date()) {
 }
 
 export const TNG_STATUS_AFTER_FAIL_MS = 5000; // create／reset 失败后马上问的 status 逾时
-
 
 /**
  * 只用最新一次的结果：begin() 拿号码、isLatest(号码) 看是不是最新；invalidate() 让之前拿的号码全部作废
@@ -137,75 +136,40 @@ export async function simpleAction(deps, action) {
 
 /**
  * 操作（暂停／继续／作废／AI）之后怎么再问状态（纯函数，审核 Important 1）：
- * 成功 → 'normal'（问不到就显示错误页，不假装成功）；失败 → 'quiet'（问不到就保留原画面——
- * 画面上可能正显示只出现一次的密钥，不能换成错误页）。
+ * 成功 → 'normal'（问不到就显示错误页，不假装成功）；失败 → 'quiet'（问不到就保留原画面）。
  */
 export const tngRefreshAfterAction = (r) => (r && r.ok ? 'normal' : 'quiet');
 
 /**
- * TNG 页的状态机（不碰 DOM，审核 Important 2：竞速保护要有 repo 测试）。持有最新状态 st、这次拿到的密钥 key、lost。
+ * 「自动记账」页的状态（不碰画面）。
  *   refresh({quiet})：问状态，只用最后发出的那个（createLatestGate）；quiet 问不到就保留原画面。有结果就叫 onChange。
- *   keyAction(action)：开启／重新产生；先作废在路上的查询，再套用结果（不叫 onChange：呼叫的人关掉遮罩后自己重画）。
  *   act(action)：暂停／继续／作废；ai(on)：AI 开关（送出前念「正在更新…」）。都先作废在路上的查询，
  *     再照 tngRefreshAfterAction 一般或安静地再问一次；回 autoCall 的结果（失败说明由画面弹）。
- *   view({owner, tgLinked, now})：tngView 的结果；snapshot()：{st, key, lost}；inflight()：在路上的查询数；
- *   dispose()：关页——丢掉密钥，之后的结果都不再通知。
- * 密钥只放在这个闭包里：不写进 console、储存、网址。
+ *   st()：最新状态；dispose()：关页，之后的结果都不再通知。
  */
 export function createTngController(deps, { announce = () => {}, onChange = () => {} } = {}) {
   let st = null;
-  let key = null;
-  let lost = false;
-  let inflight = 0;
   let disposed = false;
   const gate = createLatestGate();
-
-  // 收到新状态：没钥匙 → 密钥、lost 都清掉；测试成功过（tested_at 有值）→ 密钥用不到了，lost 也清掉
-  //（旧密钥其实还能用，不要叫用户重新产生；Task 10 遗留）。
-  // 不看 state（第 2 轮）：SQL 的 reset 只清 last_test_at、不清 last_seen_at，收过通知的人 reset 后马上就是 on
-  //（tested_at 是 null），这时新密钥还没贴、还没测，不能收起；lost 也不能清（钥匙可能真的换了）。
-  // 状态问不到（error）没有 tested_at：照旧都不动。
-  function apply(next) {
-    st = next;
-    if (st && (st.state === 'off' || st.tested_at)) { key = null; lost = false; }
-  }
 
   async function refresh({ quiet = false } = {}) {
     if (disposed) return;
     const my = gate.begin();
-    inflight += 1;
-    let s;
-    try {
-      s = await loadStatus(deps);
-    } finally {
-      inflight -= 1;
-    }
+    const s = await loadStatus(deps);
     if (disposed || !gate.isLatest(my)) return;
-    if (s.ok) apply(s.st);
-    else if (!quiet || !st || st.state === 'error') apply({ state: 'error', message: s.message });
+    if (s.ok) st = s.st;
+    else if (!quiet || !st || st.state === 'error') st = { state: 'error', message: s.message };
     onChange();
   }
 
-  async function doKey(action) {
-    gate.invalidate(); // 按下之前发出的背景查询晚到（例如旧的 off），不能冲掉等一下拿到的密钥
-    const r = await keyAction(deps, action);
-    if (disposed) return { message: null };
-    if (r.key) { key = r.key; lost = false; } else if (r.lost) { key = null; lost = true; }
-    apply(r.st);
-    return { message: r.message };
-  }
-
   async function afterAction(r) {
-    if (!disposed) await refresh({ quiet: tngRefreshAfterAction(r) === 'quiet' });
+    await refresh({ quiet: tngRefreshAfterAction(r) === 'quiet' });
     return r;
   }
 
   async function act(action) {
-    if (!['pause', 'resume', 'revoke'].includes(action)) throw new Error('只接受 pause／resume／revoke');
     gate.invalidate();
-    const r = await simpleAction(deps, action);
-    if (r.ok && action === 'revoke' && !disposed) { key = null; lost = false; }
-    return afterAction(r);
+    return afterAction(await simpleAction(deps, action));
   }
 
   async function ai(on) {
@@ -214,13 +178,5 @@ export function createTngController(deps, { announce = () => {}, onChange = () =
     return afterAction(await setAi(deps, on));
   }
 
-  return {
-    refresh,
-    keyAction: doKey,
-    act,
-    ai,
-    snapshot: () => ({ st, key, lost }),
-    inflight: () => inflight,
-    dispose: () => { disposed = true; key = null; gate.invalidate(); },
-  };
+  return { refresh, act, ai, st: () => st, dispose: () => { disposed = true; } };
 }

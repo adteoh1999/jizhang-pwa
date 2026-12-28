@@ -446,6 +446,12 @@ test('做完按完成、或返回：告诉打开它的那一页（onDone）', (t
   assert.equal(n, 1);
 }));
 
+test('连上了就把「开着」记下来：不用等他关掉这页，首页马上会问有没有等他按的', (t) => withAuto(t, async (env) => {
+  const store = autoStore();
+  await open(env, autoServer({ state: 'on', tested_at: iso(NOW) }), store);
+  assert.equal(store.meta.get('autoFlag')?.state, 'on');
+}));
+
 test('弄不好？：6 条，照定过的字；返回键写返回', (t) => withAuto(t, async (env) => {
   await open(env, autoServer(null), autoStore());
   await env.tap('弄不好？');
@@ -486,8 +492,9 @@ test('手机里只在变了才写：一直问状态不会一直写', (t) => with
   const set = store.setMeta;
   store.setMeta = (...a) => { writes += 1; return set(...a); };
   await open(env, autoServer({}), store);
+  assert.equal(writes, 1, '第一次问到：写一次「有钥匙、还没连上」');
   await env.wait(2000); await env.wait(2000);
-  assert.equal(writes, 0);
+  assert.equal(writes, 1);
 }));
 
 test('站主第一次连上：第 1 步的「再加一次」跟着收起来', (t) => withAuto(t, async (env) => {

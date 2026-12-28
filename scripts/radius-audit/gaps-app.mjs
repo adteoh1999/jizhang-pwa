@@ -98,13 +98,36 @@ export const APP_SCENES = [
     ['标题 → 「关键词」', 24, `${M}.modal-sheet-title`, `${M}.entry-section-label`], ['「关键词」→ 卡', 8, `${M}.entry-section-label`, `${M}.entry-card`], ['字：左', 16, `${M}.entry-card`, `${M}.kw-input`, 'left'], ['卡 → 说明', 8, `${M}.entry-card`, `${M}.settings-footer`],
     ['说明 → 分段', 16, `${M}.settings-footer`, `${M}.segmented`], ['分段 → 「分类」', 24, `${M}.segmented`, nth(`${M}.entry-section-label`, 1)], ['「分类」→ 卡', 8, nth(`${M}.entry-section-label`, 1), `${M}.cat-card`], ['卡 → 删除关键词', 16, `${M}.cat-card`, `${M}.entry-delete`],
   ] },
-  { at: 'TNG 自动记账', id: 'tng', gaps: [
-    ['上面那条线 → 卡', 16, BAR, `${N}.info-card`], ['卡里：左（字）', 16, `${N}.info-card`, `${N}.info-para`, 'left'], ['卡里：上（字）', 16, `${N}.info-card`, `${N}.info-para`, 'top'], ['卡里：下（字）', 16, `${N}.info-card`, { s: `${N}.info-para`, last: true }, 'bottom'],
-    ['段跟段', 16, `${N}.info-para`, nth(`${N}.info-para`, 1)], ['卡 → 下一张卡', 24, `${N}.info-card`, `${N}.inset-group`], ['卡 → 说明', 8, `${N}.inset-group`, `${N}.settings-footer`], ['说明 → 下一张卡', 24, `${N}.settings-footer`, nth(`${N}.inset-group`, 1)],
-    ['列里：左（字）', 16, `${N}.inset-group`, `${N}.inset-row-label`, 'left'], ['列里：右（开关）', 16, `${N}.inset-group`, `${N}.tng-switch`, 'right'],
+  { at: '自动记账', id: 'auto', gaps: [
+    ['上面那条线 → 卡', 16, BAR, `${N}.ap-hero`], ['柠檬卡里：左（圆扣）', 24, `${N}.ap-hero`, `${N}.bot-skin`, 'left'], ['圆扣 → 开着', 12, `${N}.bot-skin`, `${N}.ap-big`, 'x'], ['开着 → 小字', 8, `${N}.ap-big`, `${N}.ap-small`],
+    ['圆扣 → 今天收到', 16, `${N}.bot-skin`, `${N}.stats-sum-k`], ['今天收到 → 几则', 8, `${N}.stats-sum-k`, `${N}.stats-sum-v`], ['柠檬卡里：下（几则）', 24, `${N}.ap-hero`, `${N}.stats-sum-v`, 'bottom'], ['柠檬卡里：左（今天收到）', 24, `${N}.ap-hero`, `${N}.stats-sum-k`, 'left'],
+    ['卡 → 开关', 24, `${N}.ap-hero`, `${N}.inset-group`], ['开关 → 说明', 8, `${N}.inset-group`, `${N}.ap-main .settings-footer`], ['说明 → 付款通知', 24, `${N}.ap-main .settings-footer`, nth(`${N}.inset-group`, 1)],
+    ['卡 → 说明', 8, nth(`${N}.inset-group`, 1), nth(`${N}.ap-main .settings-footer`, 1)], ['说明 → 没记到？', 24, nth(`${N}.ap-main .settings-footer`, 1), nth(`${N}.inset-group`, 2)], ['没记到？ → 停用', 24, nth(`${N}.inset-group`, 2), nth(`${N}.inset-group`, 3)],
+    ['列里：左（字）', 16, `${N}.inset-group`, text(`${N}.inset-row-label`), 'left'], ['列里：右（开关）', 16, `${N}.inset-group`, `${N}.tng-switch`, 'right'], ['列里：右（箭头）', 16, nth(`${N}.inset-group`, 1), `${N}.inset-row-chevron`, 'right'],
   ] },
-  { at: 'Apple Pay 自动记账', id: 'applepay', gaps: [
-    ['上面那条线 → 卡', 16, BAR, `${N}.info-card`], ['卡里：上（字）', 16, `${N}.info-card`, `${N}.info-para`, 'top'], ['段跟段', 16, `${N}.info-para`, nth(`${N}.info-para`, 1)], ['卡 → 「快捷指令怎么设」（区跟区）', 32, `${N}.inset-group`, `${N}.settings-header`], ['「快捷指令怎么设」→ 卡', 8, `${N}.settings-header`, { s: `${N}.info-card`, last: true }],
+  { at: '自动记账（还没开）', id: 'auto-off', gaps: [
+    ['上面那条线 → 卡', 16, BAR, `${N}.ap-hero`], ['柠檬卡里：左（圆扣）', 24, `${N}.ap-hero`, `${N}.bot-skin`, 'left'], ['卡 → 白卡', 16, `${N}.ap-hero`, `${N}.info-card`], ['白卡里：上', 16, `${N}.info-card`, `${N}.info-para`, 'top'], ['白卡里：左', 16, `${N}.info-card`, text(`${N}.info-para`), 'left'],
+    ['段跟段', 16, `${N}.info-para`, nth(`${N}.info-para`, 1)], ['白卡里：下', 16, `${N}.info-card`, { s: `${N}.info-para`, last: true }, 'bottom'], ['白卡 → 一键设定', 16, `${N}.info-card`, `${N}.ap-go`], ['一键设定 → 小字', 12, `${N}.ap-go`, `${N}.ap-center`], ['小字 → 手机不到 iOS 27', 24, `${N}.ap-center`, `${N}.inset-group`],
+  ] },
+  { at: '没记到？', id: 'auto-missed', gaps: [
+    ['上面那条线 → 卡', 16, { s: TOP + '.nav-page-bar', box: true }, TOP + '.info-card'], ['卡里：上', 16, TOP + '.info-card', TOP + '.info-para', 'top'], ['段跟段', 16, TOP + '.info-para', nth(TOP + '.info-para', 1)], ['卡跟卡', 16, TOP + '.info-card', nth(TOP + '.info-card', 1)],
+    ['补一笔 → 字', 8, TOP + '.ap-lead', TOP + '.ap-lead + .info-para'], ['卡里：下', 16, nth(TOP + '.info-card', 1), { s: TOP + '.info-para', last: true }, 'bottom'], ['卡 → 用机器人写一句', 16, nth(TOP + '.info-card', 1), TOP + '.info-action'], ['用机器人写一句 → 开关', 24, TOP + '.info-action', TOP + '.inset-group'], ['开关 → 说明', 8, TOP + '.inset-group', TOP + '.settings-footer'],
+  ] },
+  { at: '手机不到 iOS 27', id: 'auto-old-phone', gaps: [
+    ['上面那条线 → 卡', 16, { s: TOP + '.nav-page-bar', box: true }, TOP + '.info-card'], ['卡跟卡', 16, TOP + '.info-card', nth(TOP + '.info-card', 1)], ['卡 → 用机器人写一句', 16, { s: TOP + '.info-card', last: true }, TOP + '.info-action'],
+  ] },
+  ...[1, 2, 3].map((n) => ({ at: `一键设定（第 ${n} 步）`, id: n === 1 ? 'setup' : `setup-${n}`, gaps: [
+    ['上面那条线 → 第一张', 16, BAR, `${N}.su-card`], ['卡跟卡', 16, `${N}.su-card`, nth(`${N}.su-card`, 1)],
+    ['开着的卡：上（数字）', 16, `${N}.su-card.is-on`, `${N}.is-on .su-n`, 'top'], ['开着的卡：左（数字）', 16, `${N}.su-card.is-on`, `${N}.is-on .su-n`, 'left'], ['数字 → 标题', 12, `${N}.is-on .su-n`, `${N}.is-on .su-title`, 'x'],
+    ['数字 → 示意图', 16, `${N}.is-on .su-n`, `${N}.is-on .su-ill`], ['示意图：左', 16, `${N}.su-card.is-on`, `${N}.is-on .su-ill`, 'left'], ['示意图 → 说明', 16, `${N}.is-on .su-ill`, `${N}.is-on .su-text`], ['说明 → 大按钮', 16, `${N}.is-on .su-text`, `${N}.is-on .su-go`], ['开着的卡：下（大按钮）', 16, `${N}.su-card.is-on`, `${N}.is-on .su-go`, 'bottom'],
+    ['最后一张 → 小字', 12, { s: `${N}.su-card`, last: true }, `${N}.su-foot`], ['小字 → 弄不好？', 24, `${N}.su-foot`, `${N}.su-help`], ['页边：小字', 20, P, text(`${N}.su-foot`), 'left'],
+  ] })),
+  { at: '一键设定（连上了）', id: 'setup-done', gaps: [
+    ['大字 → 小字', 8, `${N}.su-done-title`, `${N}.su-done p`], ['小字 → 第一张', 32, `${N}.su-done p`, `${N}.su-card`], ['卡跟卡', 16, `${N}.su-card`, nth(`${N}.su-card`, 1)], ['收起来的卡：左（勾）', 16, `${N}.su-card`, `${N}.su-n`, 'left'], ['勾 → 标题', 12, `${N}.su-n`, `${N}.su-title`, 'x'], ['收起来的卡：右（再加一次）', 16, `${N}.su-card`, `${N}.su-again`, 'right'],
+    ['最后一张 → 完成', 24, { s: `${N}.su-card`, last: true }, `${N}.su-fin`],
+  ] },
+  { at: '弄不好？', id: 'setup-help', gaps: [
+    ['上面那条线 → 卡', 16, { s: TOP + '.nav-page-bar', box: true }, TOP + '.su-faq'], ['卡里：上', 16, TOP + '.su-faq', TOP + '.su-faq dt', 'top'], ['卡里：左', 16, TOP + '.su-faq', text(TOP + '.su-faq dt'), 'left'], ['问 → 答', 8, TOP + '.su-faq dt', TOP + '.su-faq dd'], ['答 → 线', 16, TOP + '.su-faq dd', nth(TOP + '.su-faq-row', 1, { box: true })], ['线 → 问', 16, nth(TOP + '.su-faq-row', 1, { box: true }), nth(TOP + '.su-faq dt', 1), 'top'],
   ] },
   { at: '卡包到期提醒', id: 'remind', gaps: [
     ['上面那条线 → 「发到哪里」', 24, BAR, `${N}.settings-header`], ['「发到哪里」→ 卡', 8, `${N}.settings-header`, `${N}.inset-group`], ['卡 → 发一则测试通知', 16, `${N}.inset-group`, nth(`${N}.inset-group`, 1)],

@@ -250,6 +250,20 @@ test('开关送出去的时候资料变了：不会被拨回去；钥匙已经�
   assert.equal(env.toast(), null);
 }));
 
+test('问到、停用都把「开着／还没开」记下来（设置那一列、首页要不要问都看它）；关掉时告诉打开它的那一页', (t) => withAuto(t, async (env) => {
+  const srv = autoServer(ON, { extra: { can: true } });
+  let shut = 0;
+  const { page, store } = await open(env, srv, { onClosed: () => { shut += 1; } });
+  const flag = () => store.meta.get('autoFlag');
+  assert.deepEqual([flag()?.userId, flag()?.can, flag()?.state], [USER, true, 'on']);
+  await env.tap('自动记账'); await env.settle();
+  assert.equal(flag().state, 'off');
+  await stop(env);
+  assert.equal(flag().state, 'none');
+  page.close();
+  assert.equal(shut, 1);
+}));
+
 test('还在送的时候关掉这页：没成也不跳提示、不再问', (t) => withAuto(t, async (env) => {
   const srv = autoServer(ON);
   const { page } = await open(env, srv);
@@ -279,7 +293,7 @@ test('认不出的交给 AI：打开前先问（字照定稿），不同意就�
   assert.deepEqual(srv.log.filter((x) => x.action === 'ai-consent').map((x) => [x.body.src, x.body.on]), [['tng', true], ['tng', false]]);
 }));
 
-const stop = async (env) => { env.find('停用').focus(); await env.tap('停用'); await env.tap('停用', env.doc.body.querySelectorAll('.alert').slice(-1)[0]); await env.settle(); };
+async function stop(env) { env.find('停用').focus(); await env.tap('停用'); await env.tap('停用', env.doc.body.querySelectorAll('.alert').slice(-1)[0]); await env.settle(); }
 test('停用：先问；停了回到还没开、下次设定先叫他删旧的；没成说原因', (t) => withAuto(t, async (env) => {
   const srv = autoServer(ON);
   const { store } = await open(env, srv);

@@ -1,5 +1,5 @@
 // 设置页与个人页（iOS inset grouped 列表；第 6 件 Task 5 拆成两页，设计 §4.2、§4.3）：
-//   设置页：外观（Task 3：最上面一区，推入外观子页面）、自动记账（Task 10：TNG；第一批 Task 5：Apple Pay；试用期只给站主）、
+//   设置页：外观（Task 3：最上面一区，推入外观子页面）、自动记账（一列，推入 auto-page.js；站主，或开放给他的人）、
 //   提醒（第二批 Task 7：有登录才有，推入卡包到期提醒子页面）、分类、数据（导出 / 导入 CSV）、关于（版本、环境）。
 //   个人页：身份卡（登录邮箱、同步与 Telegram 状态胶囊）、账号（同步列）、Telegram（3b-10：Telegram 列、解除连接；3f：在 Telegram 记账）、
 //   管理（2f-3：只有站主看得到；邀请朋友、Telegram bot）、登出（2d）、删除账号（2f，最下面）。
@@ -22,15 +22,15 @@ import { runTgUnlinkPwa, runTgUnlinkMiniApp, TG_UNLINK_TEXT } from './tg-unlink.
 import { formatRM } from '../money.js';
 import { createExporter } from './export-csv.js';
 import { runDeleteAccount, dangerRows, busyRowHandler } from './delete-account.js';
-import { refreshOwnerFlag, readOwnerFlag, usesAuto } from '../owner-check.js';
+import { refreshOwnerFlag, readOwnerFlag, usesAuto, readAutoFlag, refreshAutoFlag } from '../owner-check.js';
+import { AUTO_SHORTCUT_URL } from '../config.js';
 import { openInvitesPage } from './invites-page.js';
 import { runSignOut, SIGNOUT_TEXT } from './sign-out.js';
 import { openInfoPage } from './info-page.js';
-import { openTngPage } from './tng-page.js';
-import { openApplePayPage } from './applepay-page.js';
+import { openAutoPage } from './auto-page.js';
 import { openAppearancePage } from './appearance-page.js';
 import { openTgBotPage } from './tg-bot-page.js';
-import { openRemindPage, REMIND_TEXT, PAY_TEXT } from './remind-page.js';
+import { openRemindPage, REMIND_TEXT } from './remind-page.js';
 import { readAppearance, appearanceLabel } from '../appearance.js';
 import { cardLabel } from '../cards.js';
 import { mePhoto } from './me-photo.js';
@@ -210,33 +210,30 @@ export function meGroups(rows) {
 
 /**
  * 管理用的列（纯函数）：只有站主有（快取只决定显不显示，权限由服务器判断）。
- * Task 10：「TNG 自动记账」试用期只给站主，固定放最前面（推入子画面的两列在上、bot 动作列在下）。
- * 第 6 件 Task 5：照旧回 5 列，由画的地方分流（TNG → 设置页自动记账区，但那一区的列改由 autoRows 产生，第一批 Task 5；邀请朋友 → 个人页管理区；三列 bot → Telegram bot 子页面）。
+ * 由画的地方分流（邀请朋友 → 个人页管理区；三列 bot → Telegram bot 子页面）。
  */
 export function adminRows(isOwner) {
   return isOwner ? [
-    { kind: 'tng-auto', label: 'TNG 自动记账' },
     { kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定' },
     { kind: 'tg-status', label: '检查' }, { kind: 'tg-pause', label: '暂停' },
   ] : [];
 }
 
 /**
- * 设置页「自动记账」区的列（纯函数，第一批 Task 5，设计 §5.7）：只有站主有（同 adminRows：快取只决定显不显示）。
- * TNG 在上、Apple Pay 在下；两列都推入子页面。adminRows 照旧 5 列不动（tests/me-page.test.js、owner-check.test.js 锁住）。
+ * 设置页「自动记账」那一列（纯函数）：站主一直有；朋友要开放了（或已经有钥匙）、而且有母版链接。
+ * flag：readAutoFlag 的结果（null＝还没问到，右边先空着）。
  */
-export function autoRows(isOwner) {
-  return isOwner ? [
-    { kind: 'tng-auto', label: 'TNG 自动记账' },
-    { kind: 'applepay-auto', label: 'Apple Pay 自动记账' },
-  ] : [];
+export function autoRowState({ owner, flag, link }) {
+  return {
+    show: owner || Boolean(link && flag && (flag.can || flag.state !== 'none')),
+    detail: flag ? { on: '开着', off: '关着' }[flag.state] || '还没开' : '',
+  };
 }
 
 const TG_ADMIN_KINDS = ['tg-setup', 'tg-status', 'tg-pause'];
-/** 「管理」区每一列按了做什么（纯函数，Task 10 r2：明确对应）：'invites' 邀请码页｜'tng' TNG 页｜'tg' bot 动作｜null 不显示。 */
+/** 「管理」区每一列按了做什么（纯函数，Task 10 r2：明确对应）：'invites' 邀请码页｜'tg' bot 动作｜null 不显示。 */
 export function adminRowTarget(kind) {
   if (kind === 'invites') return 'invites';
-  if (kind === 'tng-auto') return 'tng';
   if (TG_ADMIN_KINDS.includes(kind)) return 'tg';
   return null;
 }
@@ -256,7 +253,7 @@ export function envText({ telegram = null, standalone = false } = {}) {
  * opts.pockets：createPockets 的那一份（身份卡的头像用）。
  * opts.sync：同步引擎（status / subscribe / stop）；opts.onStartSync()：同步列按「开始」（认领，回 promise）。
  */
-export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot, aiNote = null, pockets = null } = {}) {
+export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot, aiNote = null, pockets = null, openAi = null } = {}) {
   if (!meRoot) throw new Error('mountSettings：缺 meRoot（个人页的内容区）');
   const fetchFn = (url, init) => fetch(url, init);
   const platform = telegram ? 'telegram' : 'pwa';
@@ -633,7 +630,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
       }
     },
   });
-  // 每一列明确对应（Task 10 r2）：invites → 邀请码页；tng-auto → TNG 自动记账页；tg-* → bot 动作
+  // 每一列明确对应（Task 10 r2）：invites → 邀请码页；tg-* → bot 动作
   const adminRowEl = (r) => {
     switch (adminRowTarget(r.kind)) {
       case 'tg': {
@@ -663,15 +660,12 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
             if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); }
           },
         }), { chevron: true, detail: '邀请码' });
-      case 'tng':
-        return buttonRow(r.label, () => openTngPage(store, session, { telegram: !!telegram, fetchFn }), { chevron: true });
       default:
         return null;
     }
   };
-  // 第 6 件 Task 5（设计 §4.2、§4.3）：adminRows 的 5 列由这里分流——invites 画在个人页管理区、
-  // 三列 tg-* 交给「Telegram bot」子页面（Task 6：开页时才由 adminRowEl 产生、登记进 tgAdminRows）；
-  // 设置页自动记账区的列改由 autoRows 产生（第一批 Task 5，见下面 autoRowEl；TNG 那列照旧由这里的 'tng' 画）
+  // 第 6 件 Task 5（设计 §4.2、§4.3）：adminRows 的 4 列由这里分流——invites 画在个人页管理区、
+  // 三列 tg-* 交给「Telegram bot」子页面（Task 6：开页时才由 adminRowEl 产生、登记进 tgAdminRows）
   const adminRowsTo = (target) => adminRows(true).filter((r) => adminRowTarget(r.kind) === target).map(adminRowEl).filter(Boolean);
   // 第 6 件 Task 6（设计 §4.5）：按「Telegram bot」开子页面。关页（任何途径）只清掉这一页的三列的登记，
   // 之后 onBusy 不再碰它们；「Telegram bot」那列被藏起来（服务器说不是管理的人）时，关页焦点放到个人页大标题
@@ -694,29 +688,34 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     ...adminRowsTo('invites'),
     buttonRow('Telegram bot', () => onTgBot(), { chevron: true }),
   ], '只有管理的人看得到这一区。');
-  // 第一批 Task 5（设计 §5.7）：自动记账区＝autoRows 的列（TNG 在上、Apple Pay 在下），都推入子页面：
-  // Apple Pay → Apple Pay 页（参数同 TNG 页）；TNG 照旧交给 adminRowEl（'tng'）
-  const autoRowEl = (r) => (r.kind === 'applepay-auto'
-    ? buttonRow(r.label, () => openApplePayPage(store, session, { telegram: !!telegram, fetchFn }), { chevron: true })
-    : adminRowEl(r));
-  const autoSection = section('自动记账', autoRows(true).map(autoRowEl).filter(Boolean), '试用期间只有你看得到。');
+  // 自动记账（在外观下面，没有标题）：一列「自动记账　开着 ›」；那一页关掉以后重画，右边的字跟着变
+  const autoDetail = h('span', { class: 'inset-row-detail' });
+  const autoSection = section('', [h('button', {
+    type: 'button', class: 'inset-row has-long-detail is-drop',
+    on: { click: () => openAutoPage(store, session, { telegram: !!telegram, fetchFn, openAi, onClosed: () => { renderAdmin().catch(() => {}); } }) },
+  },
+  h('span', { class: 'inset-row-label' }, '自动记账'),
+  autoDetail,
+  h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)))], '用 TNG、Apple Pay 付完钱，账自己记好。');
   adminSection.hidden = true;
   autoSection.hidden = true;
+  let hasPay = false; // 在用自动记账的人：卡包提醒那页多一句「付款通知也会一起停」
   // 管理区（个人页）与自动记账区（设置页）一起藏／显示：先藏起来，读到快取才显示
   const renderAdmin = async () => {
     const owner = session ? await readOwnerFlag(store, session.user_id) : false;
     adminSection.hidden = !adminRows(owner).length;
-    autoSection.hidden = !autoRows(owner).length;
-    if (!session) return;
-    const show = await usesAuto(store, session.user_id);
-    if (!show) payRow.remove();
-    else if (!remindSection.contains(payRow)) remindSection.querySelector('.inset-group').append(payRow); // 已经在了不重放：会掉焦点
+    const auto = autoRowState({ owner, flag: session && await readAutoFlag(store, session.user_id), link: AUTO_SHORTCUT_URL });
+    autoSection.hidden = !auto.show;
+    autoDetail.textContent = auto.detail;
+    hasPay = Boolean(session) && await usesAuto(store, session.user_id);
+    return owner;
   };
   const enter = () => {
     if (!session) return Promise.resolve();
     return Promise.all([
       refreshOwnerFlag(store, { fetchFn, userId: session.user_id })
         .then(renderAdmin)
+        .then((owner) => (owner || AUTO_SHORTCUT_URL) && refreshAutoFlag(store, { fetchFn, userId: session.user_id }).then(renderAdmin))
         .catch((e) => console.warn(`[settings] 站主判断出错：${e && e.name ? e.name : '未知'}`)),
       refreshTg(),
       aiNote && readAi(),
@@ -770,10 +769,10 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     appearanceDetail,
     h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
 
-  // ---------- 提醒（第二批 Task 7）：有登录才有（不限管理的人；Telegram 里也有）：「卡包到期提醒 ›」；在用自动记账的人多一列「付款通知 ›」（v5.1，renderAdmin 放进去）----------
-  const remindRow = (text, topic) => buttonRow(text.row, () => openRemindPage(store, session, { topic, hasPay: remindSection.contains(payRow), telegram: !!telegram, fetchFn }), { chevron: true });
-  const remindSection = session ? section(REMIND_TEXT.section, [remindRow(REMIND_TEXT)]) : null;
-  const payRow = remindRow(PAY_TEXT, 'auto');
+  // ---------- 提醒（第二批 Task 7）：有登录才有（不限管理的人；Telegram 里也有）：「卡包到期提醒 ›」。「付款通知」在自动记账那页 ----------
+  const remindSection = session ? section(REMIND_TEXT.section, [
+    buttonRow(REMIND_TEXT.row, () => openRemindPage(store, session, { hasPay, telegram: !!telegram, fetchFn }), { chevron: true }),
+  ]) : null;
 
   // ---------- AI 记账（v5.0）：有登录才有。开关＝「可以问 AI」，跟面板里的［可以］是同一个；面板可能改过，每次进设置都重读 ----------
   const aiSwitch = h('button', {

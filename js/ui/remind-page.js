@@ -15,7 +15,7 @@
 //   ＋读屏念（Task 9 修正 1）；主屏幕 App 本来由「这台手机」那区写，不两处都写。
 // - 同时只做一件事（存选项、开启、测试、关掉）：做的时候选项与按钮都停用（aria-disabled，焦点不会被丢掉），按了不做事。
 //   开启最坏约 63 秒、关掉约 27 秒（Task 6 复审建议 2），按钮写「正在开启…」「正在关闭…」。
-// - 叫 push-sub 照 tng-page.js 的 autoCall：离线先挡 → getValidSession（等锁最多 3 秒）核对账号 → 叫 → 401 换新一次再叫 →
+// - 叫 push-sub 照 auto-control.js 的 autoCall：离线先挡 → getValidSession（等锁最多 3 秒）核对账号 → 叫 → 401 换新一次再叫 →
 //   还是 401 或登录失效 → relogin；换了账号 → switched。
 // - 开页马上开始等注册（regPromise＝pushReady 回的那个 promise，Task 6 复审建议 1：开启时原样传给 pushEnable，不另外包）。
 // - 不记日志（订阅网址、token 都不能进日志）。import 时不碰 document／window（只在函数里用）。
@@ -33,7 +33,7 @@ import {
 } from '../push.js';
 
 // 画面文字（简报 REMIND_TEXT；草稿用户 12-14 答「全部照用」）。
-// relogin、switched：照抄 tng-page.js:69-70（已定稿的两句，主控裁定不另外写）
+// relogin、switched：照抄 auto-control.js 的 AUTO_NET（已定稿的两句，主控裁定不另外写）
 export const REMIND_TEXT = Object.freeze({
   section: '提醒',
   row: '卡包到期提醒',
@@ -171,7 +171,7 @@ function remindWithin(run, ms) {
 }
 
 /**
- * 叫 push-sub（照 tng-page.js autoCall）：离线先挡（不送）→ 拿 session（等锁最多 3 秒；核对是不是开页的那个人）→ 叫 →
+ * 叫 push-sub（照 auto-control.js autoCall）：离线先挡（不送）→ 拿 session（等锁最多 3 秒；核对是不是开页的那个人）→ 叫 →
  * 401 用 failedToken 换新一次再叫。回 { reason: 'relogin'｜'switched' } 或 callPushSub 的 { status, body }
  * （离线、拿不到 session 当 { status: 0, body: null }）。不会 reject。
  */

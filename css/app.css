@@ -2990,7 +2990,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* ---------- 编辑面板（Task 15；设计 §6.4「编辑面板」、附录 A）— js/ui/card-sheet.js ----------
    沿用记一笔面板（第 14 节）：区段标题 .entry-section-label、米白浮起卡 .entry-card、列 .entry-row（标签在左、值在右）、
    输入框 .entry-input（字 ≥16px，iOS 聚焦不放大）、小字 .settings-footer、错误 .field-error＋抖动、底部按钮 .entry-delete；
-   开关照 TNG 的 .tng-switch-row（role=switch）。这里只补：类型六个按钮、下拉选单的灰胶囊、错误红框、底部两颗按钮。
+   开关照 .tng-switch-row（role=switch）。这里只补：类型六个按钮、下拉选单的灰胶囊、错误红框、底部两颗按钮。
    类型＝一组切换按钮（aria-pressed），每颗 ≥44 高；下拉用原生 <select>（iOS 滚轮），样子同记一笔的日期灰胶囊。 */
 /* 类型：平常一排 3 个；字大到一格放不下「3 个字＋内距」就自动变 2 个、1 个（不挤、不裁字）。
    (100% − 17px) / 3：3 格加 2 个 8px 间距刚好放得下还多 1px（不用 16px：小数误差会变成一排 2 个） */
@@ -3930,27 +3930,11 @@ button.inset-row:active { background: var(--press-bg); }
 .use-remove:active { opacity: 0.5; }
 
 /* =====================================================================
-   TNG 自动记账（Task 10，试用期只有站主看得到）— js/ui/tng-page.js
-   - 版面照说明页：状态文字放米白浮起卡（.info-card），开关列、按钮组放分组卡（.inset-group）——都是设计 §5.9 的共用卡；
-     主要动作（开启／先连接 Telegram／重试）用深色胶囊（深色模式柠檬，.info-action）。这里只写 TNG 自己的规则。
-   - 密钥：等宽字、长按整段选取（同邀请码）；36 个字在任何地方都能换行，不撑出横向滚动；淡底（--ink-tint）圆角 14（设计 §5.10）。
-   - [hig-components-controls / toggles] 「认不出的交给 AI」：列表列里的开关，整列都能按（≥44pt），
-     role=switch＋aria-checked。打开＝--sel-bg 轨道＋--sel-ink 圆钮（浅：深轨道柠檬钮；深：柠檬轨道深钮）；
-     关着照旧＝--fill 轨道＋白钮（--switch-knob）。浅深只走 token，不写 @media（设计 §4.1、§5.10）。降低动态效果时不滑动。
-   - [hig-patterns] 作废密钥：独立一组红字列＋确认对话框（破坏性按钮红字）。
+   开关列（自动记账、设置「认不出时问 AI」、卡包「还款时记成支出」共用）
+   [hig-components-controls / toggles] 整列都能按（≥44pt），role=switch＋aria-checked。打开＝--sel-bg 轨道＋--sel-ink 圆钮
+   （浅：深轨道柠檬钮；深：柠檬轨道深钮）；关着照旧＝--fill 轨道＋白钮（--switch-knob）。浅深只走 token，不写 @media
+   （设计 §4.1、§5.10）。降低动态效果时不滑动。
    ===================================================================== */
-.tng-card { outline-offset: 2px; }
-.tng-key {
-  margin: 4px 0 0; padding: 10px 12px; border-radius: 14px;
-  background: var(--ink-tint); color: var(--label);
-  font: 600 1rem/1.4 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em;
-  overflow-wrap: anywhere; word-break: break-all;
-  -webkit-user-select: all; user-select: all;
-}
-.tng-key-actions { margin: 12px 0; }
-.tng-key-hint { margin: 0 0 12px; font: var(--font-footnote); color: var(--secondary-label); }
-button.tng-primary { width: 100%; }
-.tng-body [data-act][aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .tng-switch-row .inset-row-label { overflow-wrap: anywhere; }
 .tng-switch {
   flex: none; position: relative; width: 51px; height: 31px; border-radius: 999px;
@@ -3992,24 +3976,24 @@ button.tng-primary { width: 100%; }
 .is-todo .su-title { font-weight: 500; color: var(--ink-2); }
 .su-again { flex: none; min-width: var(--hit); min-height: var(--hit); margin-left: auto; text-align: right; font: var(--font-subhead); color: var(--ink-2); }
 .su-again:active { opacity: 0.5; }
-.su-ill { position: relative; height: 212px; margin: 16px 0; border-radius: 13px; background: var(--pk-ic); overflow: hidden; }
-.su-text { margin-bottom: 16px; font: var(--font-subhead); line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+.su-ill { position: relative; height: 212px; margin: 16px 0 13px; border-radius: 13px; background: var(--pk-ic); overflow: hidden; }
+.su-text { margin-bottom: 13px; font: var(--font-subhead); line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
 .su-go { width: 100%; min-height: 52px; margin-top: 0; }
 .su-go[aria-disabled="true"] { opacity: 0.45; }
-.su-foot { margin: 12px 4px 0; font: var(--font-footnote); color: var(--ink-2); }
-.su-help { margin-top: 24px; border-radius: 26px; }
+.su-foot { margin: 9px 4px 0; font: var(--font-footnote); color: var(--ink-2); }
+.su-help { margin-top: 22px; border-radius: 26px; }
 /* 「连上了」 */
-.su-done { padding: 20px 4px 32px; display: grid; justify-items: center; text-align: center; }
+.su-done { padding: 20px 4px 30px; display: grid; justify-items: center; text-align: center; }
 .su-done .bot { --s: 84px; margin-bottom: 28px; }
 .su-done-title { margin: 0; font: 600 1.2941rem/1.364 var(--font-family); outline: none; }
-.su-done p { margin-top: 4px; font: var(--font-subhead); line-height: 1.4; color: var(--ink-2); }
+.su-done p { margin-top: 0; font: var(--font-subhead); line-height: 1.4; color: var(--ink-2); }
 .su-fin { margin-top: 24px; }
 /* 「弄不好？」 */
 .su-faq { margin: 0; padding: 0 16px; border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); }
-.su-faq-row { padding: 16px 0; }
+.su-faq-row { padding: 14px 0; }
 .su-faq-row + .su-faq-row { border-top: 0.5px solid var(--separator); }
 .su-faq dt { font: var(--font-headline); overflow-wrap: anywhere; }
-.su-faq dd { margin: 4px 0 0; font: var(--font-subhead); line-height: 1.4; color: var(--ink-2-card); overflow-wrap: anywhere; }
+.su-faq dd { margin: 0; font: var(--font-subhead); line-height: 1.4; color: var(--ink-2-card); overflow-wrap: anywhere; }
 
 /* 示意图：iPhone 自己的画面，字写死 px（不跟着手机的字级） */
 .su-fit { position: absolute; left: 50%; top: 50%; width: 312px; transform: translate(-50%, -50%); }
@@ -4049,14 +4033,14 @@ button.tng-primary { width: 100%; }
    「自动记账」「没记到？」「手机不到 iOS 27」— js/ui/auto-page.js（照第四批方案的图）
    最上面那张：连上了＝柠檬卡（.me-card），暂停、没动静＝白卡（.info-card.ap-plain）；其余都用现成的分组卡、说明卡
    ===================================================================== */
-.ap-hero { margin-top: 0; }
-.ap-plain { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 24px; border-radius: 30px; }
+.ap-hero { margin-top: 0; column-gap: 11px; padding-bottom: 23px; }
+.ap-plain { display: flex; flex-wrap: wrap; align-items: center; row-gap: 12px; padding: 24px; border-radius: 30px; }
 .ap-bot { --s: 58px; flex: none; }
 .ap-big { margin: 0; font: var(--font-title3); overflow-wrap: anywhere; text-wrap: balance; outline: none; }
 .ap-small { margin: 2px 0 0; font: var(--font-subhead); color: var(--card-ink-2); overflow-wrap: anywhere; }
 .ap-plain .ap-small { color: var(--ink-2-card); }
-.ap-sums { flex: 1 0 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4rem), 1fr)); gap: 8px 12px; margin-top: 6px; }   /* 字大时自己变成两栏、一栏 */
-.ap-sums .stats-sum-item { padding: 0; box-shadow: none; }
+.ap-sums { flex: 1 0 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4rem), 1fr)); gap: 8px 12px; margin-top: 2px; }   /* 字大时自己变成两栏、一栏 */
+.ap-sums .stats-sum-item { gap: 3px; padding: 0; box-shadow: none; }
 .ap-sums .stats-sum-v { font-size: 0.8824rem; }
 .ap-top > * + .info-card, .ap-cards > * + .info-card { margin-top: 16px; }
 .ap-top > .settings-footer { padding-top: 13px; }

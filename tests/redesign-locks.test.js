@@ -36,31 +36,16 @@ test('删除钮：没滑开时不吃点按', () => {
   }
 });
 
-test('TNG 密钥框与邀请码大字：user-select all（Telegram 拷贝失败时靠长按）', () => {
-  for (const sel of ['.tng-key', '.invite-big-code-text']) {
+test('邀请码大字：user-select all（Telegram 拷贝失败时靠长按）', () => {
+  for (const sel of ['.invite-big-code-text']) {
     const b = rule(sel);
     assert.match(b, WEBKIT_SELECT_ALL, `${sel} 要有 -webkit-user-select: all`);
     assert.match(b, PLAIN_SELECT_ALL, `${sel} 要有 user-select: all`);
   }
 });
 
-test('TNG 页忙碌中按钮变淡', () => {
-  // 现况：tng-page.js 的 markBusy 在忙碌时给 [data-act] 按钮加 aria-disabled="true"
-  const b = rule('.tng-body [data-act][aria-disabled="true"]');
-  const m = b.match(/(^|[^-\w])opacity:\s*([\d.]+)\s*;/);
-  assert.ok(m, '忙碌中的按钮要设 opacity');
-  const v = Number(m[2]);
-  assert.ok(v > 0 && v < 1, `opacity 要介于 0 与 1 之间（变淡但看得到），现在是 ${m[2]}`);
-});
-
-test('TNG 密钥可换行、不撑出横向捲动', () => {
-  const b = rule('.tng-key');
-  assert.match(b, /overflow-wrap:\s*anywhere\s*;/);
-  assert.match(b, /word-break:\s*break-all\s*;/);
-});
-
-test('TNG 开关打开时圆钮有位移', () => {
-  // 现况：tng-page.js 的开关列是 role=switch＋aria-checked，圆钮是 .tng-switch::after
+test('开关打开时圆钮有位移', () => {
+  // 现况：开关列是 role=switch＋aria-checked，圆钮是 .tng-switch::after
   const b = rule('.tng-switch-row[aria-checked="true"] .tng-switch::after');
   const m = b.match(/(^|[^-\w])transform:\s*translateX\(\s*([\d.]+)[a-z%]*\s*\)\s*;/);
   assert.ok(m, '打开时圆钮要用 transform: translateX(…) 往右移');

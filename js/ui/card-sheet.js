@@ -194,7 +194,7 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
   const amountError = errorLine('amount');
   const amountField = h('div', { class: 'entry-section card-amount-field' }, amountCard, amountError);
 
-  // ---------- 还款时记成支出（开关，照 tng-page.js 的 role=switch 列） ----------
+  // ---------- 还款时记成支出（开关，照 auto-page.js 的 role=switch 列） ----------
   // 新增：跟着类型（信用卡关、其他开），用户自己碰过就不再跟着变。编辑：照卡上的设定（旧资料不是布林才用类型的预设）
   let recordExpense = editing && typeof card.record_expense === 'boolean'
     ? card.record_expense : kindOfType(currentType()) !== 'credit';

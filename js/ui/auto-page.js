@@ -7,10 +7,10 @@ import { announce } from './announce.js';
 import { showToast } from './toast.js';
 import { drawBot } from './bot.js';
 import { openRemindPage, payChannel, PAY_TEXT } from './remind-page.js';
-import { openSetupPage, subPage, SETUP_KEY, SETUP_TEXT } from './setup-page.js';
+import { openSetupPage, subPage, SETUP_TEXT } from './setup-page.js';
 import { autoCall, createTngController, tngWhen } from '../auto-control.js';
-import { setupConnected, setupStart } from '../auto-setup.js';
-import { readOwnerFlag } from '../owner-check.js';
+import { setupConnected, setupStart, SETUP_KEY } from '../auto-setup.js';
+import { readOwnerFlag, writeAutoFlag } from '../owner-check.js';
 import { AUTO_CATS } from '../note-parse.js';
 import { AUTO_SHORTCUT_URL } from '../config.js';
 
@@ -159,8 +159,8 @@ export const openOldPhonePage = ({ toBot = null } = {}) => cardPage(T.oldTitle, 
 /** 「没记到？」。keep：留原文的开关（toggle 回的那个；服务器还没有这个功能＝null，不放）。 */
 export const openMissedPage = ({ toBot = null, keep = null } = {}) => cardPage(T.missed, T.missedCards, { toBot, more: keep && group([keep.el], footer(T.keepFoot)) });
 
-/** openAutoPage(store, session, { telegram?, fetchFn?, openAi?, win?, link? }) → { close }。openAi：切到首页、打开 AI 记账（在点击里同步叫）。 */
-export function openAutoPage(store, session, { telegram = false, fetchFn = (url, init) => fetch(url, init), openAi = null, win = globalThis, link = AUTO_SHORTCUT_URL } = {}) {
+/** openAutoPage(store, session, { telegram?, fetchFn?, openAi?, onClosed?, win?, link? }) → { close }。openAi：切到首页、打开 AI 记账（在点击里同步叫）。 */
+export function openAutoPage(store, session, { telegram = false, fetchFn = (url, init) => fetch(url, init), openAi = null, onClosed = () => {}, win = globalThis, link = AUTO_SHORTCUT_URL } = {}) {
   const userId = session.user_id;
   const deps = { store, fetchFn, userId, win, isOnline: () => win.navigator.onLine !== false };
   let owner = false;
@@ -171,8 +171,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
   let sig = '';
   let sub = null;  // 开着的下一层（没记到？、手机不到 iOS 27）
   let keep = null; // 「没记到？」里留原文的开关
-  const ctl = createTngController(deps, { announce, onChange: () => render() });
-  const st = () => ctl.snapshot().st;
+  const { st, ...ctl } = createTngController(deps, { announce, onChange: () => { writeAutoFlag(store, userId, st()); render(); } });
   const toast = (r, host = page) => { if (!r.ok && r.reason !== 'conflict' && !closed) showToast(r.message, { host }); }; // conflict＝钥匙已经不在：重画就看得到
 
   // ---------- 下面几组：只建一次，开关才滑得动 ----------
@@ -282,6 +281,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
       ctl.dispose();
       unsubscribe();
       document.removeEventListener('visibilitychange', onBack);
+      onClosed();
     },
   });
   render();

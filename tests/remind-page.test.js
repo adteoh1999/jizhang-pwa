@@ -16,7 +16,7 @@ import { pushLayer } from '../js/ui/nav.js'; // 第二批 Task 14：「关页 �
 import { showToast, whenToastIdle } from '../js/ui/toast.js'; // 第二批 Task 14 修正 1：先放一条带「撤销」的提示条（别处删了一笔）；确认没有残留提示条
 import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
 import { initAnnouncer } from '../js/ui/announce.js';
-import { TNG_COPY } from '../js/ui/tng-page.js';
+import { AUTO_NET } from '../js/auto-control.js';
 import { mountSettings } from '../js/ui/settings.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
 import { SUPABASE_URL } from '../js/config.js';
@@ -71,7 +71,7 @@ const KP = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' 
 const PUB = Buffer.from(new Uint8Array(await crypto.subtle.exportKey('raw', KP.publicKey))).toString('base64url');
 
 // ---------------- 文字 ----------------
-// 简报 REMIND_TEXT 逐字（草稿用户 12-14 答「全部照用」）；relogin、switched 照抄 tng-page.js:69-70（主控裁定）
+// 简报 REMIND_TEXT 逐字（草稿用户 12-14 答「全部照用」）；relogin、switched 照抄 AUTO_NET（主控裁定）
 const TX = {
   section: '提醒',
   row: '卡包到期提醒',
@@ -126,8 +126,8 @@ test('REMIND_TEXT：简报的字逐字（含草稿）、冻结；relogin、switc
   const RT = need('REMIND_TEXT');
   assert.deepEqual({ ...RT }, TX);
   assert.equal(Object.isFrozen(RT), true);
-  assert.equal(RT.relogin, TNG_COPY.relogin);
-  assert.equal(RT.switched, TNG_COPY.switched);
+  assert.equal(RT.relogin, AUTO_NET.relogin);
+  assert.equal(RT.switched, AUTO_NET.switched);
 });
 
 for (const [label, ps] of await loadBoth('push-sub')) {
@@ -1414,7 +1414,7 @@ test('设置页：一般人（没有自动记账区）、Telegram 里也一样�
     await withEnv(t, {}, async (env) => {
       const root = await mountWith(env, { owner: false, telegram });
       const secs = sections(root);
-      assert.deepEqual(secs.map(secHeader), ['', '自动记账', TX.section, '分类', '数据', '关于']);
+      assert.deepEqual(secs.map(secHeader), ['', '', TX.section, '分类', '数据', '关于']);
       assert.equal(secs[1].hidden, true, '一般人：自动记账区藏起来');
       const remind = secs[2];
       assert.equal(remind.hidden, false, '提醒区看得到');
@@ -1531,7 +1531,7 @@ test('关掉这台手机＝两种通知一起停（同一个订阅）：付款�
   }
 });
 
-test('从设置打开卡包到期提醒：有「付款通知」那一列的人才看得到「付款通知也会一起停」', async (t) => {
+test('从设置打开卡包到期提醒：在用自动记账的人才看得到「付款通知也会一起停」', async (t) => {
   for (const [o, want] of [[{ owner: true }, true], [{ txs: [{ id: 't1', kind: 'expense', via: 'tng' }] }, true], [{}, false]]) {
     await withEnv(t, {}, async (env) => {
       env.fetchSpy.mock.mockImplementation(async (url) => (String(url) === URL_PS ? { status: 200, json: async () => ST({ channel: 'app', device: 'mine', subs: 1 }) } : { status: 503, json: async () => ({}) }));
@@ -1598,40 +1598,13 @@ test('在一页选了、还没存好就关、马上开另一页 → 存好了照
   }
 });
 
-test('设置页「付款通知 ›」：站主、或已经有自动记的账才有，排在卡包到期提醒下面；按了开付款通知那页', async (t) => {
-  const VIA = [{ id: 't1', kind: 'expense', via: 'tng' }];
-  const names = (root) => sections(root).find((s) => secHeader(s) === TX.section).querySelectorAll('.inset-row-label').map((l) => l.textContent);
-  for (const [o, want] of [[{ owner: true }, [TX.row, PAY.row]], [{ txs: VIA }, [TX.row, PAY.row]], [{ txs: [{ id: 't2', kind: 'expense' }] }, [TX.row]], [{}, [TX.row]]]) {
-    await withEnv(t, {}, async (env) => assert.deepEqual(names(await mountWith(env, o)), want, JSON.stringify(o)));
-  }
-  await withEnv(t, {}, async (env) => {
-    const calls = [];
-    env.fetchSpy.mock.mockImplementation(async (url, init) => {
-      if (String(url) !== URL_PS) return { status: 503, json: async () => ({}) };
-      calls.push(JSON.parse(init.body));
-      return { status: 200, json: async () => AUTO({ channel: 'both' }) };
+test('设置页「提醒」区只剩「卡包到期提醒」一列：站主、有自动记的账的人也一样（付款通知在自动记账那页）', async (t) => {
+  for (const o of [{ owner: true }, { txs: [{ id: 't1', kind: 'expense', via: 'tng' }] }, {}]) {
+    await withEnv(t, {}, async (env) => {
+      const sec = sections(await mountWith(env, o)).find((x) => secHeader(x) === TX.section);
+      assert.deepEqual(sec.querySelectorAll('.inset-row-label').map((l) => l.textContent), [TX.row], JSON.stringify(o));
     });
-    const txs = [];
-    const root = await mountWith(env, { txs });
-    txs.push(...VIA); // 第一笔自动记的账刚同步到：下次进设置就有
-    await root.view.enter();
-    assert.deepEqual(names(root), [TX.row, PAY.row]);
-    const group = sections(root).find((s) => secHeader(s) === TX.section).querySelector('.inset-group');
-    const append = group.append;
-    let moved = 0;
-    group.append = (...a) => { moved += 1; append.apply(group, a); };
-    await root.view.enter();
-    assert.equal(moved, 0, '已经在了就别重放：焦点会掉');
-    assert.deepEqual(names(root), [TX.row, PAY.row], '再进一次不会多一列');
-    fire(sections(root).find((s) => secHeader(s) === TX.section).querySelectorAll('.inset-row')[1], 'click');
-    await settle();
-    assert.equal(one(env.top(), '.nav-page-title').textContent, PAY.title);
-    assert.deepEqual(calls, [{ action: 'status', topic: 'auto' }]);
-    popLayer();
-    txs.length = 0; // 自动记的账都删了
-    await root.view.enter();
-    assert.deepEqual(names(root), [TX.row]);
-  });
+  }
 });
 
 // ================ 审核修正（Task 7 审核，主控 12-14 裁定 1–5） ================

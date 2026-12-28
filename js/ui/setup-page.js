@@ -13,7 +13,8 @@ import { createBot, svg } from './bot.js';
 import { animate, cancelAnims, reducedMotion, EASE_OUT } from './motion.js';
 import { copyText } from './invites-page.js';
 import { loadStatus, keyAction, createLatestGate, AUTO_NET } from '../auto-control.js';
-import { setupConnected, setupKeyPlan, setupStart, setupSeen, setupTap, setupReturn, shortcutLink } from '../auto-setup.js';
+import { setupConnected, setupKeyPlan, setupStart, setupSeen, setupTap, setupReturn, shortcutLink, SETUP_KEY } from '../auto-setup.js';
+import { writeAutoFlag } from '../owner-check.js';
 import { AUTO_SHORTCUT_URL } from '../config.js';
 
 const step = (title, text, go, again) => Object.freeze({ title, text, go, again });
@@ -50,7 +51,6 @@ export const SETUP_TEXT = Object.freeze({
 });
 const T = SETUP_TEXT;
 
-export const SETUP_KEY = 'autoSetup';
 const BACK_MS = 300;                 // 回到 App 先停一下，让他看得到换步
 const LATE_MS = 8000;
 const POLL_MS = [2000, 2000, 2000, 2000]; // 回来后 0、2、4、6、8 秒，之后 5 秒一次
@@ -273,6 +273,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     }
     st = s.st;
     save(setupSeen(rec, st));
+    writeAutoFlag(store, userId, st);
     if (connected()) {
       held = null;
       late = false;

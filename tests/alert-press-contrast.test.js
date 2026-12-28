@@ -7,7 +7,7 @@
 // 量过的对话框：个人页「登出」、「删除账号和全部数据」的第一个对话框（直排）、卡包删除卡片、设置 › TNG 自动记账「作废密钥」。
 //   量到的「后面」：分组卡 --drawer（.inset-group）、编辑面板 --sky-top（.modal-sheet）、子页面渐变 --sky-*（.nav-page），
 //   以及底下元素的字（列名 --ink、卡号说明 --ink-2 一类）。
-// 没量的红色对话框（tg-unlink.js:59、tng-page.js:317、tg-admin-actions.js:61、invites-page.js:276／:282、login.js:191／:197、
+// 没量的红色对话框（tg-unlink.js:59、tg-admin-actions.js:61、invites-page.js:276／:282、login.js:191／:197、
 //   tg-gone.js:43／:47／:63、tg-boot.js:167、sign-out.js:134、delete-account.js:123）：不一个个补量，靠下面 BEHIND 的纯黑、纯白两个极端底。
 //   对话框开在编辑面板上、按钮那一点在面板外面（多一层面板的遮罩）也一样：多叠的那层遮罩加上底下的画面还是一个不透明色，在纯黑、纯白之间。
 // 叠法：后面 → 遮罩 .overlay（--dim）→ 对话框 .alert（--alert-material）→ 按钮按下的底；字＝按钮的 color。

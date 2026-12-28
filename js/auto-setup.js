@@ -4,6 +4,8 @@
 //   old：手机上可能还有一张旧的「自动记账」（第 1 步先叫他删掉）。
 import { AUTO_SHORTCUT_NAME } from './config.js';
 
+export const SETUP_KEY = 'autoSetup';
+
 /**
  * 连上了没有。按过 ▶（tested_at）最准：换新密钥时服务器会清掉它。
  * 「最近收到」（seen_at）换密钥时不会清，所以要跟复制那时的比；还没复制新的一把以前，来的都是旧的那把。

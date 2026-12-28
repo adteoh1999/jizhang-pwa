@@ -14,7 +14,8 @@ import { FOCUSABLE, trapFocus } from '../js/ui/dialogs.js';
 import { openCategoriesPage } from '../js/ui/categories-page.js';
 import { openKeywordsPage } from '../js/ui/keywords-page.js';
 import { openInvitesPage, INVITE_TEXT } from '../js/ui/invites-page.js';
-import { openTngPage, TNG_COPY } from '../js/ui/tng-page.js';
+import { openAutoPage } from '../js/ui/auto-page.js';
+import { AUTO_NET } from '../js/auto-control.js';
 import { openInfoPage, INFO_PAGES } from '../js/ui/info-page.js';
 import { openAppearancePage } from '../js/ui/appearance-page.js';
 import { openTgBotPage } from '../js/ui/tg-bot-page.js';
@@ -343,7 +344,7 @@ function fakeStore() {
 }
 
 const res = (status, body) => ({ status, json: async () => body });
-// 假后端（邀请码、TNG 共用）：只认 invites 的 list／uses；其他（TNG 的 auto）一直不回（页面停在载入中）
+// 假后端（邀请码、自动记账共用）：只认 invites 的 list／uses；其他（auto-key）一直不回（页面停在载入中）
 function fakeNet() {
   const calls = [];
   const fetchFn = (url, init) => {
@@ -554,10 +555,10 @@ const PAGES = [
     },
   },
   {
-    id: 'TNG', back: '设置', title: TNG_COPY.title,
+    id: '自动记账', back: '设置', title: '自动记账',
     open: async (env) => {
-      openTngPage(env.store, S, { telegram: true, fetchFn: env.net.fetchFn });
-      await until(() => env.net.calls.length >= 1, 'TNG 问服务器');
+      openAutoPage(env.store, S, { telegram: true, fetchFn: env.net.fetchFn });
+      await until(() => env.net.calls.length >= 1, '自动记账问服务器');
     },
   },
   { id: '隐私说明', back: '设置', title: INFO_PAGES.privacy.title, open: () => { openInfoPage('privacy'); } },
@@ -848,12 +849,11 @@ test('关键词页：满 200 个时有焦点的那列被删掉 → Telegram 6.1 
 });
 
 // ---------------- 改字（附录 A） ----------------
-test('改字（附录 A）：邀请码页返回「个人」；TNG、邀请码的 relogin 句子换成「个人」页；TNG 返回照旧「设置」', () => {
+test('改字（附录 A）：邀请码页返回「个人」；自动记账、邀请码的 relogin 句子写「个人」页', () => {
   assert.equal(INVITE_TEXT.back, '个人');
   const NEW = '登录已过期，请先在「个人」页「同步」那一列重新登录。';
   assert.equal(INVITE_TEXT.relogin, NEW);
-  assert.equal(TNG_COPY.relogin, NEW);
-  assert.equal(TNG_COPY.back, '设置', 'TNG 在设置页，返回照旧');
+  assert.equal(AUTO_NET.relogin, NEW);
 });
 
 // 照 tests/tg-bot-page.test.js 的 withPages：搭设置、个人两页，挂设置页（PWA、站主）
@@ -898,7 +898,7 @@ test('个人页「在 Telegram 记账」→ 说明页返回「个人」', async 
 test('page-bar.js 在 sw.js 的 ASSETS（一行一个、两格缩排）；各子页面都用 pageBar、不再自己建 .nav-back', () => {
   assert.match(read('../sw.js'), /\n {2}'\.\/js\/ui\/page-bar\.js',\n/);
   const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/.*$/gm, '$1');
-  for (const f of ['categories-page', 'info-page', 'keywords-page', 'invites-page', 'tng-page', 'appearance-page', 'tg-bot-page']) {
+  for (const f of ['categories-page', 'info-page', 'keywords-page', 'invites-page', 'setup-page', 'appearance-page', 'tg-bot-page']) {
     const src = strip(read(`../js/ui/${f}.js`));
     assert.match(src, /from '\.\/page-bar\.js'/, `${f}.js import page-bar.js`);
     assert.match(src, /pageBar\(\{/, `${f}.js 用 pageBar`);
