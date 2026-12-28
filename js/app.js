@@ -15,6 +15,7 @@ import { openPayLink, openPaySheet } from './ui/pay-sheet.js';
 import { createAutoAsks, followSync } from './auto-asks.js';
 import { createFuel } from './fuel.js';
 import { watchPayLinks } from './pay-link.js';
+import { reopenSetup } from './ui/setup-page.js';
 import { usesAuto } from './owner-check.js';
 import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
@@ -339,6 +340,8 @@ function mountShell(root, store, session, { telegram = null } = {}) {
     stopped: () => blockingShown,
     open: (link) => { fromPush = true; openPayLink(store, { link, asks, fuel, sync, homeBot: homeView.homeBot, onAddCategory }); },
   });
+  // 「一键设定」做到一半，iPhone 把 App 关掉重开了：自己打开到那一步
+  if (!telegram) reopenSetup(store, session, { fetchFn, stopped: () => blockingShown }).catch((e) => console.warn(`[setup] 没能接着做：${e?.name || '未知'}`));
 
   // Telegram：确认这个 Telegram 还连着这个账号（启动后一次；回前景时 ok 之后最多 30 分钟一次、skip 之后 1 分钟，r1-S11；
   // 连上网络时也检查）。initData 过 24 小时后 check 会回 init_stale → skip（要关掉重开才会再检查）。

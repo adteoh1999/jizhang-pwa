@@ -1,8 +1,12 @@
 // 「一键设定」页（js/ui/setup-page.js）：字照设计档逐字；接线用假 DOM、假服务器、假时钟，绝不连网。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { withAuto as auto, autoServer, autoStore, SESSION, USER, NOW, iso } from './helpers/auto-env.js';
+import { plain } from './helpers/plain.js';
 import { depth } from '../js/ui/nav.js';
+import { glue, h } from '../js/ui/dom.js';
+import { pushLayer } from '../js/ui/nav.js';
 const withAuto = (t, run, opts) => auto(t, async (env) => { mod._resetSetup?.(); await run(env); }, opts); // 每条测试都当作 App 刚打开
 
 const mod = await import('../js/ui/setup-page.js').catch((e) => ({ err: e }));
@@ -14,7 +18,7 @@ const OPEN = 'shortcuts://open-shortcut?name=%E8%87%AA%E5%8A%A8%E8%AE%B0%E8%B4%A
 const S1 = '一直按蓝色的钮。看到空格就按住，选「粘贴」。';
 const S2 = '先按右上角的「编辑」，再照图按 1、打开 2。';
 const S3 = '问你的话按「允许」。看到「连上了」就回来。';
-const OLD = '先到「快捷指令」删掉旧的「自动记账」，再按下面。';
+const OLD = '先到「快捷指令」删掉旧的「自动记账」，再按下面，照图粘贴。';
 const LATE = '还没连上。再按一次试试，还是不行就看「弄不好？」。';
 const FOOT = '连上了，这一页会自己换。';
 const HEAD = '返回|一键设定|';
@@ -27,6 +31,17 @@ async function open(env, srv, store, opts = {}) {
   const page = need('openSetupPage')(store, SESSION, { fetchFn: srv.fetchFn, win: env.win, link: LINK, ...opts });
   await env.settle();
   return page;
+}
+/** 画面上每一段字都黏过（不剩一个字掉到下一行）。返回键、示意图、只给读屏的除外。 */
+function allGlued(env) {
+  const bad = [];
+  const walk = (n) => {
+    if (typeof n === 'string') { if (n.trim() && n !== glue(plain(n))) bad.push(plain(n)); return; }
+    if (n.hidden || n.getAttribute('aria-hidden') === 'true' || n.classList.contains('nav-back') || n.classList.contains('sr-only')) return;
+    n.children.forEach(walk);
+  };
+  walk(env.page());
+  assert.deepEqual(bad, []);
 }
 const noKey = (env, store) => {
   const seen = (n) => (typeof n === 'string' ? n : `${Object.values(n.attrs || {}).join(' ')} ${(n.children || []).map(seen).join(' ')}`);
@@ -51,7 +66,7 @@ test('四个画面的字逐字照设计档；复制、打开、跑一次、连�
   assert.equal(env.say(), SCREEN1, '还没离开过：不动');
   await env.leave(); await env.back();
   assert.equal(env.say(), SCREEN2);
-  assert.equal(env.doc.activeElement.textContent, '打开自动化', '焦点放到新打开那张的标题');
+  assert.equal(env.focused(), '打开自动化', '焦点放到新打开那张的标题');
   assert.deepEqual(env.page().querySelectorAll('.su-card').map((c) => [c.getAttribute('aria-disabled'), c.getAttribute('aria-current')]), [[null, null], [null, 'step'], ['true', null]]);
   const go2 = env.find('打开快捷指令');
   assert.equal(go2.getAttribute('href'), OPEN);
@@ -84,7 +99,7 @@ test('换成「连上了」：Safari 按钮不留焦点，焦点一样要到「�
     srv.st.tested_at = iso(NOW + 5000);
     await env.leave(); await env.back();
     assert.equal(env.doc.activeElement === was, help);
-    if (!help) assert.equal(env.doc.activeElement.textContent, '连上了');
+    if (!help) assert.equal(env.focused(), '连上了');
     if (help) await env.tap('返回');
     page.close(); await env.wait(500);
   }
@@ -432,7 +447,7 @@ test('手上有密钥、还没连上，按再加一次：直接打开第 1 步�
   assert.equal(env.say(), SCREEN3);
   await env.tap('再加一次');
   assert.match(env.say(), new RegExp(S1));
-  assert.equal(env.doc.activeElement.textContent, '添加快捷指令');
+  assert.equal(env.focused(), '添加快捷指令');
   assert.equal(store.meta.get('autoSetup').step, 3, '还没按大按钮：不存');
   await env.tap('复制，去添加'); await env.leave(); await env.back();
   assert.equal(env.say(), SCREEN2);
@@ -607,7 +622,7 @@ test('弄不好？：6 条，照定过的字；返回键写返回', (t) => withA
     '「快捷指令」里找不到「自动记账」', '按「再加一次」，一直按到加好。',
     '写着密钥不对', '多半是没贴到。按「再加一次」，重新贴。',
     '按了灰色那条没看到开关', '往下找，开关在那一格的最下面。',
-    '手机不到 iOS 27', '「设置 › 通用 › 软件更新」。先不更新的话，按首页的圆扣写一句，一样能记。',
+    '手机不到 iOS 27', '「设置 › 通用 › 软件更新」。先不更新的话，按首页的机器人写一句，一样能记。',
     '写着测试太多次', '等一小时再按。'].join('|'));
 }));
 
@@ -620,6 +635,127 @@ test('示意图：读屏不念；第 3 张照真的画一句话和［取消］�
   assert.equal(env.page().querySelector('.su-ill').textContent, '自动化已关闭1我收到来自 TNG eWallet 钱包 的通知时自动化2');
   assert.equal(env.page().querySelectorAll('img').length, 0);
 }));
+
+test('每一段字都黏过：三步、还没连上、连上了、弄不好？；问要不要换新的那句也是', (t) => withAuto(t, async (env) => {
+  const srv = autoServer({});
+  const at = (step, o) => autoStore({ meta: { autoSetup: { userId: USER, step, tapped: false, copied: true, seenAt: null, old: false, ...o } } });
+  for (const store of [at(1), at(1, { old: true }), at(2), at(3)]) { const p = await open(env, srv, store); allGlued(env); p.close(); await env.wait(500); }
+  await open(env, srv, at(3));
+  await env.tap('试一下'); await env.leave(); await env.back(); await env.wait(10_000);
+  assert.ok(env.say().includes(LATE));
+  allGlued(env);
+  await env.tap('再加一次');
+  const msg = env.doc.body.querySelector('.alert-message').textContent;
+  assert.equal(msg, glue(plain(msg)));
+  await env.tap('不用');
+  srv.st.tested_at = iso(NOW); await env.leave(); await env.back();
+  assert.match(env.say(), /连上了/);
+  allGlued(env);
+  srv.st.tested_at = null;
+  await env.tap('完成'); await env.wait(500);
+  await open(env, srv, at(2)); await env.tap('弄不好？');
+  allGlued(env);
+}));
+
+// ---------- iPhone 把 App 关掉重开：自己打开到那一步（用户 2026-12-28 答第 2 题） ----------
+const MIN = 60_000;
+const left = (step, ago = 5 * MIN, o = {}) => ({ autoSetup: { userId: USER, step, tapped: true, copied: true, seenAt: null, old: false, leftAt: NOW - ago, ...o } });
+async function relaunch(env, srv, store, opts = {}) {
+  await need('reopenSetup')(store, SESSION, { fetchFn: srv.fetchFn, win: env.win, link: LINK, ...opts });
+  await env.settle();
+  return env.page() ? env.say() : null;
+}
+
+test('三颗大按钮都记下几点离开；活着回来就清掉；按返回离开也清掉', (t) => withAuto(t, async (env) => {
+  const srv = autoServer(null);
+  const store = autoStore();
+  await open(env, srv, store);
+  const at = () => store.meta.get('autoSetup').leftAt ?? null;
+  assert.equal(at(), null);
+  for (const label of ['复制，去添加', '打开快捷指令', '试一下']) {
+    const now = Date.now();
+    await env.tap(label);
+    assert.equal(at(), now, label);
+    await env.leave(); await env.back();
+    assert.equal(at(), null, `${label}：回来了`);
+  }
+  await env.tap('试一下');
+  assert.ok(at());
+  await env.tap('返回');
+  assert.equal(at(), null, '自己按返回：不要再自动打开');
+  assert.equal(store.meta.get('autoSetup').step, 3, '做到哪一步照样记着');
+}));
+
+test('重开 App：30 分钟内、还没连上 → 自己打开到那一步；只问状态，不拿新密钥', (t) => withAuto(t, async (env) => {
+  for (const [step, want] of [[1, SCREEN2], [2, SCREEN3], [3, SCREEN3]]) {
+    const srv = autoServer({});
+    const store = autoStore({ meta: left(step) });
+    assert.equal(await relaunch(env, srv, store), want, `第 ${step} 步离开的`);
+    assert.deepEqual([...new Set(srv.actions())], ['status']);
+    assert.equal(store.meta.get('autoSetup').leftAt, null, '打开过了：再重开一次不会又跳出来');
+    await env.tap('返回'); await env.wait(500);
+    assert.equal(depth(), 0);
+    assert.equal(await relaunch(env, srv, store), null);
+  }
+}));
+
+test('重开 App：没复制到就离开的，停在第 1 步', (t) => withAuto(t, async (env) => {
+  assert.equal(await relaunch(env, autoServer({}), autoStore({ meta: left(1, MIN, { tapped: false, copied: false }) })), SCREEN1);
+}));
+
+test('重开 App：这几种都不打开', (t) => withAuto(t, async (env) => {
+  const none = async (what, srv, meta, opts) => assert.equal(await relaunch(env, srv, autoStore({ meta }), opts), null, what);
+  await none('已经连上了', autoServer({ tested_at: iso(NOW) }), left(3));
+  await none('超过 30 分钟', autoServer({}), left(2, 31 * MIN));
+  await none('没有纪录', autoServer({}), {});
+  await none('自己按返回离开的', autoServer({}), left(2, 0, { leftAt: null }));
+  await none('没有母版链接', autoServer({}), left(2), { link: '' });
+  await none('出现过阻挡画面', autoServer({}), left(2), { stopped: () => true });
+  const quiet = autoServer({});
+  await none('超过 30 分钟', quiet, left(2, 31 * MIN));
+  assert.equal(quiet.log.length, 0, '不用打开的，连状态都不问');
+}));
+
+test('重开 App：等服务器的时候他已经打开别的东西 → 不盖上去', (t) => withAuto(t, async (env) => {
+  const srv = autoServer({});
+  let go;
+  srv.hook.status = async (act) => { await new Promise((r) => { go = r; }); return act(); };
+  const p = need('reopenSetup')(autoStore({ meta: left(2) }), SESSION, { fetchFn: srv.fetchFn, win: env.win, link: LINK });
+  await env.settle();
+  const layer = pushLayer({ element: h('div') });
+  go(); await p; await env.settle();
+  assert.equal(depth(), 1);
+  layer.close();
+}));
+
+test('重开 App 那一下没网、或服务器很慢：不知道连上了没有，照样打开；最多等 5 秒', (t) => withAuto(t, async (env) => {
+  const srv = autoServer({});
+  srv.down = true;
+  assert.equal(await relaunch(env, srv, autoStore({ meta: left(1) })), `${SCREEN2}|暂时连不上，请稍后再试`);
+  await env.tap('返回'); await env.wait(500);
+  const slow = autoServer({});
+  slow.hook.status = (act, { signal }) => new Promise((ok, no) => { signal.addEventListener('abort', () => no(new Error('abort'))); });
+  need('reopenSetup')(autoStore({ meta: left(1) }), SESSION, { fetchFn: slow.fetchFn, win: env.win, link: LINK });
+  await env.settle();
+  await env.wait(4999);
+  assert.equal(depth(), 0);
+  await env.wait(1);
+  assert.equal(depth(), 1);
+}));
+
+test('重开 App：站主的那份一样没有「再加一次」', (t) => withAuto(t, async (env) => {
+  const srv = autoServer({});
+  await relaunch(env, srv, autoStore({ meta: { ...left(2), ownerFlag: { userId: USER, value: true, checkedAt: NOW } } }));
+  srv.st.tested_at = iso(NOW); await env.leave(); await env.back();
+  assert.equal(env.say(), DONE.replace('|再加一次', ''));
+}));
+
+test('app.js 接线：画面都挂好了才看要不要自己打开；Telegram 里不做；阻挡画面出现过不开', () => {
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\s+/g, ' ');
+  const call = 'if (!telegram) reopenSetup(store, session, { fetchFn, stopped: () => blockingShown })';
+  assert.equal(app.split(call).length, 2);
+  assert.ok(app.indexOf(call) > app.indexOf('watchPayLinks({ stopped'), '点通知进来的先开');
+});
 
 test('换了账号：上一个人的密钥不会给下一个人用', (t) => withAuto(t, async (env) => {
   const srv = autoServer(null);

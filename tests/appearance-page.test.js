@@ -11,6 +11,7 @@ import { mountSettings } from '../js/ui/settings.js';
 import { depth, popLayer } from '../js/ui/nav.js';
 import { appearanceLabel } from '../js/appearance.js';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
+import { plain } from './helpers/plain.js';
 
 const PWA_FOOTER = '「跟随手机」：手机换深浅色，记账也跟着换。选浅色或深色，就一直用这个。';
 const TG_FOOTER = '「跟随 Telegram」：Telegram 换深浅色，记账也跟着换。选浅色或深色，就一直用这个。';
@@ -91,7 +92,7 @@ const matches = (el, sel) => splitTop(sel, ',').map(parseComplex).some((parts) =
 
 function fakeDom() {
   const doc = {};
-  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : String(n));
+  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : plain(n)); // 照人看到的字：不算换行用的看不见字元
   const adopt = (parent, c, at) => {
     if (c instanceof FakeNode) {
       if (c.parent) {

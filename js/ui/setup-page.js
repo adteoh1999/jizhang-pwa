@@ -2,9 +2,9 @@
 // - 做到哪一步在 js/auto-setup.js（纯函数），存在 store 的 autoSetup；密钥只在这个档的 held 和剪贴簿：不画、不记日志、不存。
 // - 开页只会「没有钥匙就拿一把」（create）；换新的（reset）一定要他按了才做。已经连上的账号，打开这一页只问状态。
 // - 三颗大按钮是真的链接：复制和打开在手指按下的同一下做，不等复制完（等了再开，iPhone 可能会挡）。
-import { h } from './dom.js';
+import { h, glue } from './dom.js';
 import { icon } from './icons.js';
-import { pushLayer } from './nav.js';
+import { pushLayer, depth } from './nav.js';
 import { trapFocus, confirmDialog } from './dialogs.js';
 import { announce } from './announce.js';
 import { showToast } from './toast.js';
@@ -12,9 +12,9 @@ import { pageBar, focusPageStart } from './page-bar.js';
 import { createBot, svg } from './bot.js';
 import { animate, cancelAnims, reducedMotion, EASE_OUT } from './motion.js';
 import { copyText } from './invites-page.js';
-import { loadStatus, keyAction, createLatestGate, AUTO_NET } from '../auto-control.js';
-import { setupConnected, setupKeyPlan, setupStart, setupSeen, setupTap, setupReturn, shortcutLink, SETUP_KEY } from '../auto-setup.js';
-import { writeAutoFlag } from '../owner-check.js';
+import { loadStatus, keyAction, createLatestGate, AUTO_NET, TNG_STATUS_AFTER_FAIL_MS } from '../auto-control.js';
+import { setupConnected, setupKeyPlan, setupStart, setupSeen, setupTap, setupReturn, setupLeft, shortcutLink, SETUP_KEY } from '../auto-setup.js';
+import { writeAutoFlag, readOwnerFlag } from '../owner-check.js';
 import { AUTO_SHORTCUT_URL } from '../config.js';
 
 const step = (title, text, go, again) => Object.freeze({ title, text, go, again });
@@ -26,7 +26,7 @@ export const SETUP_TEXT = Object.freeze({
     step('打开自动化', '先按右上角的「编辑」，再照图按 1、打开 2。', '打开快捷指令', '再打开一次'),
     step('试一下', '问你的话按「允许」。看到「连上了」就回来。', '试一下', '再试一次'),
   ]),
-  oldFirst: '先到「快捷指令」删掉旧的「自动记账」，再按下面。', // 他 12-28 答第 3 题
+  oldFirst: '先到「快捷指令」删掉旧的「自动记账」，再按下面，照图粘贴。', // 他 12-28 答第 3 题
   late: '还没连上。再按一次试试，还是不行就看「弄不好？」。',
   foot: '连上了，这一页会自己换。',
   help: '弄不好？',
@@ -45,12 +45,18 @@ export const SETUP_TEXT = Object.freeze({
     ['「快捷指令」里找不到「自动记账」', '按「再加一次」，一直按到加好。'],
     ['写着密钥不对', '多半是没贴到。按「再加一次」，重新贴。'],
     ['按了灰色那条没看到开关', '往下找，开关在那一格的最下面。'],
-    ['手机不到 iOS 27', '「设置 › 通用 › 软件更新」。先不更新的话，按首页的圆扣写一句，一样能记。'],
+    ['手机不到 iOS 27', '「设置 › 通用 › 软件更新」。先不更新的话，按首页的机器人写一句，一样能记。'],
     ['写着测试太多次', '等一小时再按。'],
   ]),
 });
 const T = SETUP_TEXT;
-const put = (el, text) => { if (el.textContent !== text) el.textContent = text; }; // 没变就不动：读屏的光标才不会掉
+/** 换字，回有没有换。没变就不动：读屏的光标才不会掉。 */
+const put = (el, text) => {
+  const next = glue(text);
+  if (el.textContent === next) return false;
+  el.textContent = next;
+  return true;
+};
 
 const BACK_MS = 300;                 // 回到 App 先停一下，让他看得到换步
 const LATE_MS = 8000;
@@ -86,7 +92,7 @@ let seq = 0;
 export function subPage({ title, from = T.back, className, body, onClose = () => {} }) {
   const opener = document.activeElement;
   const id = `autopage-${++seq}-title`;
-  const top = pageBar({ backLabel: from, onBack: () => handle.close(), title, titleId: id });
+  const top = pageBar({ backLabel: from, onBack: () => handle.close(), title: glue(title), titleId: id });
   const page = h('div', { class: `nav-page ${className}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id }, top.bar, body);
   trapFocus(page, page);
   let closed = false;
@@ -113,7 +119,7 @@ export function openSetupHelp() {
   return subPage({
     title: T.help, className: 'su-help-page',
     body: h('div', { class: 'nav-page-body' }, h('dl', { class: 'su-faq' },
-      T.helpRows.map(([q, a]) => h('div', { class: 'su-faq-row' }, h('dt', null, q), h('dd', null, a))))),
+      T.helpRows.map(([q, a]) => h('div', { class: 'su-faq-row' }, h('dt', null, glue(q)), h('dd', null, glue(a)))))),
   });
 }
 
@@ -154,29 +160,29 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
 
   // ---------- 画 ----------
   const botEl = h('span', { class: 'bot' });
-  const heroTitle = h('h3', { class: 'su-done-title', tabindex: '-1' }, T.done);
-  const hero = h('div', { class: 'su-done', hidden: true }, botEl, heroTitle, h('p', null, T.doneText));
+  const heroTitle = h('h3', { class: 'su-done-title', tabindex: '-1' }, glue(T.done));
+  const hero = h('div', { class: 'su-done', hidden: true }, botEl, heroTitle, h('p', null, glue(T.doneText)));
   const bot = createBot(botEl);
   const cards = T.steps.map(() => h('li', { class: 'su-card' }));
   const list = h('ol', { class: 'su-steps', hidden: true }, cards);
-  const foot = h('p', { class: 'su-foot', hidden: true }, T.foot);
+  const foot = h('p', { class: 'su-foot', hidden: true }, glue(T.foot));
   const help = h('div', { class: 'inset-group su-help', hidden: true }, h('button', { type: 'button', class: 'inset-row', on: { click: () => openSetupHelp() } },
-    h('span', { class: 'inset-row-label' }, T.help), h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16))));
-  const fin = h('button', { type: 'button', class: 'info-action su-go su-fin', hidden: true, on: { click: () => close() } }, T.finish);
-  const loading = h('p', { class: 'su-loading' }, T.loading);
+    h('span', { class: 'inset-row-label' }, glue(T.help)), h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16))));
+  const fin = h('button', { type: 'button', class: 'info-action su-go su-fin', hidden: true, on: { click: () => close() } }, glue(T.finish));
+  const loading = h('p', { class: 'su-loading' }, glue(T.loading));
   const body = h('div', { class: 'nav-page-body su-body' }, loading, hero, list, foot, help, fin);
 
   function drawCard(card, n, kind) {
     const s = T.steps[n - 1];
-    const title = h('h3', { class: 'su-title', tabindex: '-1' }, s.title);
+    const title = h('h3', { class: 'su-title', tabindex: '-1' }, glue(s.title));
     const num = h('span', { class: 'su-n' }, kind === 'ok' ? icon('check', 16) : String(n));
     card.className = `su-card is-${kind}`;
     card.removeAttribute('aria-disabled');
     card.removeAttribute('aria-current');
     if (kind === 'todo') { card.setAttribute('aria-disabled', 'true'); card.replaceChildren(num, title); return; }
     if (kind === 'ok') {
-      title.replaceChildren(h('span', { class: 'sr-only' }, T.ticked), s.title);
-      const again = owner && n === 1 && connected() ? null : h('button', { type: 'button', class: 'su-again', on: { click: () => onAgain(n) } }, s.again);
+      title.replaceChildren(h('span', { class: 'sr-only' }, T.ticked), glue(s.title));
+      const again = owner && n === 1 && connected() ? null : h('button', { type: 'button', class: 'su-again', on: { click: () => onAgain(n) } }, glue(s.again));
       card.replaceChildren(...[num, title, again].filter(Boolean));
       return;
     }
@@ -269,7 +275,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     const s = await loadStatus(deps);
     if (!gate.isLatest(my)) return; // 关页也会让它作废
     if (!s.ok) {
-      if (shown) { if (loud) toast(s.message); } else if (loading.textContent !== s.message) { put(loading, s.message); announce(s.message); } // 还不知道连上了没有：不画步骤
+      if (shown) { if (loud) toast(s.message); } else if (put(loading, s.message)) announce(s.message); // 还不知道连上了没有：不画步骤
       return;
     }
     st = s.st;
@@ -319,7 +325,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
       }
       const plan = renew ? 'ask' : setupKeyPlan({ st, rec, hasKey: Boolean(held) });
       if (plan === 'none') return;
-      if (plan === 'ask' && !(await confirmDialog(T.renew))) return;
+      if (plan === 'ask' && !(await confirmDialog({ ...T.renew, message: glue(T.renew.message) }))) return;
       if (closed) return;
       gate.invalidate(); // 按下以前发出的查询晚到：不能把旧的状态盖回来
       const before = { rec, st };
@@ -358,7 +364,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
       if (!held) { e.preventDefault(); prepare(true); return; }
       const { tapped, copied } = rec;
       late = false;
-      save(setupTap(rec, 1)); // 先记：他马上就离开了，iPhone 可能等不到下面那句
+      save(setupTap(rec, 1, Date.now())); // 先记：他马上就离开了，iPhone 可能等不到下面那句
       copying = copyText(held.key, win.navigator.clipboard).then((ok) => {
         if (ok || !rec) return; // 没有 rec＝等的时候已经连上了
         save({ ...rec, tapped, copied });
@@ -368,7 +374,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     }
     late = false;
     if (connected()) return; // 连上以后再打开、再试：不用记
-    save(setupTap(rec || { ...setupStart(userId, null, st), copied: true }, n));
+    save(setupTap(rec || { ...setupStart(userId, null, st), copied: true }, n, Date.now()));
     paint();
     poll();
   }
@@ -402,6 +408,7 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     title: T.title, className: 'su-page', body,
     onClose: () => {
       closed = true;
+      if (rec?.leftAt) save({ ...rec, leftAt: null }); // 自己按返回离开的：重开 App 不要又跳出来
       gate.invalidate();
       clearTimeout(pollTimer);
       clearTimeout(backTimer);
@@ -426,4 +433,18 @@ export function openSetupPage(store, session, { owner = false, onDone = () => {}
     poll({ loud: true });
   })();
   return { close };
+}
+
+/**
+ * App 重新载入时叫：他按了大按钮离开、30 分钟内回来、还没做完，就打开「一键设定」接着做。
+ * 问不到状态（没网、太慢）也打开；页面自己会再问。stopped：有盖全屏的画面。
+ */
+export async function reopenSetup(store, session, { fetchFn = (url, init) => fetch(url, init), win = globalThis, link = AUTO_SHORTCUT_URL, stopped = () => false } = {}) {
+  const userId = session.user_id;
+  const rec = await store.getMeta(SETUP_KEY);
+  if (!link || !setupLeft(rec, userId, Date.now())) return;
+  const s = await loadStatus({ store, fetchFn, userId, isOnline: () => win.navigator.onLine !== false }, { timeoutMs: TNG_STATUS_AFTER_FAIL_MS });
+  const owner = await readOwnerFlag(store, userId);
+  if ((s.ok && setupConnected(s.st, rec)) || depth() > 0 || stopped()) return; // 已经在别的画面：不打断
+  openSetupPage(store, session, { owner, fetchFn, win, link });
 }

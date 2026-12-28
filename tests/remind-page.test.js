@@ -21,6 +21,7 @@ import { mountSettings } from '../js/ui/settings.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
 import { SUPABASE_URL } from '../js/config.js';
 import { loadBoth } from './helpers/edge-fn.js';
+import { plain } from './helpers/plain.js';
 
 // 读屏朗读区（announce.js 的模组单例；照 tests/applepay-page.test.js）：先用一个只够 createAnnouncer 用的假 document、
 // 不排计时器的 schedule 建好，之后每条测试换的假 DOM 都不影响它。say() 排的 fn 收在 spoken，跑一次就知道念了什么。
@@ -313,7 +314,7 @@ const kebab = (k) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 function fakeDom() {
   const doc = {};
   let active = null;
-  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : String(n));
+  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : plain(n)); // 照人看到的字：不算换行用的看不见字元
   const adopt = (parent, c, at) => {
     if (c instanceof FakeNode) {
       if (c.parent) {

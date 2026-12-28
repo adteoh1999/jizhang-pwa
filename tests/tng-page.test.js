@@ -85,31 +85,31 @@ test('tngWhen：null／空／坏字串 →「还没有」', () => {
   assert.equal(tngWhen(undefined, now), '还没有');
 });
 
-test('tngWhen：同一天（装置本地时间）→「今天 HH:MM」；半夜 00:05 也是今天', () => {
+test('tngWhen：同一天（装置本地时间）→「今天下午 8:15」，跟首页同一种写法；半夜 00:05 也是今天', () => {
   const now = new Date(2026, 11, 2, 21, 0);
-  assert.equal(tngWhen(new Date(2026, 11, 2, 20, 15).toISOString(), now), '今天 20:15');
-  assert.equal(tngWhen(new Date(2026, 11, 2, 0, 5).toISOString(), now), '今天 00:05');
+  assert.equal(tngWhen(new Date(2026, 11, 2, 20, 15).toISOString(), now), '今天下午 8:15');
+  assert.equal(tngWhen(new Date(2026, 11, 2, 0, 5).toISOString(), now), '今天上午 12:05');
   const early = new Date(2026, 11, 2, 0, 6);
-  assert.equal(tngWhen(new Date(2026, 11, 2, 0, 5).toISOString(), early), '今天 00:05');
+  assert.equal(tngWhen(new Date(2026, 11, 2, 0, 5).toISOString(), early), '今天上午 12:05');
   // 前一天 23:59 不是今天
-  assert.equal(tngWhen(new Date(2026, 11, 1, 23, 59).toISOString(), early), '昨天 23:59');
+  assert.equal(tngWhen(new Date(2026, 11, 1, 23, 59).toISOString(), early), '昨天下午 11:59');
 });
 
-test('tngWhen：前一天 →「昨天 HH:MM」，跨月、跨年都算', () => {
-  assert.equal(tngWhen(new Date(2026, 11, 1, 20, 15).toISOString(), new Date(2026, 11, 2, 9, 0)), '昨天 20:15');
+test('tngWhen：前一天 →「昨天下午 8:15」，跨月、跨年都算', () => {
+  assert.equal(tngWhen(new Date(2026, 11, 1, 20, 15).toISOString(), new Date(2026, 11, 2, 9, 0)), '昨天下午 8:15');
   // 跨月：12 月 1 日 00:05 看 11 月 30 日 23:50
-  assert.equal(tngWhen(new Date(2026, 10, 30, 23, 50).toISOString(), new Date(2026, 11, 1, 0, 5)), '昨天 23:50');
+  assert.equal(tngWhen(new Date(2026, 10, 30, 23, 50).toISOString(), new Date(2026, 11, 1, 0, 5)), '昨天下午 11:50');
   // 跨年
-  assert.equal(tngWhen(new Date(2026, 11, 31, 8, 3).toISOString(), new Date(2027, 0, 1, 10, 0)), '昨天 08:03');
+  assert.equal(tngWhen(new Date(2026, 11, 31, 8, 3).toISOString(), new Date(2027, 0, 1, 10, 0)), '昨天上午 8:03');
 });
 
-test('tngWhen：其他 →「12 月 1 日 20:15」（月日不补零）；不同年份前面加年', () => {
+test('tngWhen：其他 →「12 月 1 日下午 8:15」（月日不补零）；不同年份前面加年', () => {
   const now = new Date(2026, 11, 3, 9, 0);
-  assert.equal(tngWhen(new Date(2026, 11, 1, 20, 15).toISOString(), now), '12 月 1 日 20:15');
-  assert.equal(tngWhen(new Date(2026, 10, 28, 7, 5).toISOString(), now), '11 月 28 日 07:05');
-  assert.equal(tngWhen(new Date(2025, 11, 1, 20, 15).toISOString(), now), '2025 年 12 月 1 日 20:15');
+  assert.equal(tngWhen(new Date(2026, 11, 1, 20, 15).toISOString(), now), '12 月 1 日下午 8:15');
+  assert.equal(tngWhen(new Date(2026, 10, 28, 7, 5).toISOString(), now), '11 月 28 日上午 7:05');
+  assert.equal(tngWhen(new Date(2025, 11, 1, 20, 15).toISOString(), now), '2025 年 12 月 1 日下午 8:15');
   // 手机时钟慢、时间在「明天」：照日期显示，不说今天
-  assert.equal(tngWhen(new Date(2026, 11, 4, 1, 0).toISOString(), now), '12 月 4 日 01:00');
+  assert.equal(tngWhen(new Date(2026, 11, 4, 1, 0).toISOString(), now), '12 月 4 日上午 1:00');
 });
 
 // ---------------- tngView ----------------

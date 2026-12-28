@@ -1,11 +1,11 @@
 // 「自动记账」页（设置进来），和它下面的「没记到？」「手机不到 iOS 27」。画哪一种由 autoView 决定（纯函数），这里只做接线。
 // 打开这几页只会问状态；会改东西的只有他自己按的开关、［停用］。拿密钥在「一键设定」（setup-page.js）。
-import { h } from './dom.js';
+import { h, glue } from './dom.js';
 import { icon } from './icons.js';
 import { confirmDialog } from './dialogs.js';
 import { announce } from './announce.js';
 import { showToast } from './toast.js';
-import { drawBot } from './bot.js';
+import { createBot } from './bot.js';
 import { openRemindPage, payChannel, PAY_TEXT } from './remind-page.js';
 import { openSetupPage, subPage, SETUP_TEXT } from './setup-page.js';
 import { autoCall, createTngController, tngWhen } from '../auto-control.js';
@@ -61,7 +61,7 @@ export const AUTO_TEXT = Object.freeze({
   missed: '没记到？',
   again: '重新设定',
   stop: '停用',
-  stopAsk: Object.freeze({ title: '要停用吗？', message: '停用以后就不会自动记了，留着的原文也会一起删。要再用，就重新设定一次。', confirmLabel: '停用', cancelLabel: '不用', destructive: true }),
+  stopAsk: Object.freeze({ title: '要停用吗？', message: '停用以后就不会自动记了，留着的原文也会一起删。快捷指令里那张要自己删。要再用，就重新设定一次。', confirmLabel: '停用', cancelLabel: '不用', destructive: true }),
   stopped: '停用了',
   gone: (name) => `「${name}」删掉了，现在先记到「其他」。`,
   putBack: '放回来',
@@ -118,14 +118,14 @@ export function autoView({ st, rec = null, notify = null, now, owner = false, ca
 }
 
 // ---------- 零件 ----------
-const card = (paras) => h('div', { class: 'info-card' }, paras.map((p) => h('p', { class: `info-para${p.b ? ' ap-lead' : ''}` }, p.b || p)));
-const footer = (text, extra = '') => h('p', { class: `settings-footer${extra}` }, text);
+const card = (paras) => h('div', { class: 'info-card' }, paras.map((p) => h('p', { class: `info-para${p.b ? ' ap-lead' : ''}` }, glue(p.b || p))));
+const footer = (text, extra = '') => h('p', { class: `settings-footer${extra}` }, glue(text));
 const group = (rows, foot = null) => h('section', { class: 'settings-section' }, h('div', { class: 'inset-group' }, rows), foot);
-const bigButton = (label, onClick) => h('button', { type: 'button', class: 'info-action ap-go', on: { click: onClick } }, label);
+const bigButton = (label, onClick) => h('button', { type: 'button', class: 'info-action ap-go', on: { click: onClick } }, glue(label));
 const row = (label, onClick, detail = null) => {
   const chevron = h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16));
   return h('button', { type: 'button', class: `inset-row is-action${detail ? ' has-long-detail is-drop' : ''}`, on: { click: onClick } },
-    h('span', { class: 'inset-row-label' }, label), detail ? h('span', { class: 'inset-row-detail is-end' }, detail, chevron) : chevron);
+    h('span', { class: 'inset-row-label' }, glue(label)), detail ? h('span', { class: 'inset-row-detail is-end' }, detail, chevron) : chevron);
 };
 
 /** 一颗开关：先拨过去再叫服务器，做完照真的画（没成就会拨回来）。write(on, show) 自己决定什么时候先拨。 */
@@ -136,18 +136,21 @@ function toggle(label, read, write) {
     busy = true;
     const on = !read();
     try { await write(on, () => set(on)); } finally { busy = false; set(read()); }
-  } } }, h('span', { class: 'inset-row-label' }, label), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
+  } } }, h('span', { class: 'inset-row-label' }, glue(label)), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
   const set = (on) => el.setAttribute('aria-checked', String(on));
   set(read());
   return { el, sync: () => { if (!busy) set(read()); } };
 }
 
 function heroCard({ big, small, mood = null, plain = false, sums = null }) {
-  const bot = h('span', { class: `bot ap-bot${mood === 'sleep' ? ' is-blink' : ''}`, 'data-mood': mood === 'smile' ? 'smile' : null });
-  drawBot(bot);
-  return h('div', { class: `${plain ? 'info-card ap-plain' : 'me-card'} ap-hero` }, bot,
-    h('div', { class: 'me-card-text' }, h('h3', { class: 'ap-big', tabindex: '-1' }, big), h('p', { class: 'ap-small' }, small)),
-    sums && h('div', { class: 'ap-sums' }, sums.map(([k, n]) => h('div', { class: 'stats-sum-item' }, h('span', { class: 'stats-sum-k' }, k), h('span', { class: 'stats-sum-v' }, n)))));
+  const face = h('span', { class: 'bot ap-bot' });
+  const bot = createBot(face);
+  if (mood === 'sleep') face.classList.add('is-blink'); // 暂停：一直闭着
+  else { bot.start(); if (mood) bot.smile(); }           // 笑一下，再跟首页那颗一样偶尔眨眼
+  const el = h('div', { class: `${plain ? 'info-card ap-plain' : 'me-card'} ap-hero` }, face,
+    h('div', { class: 'me-card-text' }, h('h3', { class: 'ap-big', tabindex: '-1' }, glue(big)), h('p', { class: 'ap-small' }, glue(small))),
+    sums && h('div', { class: 'ap-sums' }, sums.map(([k, n]) => h('div', { class: 'stats-sum-item' }, h('span', { class: 'stats-sum-k' }, glue(k)), h('span', { class: 'stats-sum-v' }, glue(n))))));
+  return { el, bot };
 }
 
 /** 几张说明卡＋［用机器人写一句］的那种页（没记到？、手机不到 iOS 27）。 */
@@ -172,6 +175,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
   let ready = false; // 状态和付款通知都问过了才画，不会先画一种又马上换
   let closed = false;
   let sig = '';
+  let hero = null; // 最上面那张：{ el, bot }
   let sub = null;  // 开着的下一层（没记到？、手机不到 iOS 27）
   let keep = null; // 「没记到？」里留原文的开关
   const { st, ...ctl } = createTngController(deps, { announce, onChange: () => { writeAutoFlag(store, userId, st()); render(); } });
@@ -180,7 +184,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
   // ---------- 下面几组：只建一次，开关才滑得动 ----------
   const auto = toggle(T.title, () => !st()?.paused, async (on, show) => { show(); toast(await ctl.act(on ? 'resume' : 'pause')); });
   const ai = toggle(T.ai, () => st()?.ai_ok?.tng === true, async (on, show) => {
-    if (on && !(await confirmDialog(T.aiAsk))) return;
+    if (on && !(await confirmDialog({ ...T.aiAsk, message: glue(T.aiAsk.message) }))) return;
     show();
     toast(await ctl.ai(on));
   });
@@ -192,7 +196,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     group([auto.el], autoFoot),
     group([row(T.pay, () => toNotify(), chan), ai.el], footer(T.aiFoot)),
     group([row(T.missed, () => toMissed()), againRow]),
-    group([h('button', { type: 'button', class: 'inset-row is-destructive', on: { click: () => onStop() } }, h('span', { class: 'inset-row-label' }, T.stop))]));
+    group([h('button', { type: 'button', class: 'inset-row is-destructive', on: { click: () => onStop() } }, h('span', { class: 'inset-row-label' }, glue(T.stop)))]));
   const top = h('div', { class: 'ap-top' });
   const body = h('div', { class: 'nav-page-body' }, top, main);
 
@@ -201,7 +205,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     resume: () => bigButton(T.resume, () => toSetup()),
     notify: () => bigButton(T.notify, () => toNotify()),
     retry: () => bigButton(T.retry, () => { ready = false; render(); load(); }),
-    shortcuts: () => h('a', { class: 'info-action ap-go', href: 'shortcuts://' }, T.shortcuts), // 只打开 App：站主那份叫别的名字
+    shortcuts: () => h('a', { class: 'info-action ap-go', href: 'shortcuts://' }, glue(T.shortcuts)), // 只打开 App：站主那份叫别的名字
   };
 
   function render() {
@@ -212,9 +216,11 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
       sig = next;
       const had = top.contains(document.activeElement);
       const off = v.kind === 'off' || v.kind === 'pending';
+      hero?.bot.stop();
+      hero = v.hero && heroCard(v.hero);
       top.replaceChildren(...[
-        v.kind === 'loading' ? h('p', { class: 'su-loading' }, T.loading) : null,
-        v.hero && heroCard(v.hero),
+        v.kind === 'loading' ? h('p', { class: 'su-loading' }, glue(T.loading)) : null,
+        hero?.el,
         ...v.notes.map((n) => footer(n)),
         v.card && card(v.card),
         v.primary && PRIMARY[v.primary](),
@@ -233,13 +239,13 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     auto.sync();
     ai.sync();
     keep?.sync();
-    autoFoot.textContent = s.paused ? T.footOff : T.footOn;
-    chan.textContent = !notify ? '' : PAY_TEXT[notify.channel || (notify.tg ? 'telegram' : '')] || T.notPicked;
+    autoFoot.textContent = glue(s.paused ? T.footOff : T.footOn);
+    chan.textContent = glue(!notify ? '' : PAY_TEXT[notify.channel || (notify.tg ? 'telegram' : '')] || T.notPicked);
     againRow.hidden = owner || !link || telegram; // 站主那张跟朋友的不一样，不给他换（他 12-28 答第 1 题）
     const gone = AUTO_CATS.map((id) => store.categoryById(id)).filter((c) => c?.deleted);
     goneBox.replaceChildren(...(gone.length ? [group(gone.map((c) => h('div', { class: 'inset-row is-drop' },
-      h('span', { class: 'inset-row-label ap-gone' }, T.gone(c.name)),
-      h('button', { type: 'button', class: 'inset-row-detail update-action pressable', on: { click: () => store.restoreCategory(c.id).catch(() => showToast(T.notSaved, { host: page })) } }, T.putBack))))] : []));
+      h('span', { class: 'inset-row-label ap-gone' }, glue(T.gone(c.name))),
+      h('button', { type: 'button', class: 'inset-row-detail update-action pressable', on: { click: () => store.restoreCategory(c.id).catch(() => showToast(T.notSaved, { host: page })) } }, glue(T.putBack)))))] : []));
   }
 
   // ---------- 问 ----------
@@ -269,7 +275,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     sub = openMissedPage({ toBot, keep });
   }
   async function onStop() {
-    if (!(await confirmDialog(T.stopAsk))) return;
+    if (!(await confirmDialog({ ...T.stopAsk, message: glue(T.stopAsk.message) }))) return;
     const r = await ctl.act('revoke');
     toast(r);
     if (!r.ok) return;
@@ -285,6 +291,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     title: T.title, from: T.back, className: 'auto-page', body,
     onClose: () => {
       closed = true;
+      hero?.bot.stop();
       ctl.dispose();
       unsubscribe();
       document.removeEventListener('visibilitychange', onBack);

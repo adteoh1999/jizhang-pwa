@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { withDom, makeStore, flush, A } from './helpers/pocket-ui.js';
 import { mountSettings } from '../js/ui/settings.js';
 import { createAiNote } from '../js/ai-note.js';
+import { plain } from './helpers/plain.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const S = { user_id: A, email: 'me@x.com' };
@@ -22,7 +23,7 @@ const settings = (t, fn, { session = S, on = null } = {}) => withDom(t, async (x
     const api = mountSettings(root, store, { session, meRoot, aiNote, pockets: { mine: async () => ({ ok: true }) } });
     await flush();
     const heads = root.children.map((c) => c.querySelector && c.querySelector('.settings-header')).filter(Boolean).map(x.dom.textOf);
-    const sw = () => root.querySelectorAll('[role="switch"]').find((e) => x.dom.textOf(e) === '认不出时问 AI');
+    const sw = () => root.querySelectorAll('[role="switch"]').find((e) => plain(x.dom.textOf(e)) === '认不出时问 AI');
     await fn({ ...x, root, api, aiNote, store, heads, sw });
   } finally {
     globalThis.setInterval = every;
@@ -35,7 +36,7 @@ test('有登录才有「AI 记账」一区：在「分类」和「数据」中�
     const at = s.heads.indexOf('AI 记账');
     assert.deepEqual(s.heads.slice(at - 1, at + 2), ['分类', 'AI 记账', '数据']);
     const note = document.querySelectorAll('.settings-footer').find((e) => e.id !== '' && e.id === s.sw().getAttribute('aria-describedby'));
-    assert.equal(s.dom.textOf(note), 'AI 记账认不出分类时，把你写的字和分类名称交给 AI 服务商，一般最多留 30 天。关掉就先放「其他」。');
+    assert.equal(plain(s.dom.textOf(note)), 'AI 记账认不出分类时，把你写的字和分类名称交给 AI 服务商，一般最多留 30 天。关掉就先放「其他」。');
   });
   await settings(t, async (s) => { assert.equal(s.heads.includes('AI 记账'), false); }, { session: null });
 });

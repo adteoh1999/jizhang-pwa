@@ -10,8 +10,10 @@ import * as settingsMod from '../js/ui/settings.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
 import { TG_STATUS_KEY } from '../js/tg-status.js';
 import { depth, popLayer } from '../js/ui/nav.js';
+import { glue } from '../js/ui/dom.js';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 import { color, parse, over, contrast } from './helpers/contrast.js';
+import { plain } from './helpers/plain.js';
 
 const { identityParts, meGroups, accountRows, adminRows, mountSettings, syncLabel, createSyncLabeler } = settingsMod;
 // Task 5c 新增的纯函数：还没写之前是 undefined（测试照样载得进来，红在「功能缺失」，不是 import 失败）
@@ -226,7 +228,7 @@ const matches = (el, sel) => splitTop(sel, ',').map(parseComplex).some((parts) =
 
 function fakeDom() {
   const doc = {};
-  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : String(n));
+  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : plain(n)); // 照人看到的字：不算换行用的看不见字元
   const adopt = (parent, c, at) => {
     if (c instanceof FakeNode) {
       if (c.parent) {
@@ -668,11 +670,28 @@ test('个人页：管理区标题「管理」、小字「只有管理的人看�
   }
 });
 
+test('设置页：字很大时照词换行，不剩一个字（用户 12-28 第 5 样）：每一列的名字、底下的小字、关键词个数', async (t) => {
+  await withPages(t, { mount: false }, async ({ root, mount, store }) => {
+    store.keywords = () => Array(8).fill({});
+    mount({ aiNote: { consent: async () => true, setConsent: async () => {} } }); await flush();
+    const raw = (el) => el.children.flatMap((c) => (typeof c === 'string' ? [c] : raw(c)));
+    const texts = ['.inset-row-label', '.settings-footer', '.inset-row-detail'].flatMap((s) => root.querySelectorAll(s).flatMap(raw));
+    for (const want of ['卡包到期提醒', '认不出时问 AI', '外观', '环境', '8 个']) assert.ok(texts.map(plain).includes(want), want);
+    assert.ok(texts.some((x) => plain(x).startsWith('账本先存在')) && texts.some((x) => plain(x).startsWith('AI 记账认不出')));
+    assert.deepEqual(texts.filter((x) => x !== glue(plain(x))).map(plain), []);
+    const drop = root.querySelectorAll('.inset-row').filter((r) => r.className === 'inset-row has-long-detail is-drop' && r.querySelectorAll('.is-end .inset-row-chevron').length === 1);
+    assert.deepEqual(drop.map((r) => one(r, '.inset-row-label').textContent), ['外观', '自动记账', '关键词'], '右边有字的列：放不下就整块换到下一行');
+  });
+});
+
 test('设置页：区的顺序＝外观、自动记账、提醒、分类、数据、关于；没有账号、登出、删除账号', async (t) => {
   await withPages(t, { owner: true }, ({ root }) => {
     const secs = sections(root);
     assert.deepEqual(secs.map(headerOf), ['', '', '提醒', '分类', '数据', '关于']);
     assert.deepEqual(labels(secs[0]), ['外观']);
+    const [look, auto] = [secs[0], secs[1]].map((s) => s.querySelectorAll('.inset-row')[0]);
+    assert.deepEqual([look.className, auto.className], Array(2).fill('inset-row has-long-detail is-drop'), '外观跟自动记账一样：放不下就把右边换到下一行');
+    assert.equal(look.querySelectorAll('.is-end .inset-row-chevron').length, 1, '› 跟右边的字一起换');
     assert.deepEqual(labels(root), ['外观', '自动记账', '卡包到期提醒', '管理分类', '关键词', '导出 CSV', '导入 CSV', '版本', '环境', '隐私说明']);
     for (const gone of ['账号', 'Telegram', '管理']) assert.ok(!secs.map(headerOf).includes(gone), gone);
     assert.equal(root.querySelectorAll('.sync-row').length, 0, '没有同步列');

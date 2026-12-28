@@ -1,7 +1,7 @@
 // 「一键设定」做到哪一步（纯函数）：连上了没、要不要拿密钥、按了大按钮、离开又回来、快捷指令的网址。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setupConnected, setupKeyPlan, setupStart, setupTap, setupReturn, setupSeen, shortcutLink } from '../js/auto-setup.js';
+import { setupConnected, setupKeyPlan, setupStart, setupTap, setupReturn, setupSeen, setupLeft, shortcutLink } from '../js/auto-setup.js';
 import { AUTO_SHORTCUT_URL, AUTO_SHORTCUT_NAME } from '../js/config.js';
 
 const OFF = { state: 'off' };
@@ -84,6 +84,32 @@ test('setupTap、setupReturn：按过大按钮、离开又回来 → 下一步�
   assert.equal(setupTap(rec({ copied: false }), 2).copied, false, '只有第 1 步才算复制过');
   assert.equal(setupTap(rec({ step: 2, copied: true }), 2).copied, true, '复制过就一直算');
   assert.equal(setupReturn(null), null);
+});
+
+test('setupTap 记下几点离开的；回来（或在这台打开）就清掉；没按过的不动', () => {
+  const left = setupTap(rec(), 1, 1000);
+  assert.equal(left.leftAt, 1000);
+  assert.deepEqual([setupReturn(left).step, setupReturn(left).leftAt], [2, null]);
+  const three = setupReturn(setupTap(rec({ step: 3, copied: true }), 3, 2000));
+  assert.deepEqual([three.step, three.tapped, three.leftAt], [3, true, null], '第 3 步：照样等服务器，但算回来过了');
+  assert.equal(setupReturn(three), three, '回来过了：回原本那个');
+  assert.equal(setupReturn({ ...rec(), leftAt: 5 }).step, 1, '没复制到就离开了：回来还是第 1 步');
+});
+
+test('setupLeft：按了大按钮离开、30 分钟内回来才算', () => {
+  const MIN = 60_000, now = 1_000_000_000;
+  const at = (ms, o) => ({ ...rec(o), leftAt: now - ms });
+  for (const [what, r, want] of [
+    ['没有纪录', null, false],
+    ['没按过大按钮', rec({ step: 2, copied: true }), false],
+    ['按过返回（清掉了）', { ...rec({ step: 2, tapped: true }), leftAt: null }, false],
+    ['刚离开', at(0), true],
+    ['5 分钟前', at(5 * MIN), true],
+    ['刚好 30 分钟', at(30 * MIN), true],
+    ['30 分钟又 1 毫秒', at(30 * MIN + 1), false],
+    ['手机时间被调回去', at(-1), false],
+    ['别的账号留下的', { ...at(0), userId: 'other' }, false],
+  ]) assert.equal(setupLeft(r, 'u', now), want, what);
 });
 
 test('快捷指令的网址；没有母版链接的时候是空的', () => {

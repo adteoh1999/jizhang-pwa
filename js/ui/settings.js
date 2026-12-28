@@ -4,7 +4,7 @@
 //   个人页：身份卡（登录邮箱、同步与 Telegram 状态胶囊）、账号（同步列）、Telegram（3b-10：Telegram 列、解除连接；3f：在 Telegram 记账）、
 //   管理（2f-3：只有站主看得到；邀请朋友、Telegram bot）、登出（2d）、删除账号（2f，最下面）。
 // Telegram 模式没有「登出」，改成「解除连接」（spec §8.6、R2）。导出在 export-csv.js（提醒对话框也用）。
-import { h } from './dom.js';
+import { h, glue } from './dom.js';
 import { icon } from './icons.js';
 import { confirmDialog, messageDialog } from './dialogs.js';
 import { showToast, showToastLater } from './toast.js';
@@ -265,15 +265,20 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     return h('section', { class: 'settings-section', 'aria-labelledby': title ? id : null },
       title ? h('h2', { class: 'settings-header', id }, title) : null,
       h('div', { class: 'inset-group' }, rows),
-      footer ? h('p', { class: 'settings-footer' }, footer) : null);
+      footer ? h('p', { class: 'settings-footer' }, typeof footer === 'string' ? glue(footer) : footer) : null);
   };
   // chevron：推入子画面 / 可点动作的尾随箭头；action：ink 色动作列；detail：右边小字（个人页「邀请朋友」的「邀请码」）
   const buttonRow = (label, onClick, { chevron = false, action = false, detail = '' } = {}) => h('button', {
     type: 'button', class: `inset-row${action ? ' is-action' : ''}`, on: { click: onClick },
   },
-  h('span', { class: 'inset-row-label' }, label),
+  h('span', { class: 'inset-row-label' }, glue(label)),
   detail ? h('span', { class: 'inset-row-detail' }, detail) : null,
   chevron ? h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)) : null);
+
+  // 右边放不下就整块（字和 ›）换到下一行
+  const dropRow = (label, detail, onClick) => h('button', { type: 'button', class: 'inset-row has-long-detail is-drop', on: { click: onClick } },
+    h('span', { class: 'inset-row-label' }, glue(label)),
+    h('span', { class: 'inset-row-detail is-end' }, detail, h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16))));
 
   // ---------- 导出 ----------
   const onExport = createExporter(store);
@@ -350,7 +355,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
 
   // ---------- 版面 ----------
   const versionRow = h('div', { class: 'inset-row has-long-detail is-drop' }, // 字很大时版本号换到下一行，不叠在「版本」上
-    h('span', { class: 'inset-row-label' }, '版本'),
+    h('span', { class: 'inset-row-label' }, glue('版本')),
     h('span', { class: 'inset-row-detail' }, APP_VERSION));
   // 有新版本等待时，详情改成可点的「有新版本 · 更新」
   onUpdateAvailable(() => {
@@ -690,12 +695,9 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   ], '只有管理的人看得到这一区。');
   // 自动记账（在外观下面，没有标题）：一列「自动记账　开着 ›」；那一页关掉以后重画，右边的字跟着变
   const autoDetail = h('span');
-  const autoSection = section('', [h('button', {
-    type: 'button', class: 'inset-row has-long-detail is-drop',
-    on: { click: () => openAutoPage(store, session, { telegram: !!telegram, fetchFn, openAi, onClosed: () => { renderAdmin().catch(() => {}); } }) },
-  },
-  h('span', { class: 'inset-row-label' }, '自动记账'),
-  h('span', { class: 'inset-row-detail is-end' }, autoDetail, h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16))))], '用 TNG、Apple Pay 付完钱，账自己记好。');
+  const autoSection = section('', [dropRow('自动记账', autoDetail, () => openAutoPage(store, session, {
+    telegram: !!telegram, fetchFn, openAi, onClosed: () => { renderAdmin().catch(() => {}); },
+  }))], '用 TNG、Apple Pay 付完钱，账自己记好。');
   adminSection.hidden = true;
   autoSection.hidden = true;
   let hasPay = false; // 在用自动记账的人：卡包提醒那页多一句「付款通知也会一起停」
@@ -732,8 +734,8 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     try { return globalThis.matchMedia('(display-mode: standalone)').matches || globalThis.navigator.standalone === true; } catch { return false; }
   })();
   const envRow = h('div', { class: 'inset-row' },
-    h('span', { class: 'inset-row-label' }, '环境'),
-    h('span', { class: 'inset-row-detail' }, envText({ telegram, standalone })));
+    h('span', { class: 'inset-row-label' }, glue('环境')),
+    h('span', { class: 'inset-row-detail' }, glue(envText({ telegram, standalone }))));
   accountEls = accountSection();
 
   // ---------- 个人页身份卡（第 6 件 Task 5，设计 §4.2；Task 5c 照样图加小字与胶囊）：柠檬卡；左边圆形头像（照片，没有就是邮箱第一个字；点了换，js/ui/me-photo.js），
@@ -748,25 +750,19 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     chips) : null;
 
   // ---------- 关键词（3e）：右边显示个数，记账／同步后跟着变 ----------
-  const keywordsDetail = h('span', { class: 'inset-row-detail' });
-  const keywordsRow = h('button', { type: 'button', class: 'inset-row', on: { click: () => openKeywordsPage(store) } },
-    h('span', { class: 'inset-row-label' }, '关键词'),
-    keywordsDetail,
-    h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
-  const renderKeywordCount = () => { keywordsDetail.textContent = keywordCountDetail(store.keywords().length); };
+  const keywordsDetail = h('span');
+  const keywordsRow = dropRow('关键词', keywordsDetail, () => openKeywordsPage(store));
+  const renderKeywordCount = () => { keywordsDetail.textContent = glue(keywordCountDetail(store.keywords().length)); };
   renderKeywordCount();
   store.subscribe(renderKeywordCount);
 
   // ---------- 外观（第 6 件 Task 3，设计 §4.3）：最上面一区，没有标题，只有一列「外观 ›」；右边小字＝现在的选择 ----------
   // 外观页每次选都会发 jizhang:theme-changed：收到就重读（设置页常驻，不用解除）
-  const appearanceDetail = h('span', { class: 'inset-row-detail' });
-  const renderAppearance = () => { appearanceDetail.textContent = appearanceLabel(readAppearance(platform), platform); };
+  const appearanceDetail = h('span');
+  const renderAppearance = () => { appearanceDetail.textContent = glue(appearanceLabel(readAppearance(platform), platform)); };
   renderAppearance();
   window.addEventListener('jizhang:theme-changed', renderAppearance);
-  const appearanceRow = h('button', { type: 'button', class: 'inset-row', on: { click: () => openAppearancePage({ platform }) } },
-    h('span', { class: 'inset-row-label' }, '外观'),
-    appearanceDetail,
-    h('span', { class: 'inset-row-chevron', 'aria-hidden': 'true' }, icon('chevron-right', 16)));
+  const appearanceRow = dropRow('外观', appearanceDetail, () => openAppearancePage({ platform }));
 
   // ---------- 提醒（第二批 Task 7）：有登录才有（不限管理的人；Telegram 里也有）：「卡包到期提醒 ›」。「付款通知」在自动记账那页 ----------
   const remindSection = session ? section(REMIND_TEXT.section, [
@@ -787,11 +783,11 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
         readAi(); // 成不成都重读：没存成弹回去；进设置时读到一半的旧答案也不会留着
       },
     },
-  }, h('span', { class: 'inset-row-label' }, '认不出时问 AI'), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
+  }, h('span', { class: 'inset-row-label' }, glue('认不出时问 AI')), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
   async function readAi() { aiSwitch.setAttribute('aria-checked', String(await aiNote.consent() === true)); }
   const aiSection = session && aiNote ? section('AI 记账', [aiSwitch]) : null;
   if (aiSection) {
-    aiSection.append(h('p', { class: 'settings-footer', id: 'settings-ai-note' }, 'AI 记账认不出分类时，把你写的字和分类名称交给 AI 服务商，一般最多留 30 天。关掉就先放「其他」。'));
+    aiSection.append(h('p', { class: 'settings-footer', id: 'settings-ai-note' }, glue('AI 记账认不出分类时，把你写的字和分类名称交给 AI 服务商，一般最多留 30 天。关掉就先放「其他」。')));
     readAi();
   }
 

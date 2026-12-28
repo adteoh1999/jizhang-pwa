@@ -1,7 +1,7 @@
 {
  "note": "嵌套圆角 Task 5b：改圆角之前冻结的 B 与配对清单；--check 只读这份、不重新推导 B。screens：画面 → 状态 → 组合（逗号分隔）→ 配对清单（子 ← 父 角）。",
- "createdAt": "2026-12-28T12:28:52.494Z",
- "cssSha256": "042464d438b95ce0d494c0ebba6545df0b43920c5774fb7df55184eb2732ef08",
+ "createdAt": "2026-12-28T13:47:23.217Z",
+ "cssSha256": "a6525b3a40908b8dab94c0ac998b79f13a6abbf10ef44f7ba1eb95ded983f850",
  "B": {
   "a.info-action.su-go@320": {
    "tl": {
@@ -1786,6 +1786,50 @@
    }
   },
   "button.inset-row.appearance-option@390": {
+   "tl": {
+    "v": 0,
+    "decl": "0px",
+    "src": "（没有自己的圆角规则，预设 0）"
+   },
+   "tr": {
+    "v": 0,
+    "decl": "0px",
+    "src": "（没有自己的圆角规则，预设 0）"
+   },
+   "br": {
+    "v": 0,
+    "decl": "0px",
+    "src": "（没有自己的圆角规则，预设 0）"
+   },
+   "bl": {
+    "v": 0,
+    "decl": "0px",
+    "src": "（没有自己的圆角规则，预设 0）"
+   }
+  },
+  "button.inset-row.has-long-detail.is-drop::before@320": {
+   "tl": {
+    "v": 0,
+    "decl": "0px",
+    "src": "（没有自己的圆角规则，预设 0）"
+   },
+   "tr": {
+    "v": 0,
+    "decl": "0px",
+    "src": "（没有自己的圆角规则，预设 0）"
+   },
+   "br": {
+    "v": 0,
+    "decl": "0px",
+    "src": "（没有自己的圆角规则，预设 0）"
+   },
+   "bl": {
+    "v": 0,
+    "decl": "0px",
+    "src": "（没有自己的圆角规则，预设 0）"
+   }
+  },
+  "button.inset-row.has-long-detail.is-drop::before@390": {
    "tl": {
     "v": 0,
     "decl": "0px",
@@ -4803,132 +4847,132 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4154"
+    "src": "css/app.css:4155"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4154"
+    "src": "css/app.css:4155"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4154"
+    "src": "css/app.css:4155"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4154"
+    "src": "css/app.css:4155"
    }
   },
   "div.wl-card::after@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4154"
+    "src": "css/app.css:4155"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4154"
+    "src": "css/app.css:4155"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4154"
+    "src": "css/app.css:4155"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4154"
+    "src": "css/app.css:4155"
    }
   },
   "div.wl-card@320": {
    "tl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:4130"
+    "src": "css/app.css:4131"
    },
    "tr": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:4130"
+    "src": "css/app.css:4131"
    },
    "br": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:4130"
+    "src": "css/app.css:4131"
    },
    "bl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:4130"
+    "src": "css/app.css:4131"
    }
   },
   "div.wl-card@390": {
    "tl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:4130"
+    "src": "css/app.css:4131"
    },
    "tr": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:4130"
+    "src": "css/app.css:4131"
    },
    "br": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:4130"
+    "src": "css/app.css:4131"
    },
    "bl": {
     "v": 26,
     "decl": "26px",
-    "src": "css/app.css:4130"
+    "src": "css/app.css:4131"
    }
   },
   "div.wl-tx@320": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:4166"
+    "src": "css/app.css:4167"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:4166"
+    "src": "css/app.css:4167"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:4166"
+    "src": "css/app.css:4167"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:4166"
+    "src": "css/app.css:4167"
    }
   },
   "div.wl-tx@390": {
    "tl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:4166"
+    "src": "css/app.css:4167"
    },
    "tr": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:4166"
+    "src": "css/app.css:4167"
    },
    "br": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:4166"
+    "src": "css/app.css:4167"
    },
    "bl": {
     "v": 20,
     "decl": "20px",
-    "src": "css/app.css:4166"
+    "src": "css/app.css:4167"
    }
   },
   "dl.su-faq@320": {
@@ -9071,44 +9115,44 @@
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4172"
+    "src": "css/app.css:4173"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4172"
+    "src": "css/app.css:4173"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4172"
+    "src": "css/app.css:4173"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4172"
+    "src": "css/app.css:4173"
    }
   },
   "span.wl-tx-ic@390": {
    "tl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4172"
+    "src": "css/app.css:4173"
    },
    "tr": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4172"
+    "src": "css/app.css:4173"
    },
    "br": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4172"
+    "src": "css/app.css:4173"
    },
    "bl": {
     "v": null,
     "decl": "50%",
-    "src": "css/app.css:4172"
+    "src": "css/app.css:4173"
    }
   },
   "span@320": {
@@ -15150,6 +15194,10 @@
   "settings": {
    "base": {
     "390-浅,390-深,320-浅,320-深": [
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -15206,6 +15254,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -15250,6 +15302,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -19990,6 +20044,10 @@
      "button.cat-row-main::before ← li.cat-row.cat-row-add tr",
      "button.cat-row-main::before ← ul.inset-group.cat-list bl",
      "button.cat-row-main::before ← ul.inset-group.cat-list br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -20096,6 +20154,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -20156,6 +20218,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -20260,6 +20324,10 @@
      "button.entry-delete ← div.modal-sheet-body br",
      "button.entry-delete ← div.modal-sheet-body tl",
      "button.entry-delete ← div.modal-sheet-body tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -20386,6 +20454,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -20462,6 +20534,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -20580,6 +20654,10 @@
      "button.entry-delete ← div.modal-sheet-body br",
      "button.entry-delete ← div.modal-sheet-body tl",
      "button.entry-delete ← div.modal-sheet-body tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -20692,6 +20770,10 @@
      "button.entry-delete ← div.modal-sheet-body br",
      "button.entry-delete ← div.modal-sheet-body tl",
      "button.entry-delete ← div.modal-sheet-body tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -20806,6 +20888,10 @@
      "button.entry-delete ← div.modal-sheet-body br",
      "button.entry-delete ← div.modal-sheet-body tl",
      "button.entry-delete ← div.modal-sheet-body tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -20916,6 +21002,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -20984,6 +21074,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -21070,6 +21162,10 @@
      "button.cat-row-main.kw-row-main::before ← li.cat-row tr",
      "button.cat-row-main.kw-row-main::before ← ul.inset-group.cat-list.kw-list bl",
      "button.cat-row-main.kw-row-main::before ← ul.inset-group.cat-list.kw-list br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -21166,6 +21262,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -21218,6 +21318,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -21314,6 +21416,10 @@
      "button.entry-delete ← div.modal-sheet-body br",
      "button.entry-delete ← div.modal-sheet-body tl",
      "button.entry-delete ← div.modal-sheet-body tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -21438,6 +21544,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -21514,6 +21624,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -21628,6 +21740,10 @@
      "button.entry-delete ← div.modal-sheet-body br",
      "button.entry-delete ← div.modal-sheet-body tl",
      "button.entry-delete ← div.modal-sheet-body tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -22782,6 +22898,10 @@
   "auto": {
    "base": {
     "390-浅,390-深,320-浅,320-深": [
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -22806,6 +22926,10 @@
      "div.me-card.ap-hero ← div.nav-page-body br",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -22849,11 +22973,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ]
    },
    "pressed": {
@@ -22866,6 +22986,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -22906,6 +23030,10 @@
      "div.me-card.ap-hero ← div.nav-page-body br",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -22936,6 +23064,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -22961,11 +23091,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ]
    },
    "focus": {
@@ -23024,6 +23150,10 @@
      "button.info-action.ap-go ← div.nav-page-body br",
      "button.info-action.ap-go ← div.nav-page-body tl",
      "button.info-action.ap-go ← div.nav-page-body tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -23048,6 +23178,10 @@
      "div.me-card.ap-hero ← div.nav-page-body br",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -23091,11 +23225,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ]
    },
    "pressed": {
@@ -23112,6 +23242,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -23144,6 +23278,10 @@
      "div.me-card.ap-hero ← div.nav-page-body br",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -23172,6 +23310,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -23195,11 +23335,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ]
    },
    "focus": {
@@ -23254,6 +23390,10 @@
      "button.info-action.ap-go ← div.nav-page-body.ap-cards br",
      "button.info-action.ap-go ← div.nav-page-body.ap-cards tl",
      "button.info-action.ap-go ← div.nav-page-body.ap-cards tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -23284,6 +23424,10 @@
      "div.inset-row::before ← div.inset-group tr",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -23327,11 +23471,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ],
     "390-浅,390-深": [
      "div.me-card.ap-hero ← div.nav-page-body bl",
@@ -23352,6 +23492,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -23398,6 +23542,10 @@
      "div.inset-row::before ← div.inset-group tr",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -23428,6 +23576,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -23453,11 +23603,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ],
     "390-浅,390-深": [
      "div.me-card.ap-hero ← div.nav-page-body bl",
@@ -23528,6 +23674,10 @@
      "button.info-action.ap-go ← div.nav-page-body.ap-cards br",
      "button.info-action.ap-go ← div.nav-page-body.ap-cards tl",
      "button.info-action.ap-go ← div.nav-page-body.ap-cards tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -23556,6 +23706,10 @@
      "div.me-card.ap-hero ← div.nav-page-body br",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -23599,11 +23753,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ]
    },
    "pressed": {
@@ -23624,6 +23774,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -23660,6 +23814,10 @@
      "div.me-card.ap-hero ← div.nav-page-body br",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -23688,6 +23846,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -23711,11 +23871,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ]
    },
    "focus": {
@@ -23774,6 +23930,10 @@
      "a.info-action.su-go ← li.su-card.is-on br",
      "a.info-action.su-go ← li.su-card.is-on tl",
      "a.info-action.su-go ← li.su-card.is-on tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -23888,6 +24048,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -23964,6 +24128,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -24056,6 +24222,10 @@
      "a.info-action.su-go ← li.su-card.is-on br",
      "a.info-action.su-go ← li.su-card.is-on tl",
      "a.info-action.su-go ← li.su-card.is-on tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -24198,6 +24368,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -24294,6 +24468,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -24398,6 +24574,10 @@
      "a.info-action.su-go ← li.su-card.is-on br",
      "a.info-action.su-go ← li.su-card.is-on tl",
      "a.info-action.su-go ← li.su-card.is-on tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -24520,6 +24700,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -24598,6 +24782,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -24700,6 +24886,10 @@
      "button.info-action.su-go.su-fin ← div.nav-page-body.su-body br",
      "button.info-action.su-go.su-fin ← div.nav-page-body.su-body tl",
      "button.info-action.su-go.su-fin ← div.nav-page-body.su-body tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -24716,6 +24906,10 @@
      "li.su-card.is-ok ← div.nav-page-body.su-body br",
      "li.su-card.is-ok ← div.nav-page-body.su-body tl",
      "li.su-card.is-ok ← div.nav-page-body.su-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.nav-page-body.su-body bl",
      "span.bot-shadow ← div.nav-page-body.su-body br",
      "span.bot-shadow ← div.nav-page-body.su-body tl",
@@ -24767,11 +24961,7 @@
      "svg.bot-skin ← div.nav-page-body.su-body bl",
      "svg.bot-skin ← div.nav-page-body.su-body br",
      "svg.bot-skin ← div.nav-page-body.su-body tl",
-     "svg.bot-skin ← div.nav-page-body.su-body tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.nav-page-body.su-body tr"
     ]
    },
    "pressed": {
@@ -24788,6 +24978,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -24848,6 +25042,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -24934,6 +25130,10 @@
      "a.info-action.su-go ← li.su-card.is-on br",
      "a.info-action.su-go ← li.su-card.is-on tl",
      "a.info-action.su-go ← li.su-card.is-on tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -25056,6 +25256,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -25140,6 +25344,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -25232,6 +25438,10 @@
      "button.inset-row.appearance-option::before ← div.inset-group br",
      "button.inset-row.appearance-option::before ← div.inset-group tl",
      "button.inset-row.appearance-option::before ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -25310,6 +25520,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -25368,6 +25582,8 @@
      "svg ← button.inset-row tr",
      "svg ← button.inset-row.appearance-option tl",
      "svg ← button.inset-row.appearance-option tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -25446,6 +25662,10 @@
      "button.inset-row.appearance-option::before ← div.inset-group br",
      "button.inset-row.appearance-option::before ← div.inset-group tl",
      "button.inset-row.appearance-option::before ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -25478,6 +25698,10 @@
      "div.me-card.ap-hero ← div.nav-page-body br",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -25521,11 +25745,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ]
    },
    "pressed": {
@@ -25548,6 +25768,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -25600,6 +25824,10 @@
      "div.me-card.ap-hero ← div.nav-page-body br",
      "div.me-card.ap-hero ← div.nav-page-body tl",
      "div.me-card.ap-hero ← div.nav-page-body tr",
+     "span.bot-open ← svg.bot-skin bl",
+     "span.bot-open ← svg.bot-skin br",
+     "span.bot-open ← svg.bot-skin tl",
+     "span.bot-open ← svg.bot-skin tr",
      "span.bot-shadow ← div.me-card.ap-hero bl",
      "span.bot-shadow ← div.me-card.ap-hero br",
      "span.bot-shadow ← div.me-card.ap-hero tl",
@@ -25632,6 +25860,8 @@
      "svg ← button.inset-row tr",
      "svg ← button.inset-row.appearance-option tl",
      "svg ← button.inset-row.appearance-option tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -25657,11 +25887,7 @@
      "svg.bot-skin ← div.me-card.ap-hero bl",
      "svg.bot-skin ← div.me-card.ap-hero br",
      "svg.bot-skin ← div.me-card.ap-hero tl",
-     "svg.bot-skin ← div.me-card.ap-hero tr",
-     "svg.bot-smile ← svg.bot-skin bl",
-     "svg.bot-smile ← svg.bot-skin br",
-     "svg.bot-smile ← svg.bot-skin tl",
-     "svg.bot-smile ← svg.bot-skin tr"
+     "svg.bot-skin ← div.me-card.ap-hero tr"
     ]
    },
    "focus": {
@@ -25724,6 +25950,10 @@
   "info-privacy": {
    "base": {
     "390-浅,390-深,320-浅,320-深": [
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -25790,6 +26020,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -25834,6 +26068,8 @@
      "svg ← button.inset-row br",
      "svg ← button.inset-row tl",
      "svg ← button.inset-row tr",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -26102,6 +26338,10 @@
      "button.inset-row.appearance-option::before ← div.inset-group br",
      "button.inset-row.appearance-option::before ← div.inset-group tl",
      "button.inset-row.appearance-option::before ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -26224,6 +26464,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -26302,6 +26546,8 @@
      "svg ← button.inset-row tr",
      "svg ← button.inset-row.appearance-option bl",
      "svg ← button.inset-row.appearance-option br",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",
@@ -26402,6 +26648,10 @@
      "button.inset-row.appearance-option::before ← div.inset-group br",
      "button.inset-row.appearance-option::before ← div.inset-group tl",
      "button.inset-row.appearance-option::before ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -26498,6 +26748,10 @@
      "button.inset-row.appearance-option::before ← div.inset-group br",
      "button.inset-row.appearance-option::before ← div.inset-group tl",
      "button.inset-row.appearance-option::before ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -30321,6 +30575,10 @@
      "button.inset-row.appearance-option::before ← div.inset-group br",
      "button.inset-row.appearance-option::before ← div.inset-group tl",
      "button.inset-row.appearance-option::before ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group tr",
      "button.inset-row.is-action::before ← div.inset-group bl",
      "button.inset-row.is-action::before ← div.inset-group br",
      "button.inset-row.is-action::before ← div.inset-group tl",
@@ -30439,6 +30697,10 @@
      "button.inset-row.has-long-detail.is-drop ← div.inset-group br",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tl",
      "button.inset-row.has-long-detail.is-drop ← div.inset-group tr",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tl",
+     "button.inset-row.has-long-detail.is-drop::before ← button.inset-row.has-long-detail.is-drop tr",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group bl",
+     "button.inset-row.has-long-detail.is-drop::before ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group bl",
      "button.inset-row.is-action ← div.inset-group br",
      "button.inset-row.is-action ← div.inset-group tl",
@@ -30517,6 +30779,8 @@
      "svg ← button.inset-row tr",
      "svg ← button.inset-row.appearance-option bl",
      "svg ← button.inset-row.appearance-option br",
+     "svg ← button.inset-row.has-long-detail.is-drop tl",
+     "svg ← button.inset-row.has-long-detail.is-drop tr",
      "svg ← button.inset-row.is-action bl",
      "svg ← button.inset-row.is-action br",
      "svg ← button.inset-row.is-action tl",

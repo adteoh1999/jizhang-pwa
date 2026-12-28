@@ -229,7 +229,7 @@ async function pocketPart(b, part) {
   await start(b, false);
   await b.run(`(async () => { const s = window.__store; for (const [n, occurredOn, amountMinor, categoryId, note] of ${JSON.stringify(MINE)}) await s.saveTransaction({ kind: 'expense', amountMinor, categoryId, occurredOn, note, pocketId: 'aaaaaaaa-0000-4000-8000-0000000001' + n }); return 1; })()`);
   const click = async (sel, text = null) => {
-    if (!await b.run(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getClientRects().length && (${JSON.stringify(text)} === null || x.textContent.includes(${JSON.stringify(text)}))); if (!e) return false; e.click(); return true; })()`)) throw new Error(`按不到 ${sel}「${text ?? ''}」`);
+    if (!await b.run(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getClientRects().length && (${JSON.stringify(text)} === null || x.textContent.replaceAll(String.fromCharCode(0x2060), '').includes(${JSON.stringify(text)}))); if (!e) return false; e.click(); return true; })()`)) throw new Error(`按不到 ${sel}「${text ?? ''}」`);
     await sleep(900);
   };
   const front = async (name) => { // 换到最前面，再点进去

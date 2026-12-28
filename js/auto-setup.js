@@ -1,7 +1,8 @@
 // 「一键设定」做到哪一步（纯函数，不碰画面、不碰网络）。
-// rec 存在 store.setMeta('autoSetup')：{ userId, step: 1|2|3, tapped, copied, seenAt, old }，里面没有密钥。
+// rec 存在 store.setMeta('autoSetup')：{ userId, step: 1|2|3, tapped, copied, seenAt, old, leftAt }，里面没有密钥。
 //   copied：这一把密钥复制过没有；seenAt：复制那时服务器「最近收到」的时间（undefined＝还不知道）；
-//   old：手机上可能还有一张旧的「自动记账」（第 1 步先叫他删掉）。
+//   old：手机上可能还有一张旧的「自动记账」（第 1 步先叫他删掉）；
+//   leftAt：几点按了大按钮离开的（毫秒）；回来了、自己按返回离开的就清掉。
 import { AUTO_SHORTCUT_NAME } from './config.js';
 
 export const SETUP_KEY = 'autoSetup';
@@ -35,15 +36,20 @@ export function setupSeen(rec, st) {
   return { ...rec, seenAt: st.seen_at ?? null };
 }
 
-/** 按了第 step 步的大按钮（第 1 步要复制成功才叫）。 */
-export function setupTap(rec, step) {
-  return { ...rec, step, tapped: true, copied: rec.copied || step === 1 };
+/** 按了第 step 步的大按钮（第 1 步要复制成功才叫）。at：现在几点。 */
+export function setupTap(rec, step, at) {
+  return { ...rec, step, leftAt: at, tapped: true, copied: rec.copied || step === 1 };
 }
 
 /** 离开又回来：按过大按钮才往下一步；第 3 步等服务器说收到了。 */
 export function setupReturn(rec) {
-  return rec?.tapped && rec.step < 3 ? { ...rec, step: rec.step + 1, tapped: false } : rec;
+  const next = rec?.tapped && rec.step < 3 ? { step: rec.step + 1, tapped: false } : null;
+  return next || rec?.leftAt ? { ...rec, ...next, leftAt: null } : rec;
 }
+
+const LEFT_MS = 30 * 60 * 1000;
+/** 按了大按钮离开、30 分钟内回来（iPhone 把 App 关掉重开了）：要不要自己打开到那一步。 */
+export const setupLeft = (rec, userId, now) => Boolean(rec?.leftAt) && rec.userId === userId && now >= rec.leftAt && now - rec.leftAt <= LEFT_MS;
 
 /** 打开（open）或按一次 ▶（run）他手机上的「自动记账」。 */
 export const shortcutLink = (verb) => `shortcuts://${verb}-shortcut?name=${encodeURIComponent(AUTO_SHORTCUT_NAME)}`;

@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withAuto, autoServer, autoStore, SESSION, USER, NOW, iso } from './helpers/auto-env.js';
+import { plain } from './helpers/plain.js';
+import { glue } from '../js/ui/dom.js';
+import { css } from './helpers/css-tokens.js';
 import { depth } from '../js/ui/nav.js';
 import { tngWhen } from '../js/auto-control.js';
 
@@ -74,6 +77,17 @@ test('没有母版链接＝没有［一键设定］；Telegram 里换成一句',
 });
 
 // ---------- 画面 ----------
+/** 画面上每一段字都黏过（不剩一个字掉到下一行）。返回键、示意图、只给读屏的除外。 */
+function allGlued(env) {
+  const bad = [];
+  const walk = (n) => {
+    if (typeof n === 'string') { if (n.trim() && n !== glue(plain(n))) bad.push(plain(n)); return; }
+    if (n.hidden || n.getAttribute('aria-hidden') === 'true' || n.classList.contains('nav-back') || n.classList.contains('sr-only')) return;
+    n.children.forEach(walk);
+  };
+  walk(env.page());
+  assert.deepEqual(bad, []);
+}
 async function open(env, srv, { meta = {}, cats = [], ...opts } = {}) {
   const store = autoStore({ meta, cats });
   const page = need('openAutoPage')(store, SESSION, { fetchFn: srv.fetchFn, win: env.win, link: LINK, ...opts });
@@ -99,7 +113,7 @@ test('还没开：字照图 02；按一键设定就推入那一页，做完回�
   await env.tap('完成');
   await env.settle();
   assert.match(env.say(), /^设置\|自动记账\|连上了\|等第一则付款通知\|/);
-  assert.equal(env.doc.activeElement.textContent, '连上了', '原来那颗按钮没有了：焦点放大字');
+  assert.equal(env.focused(), '连上了', '原来那颗按钮没有了：焦点放大字');
   assert.ok(!JSON.stringify([...store.meta]).includes('jza_'));
 }));
 
@@ -184,7 +198,7 @@ test('问不到：一句和重试；重试就再问', (t) => withAuto(t, async (
   env.find('重试').focus();
   await env.tap('重试');
   assert.equal(env.say(), `${HEAD}正在载入…`, '马上看得到有反应');
-  assert.equal(env.doc.activeElement.textContent, '自动记账', '按的那颗不见了：焦点放到页标题，不掉出这一页');
+  assert.equal(env.focused(), '自动记账', '按的那颗不见了：焦点放到页标题，不掉出这一页');
   assert.equal(env.doc.activeElement.getAttribute('tabindex'), '-1', '标题要这样才放得进焦点');
   go(); await env.settle();
   assert.match(env.say(), /连上了\|等第一则付款通知/);
@@ -300,7 +314,7 @@ test('停用：先问；停了回到还没开、下次设定先叫他删旧的�
   const srv = autoServer(ON);
   const { store } = await open(env, srv);
   await env.tap('停用');
-  assert.match(env.say(env.doc.body), /要停用吗？\|停用以后就不会自动记了，留着的原文也会一起删。要再用，就重新设定一次。/);
+  assert.match(env.say(env.doc.body), /要停用吗？\|停用以后就不会自动记了，留着的原文也会一起删。快捷指令里那张要自己删。要再用，就重新设定一次。/);
   await env.tap('不用');
   assert.ok(!srv.actions().includes('revoke'));
   srv.hook.revoke = () => [500, {}];
@@ -313,7 +327,7 @@ test('停用：先问；停了回到还没开、下次设定先叫他删旧的�
   delete srv.hook.revoke;
   await stop(env);
   assert.match(env.say(), /付完钱，账自己记好/);
-  assert.equal(env.doc.activeElement.textContent, '付完钱，账自己记好');
+  assert.equal(env.focused(), '付完钱，账自己记好');
   assert.equal(store.meta.get('autoSetup').old, true);
 }));
 
@@ -344,9 +358,11 @@ test('回到 App 会重问；关页以后不问、晚到的不画；监听都拿
   const srv = autoServer(WAIT);
   const docs = env.docListeners('visibilitychange');
   const { page } = await open(env, srv);
+  assert.equal(env.docListeners('visibilitychange'), docs + 2, '这一页一个、机器人一个');
   srv.st.seen_at = iso(NOW); srv.st.state = 'on';
   await env.leave(); await env.back();
   assert.match(env.say(), /最近收到：/);
+  assert.equal(env.docListeners('visibilitychange'), docs + 2, '换了一张卡：旧的那颗停了');
   srv.down = true;
   await env.leave(); await env.back();
   assert.match(env.say(), /最近收到：.*付款通知\|Telegram\|/, '回来刚好没网：照旧');
@@ -400,6 +416,65 @@ test('手机不到 iOS 27？：字照图 10', (t) => withAuto(t, async (env) => 
   await env.tap('用机器人写一句');
   assert.deepEqual(calls, [0]);
 }));
+
+test('每一段字都黏过：几种样子、没记到？、手机不到 iOS 27；停用、交给 AI 之前问的那句也是', (t) => withAuto(t, async (env) => {
+  const old = { ...ON, tested_at: iso(NOW - 30 * DAY), seen_at: iso(NOW - 9 * DAY) };
+  for (const [st, sub, extra] of [[null], [null, '手机不到 iOS 27？'], [WAIT], [{ ...ON, today: today({ received: 9, recorded: 3, asked: 1, unsupported: 2, unnotified: 1 }) }], [{ ...ON, state: 'paused', paused: 'tg_blocked' }], [old], [ON, '没记到？', { keep: false }], [{ state: 'off' }, null, { can: false }]]) {
+    const { page } = await open(env, autoServer(st, { extra }), { openAi: () => {}, cats: [{ id: 'auto_tng', name: 'TNG 自动', deleted: true }] });
+    if (sub) await env.tap(sub);
+    allGlued(env);
+    if (sub) { await env.tap('返回'); await env.wait(500); }
+    page.close(); await env.wait(500);
+  }
+  await open(env, autoServer(ON));
+  for (const label of ['停用', '认不出的交给 AI']) {
+    await env.tap(label);
+    const msg = env.doc.body.querySelectorAll('.alert-message').slice(-1)[0].textContent;
+    assert.equal(msg, glue(plain(msg)), label);
+    await env.tap(label === '停用' ? '不用' : '取消'); await env.wait(500);
+  }
+}));
+
+test('机器人：进来先笑一下，再跟首页那颗一样偶尔眨眼；离开这页就停；暂停是一直闭着', (t) => withAuto(t, async (env) => {
+  t.mock.method(Math, 'random', () => 0.5); // 每 4.2 秒眨一次
+  const { page } = await open(env, autoServer(ON));
+  const bot = env.page().querySelector('.bot');
+  const shut = () => bot.classList.contains('is-blink');
+  assert.equal(bot.getAttribute('data-mood'), 'smile');
+  await env.wait(1900);
+  assert.equal(bot.getAttribute('data-mood'), null, '笑完换回平常的眼睛');
+  await env.wait(2299);
+  assert.equal(shut(), false);
+  await env.wait(1);
+  assert.equal(shut(), true, '眨');
+  await env.wait(125);
+  assert.equal(shut(), false);
+  await env.wait(4075);
+  assert.equal(shut(), true, '又眨');
+  page.close();
+  let n = 0;
+  for (let i = 0; i < 200; i += 1) { await env.wait(50); if (shut()) n += 1; }
+  assert.equal(n, 0, '关页以后不眨');
+  const still = await open(env, autoServer({ ...ON, tested_at: iso(NOW - 30 * DAY), seen_at: iso(NOW - 9 * DAY) }));
+  assert.match(env.say(), /好几天没动静/);
+  assert.equal(env.page().querySelector('.bot').getAttribute('data-mood'), null, '没动静：不笑');
+  still.page.close(); await env.wait(500);
+  await open(env, autoServer({ ...ON, state: 'paused', paused: 'user' }));
+  const nap = env.page().querySelector('.bot');
+  for (let i = 0; i < 100; i += 1) { await env.wait(100); assert.ok(nap.classList.contains('is-blink') && nap.getAttribute('data-mood') === null, '暂停：一直闭着眼'); }
+}));
+
+test('黄卡的影子落在下面白卡的后面', () => {
+  assert.match(css, /\n\.ap-hero \{[^}]*z-index: -1;[^}]*\}/);
+  assert.match(css, /\n\.nav-page \{[^}]*z-index: 100;[^}]*\}/, '这一页自己一层：黄卡不会掉到页面底色后面');
+});
+
+test('字很大、手机很窄：「弄不好？」的标题、步骤那句封顶，「快捷指令」「弄不好？」才放得进一行', () => {
+  assert.match(css, /\n\.su-text \{[^}]*font-size: min\(0\.8824rem, 11vw\);[^}]*\}/);
+  assert.match(css, /\n\.su-faq dt \{[^}]*font-size: min\(1rem, 12vw\);[^}]*\}/);
+  assert.match(css, /\n\.ap-big \{[^}]*font-size: min\(1\.1765rem, 18vw\);[^}]*\}/, '「付完钱，」放得进一行，逗号不跑到行首');
+  assert.match(css, /\n\.auto-page \.info-para \{ font-size: min\(1rem, 15vw\); \}/, '「服务器的：」也是');
+});
 
 test('付款通知右边：没选过写还没选；问不到、旧的服务器回的是卡包那边就空着', (t) => withAuto(t, async (env) => {
   const srv = autoServer(ON, { push: { channel: null, tg: false, device: 'none', subs: 0 } });

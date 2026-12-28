@@ -4,6 +4,7 @@ import { fakeDom, fire, FakeNode } from './fake-dom.js';
 import { initAnnouncer } from '../../js/ui/announce.js';
 import { depth, popLayer } from '../../js/ui/nav.js';
 import { SUPABASE_URL } from '../../js/config.js';
+import { plain } from './plain.js';
 
 // 读屏朗读区是模组单例：先用假 document 建好，say() 排的 fn 收起来（照 tests/remind-page.test.js）
 const spoken = [];
@@ -65,7 +66,7 @@ export function autoServer(st = null, { push = { channel: null, tg: true, device
         return [200, { ok: true }];
       };
       const h = srv.hook[body.action];
-      if (h) { const r = await h(act); if (r) return reply(...r); }
+      if (h) { const r = await h(act, init); if (r) return reply(...r); }
       return reply(...act());
     },
   };
@@ -136,16 +137,17 @@ export async function withAuto(t, run, { clipboard = 'ok', online = true } = {})
     /** 看得到的字（隐藏的、aria-hidden 的不算）。 */
     say(root = env.page()) {
       const walk = (n) => (n instanceof FakeNode ? (n.hidden || n.getAttribute('aria-hidden') === 'true' ? '' : n.children.map(walk).join('|')) : String(n));
-      return walk(root).split('|').filter((x) => x.trim()).join('|');
+      return plain(walk(root)).split('|').filter((x) => x.trim()).join('|');
     },
     /** 用字找按得到的东西（按钮、链接、开关）；找不到就红。 */
     find(label, root = doc.body) {
-      const hit = root.querySelectorAll('button, a').filter((b) => env.reachable(b) && (b.textContent === label || b.getAttribute('aria-label') === label));
+      const hit = root.querySelectorAll('button, a').filter((b) => env.reachable(b) && (plain(b.textContent) === label || b.getAttribute('aria-label') === label));
       assert.equal(hit.length, 1, `「${label}」按得到的要刚好 1 颗，现在 ${hit.length}；画面：${env.say(root)}`);
       return hit[0];
     },
-    has: (label, root = doc.body) => root.querySelectorAll('button, a').some((b) => env.reachable(b) && b.textContent === label),
+    has: (label, root = doc.body) => root.querySelectorAll('button, a').some((b) => env.reachable(b) && plain(b.textContent) === label),
     async tap(label, root) { const el = typeof label === 'string' ? env.find(label, root) : label; const ev = fire(el, 'click'); await settle(); return ev; },
+    focused: () => plain(doc.activeElement.textContent),
     toast: () => doc.querySelector('.toast.is-visible .toast-message')?.textContent ?? null,
   };
   try {

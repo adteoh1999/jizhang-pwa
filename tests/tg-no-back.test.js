@@ -16,6 +16,7 @@ import { openKeywordsPage } from '../js/ui/keywords-page.js';
 import { openInvitesPage, INVITE_TEXT } from '../js/ui/invites-page.js';
 import { openAutoPage } from '../js/ui/auto-page.js';
 import { AUTO_NET } from '../js/auto-control.js';
+import { plain } from './helpers/plain.js';
 import { openInfoPage, INFO_PAGES } from '../js/ui/info-page.js';
 import { openAppearancePage } from '../js/ui/appearance-page.js';
 import { openTgBotPage } from '../js/ui/tg-bot-page.js';
@@ -117,7 +118,7 @@ const kebab = (k) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 function fakeDom() {
   const doc = {};
   let active = null;
-  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : String(n));
+  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : plain(n)); // 照人看到的字：不算换行用的看不见字元
   const adopt = (parent, c, at) => {
     if (c instanceof FakeNode) {
       if (c.parent) {

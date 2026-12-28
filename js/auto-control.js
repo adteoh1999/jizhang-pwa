@@ -2,6 +2,7 @@
 // 密钥只在 keyAction 的回传值里：不写进 console、localStorage、IndexedDB、网址。
 import { callAutoKey } from './auto-api.js';
 import { getValidSession } from './auth.js';
+import { clockTime } from './dates.js';
 
 /** 共用的句子（都是定稿过的）。 */
 export const AUTO_NET = Object.freeze({
@@ -16,22 +17,21 @@ const N = AUTO_NET;
 // auto-key 的 state（supabase/functions/auto-key/index.ts akState）
 export const STATES = ['off', 'tg', 'paused', 'setup', 'waiting', 'on'];
 
-const pad2 = (n) => String(n).padStart(2, '0');
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 /**
- * 时间显示（装置本地时间）：null／坏字串 →「还没有」；同一天 →「今天 20:15」；前一天 →「昨天 20:15」；
- * 其他 →「12 月 1 日 20:15」（不同年份前面加「2025 年 」；数字和年月日之间有空格，跟邀请码页一样，用户 2026-12-02）。
+ * 时间显示（装置本地时间）：null／坏字串 →「还没有」；同一天 →「今天下午 8:15」（跟首页同一种写法）；前一天 →「昨天下午 8:15」；
+ * 其他 →「12 月 1 日下午 8:15」（不同年份前面加「2025 年 」；数字和年月日之间有空格，跟邀请码页一样，用户 2026-12-02）。
  */
 export function tngWhen(iso, now = new Date()) {
   if (typeof iso !== 'string' || iso === '') return N.never;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return N.never;
-  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  if (sameDay(d, now)) return `今天 ${hm}`;
-  if (sameDay(d, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return `昨天 ${hm}`;
+  const hm = clockTime(d);
+  if (sameDay(d, now)) return `今天${hm}`;
+  if (sameDay(d, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return `昨天${hm}`;
   const md = `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
-  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()} 年 ${md} ${hm}`;
+  return d.getFullYear() === now.getFullYear() ? `${md}${hm}` : `${d.getFullYear()} 年 ${md}${hm}`;
 }
 
 export const TNG_STATUS_AFTER_FAIL_MS = 5000; // create／reset 失败后马上问的 status 逾时

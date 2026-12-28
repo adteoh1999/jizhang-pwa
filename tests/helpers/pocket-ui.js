@@ -5,6 +5,7 @@ import { createMemoryDb } from './memory-db.js';
 import { FakeNode, fakeDom, fire } from './fake-dom.js';
 import { popLayer, depth } from '../../js/ui/nav.js';
 import { initAnnouncer } from '../../js/ui/announce.js';
+import { plain } from './plain.js';
 
 // 读屏朗读区是单例：先用假的建好，之后每条测试换假 DOM 都念到这里
 const spoken = [];
@@ -65,13 +66,13 @@ export async function withDom(t, fn, at) {
   t.mock.timers.enable(at ? { apis: ['setTimeout', 'Date'], now: at } : { apis: ['setTimeout'] });
   const live = (sel) => dom.doc.querySelectorAll(sel).filter(dom.reachable);
   const one = (sel, text) => {
-    const found = live(sel).filter((e) => text === undefined || dom.textOf(e) === text);
+    const found = live(sel).filter((e) => text === undefined || plain(dom.textOf(e)) === text);
     assert.equal(found.length, 1, `${sel}${text ? `「${text}」` : ''} 要刚好一个按得到的（现在 ${found.length} 个）`);
     return found[0];
   };
   const ui = {
     dom, logs, scrolls, live, one,
-    has: (sel, text) => live(sel).some((e) => text === undefined || dom.textOf(e) === text),
+    has: (sel, text) => live(sel).some((e) => text === undefined || plain(dom.textOf(e)) === text),
     click: (sel, text) => { const e = one(sel, text); fire(e, 'click'); return e; },
     type: (input, text) => { assert.ok(dom.reachable(input), '输入框要看得到'); input.value = text; fire(input, 'input'); },
     win: (type) => { for (const l of winListeners.filter((x) => x.type === type)) l.f({ type }); },
