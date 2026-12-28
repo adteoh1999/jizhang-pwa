@@ -750,17 +750,36 @@ test('设置「自动记账」：按了推入那一页，关掉以后右边跟�
   }
 });
 
-test('还没开放（不是站主、没有母版链接）：进设置不问 auto-key', async (t) => {
+// 链接从外面给（跟自动记账、一键设定两页一样）：母版链接填进 config.js 以后，两种都还测得到
+const inviteRow = async (t, { link, reply }) => {
   const calls = [];
-  t.mock.method(globalThis, 'fetch', async (url) => { calls.push(String(url).split('/').pop()); return { status: 200, json: async () => ({ linked: false }) }; });
-  await withPages(t, { owner: false }, async ({ root, api, store }) => {
+  t.mock.method(globalThis, 'fetch', async (url) => { calls.push(String(url).split('/').pop()); return { status: 200, json: async () => (String(url).endsWith('/auto-key') ? reply : { linked: false }) }; });
+  let sec = null;
+  await withPages(t, { owner: false, autoMount: false }, async ({ root, mount, store }) => {
     await store.setMeta('autoFlag', { userId: 'u-A', can: true, state: 'on', checkedAt: 0 }); // 有链接的话，这时该问了
-    await api.enter();
+    await mount({ link }).enter();
     for (let i = 0; i < 20; i += 1) await flush();
     assert.ok(calls.includes('tg-link'), '前提：真的走完一轮');
-    assert.ok(!calls.includes('auto-key'), calls.join('、'));
-    assert.equal(autoSec(root).hidden, true);
+    sec = autoSec(root);
   });
+  return { asked: calls.filter((c) => c === 'auto-key').length, hidden: sec.hidden, text: sec.textContent };
+};
+const MASTER = `https://www.icloud.com/shortcuts/${'0'.repeat(32)}`;
+
+test('还没开放（不是站主、没有母版链接）：进设置不问 auto-key', async (t) => {
+  const r = await inviteRow(t, { link: '', reply: { state: 'off', can: true } });
+  assert.deepEqual([r.asked, r.hidden], [0, true]);
+});
+
+test('有母版链接、在名单上的朋友：进设置问一次，看得到「自动记账　还没开」', async (t) => {
+  const r = await inviteRow(t, { link: MASTER, reply: { state: 'off', can: true } });
+  assert.deepEqual([r.asked, r.hidden], [1, false]);
+  assert.match(r.text, /^自动记账还没开/);
+});
+
+test('有母版链接、被拿出名单：问到以后那一列就收起来', async (t) => {
+  const r = await inviteRow(t, { link: MASTER, reply: { state: 'off', can: false } });
+  assert.deepEqual([r.asked, r.hidden], [1, true]);
 });
 
 // 审核 Minor 5：Telegram 状态变了会重建账号、Telegram、登出三区——连续两次（快取读到一次、enter() 问服务器一次）

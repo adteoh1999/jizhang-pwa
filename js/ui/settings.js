@@ -253,7 +253,7 @@ export function envText({ telegram = null, standalone = false } = {}) {
  * opts.pockets：createPockets 的那一份（身份卡的头像用）。
  * opts.sync：同步引擎（status / subscribe / stop）；opts.onStartSync()：同步列按「开始」（认领，回 promise）。
  */
-export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot, aiNote = null, pockets = null, openAi = null } = {}) {
+export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, telegram = null, meRoot, aiNote = null, pockets = null, openAi = null, link = AUTO_SHORTCUT_URL } = {}) {
   if (!meRoot) throw new Error('mountSettings：缺 meRoot（个人页的内容区）');
   const fetchFn = (url, init) => fetch(url, init);
   const platform = telegram ? 'telegram' : 'pwa';
@@ -705,7 +705,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
   const renderAdmin = async () => {
     const owner = session ? await readOwnerFlag(store, session.user_id) : false;
     adminSection.hidden = !adminRows(owner).length;
-    const auto = autoRowState({ owner, flag: session && await readAutoFlag(store, session.user_id), link: AUTO_SHORTCUT_URL });
+    const auto = autoRowState({ owner, flag: session && await readAutoFlag(store, session.user_id), link });
     autoSection.hidden = !auto.show;
     autoDetail.textContent = auto.detail;
     hasPay = Boolean(session) && await usesAuto(store, session.user_id);
@@ -716,7 +716,7 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     return Promise.all([
       refreshOwnerFlag(store, { fetchFn, userId: session.user_id })
         .then(renderAdmin)
-        .then((owner) => (owner || AUTO_SHORTCUT_URL) && refreshAutoFlag(store, { fetchFn, userId: session.user_id }).then(renderAdmin))
+        .then((owner) => (owner || link) && refreshAutoFlag(store, { fetchFn, userId: session.user_id }).then(renderAdmin))
         .catch((e) => console.warn(`[settings] 站主判断出错：${e && e.name ? e.name : '未知'}`)),
       refreshTg(),
       aiNote && readAi(),
