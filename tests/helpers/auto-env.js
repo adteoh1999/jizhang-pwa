@@ -40,7 +40,7 @@ export function autoServer(st = null, { push = { channel: 'app', tg: false, devi
         if (srv.down || !srv.push) throw new Error('offline');
         if (srv.hook[`push:${body.action}`]) { const r = await srv.hook[`push:${body.action}`](init); if (r) return { status: r[0], json: async () => r[1] }; }
         if (body.action === 'set-channel') srv.push = { ...srv.push, channel: body.channel };
-        return { status: 200, json: async () => ({ ...srv.push, topic: body.topic }) };
+        return { status: 200, json: async () => ({ ...srv.push, ...(body.topic === 'auto' && { topic: 'auto' }) }) };   // 跟真的一样：只有付款通知会写 topic
       }
       assert.equal(url, URL_KEY, `没准备的网址：${url}`);
       srv.log.push({ action: body.action, body });

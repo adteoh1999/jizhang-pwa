@@ -240,6 +240,15 @@ test('CSS：光晕在最底层、不盖文字（欢迎页隔离层叠，光晕 z
   for (const r of rulesMatching(/^\.wl-hero$/)) assert.doesNotMatch(r.body, /z-index|isolation|transform|opacity|filter/, r.sel);
 });
 
+test('Safari 分页里登录：三步（欢迎、邮箱、验证码）最上面都有「请先加到主屏幕」；从主屏幕打开的没有', () => {
+  const s = readFileSync(new URL('../js/ui/login.js', import.meta.url), 'utf8');
+  assert.match(s, /const iosTab = isIosBrowserTab\(\);/);
+  assert.match(s, /const safariHint = \(\) => \(iosTab\n\s+\? h\('div', \{ class: 'install-hint login-hint'[\s\S]{0,240}T\.safariHint\)\)\n\s+: null\);/);
+  assert.match(s, /\n\s+brand, safariHint\(\), hero\.el, welcomeTitle/, '欢迎');
+  assert.match(s, /const emailBody = h\('div', \{ class: 'login-body' \}, safariHint\(\), /, '邮箱');
+  assert.match(s, /const codeBody = h\('div', \{ class: 'login-body' \}, safariHint\(\), /, '验证码');
+});
+
 test('CSS：矮屏收起后面那张账单卡', () => {
   const m = css.match(/@media \(max-height: 700px\)\s*\{[^@]*\.wl-layer-tx2\s*\{\s*display\s*:\s*none/);
   assert.ok(m, '矮屏规则存在');

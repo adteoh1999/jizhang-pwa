@@ -831,6 +831,8 @@ test('v5.8 pushStatus：这台是我的，但存的是 Telegram、两个都要�
       assert.deepEqual(good.calls.slice(2), saves);
       const bad = fakeCall([ST({ channel: a }), AU({ channel: b }), ...topics.map((_, i) => (i === topics.length - 1 ? say(503) : say(200, { ok: true })))]);
       assert.equal((await pushStatus(bad.call, EP)).app, false, `${a}／${b} 存不到`);
+      const off = fakeCall([ST({ channel: a }), AU({ channel: b }), ...topics.map(() => say(0))]);
+      assert.equal((await pushStatus(off.call, EP)).app, false, `${a}／${b} 存的时候断网`);
     }
   }
 });
@@ -936,6 +938,20 @@ test('pushCheckOnOpen：getToken 回 null 或丢错 → retry、不连服务器�
     const f = fakeFetch([reply, reply]);
     assert.equal(await pushCheckOnOpen({ win, fetchFn: f, getToken: okToken }), 'retry');
     assert.equal(f.calls.length, 2);
+    assert.ok(!log.includes('unsubscribe'));
+  }
+});
+
+test('v5.8 pushCheckOnOpen：旧服务器（付款通知那份没写 topic，回的是卡包的）、只有一份 device 看不懂 → retry，不存、不取消订阅', async () => {
+  for (const replies of [
+    [res(200, { ...ST_MINE, channel: null }), res(200, { ...ST_MINE, channel: null })],
+    two({ device: 'weird', channel: null }, { channel: null }),
+    two({ channel: null }, { device: 'weird', channel: null }),
+  ]) {
+    const { win, log } = fakeWin();
+    const f = fakeFetch(replies);
+    assert.equal(await pushCheckOnOpen({ win, fetchFn: f, getToken: okToken }), 'retry');
+    assert.deepEqual(f.calls.map((c) => c.body), ASK_BOTH);
     assert.ok(!log.includes('unsubscribe'));
   }
 });

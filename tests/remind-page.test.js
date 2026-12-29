@@ -457,7 +457,7 @@ const count = (log, x) => log.filter((v) => v === x).length;
 // 函数（收到 init，回 promise）。没准备的网址、动作记进 unexpected（结束时断言是空的）。log 有给就记「fetch:动作」。
 const ok = (body) => ({ status: 200, body });
 // status 一次问两个（卡包提醒、付款通知）：各用自己的一份 status，付款通知的自动写明 topic；要不同就另给 statusAuto。
-// keys()、of('status') 只算卡包那个（＝读了几次）。
+// keys()、of('status') 只算卡包那个（＝读了几次）。oldServer：付款通知那份不写 topic（＝还不认得这一栏的旧服务器）。
 function fakeNet(routes = {}, log = null) {
   const calls = [];
   const unexpected = [];
@@ -490,7 +490,7 @@ function fakeNet(routes = {}, log = null) {
         init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
       });
     }
-    const mark = (v) => (auto && v ? { ...v, topic: 'auto' } : v);
+    const mark = (v) => (auto && v && !routes.oldServer ? { ...v, topic: 'auto' } : v);
     if (typeof r === 'function') { const got = await r(init); return { status: got.status, json: async () => mark(await got.json()) }; }
     return { status: r.status, json: async () => mark(r.body) };
   };
@@ -1004,6 +1004,7 @@ test('读不到 status：503、连不上、格式不对、离线（不送）→ 
     ['只有付款通知那边 503', { net: { status: [ok(ON)], statusAuto: [down] } }, TX.loadFail, ['status']],
     ['连不上', { net: { status: ['net'] } }, TX.loadFail, ['status']],
     ['格式不对', { net: { status: [ok({ ...ON, device: 'x' })] } }, TX.loadFail, ['status']],
+    ['旧服务器：付款通知那份没写 topic（回的是卡包的，还存着 Telegram）', { net: { status: [ok({ ...ON, channel: 'telegram' })], oldServer: ['y'] } }, TX.loadFail, ['status']],
     ['离线', { net: { status: [ok(ON)] }, pw: { onLine: false } }, TX.loadFail, []],
     ['登录失效', { net: { status: [ok(ON)] }, store: { invalid: true } }, TX.relogin, []],
     ['换了账号', { net: { status: [ok(ON)] }, store: { userId: 'u-B' } }, TX.switched, []],

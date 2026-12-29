@@ -10,10 +10,17 @@ const walk = (dir) => readdirSync(new URL(dir, root), { withFileTypes: true })
   .flatMap((e) => (e.isDirectory() ? walk(`${dir}${e.name}/`) : [`${dir}${e.name}`]));
 const FILES = ['index.html', 'sw.js', 'manifest.webmanifest', ...walk('js/'), ...walk('css/')].filter((f) => /\.(js|css|html|webmanifest)$/.test(f));
 
+const TG = /telegram|tgWebApp|adjizhangbot|haptic|jz-inset|initData|BackButton|(?:^|[^a-z])tg(?![a-z])|(?:^|[^a-zA-Z])tg[A-Z]/i;
+
+test('守门的写法认得每一种 Telegram 的名字，也不会认错别的字', () => {
+  for (const s of ['Telegram', 'jz_tg_login', 'jz_appearance_tg', 'tgStatus()', 'TG_SKY_TOP', 'r.tg', '{ tg: true }', "'tg'", 'tg-boot.js', 'initData', 'HapticFeedback', 'BackButton']) assert.match(s, TG);
+  for (const s of ['.bot-eye', "source: 'bot'", 'TNG', 'imgTag', 'msgText']) assert.doesNotMatch(s, TG);
+});
+
 // 留着的，每一句都要写明为什么
 const KEEP = {
   // 从 Telegram 里点开的旧网址后面会带这一串：认得出来才不会当成付款通知的链接
-  'js/pay-link.js': /#tgWebAppData=/,
+  'js/pay-link.js': /Telegram 的 #tgWebAppData=/,
   // 自动记账的状态名：服务器还会回这个字（以前是「还没连 Telegram」），收到要认得，不然整页写连不上
   'js/auto-control.js': /STATES = \['off', 'tg', /,
 };
@@ -23,8 +30,7 @@ test('送到手机的档里没有 Telegram（留着的逐句列在 KEEP）', () 
   const bad = [];
   for (const f of FILES) {
     read(f).split('\n').forEach((line, i) => {
-      if (!/telegram|tgWebApp|jz_tg|adjizhangbot|\bhaptic\b|jz-inset|\btg-|['"`]tg['"`]/i.test(line)) return;
-      if (KEEP[f]?.test(line)) return;
+      if (!TG.test(KEEP[f] ? line.replace(KEEP[f], '') : line)) return;   // 只放行那一小段，同一行再多写别的照样抓
       bad.push(`${f}:${i + 1} ${line.trim().slice(0, 90)}`);
     });
   }
@@ -48,7 +54,7 @@ test('只给 Telegram 用的 4 个函数、2 个共用档都不在了；别的�
   }
   const ts = walk('supabase/functions/').filter((f) => f.endsWith('.ts'));
   assert.ok(ts.length > 20, `只扫到 ${ts.length} 个档`);
-  for (const f of ts) assert.doesNotMatch(read(f), /from '[^']*(?:\/notice|\/bot-keywords|telegram-bot|tg-(?:login|link|admin))/, f);
+  for (const f of ts) assert.doesNotMatch(read(f), /from ['"][^'"]*(?:\/notice|\/bot-keywords|telegram-bot|tg-(?:login|link|admin))/, f);
 });
 
 test('首页的圆扣也叫 bot，不是 Telegram 的：还在', () => {
