@@ -647,6 +647,11 @@ test('示意图：读屏不念；第 3 张照真的画一句话和［取消］�
   assert.equal(env.page().querySelectorAll('img').length, 0);
 }));
 
+test('示意图第 1 张：那句跟母版的导入问题一字不差（没有引号）', (t) => withAuto(t, async (env) => {
+  await open(env, autoServer({}), autoStore({ meta: { autoSetup: { userId: USER, step: 1, tapped: false, copied: true, seenAt: null, old: false } } }));
+  assert.equal(env.page().querySelector('.su-ill').textContent, '配置此快捷指令按住下面空格，选粘贴文本粘贴1完成2');
+}));
+
 test('每一段字都黏过：三步、还没连上、连上了、弄不好？；问要不要换新的那句也是', (t) => withAuto(t, async (env) => {
   const srv = autoServer({});
   const at = (step, o) => autoStore({ meta: { autoSetup: { userId: USER, step, tapped: false, copied: true, seenAt: null, old: false, ...o } } });

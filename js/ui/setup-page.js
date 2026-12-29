@@ -74,7 +74,7 @@ const clock = () => svg('svg', { viewBox: '0 0 20 20', fill: 'none', stroke: 'cu
   svg('path', { d: 'M17.2 9.3a7.6 7.6 0 1 0-7.9 8.2' }), svg('path', { d: 'M9.6 5.6v4.4H6.4' }),
   svg('circle', { cx: 15, cy: 15, r: 4.2, fill: 'currentColor', stroke: 'none' }), svg('path', { class: 'su-x', d: 'M13.5 13.5l3 3m0-3l-3 3' }));
 const PICTURES = [
-  () => h('div', { class: 'su-scr is-ask' }, h('b', null, '配置此快捷指令'), h('i', null, '按住下面空格，选「粘贴」'),
+  () => h('div', { class: 'su-scr is-ask' }, h('b', null, '配置此快捷指令'), h('i', null, '按住下面空格，选粘贴'),
     h('div', { class: 'su-field' }, '文本'),
     h('div', { class: 'su-pop' }, '粘贴', dot(1, 'left:-12px;top:-10px')),
     h('div', { class: 'su-blue' }, '完成', dot(2, 'left:-8px;top:-9px'))),
