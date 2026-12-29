@@ -95,9 +95,9 @@ export function autoView({ st, rec = null, notify = null, now, owner = false, ca
   const v = { kind: 'loading', hero: null, notes: [], card: null, primary: null, foot: null, main: false };
   if (!st) return v;
   if (st.state === 'error') return { ...v, kind: 'error', card: [st.message], primary: 'retry' };
-  if (st.state === 'off' && !owner && st.can === false) return { ...v, kind: 'closed', card: [T.closed] };
-  if (st.state === 'off' || !setupConnected(st, rec)) {
-    const off = st.state === 'off';
+  const off = st.state === 'off';
+  if (off || !setupConnected(st, rec)) {
+    if (!owner && st.can === false) return { ...v, kind: 'closed', card: [T.closed] };
     return { ...v, kind: off ? 'off' : 'pending', hero: { big: T.off, small: T.offSmall, mood: 'smile' }, card: T.offCard,
       primary: !canSetup || telegram ? null : off ? 'setup' : 'resume', foot: telegram ? T.inTelegram + T.ios : T.ios };
   }
@@ -241,7 +241,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     keep?.sync();
     autoFoot.textContent = glue(s.paused ? T.footOff : T.footOn);
     chan.textContent = glue(!notify ? '' : PAY_TEXT[notify.channel || (notify.tg ? 'telegram' : '')] || T.notPicked);
-    againRow.hidden = owner || !link || telegram; // 站主那张跟朋友的不一样，不给他换（他 12-28 答第 1 题）
+    againRow.hidden = owner || !link || telegram || s.can === false; // 站主那张跟朋友的不一样，不给他换（他 12-28 答第 1 题）；拿出名单了＝拿不到新的
     const gone = AUTO_CATS.map((id) => store.categoryById(id)).filter((c) => c?.deleted);
     goneBox.replaceChildren(...(gone.length ? [group(gone.map((c) => h('div', { class: 'inset-row is-drop' },
       h('span', { class: 'inset-row-label ap-gone' }, glue(T.gone(c.name))),

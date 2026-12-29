@@ -29,6 +29,8 @@ test('画哪一种：照计划那张表，从上到下第一个对上的', () =>
   assert.equal(kind({ state: 'off' }), 'off', '旧的服务器没回 can：不当成没开放');
   assert.equal(kind({ state: 'off', can: true }), 'off');
   assert.equal(kind({ state: 'tg' }), 'pending', '有钥匙、没试过也没收过');
+  assert.equal(kind({ state: 'tg', can: false }), 'closed', '还没连上就被拿出名单：再拿一把一定不行，不叫他接着设定');
+  assert.equal(kind({ state: 'tg', can: false }, { owner: true }), 'pending', '站主不用看名单');
   assert.equal(kind({ can: false, tested_at: iso(NOW) }), 'waiting', '已经有钥匙：拿出名单也看得到');
   assert.equal(kind({ seen_at: iso(NOW) }, { rec: { copied: true, seenAt: iso(NOW) } }), 'pending', '换了新的一把：以前收到的不算');
   assert.equal(kind({ paused: 'user', tested_at: iso(NOW) }), 'paused');
@@ -165,6 +167,11 @@ test('好几天没动静：字照图 14；打开快捷指令只打开 App，不�
 test('没开放给他：只有一句，没有按钮', (t) => withAuto(t, async (env) => {
   await open(env, autoServer(null, { extra: { can: false } }));
   assert.equal(env.say(), `${HEAD}还没开放给你，先问邀请你的人。`);
+}));
+
+test('已经连上、被拿出名单：不放重新设定（按了一定不行），别的照旧', (t) => withAuto(t, async (env) => {
+  await open(env, autoServer(ON, { extra: { can: false } }));
+  assert.deepEqual([env.has('重新设定'), env.has('没记到？'), env.has('停用')], [false, true, true]);
 }));
 
 test('两样都问到才画，不先画一种又马上换；付款通知最多等 4 秒', (t) => withAuto(t, async (env) => {

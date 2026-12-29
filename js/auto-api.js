@@ -4,7 +4,7 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 const AUTO_KEY_URL = `${SUPABASE_URL}/functions/v1/auto-key`;
-const AUTO_KEY_TIMEOUT_MS = 15_000; // 服务器最坏约 10 秒（查身份 3＋站主 3＋写入 4）
+const AUTO_KEY_TIMEOUT_MS = 15_000; // 服务器最坏约 13 秒（查身份 3＋站主 3＋名单 3＋写入 4）
 
 const isObj = (b) => !!b && typeof b === 'object' && !Array.isArray(b);
 
