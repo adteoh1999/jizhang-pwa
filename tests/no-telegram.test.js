@@ -11,10 +11,11 @@ const walk = (dir) => readdirSync(new URL(dir, root), { withFileTypes: true })
 const FILES = ['index.html', 'sw.js', 'manifest.webmanifest', ...walk('js/'), ...walk('css/')].filter((f) => /\.(js|css|html|webmanifest)$/.test(f));
 
 const TG = /telegram|tgWebApp|adjizhangbot|haptic|jz-inset|initData|BackButton|(?:^|[^a-z])tg(?![a-z])|(?:^|[^a-zA-Z])tg[A-Z]/i;
+const isTg = (s) => TG.test(s) || /[a-z]Tg(?![a-z])/.test(s);   // 夹在名字中间的（installTgChrome）：要分大小写，不然 outgoing 也算
 
 test('守门的写法认得每一种 Telegram 的名字，也不会认错别的字', () => {
-  for (const s of ['Telegram', 'jz_tg_login', 'jz_appearance_tg', 'tgStatus()', 'TG_SKY_TOP', 'r.tg', '{ tg: true }', "'tg'", 'tg-boot.js', 'initData', 'HapticFeedback', 'BackButton']) assert.match(s, TG);
-  for (const s of ['.bot-eye', "source: 'bot'", 'TNG', 'imgTag', 'msgText']) assert.doesNotMatch(s, TG);
+  for (const s of ['Telegram', 'jz_tg_login', 'jz_appearance_tg', 'tgStatus()', 'TG_SKY_TOP', 'r.tg', '{ tg: true }', "'tg'", 'tg-boot.js', 'initData', 'HapticFeedback', 'BackButton', 'installTgChrome', 'fromTg']) assert.ok(isTg(s), s);
+  for (const s of ['.bot-eye', "source: 'bot'", 'TNG', 'msgText', 'outgoing', 'lengthGap', 'heightGrid']) assert.ok(!isTg(s), s);
 });
 
 // 留着的，每一句都要写明为什么
@@ -30,7 +31,7 @@ test('送到手机的档里没有 Telegram（留着的逐句列在 KEEP）', () 
   const bad = [];
   for (const f of FILES) {
     read(f).split('\n').forEach((line, i) => {
-      if (!TG.test(KEEP[f] ? line.replace(KEEP[f], '') : line)) return;   // 只放行那一小段，同一行再多写别的照样抓
+      if (!isTg(KEEP[f] ? line.replace(KEEP[f], '') : line)) return;   // 只放行那一小段，同一行再多写别的照样抓
       bad.push(`${f}:${i + 1} ${line.trim().slice(0, 90)}`);
     });
   }

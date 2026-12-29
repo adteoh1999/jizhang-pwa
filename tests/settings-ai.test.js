@@ -3,12 +3,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { withDom, makeStore, flush, A } from './helpers/pocket-ui.js';
-import { mountSettings } from '../js/ui/settings.js';
+import { envText, mountSettings } from '../js/ui/settings.js';
 import { createAiNote } from '../js/ai-note.js';
 import { plain } from './helpers/plain.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const S = { user_id: A, email: 'me@x.com' };
+
+test('设置页：关于 › 环境写「PWA」或「浏览器」；邮箱、名字一律当文字放，不用 innerHTML', () => {
+  assert.deepEqual([envText({ standalone: true }), envText({ standalone: false }), envText()], ['PWA', '浏览器', '浏览器']);
+  const src = read('js/ui/settings.js');
+  assert.match(src, /export function mountSettings\(/);
+  assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML/);
+});
 
 /** 真的 store、真的 ai-note.js（同意记在 meta），挂设置页。 */
 const settings = (t, fn, { session = S, on = null } = {}) => withDom(t, async (x) => {

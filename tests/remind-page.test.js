@@ -457,7 +457,7 @@ const count = (log, x) => log.filter((v) => v === x).length;
 // 函数（收到 init，回 promise）。没准备的网址、动作记进 unexpected（结束时断言是空的）。log 有给就记「fetch:动作」。
 const ok = (body) => ({ status: 200, body });
 // status 一次问两个（卡包提醒、付款通知）：各用自己的一份 status，付款通知的自动写明 topic；要不同就另给 statusAuto。
-// keys()、of('status') 只算卡包那个（＝读了几次）。oldServer：付款通知那份不写 topic（＝还不认得这一栏的旧服务器）。
+// keys()、of('status') 只算卡包那个（＝读了几次）。oldServer：付款通知那份不写 topic（＝还不认得这一栏的旧服务器）；要写成阵列，上面会逐个展开。
 function fakeNet(routes = {}, log = null) {
   const calls = [];
   const unexpected = [];
