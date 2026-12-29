@@ -98,7 +98,7 @@ async function open(env, srv, { meta = {}, cats = [], ...opts } = {}) {
 }
 const HEAD = '设置|自动记账|';
 const MAIN = '自动记账|关掉就先不记，快捷指令不用动。|付款通知|Telegram|认不出的交给 AI|TNG 认不出的那句才会交给 AI，一天最多 10 次。|没记到？|重新设定|停用';
-const OFF = '付完钱，账自己记好|TNG、Apple Pay 都行|记好会跟你说一声。RM 1,000 以上、同一天有一样金额的、别人转钱给你的，会先问你。|会传给记账服务器的：TNG 和钱包里有小数点的通知，连标题、时间和 App 名字一起。记完不留原文。|';
+const OFF = '付完钱，账自己记好|TNG、Apple Pay 都行|记好会跟你说一声。RM 1,000 以上、同一天有一样金额的、别人转钱给你的、Apple Pay 看不太懂的，会先问你。|会传给记账服务器的：TNG 和钱包里有小数点的通知，连标题、时间和 App 名字一起。记完不留原文。|';
 const FOOT = '|只有 iPhone 能用，要 iOS 27 以上。|手机不到 iOS 27？';
 
 test('还没开：字照图 02；按一键设定就推入那一页，做完回来是连上了', (t) => withAuto(t, async (env) => {
@@ -323,7 +323,7 @@ test('停用：先问；停了回到还没开、下次设定先叫他删旧的�
   const srv = autoServer(ON);
   const { store } = await open(env, srv);
   await env.tap('停用');
-  assert.match(env.say(env.doc.body), /要停用吗？\|停用以后就不会自动记了，留着的原文也会一起删。快捷指令里那张要自己删。要再用，就重新设定一次。/);
+  assert.match(env.say(env.doc.body), /要停用吗？\|停用以后就不会自动记了，留着的原文也会一起删，「认不出的交给 AI」也会关掉。快捷指令里那张要自己删。要再用，就重新设定一次，交给 AI 那项也要再同意一次。/);
   await env.tap('不用');
   assert.ok(!srv.actions().includes('revoke'));
   srv.hook.revoke = () => [500, {}];
