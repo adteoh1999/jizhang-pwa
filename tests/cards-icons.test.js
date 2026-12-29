@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { ICON_NAMES, ICON_DATA, CATEGORY_ICON_CHOICES, ICON_LABELS, TAB_ICON_DATA, tabIcon, icon } from '../js/ui/icons.js';
-import { rowIcon } from '../js/ui/cards-view.js';
+import { cardGlyph } from '../js/ui/cards-view.js';
 import { TYPE_PRESETS } from '../js/cards.js';
 
 const PATH_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9\s.,-]+$/;
@@ -160,14 +160,10 @@ test('icon card、shield 画出来的 path 数照资料；card、shield 不进�
   }
 });
 
-// Task 10 审核：rowIcon 可能回的每个 glyph 都要有图示，免得漏图示、画面悄悄空白（icon() 未知名称会退回 other 的三个点）。
-test('rowIcon 的每个 glyph 都在 ICON_NAMES：照类型实际跑一遍（预设类型＋自己打的＋空），也扫原始码里写死的 glyph，两边要一样', () => {
+// Task 10 审核：cardGlyph 可能回的每个图示都要有，免得漏图示、画面悄悄空白（icon() 未知名称会退回 other 的三个点）。
+test('cardGlyph 回的每个图示都在 ICON_NAMES：照类型实际跑一遍（预设类型＋自己打的＋空）', () => {
   const types = [...TYPE_PRESETS, '学费', '其他', ''];
-  const fromCalls = new Set(types.map((type) => rowIcon({ type }).glyph));   // rowIcon 只看 type
-  const src = readFileSync(new URL('../js/ui/cards-view.js', import.meta.url), 'utf8');
-  const fromSrc = new Set([...src.matchAll(/glyph:\s*'([^']+)'/g)].map((m) => m[1]));
-  assert.ok(fromSrc.size > 0, '原始码里找得到 glyph');
-  assert.deepEqual([...fromCalls].sort(), [...fromSrc].sort(), '实际跑到的 glyph 要涵盖原始码里写的全部');
-  assert.deepEqual([...fromCalls].sort(), ['card', 'house', 'other', 'shield', 'transport']);
+  const fromCalls = new Set(types.map((type) => cardGlyph({ type })));   // 只看 type
+  assert.deepEqual([...fromCalls].sort(), ['car', 'card', 'house', 'other', 'shield']);
   for (const g of fromCalls) assert.ok(ICON_NAMES.includes(g), `缺图示 ${g}`);
 });

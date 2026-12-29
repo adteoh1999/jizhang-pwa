@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  todayMY, dueDateOf, firstPeriod, nextPeriod, prevPeriod, cardState, heroPick, sortCards,
+  todayMY, dueDateOf, firstPeriod, nextPeriod, prevPeriod, cardState, sortCards,
 } from '../js/card-periods.js';
 
 const pick = (s) => ({ status: s.status, days: s.days, payTarget: s.payTarget, urgent: s.urgent, dueShown: s.dueShown });
@@ -59,95 +59,10 @@ test('cardState：还没到期的这一期可以提早还（far 的 payTarget＝
   assert.equal(cardState(mk(15, '2026-11'), T).payTarget, '2026-12');
 });
 
-// ---- 以下 heroPick／sortCards 三条照简报 Interfaces 的规则补完整 ----
+// ---- sortCards ----
 const card = (id, name, day, paid, extra = {}) => ({ id, name, ...mk(day, paid, extra) });
 const none = (id, name) => ({ id, name, due_kind: 'none', due_month: null, due_day: null, paid_through: '', start_on: T });
 const ids = (arr) => arr.map((c) => c.id);
-
-test('heroPick 五种 mode 照判断顺序；全部没到期日是 noDue 不是 allPaid；用户 21:5x 的例子（12-05、Maybank 12-15 没还 → quiet、next＝Maybank 2026-12-15）', () => {
-  // 1. 没有卡 → empty
-  assert.deepEqual(heroPick([], T), { mode: 'empty', card: null, next: null, rest: [] });
-
-  const over = card('u1', 'CIMB', 15, '');                 // 已过 20 天
-  const paidA = card('p1', 'Maybank', 15, '2026-12');      // 这期还了，dueShown 12-15，nextUnpaid 2027-01-15
-  const paidB = card('p2', 'HSBC', 20, '2026-12');         // 这期还了，dueShown 12-20，nextUnpaid 2027-01-20
-  const paidToday = card('p3', 'RHB', 5, '2026-12');       // 到期日当天已还 → 这期还了，dueShown 12-05，nextUnpaid 2027-01-05
-  const noneA = none('n1', 'Alpha');
-  const noneB = none('n2', 'Beta');
-
-  // 2. 有 urgent → urgent（就算其他卡都还了、或没到期日）；大卡＝那张，rest＝其余（sortCards）
-  let h = heroPick([paidA, noneA, over], T);
-  assert.equal(h.mode, 'urgent'); assert.equal(h.card, over); assert.equal(h.next, null);
-  assert.deepEqual(ids(h.rest), ['p1', 'n1']);
-
-  // 3. 全部没到期日 → noDue（不是 allPaid：「有到期日的卡全部还了」在没有到期日的卡时也成立，所以 noDue 要先判断）
-  assert.deepEqual(heroPick([noneB, noneA], T), { mode: 'noDue', card: null, next: null, rest: [noneA, noneB] });
-  assert.deepEqual(heroPick([noneA], T), { mode: 'noDue', card: null, next: null, rest: [noneA] });
-
-  // 4. 有到期日的卡全部「这期还了」（没到期日的不算）→ allPaid；next＝nextUnpaid.due 最早那张
-  h = heroPick([paidB, noneA, paidA, paidToday], T);
-  assert.equal(h.mode, 'allPaid'); assert.equal(h.card, null);
-  assert.deepEqual(h.next, { card: paidToday, due: '2027-01-05' });
-  assert.deepEqual(ids(h.rest), ['p3', 'p1', 'p2', 'n1']);
-
-  // 5. 至少一张还超过 3 天没还（far）→ quiet；用户例子：今天 12-05、Maybank 每月 15 号、已还到 2026-11
-  const maybank = card('m1', 'Maybank', 15, '2026-11');
-  assert.deepEqual(heroPick([maybank], T), { mode: 'quiet', card: null, next: { card: maybank, due: '2026-12-15' }, rest: [maybank] });
-  h = heroPick([paidToday, noneA, maybank], T);
-  assert.equal(h.mode, 'quiet'); assert.equal(h.card, null);
-  assert.deepEqual(h.next, { card: maybank, due: '2026-12-15' });
-  assert.deepEqual(ids(h.rest), ['m1', 'p3', 'n1']);   // 不急的按下一期还没还的到期日：m1 12-15 在 p3 2027-01-05 前（修正轮 1）
-
-  // quiet 的 next 看全部有到期日的卡（也看「这期还了」那几张的下一期），不是只看 far 那几张
-  const yearlyFar = { id: 'y1', name: 'Allianz', due_kind: 'yearly', due_month: 3, due_day: 8, paid_through: '2026', start_on: '2026-01-01' };  // far，nextUnpaid 2027-03-08
-  h = heroPick([yearlyFar, paidA], T);
-  assert.equal(h.mode, 'quiet');
-  assert.deepEqual(h.next, { card: paidA, due: '2027-01-15' });
-
-  // next 同日按名称（localeCompare 'zh-Hans-CN'：bank 在 CIMB 前；id 故意排反，先比 id 就会错），再按 id
-  const farCimb = card('x1', 'CIMB', 15, '2026-11');
-  const farBank = card('x2', 'bank', 15, '2026-11');
-  assert.deepEqual(heroPick([farCimb, farBank], T).next, { card: farBank, due: '2026-12-15' });
-  const sameB = card('z2', 'Maybank', 15, '2026-11');
-  const sameA = card('z1', 'Maybank', 15, '2026-11');
-  assert.deepEqual(heroPick([sameB, sameA], T).next, { card: sameA, due: '2026-12-15' });
-});
-
-test('heroPick：urgent 同级排序（over > today > soon；同级到期早的先；再名称）、rest 不含大卡那张', () => {
-  const over = card('o1', 'Zulu', 15, '');                 // over，dueShown 11-15
-  const today = card('t1', 'Bravo', 5, '2026-11');         // today，dueShown 12-05
-  const soon = card('s1', 'Alpha', 8, '2026-11');          // soon，dueShown 12-08
-  let h = heroPick([soon, today, over], T);
-  assert.equal(h.mode, 'urgent'); assert.equal(h.card, over);
-  assert.deepEqual(ids(h.rest), ['t1', 's1']);
-  h = heroPick([soon, today], T);
-  assert.equal(h.card, today); assert.deepEqual(ids(h.rest), ['s1']);
-
-  // 同级（都已过）：到期早的先，名称排前面也不管
-  const over15 = card('o2', 'Zulu', 15, '');               // dueShown 2026-11-15
-  const over1 = card('o3', 'Aaa', 1, '');                  // dueShown 2026-12-01
-  assert.equal(heroPick([over1, over15], T).card, over15);
-  // 同级（都 3 天内）：到期早的先
-  const soon8 = card('s2', 'Alpha', 8, '2026-11');
-  const soon7 = card('s3', 'Zulu', 7, '2026-11');
-  assert.equal(heroPick([soon8, soon7], T).card, soon7);
-  // 同级同一天：按名称（localeCompare：bank 在 CIMB 前），再按 id
-  const soonCimb = card('s4', 'CIMB', 8, '2026-11');
-  const soonBank = card('s5', 'bank', 8, '2026-11');
-  assert.equal(heroPick([soonCimb, soonBank], T).card, soonBank);
-  const soonM2 = card('s7', 'Maybank', 8, '2026-11');
-  const soonM1 = card('s6', 'Maybank', 8, '2026-11');
-  assert.equal(heroPick([soonM2, soonM1], T).card, soonM1);
-
-  // rest 不含大卡那张，其余全部都在（sortCards 顺序）
-  const n = none('n1', 'Alpha');
-  const paid = card('p1', 'Maybank', 15, '2026-12');
-  h = heroPick([soonCimb, n, over, paid, soonBank], T);
-  assert.equal(h.card, over);
-  assert.equal(h.rest.includes(over), false);
-  assert.equal(h.rest.length, 4);
-  assert.deepEqual(ids(h.rest), ['s5', 's4', 'p1', 'n1']);
-});
 
 test('sortCards：urgent（按到期日）→ 其他有到期日（按下一期还没还的到期日 nextUnpaid.due：「这期还了」的排到下一期）→ 没到期日（名称）', () => {
   const over = card('o1', 'Zulu', 15, '');                 // urgent，dueShown 11-15

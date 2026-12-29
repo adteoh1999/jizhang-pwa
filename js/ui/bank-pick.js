@@ -1,24 +1,17 @@
-// 卡包「选银行」：小牌子＋第二层面板（叠在「新增一张」上）。样子照用户 2026-12-24 选定的设计；名单在 js/banks.js。
+// 卡包「选银行」：银行的 logo＋第二层面板（叠在「新增一张」上）。样子照用户 2026-12-24 选定的设计；名单在 js/banks.js。
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { openSheet } from './sheet.js';
 import { announce } from './announce.js';
-import { BANKS, findBanks } from '../banks.js';
+import { BANKS, BANK_LOGOS, findBanks, logoSrc } from '../banks.js';
 import { CARD_NAME_MAX } from '../cards.js';
 
-function svg(tag, attrs, ...kids) {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  el.append(...kids);
-  return el;
-}
-
-/** 一家银行的小牌子（自己设计的，不是真的 logo）；大小、圆角在 CSS 的 .bank-logo。 */
-export function bankLogo(bank) {
-  return svg('svg', { class: 'bank-logo', viewBox: '0 0 48 48', 'aria-hidden': 'true' },
-    svg('path', { d: 'M0 0h48v48H0z', fill: bank.bg }),
-    svg('path', { d: bank.path, fill: bank.shape }),
-    svg('text', { x: '6.5', y: '41', 'font-size': bank.fontSize, fill: bank.text }, bank.code));
+/** 一家银行的 logo（官方的图；js/banks.js 的 BANK_LOGOS 关掉、或图载不到，就换成卡图示）；大小、圆角在 CSS 的 .bank-logo。 */
+export function bankLogo(bank, on = BANK_LOGOS) {
+  const off = () => h('span', { class: 'bank-logo is-off', 'aria-hidden': 'true' }, icon('card', 24));
+  if (!on) return off();
+  const img = h('img', { class: 'bank-logo', src: logoSrc(bank), alt: '', decoding: 'async', on: { error: () => img.replaceWith(off()) } });
+  return img;
 }
 
 let seq = 0;

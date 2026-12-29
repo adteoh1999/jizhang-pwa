@@ -60,7 +60,7 @@ test('米白底的东西都换上白卡那一套字色（以后新加白卡也�
   assert.match(rules.find((r) => r.sels.includes('.stats-drawer')).body, /--ink-2:\s*var\(--ink-2-aqua\)/);
 });
 
-test('灰底上的字用灰底那个颜色；大卡卡号中间的 **** 是柠檬卡的小字色', () => {
+test('灰底上的字用灰底那个颜色', () => {
   for (const s of ['.segment', '.cat-tile-badge', '.use-tag']) assert.match(rules.find((r) => r.sels.includes(s) && /(^|[\s;])color:/.test(r.body)).body, /color:\s*var\(--ink-2-fill\)/, s);
 });
 
@@ -68,7 +68,7 @@ test('灰底上的字用灰底那个颜色；大卡卡号中间的 **** 是柠�
 const SPACE = [
   ['.home-flow-item', 'column-gap', '7.5px'], ['.day-bar', 'margin-top', 'calc(13.5rem / 17)'], ['.home-card-wrap', 'margin-bottom', '56px'],
   ['.sc-card', 'padding', '21px 16px 16px'], ['.sc-head', 'min-height', '60px'], ['.sc-line', 'margin', '0 7px'], ['.sc-sum', 'margin', '6px 0 0 7px'], ['.sc-see', 'margin-top', '-1px'], ['.sc-lane', 'left', '16px'],
-  ['.cards-actions', 'gap', '12px'], ['.cards-actions', 'padding', '0 0 10px'], ['.cards-hero-foot', 'margin-top', '10.5px'],
+  ['.cards-actions', 'gap', '12px'], ['.cards-actions', 'padding', '0 0 10px'],
   ['.settings-section:first-child', 'margin-top', '6px'], ['.settings-header', 'padding', '4.5px 4px 6px'], ['.settings-footer', 'padding', '5px 4px 0'], ['.settings-footer', 'margin-bottom', '-2px'],
   ['.nav-page-body > .settings-section:first-child', 'margin-top', '0'], ['.nav-page-body .segmented', 'margin', '0 0 16px'], ['.inset-row-chevron', 'margin-left', '-2px'], ['.inset-row-chevron', 'margin-right', '-4.5px'], ['.appearance-check', 'margin-right', '-3px'],
   ['.info-para', 'margin', '11px 0'], ['.info-steps', 'margin', '0 0 11px'], ['.info-action', 'margin-top', '16px'], ['.info-note', 'padding-top', '5px'],

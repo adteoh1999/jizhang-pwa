@@ -39,7 +39,7 @@ test('ASSETS 没有重复项', () => {
 test('壳档案都列在 ASSETS 里', () => {
   const listed = new Set(parseAssets().map(toRel));
   const shell = ['index.html', 'manifest.webmanifest',
-    ...walk('css'), ...walk('js'), ...walk('icons').filter((f) => f.endsWith('.png'))];
+    ...walk('css'), ...walk('js'), ...walk('icons').filter((f) => /\.(png|webp)$/.test(f))];
   for (const f of shell) assert.ok(listed.has(relative('.', f)), `未列入 ASSETS：${f}`);
   assert.ok(parseAssets().includes('./') && parseAssets().includes('./index.html'));
 });

@@ -12,7 +12,7 @@ export const COMBOS = [
   { id: '320-深', w: 320, h: 690, dark: true },
 ];
 export const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
-export const JS_PRESSED = ['.home-row', '.card-row', '.home-card', '.stats-summary']; // JS 加 .is-pressed 的元件
+export const JS_PRESSED = ['.home-row', '.home-card', '.stats-summary']; // JS 加 .is-pressed 的元件
 const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex], [role="switch"], [role="button"]';
 
 /** CSS 里每个带 :active 的选择器 → 要强制 :active 的那个元件（拿掉 :active、截到那一段为止）。 */

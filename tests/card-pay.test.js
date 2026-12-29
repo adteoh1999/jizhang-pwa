@@ -1,7 +1,7 @@
 // 「我还了」流程（第 4 件 A1 Task 16；设计 §6.3、§8、附录 A「提示条」；简报 .superpowers/sdd/2026-12-05-cards-loans/task-16-brief.md）：
 // js/ui/card-pay.js 的 payFlow(store, card, { today, openEntry, toast, onStale, onAddCategory })——只标已还／记成支出（有金额一键、
 // 没金额开记一笔面板）、提示条与「撤销」、画面过时（期对不上、卡被删）、错误；unpayFlow(store, card, { toast, onStale })——改回还没还。
-// 还有卡包页的焦点：按完「我还了」那列（或大卡）内容整组换掉时，焦点移到新的 main（cards-list.js、cards-page.js）。
+// 还有接上真的卡包页（cards-page.js 那一叠）从头走一遍：按、撤销、改回还没还、改规则、焦点。
 // 用真的 store（记忆体资料库）、真的 dialogs.js／nav.js／entry-sheet.js（面板路径的整段测试），提示条换成假的（记下字与按钮）。
 // DOM 是最小的假 DOM（照 tests/entry-sheet-prefill.test.js）；计时器用 node:test 的假 setTimeout（卡包页的测试连 Date 一起）。
 import { test } from 'node:test';
@@ -1339,12 +1339,29 @@ test('M2：amountsHidden 回的不是布尔——真值（1、"1"、{}）→ 遮
 });
 
 // =====================================================================
-// 卡包页的焦点：按完「我还了」那列（或大卡）内容整组换掉 → 焦点移到新的 main
+// 真的卡包页（那一叠卡）＋真的 payFlow＋真的 store
 // =====================================================================
 function memStorage() {
   const map = new Map();
   return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(k, String(v)); }, removeItem: (k) => { map.delete(k); } };
 }
+
+/** 那一叠里的某张卡。只有最前面那张有「我还了」，所以都先点到最前面；pay()＝按得到的「我还了」，没有就 null。 */
+function onStack(screen, dom) {
+  const bring = (name) => {
+    const found = screen.querySelectorAll('.bkc').filter((li) => dom.textOf(li.querySelector('.bkc-name')) === name);
+    assert.equal(found.length, 1, `「${name}」要刚好一张`);
+    if (!found[0].classList.contains('is-front')) fire(found[0].querySelector('.pkc-hit'), 'click');
+    return found[0];
+  };
+  return {
+    pay: (name) => { const btn = bring(name).querySelector('.bkc-pay'); return btn.hidden ? null : btn; },
+    hit: (name) => bring(name).querySelector('.pkc-hit'),
+    face: (name) => dom.textOf(bring(name).querySelector('.pkc-face')),
+  };
+}
+/** 等够久：还完停 1 秒重排、连按闸 800 都过了。一格一格走，中间才设的计时器才赶得上。 */
+const rest = async (t) => { for (let i = 0; i < 20; i += 1) { t.mock.timers.tick(100); await flush(); } };
 
 /**
  * 挂真的卡包页（真的 store、payFlow、记一笔面板），提示条用假的；有浮层时卡包页 inert（同 app.js 的 onDepthChange）。
@@ -1374,89 +1391,27 @@ async function withPage(t, cards, fn, { storage = memStorage() } = {}) {
           today: todayMY(new Date()), toast, onStale: () => page.rerender(), amountsHidden, onUndone,
         }),
       });
-      const row = (name) => {
-        const found = screen.querySelectorAll('.card-row').filter((li) => dom.textOf(li.querySelector('.card-row-name')) === name);
-        assert.equal(found.length, 1, `清单里「${name}」要刚好一列`);
-        return found[0];
-      };
-      const hero = () => screen.querySelector('.cards-hero-body');
-      return await fn({ ...env, store, calls, screen, shown, row, hero, active: () => dom.doc.activeElement });
+      return await fn({ ...env, ...onStack(screen, dom), store, calls, screen, shown, active: () => dom.doc.activeElement });
     } finally {
       off();
     }
   }, { mockDate: true });
 }
 
-test('焦点：在清单那列的「我还了」上按（一键）→ 那列内容换掉、焦点移到同一列新的 main', async (t) => {
-  await withPage(t, [MAY_OVER, PB], async ({ row, active, store }) => {
-    const pay = row('Public Bank 车贷').querySelector('.card-row-pay');
-    pay.focus();
-    assert.equal(active(), pay, '前提：焦点在那列的「我还了」');
-    fire(pay, 'click');
-    await settle();
-    assert.equal(store.cardById(PB.id).paid_through, '2026-12', '前提：标了');
-    assert.equal(pay.isConnected, false, '前提：原本的按钮被换掉了');
-    assert.equal(active(), row('Public Bank 车贷').querySelector('.card-row-main'));
-  });
-});
-
-test('焦点：在大卡的「我还了」上按 → 大卡内容换掉（换成下一张），焦点移到新的大卡 main', async (t) => {
-  await withPage(t, [MAY_OVER, PB], async ({ hero, active, store, dom }) => {
-    const pay = hero().querySelector('.cards-pay');
-    pay.focus();
-    assert.equal(active(), pay);
-    fire(pay, 'click');
-    await settle();
-    assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：标了');
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Public Bank 车贷', '前提：大卡换成下一张');
-    assert.equal(active(), hero().querySelector('.cards-hero-main'));
-  });
-});
-
-test('焦点：资料从别处变了（同步拉回来、别台按了），焦点所在那列整组换掉 → 换的当下就移到同一列新的 main', async (t) => {
-  await withPage(t, [MAY_OVER, PB], async ({ row, active, store }) => {
-    const pay = row('Public Bank 车贷').querySelector('.card-row-pay');
-    pay.focus();
+test('焦点：资料从别处变了（同步拉回来、别台按了）：焦点本来在「我还了」，按钮没了就移到那张卡自己', async (t) => {
+  await withPage(t, [MAY_OVER, PB], async ({ pay, hit, active, store }) => {
+    pay('Public Bank 车贷').focus();
     await store.payCard(PB.id, { period: '2026-12' }); // 不经过卡包页的按钮
-    assert.equal(pay.isConnected, false, '前提：原本的按钮被换掉了');
-    assert.equal(active(), row('Public Bank 车贷').querySelector('.card-row-main'));
+    assert.equal(pay('Public Bank 车贷'), null, '前提：按钮没了');
+    assert.equal(active(), hit('Public Bank 车贷'));
   });
 });
 
-test('焦点：资料从别处变了，焦点所在的大卡内容整组换掉 → 换的当下就移到新的大卡 main', async (t) => {
-  await withPage(t, [MAY_OVER, PB], async ({ hero, active, store, dom }) => {
-    const pay = hero().querySelector('.cards-pay');
-    pay.focus();
-    await store.payCard(MAY_OVER.id, { period: '2026-12' });
-    assert.equal(pay.isConnected, false, '前提：原本的按钮被换掉了');
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Public Bank 车贷');
-    assert.equal(active(), hero().querySelector('.cards-hero-main'));
-  });
-});
-
-// 修正轮 1（审核 Minor 3）：cards-list.js 换列后找 main 要先判空（同大卡），不然丢 TypeError、后面的列就不更新
-test('焦点：换列时那列找不到 main（防呆）→ 不丢错、后面的列照常更新', async (t) => {
-  const CIMB = rawCard(U(9), { name: 'CIMB', due_day: 25, first4: '4111', last4: '2222', amount_minor: 54000 });
-  await withPage(t, [MAY_OVER, PB, CIMB], async ({ row, screen, dom, errors }) => {
-    const li = row('Public Bank 车贷');
-    const rows = screen.querySelectorAll('.card-row');
-    assert.ok(rows.indexOf(li) < rows.indexOf(row('CIMB')), '前提：焦点那列排在 CIMB 前面');
-    li.querySelector('.card-row-pay').focus();
-    const qs = li.querySelector;
-    li.querySelector = (sel) => (sel === '.card-row-main' ? null : qs(sel)); // 换完内容找不到 main
-    assert.match(dom.textOf(row('CIMB').querySelector('.card-row-sub')), /540\.00/, '前提：CIMB 显示金额');
-    fire(screen.querySelector('.cards-eye'), 'click'); // 眼睛隐藏：每一列的内容都要换
-    await settle();
-    assert.doesNotMatch(dom.textOf(row('CIMB').querySelector('.card-row-sub')), /540\.00/, '后面的列照常更新');
-    assert.deepEqual(errors().filter((e) => e.includes('[cards]')), []);
-  });
-});
-
-test('焦点：面板路径——在那列的「我还了」上按 → 记一笔 → 存好、面板关掉之后焦点在那列新的 main（原本的按钮已经不在，面板还不回去）', async (t) => {
-  await withPage(t, [MAY_OVER, FEE], async ({ row, active, store, dom, shown }) => {
-    const pay = row('ABC 学校').querySelector('.card-row-pay');
-    pay.focus();
-    fire(pay, 'click');
+test('焦点：面板路径——按「我还了」→ 记一笔 → 存好、面板关掉之后焦点在最前面那张（原本的按钮已经藏起来，面板还不回去）', async (t) => {
+  await withPage(t, [MAY_OVER, FEE], async ({ pay, hit, active, store, dom, shown }) => {
+    const btn = pay('ABC 学校');
+    btn.focus();
+    fire(btn, 'click');
     const sheet = dom.doc.querySelector('.modal-sheet');
     const amount = sheet.querySelector('.entry-amount-input');
     assert.equal(active(), amount, '前提：面板打开、焦点在金额');
@@ -1467,58 +1422,40 @@ test('焦点：面板路径——在那列的「我还了」上按 → 记一笔
     assert.equal(store.cardById(FEE.id).paid_through, '2026-12', '前提：标了');
     assert.equal(depth(), 0, '前提：面板关了');
     assert.equal(shown[0].text, '记好了：账单 RM 45.00（ABC 学校 学费）');
-    assert.equal(active(), row('ABC 学校').querySelector('.card-row-main'));
+    assert.equal(active(), hit('ABC 学校'));
   });
 });
 
-test('焦点：面板路径按取消 → 焦点回到原本的「我还了」（那列没换）', async (t) => {
-  await withPage(t, [MAY_OVER, FEE], async ({ row, active, dom }) => {
-    const pay = row('ABC 学校').querySelector('.card-row-pay');
-    pay.focus();
-    fire(pay, 'click');
+test('焦点：面板路径按取消 → 焦点回到原本的「我还了」', async (t) => {
+  await withPage(t, [MAY_OVER, FEE], async ({ pay, active, dom }) => {
+    const btn = pay('ABC 学校');
+    btn.focus();
+    fire(btn, 'click');
     assert.equal(depth(), 1, '前提：面板打开');
-    assert.notEqual(active(), pay, '前提：焦点进了面板');
+    assert.notEqual(active(), btn, '前提：焦点进了面板');
     fire(dom.doc.querySelector('.modal-sheet-left'), 'click');
     await settle();
     assert.equal(depth(), 0);
-    assert.equal(active(), pay);
-    assert.equal(pay.isConnected, true);
-  });
-});
-
-test('焦点：焦点不在被换掉的那块（没有焦点、或在大卡 main）→ 按清单的「我还了」不移动焦点', async (t) => {
-  await withPage(t, [MAY_OVER, PB], async ({ row, active, dom, store }) => {
-    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click'); // 触控：按钮不拿焦点
-    await settle();
-    assert.equal(store.cardById(PB.id).paid_through, '2026-12');
-    assert.equal(active(), dom.doc.body);
-  });
-  await withPage(t, [MAY_OVER, PB], async ({ row, active, hero, store }) => {
-    const main = hero().querySelector('.cards-hero-main');
-    main.focus();
-    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
-    await settle();
-    assert.equal(store.cardById(PB.id).paid_through, '2026-12');
-    assert.equal(active(), main, '大卡没换，焦点留着');
+    assert.equal(active(), btn);
+    assert.equal(btn.isConnected, true);
   });
 });
 
 // 修正轮 1（审核 Minor 9）护栏：现在就该过；靠变异证明它抓得到（store 不复活那笔、账目 id 不固定）
 test('护栏：我还了（记成支出）→ 撤销 → 闸过了再按同一期 → 同一笔账目复活（同 id、没删除）、提示条照常', async (t) => {
-  await withPage(t, [MAY_OVER, PB], async ({ row, store, shown, alerts }) => {
+  await withPage(t, [MAY_OVER, PB], async ({ pay, store, shown, alerts }) => {
     const id = paymentTxId(PB.id, '2026-12');
-    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    fire(pay('Public Bank 车贷'), 'click');
     await settle();
     assert.deepEqual(store.transactions().map((x) => x.id), [id], '前提：第一次记了那笔');
     await shown[0].onAction();
     await settle();
     assert.deepEqual(store.transactions(), [], '前提：撤销把那笔标删除');
     assert.equal(store.cardById(PB.id).paid_through, '2026-11', '前提：卡退回上一期');
-    t.mock.timers.tick(1000); // 连按闸 800ms
-    await settle();
-    const pay = row('Public Bank 车贷').querySelector('.card-row-pay');
-    assert.ok(pay, '前提：「我还了」回来了');
-    fire(pay, 'click');
+    await rest(t);
+    const btn = pay('Public Bank 车贷');
+    assert.ok(btn, '前提：「我还了」回来了');
+    fire(btn, 'click');
     await settle();
     const txs = store.transactions();
     assert.deepEqual(txs.map((x) => [x.id, x.deleted, x.amount_minor]), [[id, false, 98000]]);
@@ -1534,10 +1471,10 @@ test('护栏：我还了（记成支出）→ 撤销 → 闸过了再按同一�
 
 // Task 17c-1 第 5 题：真的卡包页按眼睛（setHiddenAll 写进同一个 storage）→ 之后的提示条金额遮起来；再按一次 → 照旧显示
 test('第 5 题（真的卡包页）：按眼睛藏起来再按「我还了」→「记好了：账单 RM ••••（…）」；眼睛打开再按 → 显示金额', async (t) => {
-  await withPage(t, [MAY_OVER, PB], async ({ row, screen, store, shown }) => {
+  await withPage(t, [MAY_OVER, PB], async ({ pay, screen, store, shown }) => {
     fire(screen.querySelector('.cards-eye'), 'click');
     await settle();
-    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    fire(pay('Public Bank 车贷'), 'click');
     await settle();
     assert.equal(store.cardById(PB.id).paid_through, '2026-12', '前提：标了');
     assert.deepEqual(texts(shown), [[`记好了：账单 ${HIDDEN_RM}（Public Bank 车贷）`, '撤销']]);
@@ -1545,10 +1482,10 @@ test('第 5 题（真的卡包页）：按眼睛藏起来再按「我还了」�
     await shown[0].onAction();
     await settle();
     assert.equal(shown[1].text, '撤销了');
-    t.mock.timers.tick(1000); // 连按闸 800ms
+    await rest(t);
     fire(screen.querySelector('.cards-eye'), 'click');
     await settle();
-    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    fire(pay('Public Bank 车贷'), 'click');
     await settle();
     assert.equal(shown[2].text, '记好了：账单 RM 980.00（Public Bank 车贷）');
   });
@@ -1561,17 +1498,15 @@ const brokenStorage = (stuck) => ({
   setItem: () => { throw new Error('QuotaExceededError'); },
   removeItem: () => { throw new Error('QuotaExceededError'); },
 });
-const subText = (dom, li) => dom.textOf(li.querySelector('.card-row-sub'));
-
 test('补做（真的卡包页）：storage 写不进去时按眼睛藏起来 → 画面藏着、提示条也遮', async (t) => {
   const storage = brokenStorage(null);
-  await withPage(t, [MAY_OVER, PB], async ({ row, screen, shown, dom, errors }) => {
-    assert.ok(subText(dom, row('Public Bank 车贷')).includes('RM 980.00'), '前提：一开始显示');
+  await withPage(t, [MAY_OVER, PB], async ({ pay, face, screen, shown, errors }) => {
+    assert.ok(face('Public Bank 车贷').includes('RM 980.00'), '前提：一开始显示');
     fire(screen.querySelector('.cards-eye'), 'click');
     await settle();
-    assert.ok(subText(dom, row('Public Bank 车贷')).includes(MASK), '前提：画面藏着');
+    assert.ok(face('Public Bank 车贷').includes(MASK), '前提：画面藏着');
     assert.equal(readHidden(storage), false, '前提：storage 写不进去，读到的还是「显示」');
-    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    fire(pay('Public Bank 车贷'), 'click');
     await settle();
     assert.deepEqual(texts(shown), [[`记好了：账单 ${HIDDEN_RM}（Public Bank 车贷）`, '撤销']]);
     assert.deepEqual(errors().filter((e) => e.includes('[cards]')), []);
@@ -1580,13 +1515,13 @@ test('补做（真的卡包页）：storage 写不进去时按眼睛藏起来 �
 
 test('补做（真的卡包页）：storage 删不掉（一直读到「藏着」）时按眼睛打开 → 画面显示、提示条不遮', async (t) => {
   const storage = brokenStorage('1');
-  await withPage(t, [MAY_OVER, PB], async ({ row, screen, shown, dom, errors }) => {
-    assert.ok(subText(dom, row('Public Bank 车贷')).includes(MASK), '前提：一开始藏着');
+  await withPage(t, [MAY_OVER, PB], async ({ pay, face, screen, shown, errors }) => {
+    assert.ok(face('Public Bank 车贷').includes(MASK), '前提：一开始藏着');
     fire(screen.querySelector('.cards-eye'), 'click');
     await settle();
-    assert.ok(subText(dom, row('Public Bank 车贷')).includes('RM 980.00'), '前提：画面显示');
+    assert.ok(face('Public Bank 车贷').includes('RM 980.00'), '前提：画面显示');
     assert.equal(readHidden(storage), true, '前提：storage 删不掉，读到的还是「藏着」');
-    fire(row('Public Bank 车贷').querySelector('.card-row-pay'), 'click');
+    fire(pay('Public Bank 车贷'), 'click');
     await settle();
     assert.deepEqual(texts(shown), [['记好了：账单 RM 980.00（Public Bank 车贷）', '撤销']]);
     assert.deepEqual(errors().filter((e) => e.includes('[cards]')), []);
@@ -1595,96 +1530,69 @@ test('补做（真的卡包页）：storage 删不掉（一直读到「藏着」
 
 // Task 17c-1 第 6 题（用户 2026-12-10「撤销后按钮马上回来：撤销完又回到过期那期，这时按就是补那期，不会多记」）：
 // 真的卡包页＋真的 payFlow＋真的 store。过期才按 → 那张这次先不显示；按提示条「撤销」而且成功 → 同一次进卡包马上回来
-const ETIQA = rawCard(U(10), {   // 每年 12 月 20 号、一期都没还：已过 363 天；按完（标 2025）→ 2026 那期还有 2 天，还是最急、留在大卡
+const ETIQA = rawCard(U(10), {   // 每年 12 月 20 号、一期都没还：已过 363 天；按完（标 2025）→ 2026 那期还有 2 天
   kind: 'other', type: '保险', name: 'Etiqa', first4: '', last4: '', due_kind: 'yearly', due_month: 12, due_day: 20,
   paid_through: '', start_on: '2025-06-01', amount_minor: 240000,
 });
 const CIMB_SOON = rawCard(U(11), { name: 'CIMB', first4: '4364', last4: '0921' });   // 每月 20 号：还有 2 天（soon）；只标已还
 
-test('第 6 题（真的卡包页）：清单里过期才按 → 那列没有「我还了」→ 按撤销（成功）→ 同一次进卡包马上回来、不抢焦点；再按标的是原本过期那期', async (t) => {
-  await withPage(t, [PB_OVER, MAY_OVER], async ({ row, hero, screen, store, shown, calls, active, dom }) => {
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Public Bank 车贷', '前提：大卡是更急的 PB，Maybank 在清单');
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+test('第 6 题（真的卡包页）：过期才按 → 那张没有「我还了」→ 按撤销（成功）→ 同一次进卡包马上回来、不抢焦点；再按标的是原本过期那期', async (t) => {
+  await withPage(t, [PB_OVER, MAY_OVER], async ({ pay, screen, store, shown, calls, active }) => {
+    fire(pay('Maybank'), 'click');
     await settle();
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：标了');
     assert.equal(shown[0].text, 'Maybank 12 月 15 号那期还了 ✓');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '过期才按：这次先不显示');
-    t.mock.timers.tick(1000); // 连按闸 800ms
-    await settle();
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '闸过了也一样');
+    assert.equal(pay('Maybank'), null, '过期才按：这次先不显示');
+    await rest(t);
+    assert.equal(pay('Maybank'), null, '闸过了也一样');
     const eye = screen.querySelector('.cards-eye');
     eye.focus();
     await shown[0].onAction();
     await settle();
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-11', '前提：撤销做完了');
     assert.equal(shown[1].text, '撤销了');
-    const pay = row('Maybank').querySelector('.card-row-pay');
-    assert.ok(pay, '撤销成功：同一次进卡包马上回来');
-    assert.equal(pay.getAttribute('aria-disabled'), null);
+    const btn = pay('Maybank');
+    assert.ok(btn, '撤销成功：同一次进卡包马上回来');
+    assert.equal(btn.getAttribute('aria-disabled'), null);
     assert.equal(active(), eye, '回来的按钮不抢焦点');
     calls.length = 0;
-    fire(pay, 'click');
+    fire(btn, 'click');
     await settle();
     assert.deepEqual(callList(calls), [['payCard', MAY_OVER.id, { period: '2026-12' }]], '标的是原本过期那期');
     assert.equal(shown[2].text, 'Maybank 12 月 15 号那期还了 ✓');
   });
 });
 
-test('第 6 题（真的卡包页）：大卡上过期才按、按完还是最急（还有 2 天）→ 大卡没有「我还了」→ 按撤销（成功）→ 马上回来；再按标的是原本过期那期', async (t) => {
-  await withPage(t, [ETIQA], async ({ hero, screen, store, shown, calls, dom }) => {
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '已过 363 天', '前提');
-    fire(hero().querySelector('.cards-pay'), 'click');
-    await settle();
-    assert.equal(store.cardById(ETIQA.id).paid_through, '2025', '前提：标了');
-    assert.equal(shown[0].text, 'Etiqa 12 月 20 号那期还了 ✓');
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '还有 2 天', '前提：按完还是最急、留在大卡');
-    assert.equal(hero().querySelector('.cards-pay'), null, '这次先不显示');
-    assert.equal(screen.querySelectorAll('.card-row').length, 0, '前提：清单没有别的卡');
-    t.mock.timers.tick(1000);
-    await shown[0].onAction();
-    await settle();
-    assert.equal(store.cardById(ETIQA.id).paid_through, '', '前提：撤销做完了');
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '已过 363 天');
-    const pay = hero().querySelector('.cards-pay');
-    assert.ok(pay, '撤销成功：马上回来');
-    calls.length = 0;
-    fire(pay, 'click');
-    await settle();
-    assert.deepEqual(callList(calls), [['payCard', ETIQA.id, { period: '2025' }]], '标的是原本过期那期');
-  });
-});
-
 test('第 6 题（真的卡包页）：撤销失败（出「撤销失败」对话框）→ 过期才按的那张维持不显示', async (t) => {
-  await withPage(t, [PB_OVER, MAY_OVER], async ({ row, store, shown, alerts }) => {
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+  await withPage(t, [PB_OVER, MAY_OVER], async ({ pay, store, shown, alerts }) => {
+    fire(pay('Maybank'), 'click');
     await settle();
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提：先不显示');
-    t.mock.timers.tick(1000);
+    assert.equal(pay('Maybank'), null, '前提：先不显示');
+    await rest(t);
     store.revertCardChange = () => Promise.reject(new Error('Maybank 坏了'));
     await shown[0].onAction();
     await settle();
     assert.deepEqual(alerts(), [['撤销失败', '请稍后再试一次。']]);
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：资料没退回');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '维持不显示');
+    assert.equal(pay('Maybank'), null, '维持不显示');
   });
 });
 
 test('第 6 题（真的卡包页）：不是过期按的（还有 2 天）按完再撤销 → 照旧按钮回来；不会让别张过期才按的提早回来', async (t) => {
-  await withPage(t, [PB_OVER, MAY_OVER, CIMB_SOON], async ({ row, store, shown }) => {
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');   // 过期才按
+  await withPage(t, [PB_OVER, MAY_OVER, CIMB_SOON], async ({ pay, store, shown }) => {
+    fire(pay('Maybank'), 'click');   // 过期才按
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
-    fire(row('CIMB').querySelector('.card-row-pay'), 'click');      // 还有 2 天
+    await rest(t);
+    fire(pay('CIMB'), 'click');      // 还有 2 天
     await settle();
     assert.equal(store.cardById(CIMB_SOON.id).paid_through, '2026-12', '前提：CIMB 标了');
-    assert.equal(row('CIMB').querySelector('.card-row-pay'), null, '前提：这期还了，没有按钮');
-    t.mock.timers.tick(1000);
+    assert.equal(pay('CIMB'), null, '前提：这期还了，没有按钮');
+    await rest(t);
     await shown[1].onAction();   // 撤销 CIMB 那次
     await settle();
     assert.equal(store.cardById(CIMB_SOON.id).paid_through, '2026-11', '前提：撤销做完了');
-    assert.ok(row('CIMB').querySelector('.card-row-pay'), 'CIMB：照旧回来');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, 'Maybank（过期才按、没撤销）：照样不显示');
+    assert.ok(pay('CIMB'), 'CIMB：照旧回来');
+    assert.equal(pay('Maybank'), null, 'Maybank（过期才按、没撤销）：照样不显示');
   });
 });
 
@@ -1721,12 +1629,6 @@ async function withSheetPage(t, cards, fn, { okErrors = [] } = {}) {
           today: todayMY(new Date()), toast, onStale: () => page.rerender(), amountsHidden, onUndone,
         }),
       });
-      const row = (name) => {
-        const found = screen.querySelectorAll('.card-row').filter((li) => dom.textOf(li.querySelector('.card-row-name')) === name);
-        assert.equal(found.length, 1, `清单里「${name}」要刚好一列`);
-        return found[0];
-      };
-      const hero = () => screen.querySelector('.cards-hero-body');
       // 开那张的编辑面板 → 按「改回还没还」（关面板、交给 unpayFlow）→ 等做完
       const unpayVia = async (mainEl) => {
         fire(mainEl, 'click');
@@ -1738,7 +1640,7 @@ async function withSheetPage(t, cards, fn, { okErrors = [] } = {}) {
         t.mock.timers.tick(1000);   // 面板关掉的动画
         await settle();
       };
-      const out = await fn({ ...env, store, calls, screen, shown, row, hero, page, opened, unpayVia, active: () => dom.doc.activeElement });
+      const out = await fn({ ...env, ...onStack(screen, dom), store, calls, screen, shown, page, opened, unpayVia, active: () => dom.doc.activeElement });
       assert.deepEqual(env.errors().filter((e) => e.includes('[cards]') && !okErrors.some((k) => e.includes(k))), [], '没有预期以外的 [cards] 错误');
       return out;
     } finally {
@@ -1746,171 +1648,139 @@ async function withSheetPage(t, cards, fn, { okErrors = [] } = {}) {
     }
   }, { mockDate: true });
 }
-// 12 月 5 号那期还了：1 月 5 号还有 18 天（far）；改回 → 已过 13 天（PB_OVER 已过 17 天、到期较早，大卡照旧是 PB）
+// 12 月 5 号那期还了：1 月 5 号还有 18 天（far）；改回 → 已过 13 天（PB_OVER 已过 17 天、到期较早）
 const HL_FAR = rawCard(U(12), { name: 'Hong Leong', first4: '4570', last4: '1188', due_day: 5, paid_through: '2026-12' });
 
-test('M5（清单）：过期才按 → 那列没有「我还了」→ 编辑面板「改回还没还」成功 → 同一次进卡包马上回来、不抢焦点；再按标的是原本过期那期', async (t) => {
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, hero, screen, store, shown, calls, active, unpayVia, dom }) => {
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Public Bank 车贷', '前提：Maybank 在清单');
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+test('M5：过期才按 → 那张没有「我还了」→ 编辑面板「改回还没还」成功 → 同一次进卡包马上回来、不抢焦点；再按标的是原本过期那期', async (t) => {
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, hit, screen, store, shown, calls, active, unpayVia }) => {
+    fire(pay('Maybank'), 'click');
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
+    await rest(t);
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：标了');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提：过期才按，这次先不显示');
+    assert.equal(pay('Maybank'), null, '前提：过期才按，这次先不显示');
     const eyeFocus = screen.querySelector('.cards-eye');
     eyeFocus.focus();
-    await unpayVia(row('Maybank').querySelector('.card-row-main'));
+    await unpayVia(hit('Maybank'));
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-11', '前提：改回做完了');
     assert.equal(shown[1].text, 'Maybank 改回还没还');
-    const pay = row('Maybank').querySelector('.card-row-pay');
-    assert.ok(pay, '改回成功：同一次进卡包马上回来');
+    const btn = pay('Maybank');
+    assert.ok(btn, '改回成功：同一次进卡包马上回来');
     // 面板关掉当下把焦点还给打开前的元素（sheet.js），改回存好、重画在那之后：回来的按钮不能把焦点抢走
     assert.equal(active(), eyeFocus, '回来的按钮不抢焦点（焦点留在打开面板前的眼睛）');
     calls.length = 0;
-    fire(pay, 'click');
+    fire(btn, 'click');
     await settle();
     assert.deepEqual(callList(calls), [['payCard', MAY_OVER.id, { period: '2026-12' }]], '标的是原本过期那期');
     assert.equal(shown[2].text, 'Maybank 12 月 15 号那期还了 ✓');
   });
 });
 
-test('M5（大卡）：过期才按、按完还是最急 → 大卡没有「我还了」→ 编辑面板「改回还没还」成功 → 马上回来；再按标的是原本过期那期', async (t) => {
-  await withSheetPage(t, [ETIQA], async ({ hero, store, shown, calls, unpayVia, dom }) => {
-    fire(hero().querySelector('.cards-pay'), 'click');
-    await settle();
-    t.mock.timers.tick(1000);
-    await settle();
-    assert.equal(store.cardById(ETIQA.id).paid_through, '2025', '前提：标了');
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '还有 2 天', '前提：还是最急、留在大卡');
-    assert.equal(hero().querySelector('.cards-pay'), null, '前提：这次先不显示');
-    await unpayVia(hero().querySelector('.cards-hero-main'));
-    assert.equal(store.cardById(ETIQA.id).paid_through, '', '前提：改回做完了');
-    assert.equal(shown[1].text, 'Etiqa 改回还没还');
-    const pay = hero().querySelector('.cards-pay');
-    assert.ok(pay, '改回成功：马上回来');
-    calls.length = 0;
-    fire(pay, 'click');
-    await settle();
-    assert.deepEqual(callList(calls), [['payCard', ETIQA.id, { period: '2025' }]], '标的是原本过期那期');
-  });
-});
-
 test('M5：改回失败（出「储存失败」）、开了面板没改回就取消、改回「成功」但卡没退回到那期之前 → 过期才按的那张维持不显示', async (t) => {
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store, shown, alerts, unpayVia, dom }) => {
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, hit, store, shown, alerts, unpayVia, dom }) => {
+    fire(pay('Maybank'), 'click');
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提：先不显示');
+    await rest(t);
+    assert.equal(pay('Maybank'), null, '前提：先不显示');
     // 开了面板、按「取消」关掉（没改回）
-    fire(row('Maybank').querySelector('.card-row-main'), 'click');
+    fire(hit('Maybank'), 'click');
     await settle();
     const cancel = dom.doc.querySelectorAll('.modal-sheet .modal-sheet-action').filter((b) => dom.textOf(b) === '取消');
     assert.equal(cancel.length, 1, '前提：面板有「取消」');
     fire(cancel[0], 'click');
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
+    await rest(t);
     assert.equal(depth(), 0, '前提：面板关了');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '没改回：维持不显示');
+    assert.equal(pay('Maybank'), null, '没改回：维持不显示');
     // 改回失败
     const realUnpay = store.unpayCard;
     store.unpayCard = () => Promise.reject(new Error('Maybank 坏了'));
-    await unpayVia(row('Maybank').querySelector('.card-row-main'));
+    await unpayVia(hit('Maybank'));
     assert.deepEqual(alerts(), [['储存失败', '请稍后再试一次。']]);
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：资料没退回');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '改回失败：维持不显示');
+    assert.equal(pay('Maybank'), null, '改回失败：维持不显示');
     fire(dom.doc.querySelector('.alert button'), 'click');
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
+    await rest(t);
     // 改回「成功」但卡没退回（例如别台刚好又标了）：资料还到那期 → 维持不显示（同 M1 的判断）
     store.unpayCard = async () => ({ token: 'x', deletedTx: null });
-    await unpayVia(row('Maybank').querySelector('.card-row-main'));
+    await unpayVia(hit('Maybank'));
     assert.equal(shown[shown.length - 1].text, 'Maybank 改回还没还', '前提：改回「成功」、出了提示条');
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：卡没退回');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '卡还在那期：维持不显示');
+    assert.equal(pay('Maybank'), null, '卡还在那期：维持不显示');
     store.unpayCard = realUnpay;
   }, { okErrors: ['改回还没还没存成'] });
 });
 
 test('M5：改回之后按那次的「撤销」成功、卡又标回那期 → 回到改回之前（不显示）；撤销「成功」但卡没标回 → 照旧显示；撤销失败 → 照旧显示', async (t) => {
   // 撤销成功、标回
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store, shown, unpayVia }) => {
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, hit, store, shown, unpayVia }) => {
+    fire(pay('Maybank'), 'click');
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
-    await unpayVia(row('Maybank').querySelector('.card-row-main'));
-    assert.ok(row('Maybank').querySelector('.card-row-pay'), '前提：改回后回来了');
+    await rest(t);
+    await unpayVia(hit('Maybank'));
+    assert.ok(pay('Maybank'), '前提：改回后回来了');
     await shown[1].onAction();
     await settle();
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-12', '前提：撤销做完、标回那期');
     assert.equal(shown[2].text, '撤销了');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '回到改回之前：不显示');
+    assert.equal(pay('Maybank'), null, '回到改回之前：不显示');
   });
   // 撤销「成功」但卡没标回（store 不动卡片也算成功）→ 不放回
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store, shown, unpayVia }) => {
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, hit, store, shown, unpayVia }) => {
+    fire(pay('Maybank'), 'click');
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
-    await unpayVia(row('Maybank').querySelector('.card-row-main'));
+    await rest(t);
+    await unpayVia(hit('Maybank'));
     store.revertCardChange = async () => {};
     await shown[1].onAction();
     await settle();
     assert.equal(shown[2].text, '撤销了', '前提：撤销「成功」');
     assert.equal(store.cardById(MAY_OVER.id).paid_through, '2026-11', '前提：卡没标回');
-    assert.ok(row('Maybank').querySelector('.card-row-pay'), '卡不在那期：照旧显示');
+    assert.ok(pay('Maybank'), '卡不在那期：照旧显示');
   });
   // 撤销失败
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store, shown, alerts, unpayVia }) => {
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, hit, store, shown, alerts, unpayVia }) => {
+    fire(pay('Maybank'), 'click');
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
-    await unpayVia(row('Maybank').querySelector('.card-row-main'));
+    await rest(t);
+    await unpayVia(hit('Maybank'));
     store.revertCardChange = () => Promise.reject(new Error('Maybank 坏了'));
     await shown[1].onAction();
     await settle();
     assert.deepEqual(alerts(), [['撤销失败', '请稍后再试一次。']]);
-    assert.ok(row('Maybank').querySelector('.card-row-pay'), '撤销失败：照旧显示');
+    assert.ok(pay('Maybank'), '撤销失败：照旧显示');
   }, { okErrors: ['撤销没做完'] });
 });
 
 test('M5：不在集合里的卡不受影响——别张（far）改回、撤销都不动过期才按的那张；改回之后离开再进卡包，撤销那次改回也不放回', async (t) => {
-  await withSheetPage(t, [PB_OVER, MAY_OVER, HL_FAR], async ({ row, hero, store, shown, unpayVia, dom }) => {
-    assert.ok(row('Hong Leong').querySelector('.card-row-pay'), '前提：Hong Leong（far）有「我还了」');
-    fire(row('Maybank').querySelector('.card-row-pay'), 'click');   // 过期才按 → 进集合
+  await withSheetPage(t, [PB_OVER, MAY_OVER, HL_FAR], async ({ pay, hit, store, shown, unpayVia }) => {
+    assert.ok(pay('Hong Leong'), '前提：Hong Leong（far）有「我还了」');
+    fire(pay('Maybank'), 'click');   // 过期才按 → 进集合
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提');
-    await unpayVia(row('Hong Leong').querySelector('.card-row-main'));   // 别张改回
+    await rest(t);
+    assert.equal(pay('Maybank'), null, '前提');
+    await unpayVia(hit('Hong Leong'));   // 别张改回
     assert.equal(store.cardById(HL_FAR.id).paid_through, '2026-11', '前提：Hong Leong 改回了');
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Public Bank 车贷', '前提：大卡照旧是 PB');
-    assert.ok(row('Hong Leong').querySelector('.card-row-pay'), 'Hong Leong：照旧有（已过期）');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, 'Maybank：照样不显示');
+    assert.ok(pay('Hong Leong'), 'Hong Leong：照旧有（已过期）');
+    assert.equal(pay('Maybank'), null, 'Maybank：照样不显示');
     await shown[shown.length - 1].onAction();   // 撤销 Hong Leong 那次改回
     await settle();
     assert.equal(store.cardById(HL_FAR.id).paid_through, '2026-12', '前提：Hong Leong 标回');
-    assert.ok(row('Hong Leong').querySelector('.card-row-pay'), 'Hong Leong 本来不在集合：撤销后照旧有（far）');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, 'Maybank：照样不显示');
+    assert.ok(pay('Hong Leong'), 'Hong Leong 本来不在集合：撤销后照旧有（far）');
+    assert.equal(pay('Maybank'), null, 'Maybank：照样不显示');
   });
   // 改回（按钮回来）→ 离开再进卡包 → 撤销那次改回（标回那期）：新的这次进卡包不放回，照一般规则显示
-  await withSheetPage(t, [ETIQA], async ({ hero, store, shown, page, unpayVia }) => {
-    fire(hero().querySelector('.cards-pay'), 'click');
+  await withSheetPage(t, [ETIQA], async ({ pay, hit, store, shown, page, unpayVia }) => {
+    fire(pay('Etiqa'), 'click');
     await settle();
-    t.mock.timers.tick(1000);
-    await settle();
-    await unpayVia(hero().querySelector('.cards-hero-main'));
-    assert.ok(hero().querySelector('.cards-pay'), '前提：改回后回来了');
+    await rest(t);
+    await unpayVia(hit('Etiqa'));
+    assert.ok(pay('Etiqa'), '前提：改回后回来了');
     page.enter();
     await shown[1].onAction();
     await settle();
     assert.equal(store.cardById(ETIQA.id).paid_through, '2025', '前提：撤销做完、标回那期');
-    assert.ok(hero().querySelector('.cards-pay'), '跨过进卡包：不放回（2026 那期还有 2 天，照一般规则有按钮）');
+    assert.ok(pay('Etiqa'), '跨过进卡包：不放回（2026 那期还有 2 天，照一般规则有按钮）');
   });
 });
 
@@ -1948,8 +1818,8 @@ test('M5：onUnpaid 丢错 → 改回照样存好、提示条照出（可以撤�
   });
 });
 
-// 主控 20:51 裁定：会出现「改回还没还」的两处（大卡、清单列）一定拿到回呼；「＋」新增照旧只传 null（新增的卡面板里没有改回）
-test('M5：点大卡、点清单列 → onOpenCard(那张, { onUnpaid, onUndone })；「＋」→ 只传 null；卡不在集合时直接呼叫两个回呼不丢错、按钮照旧', async (t) => {
+// 点最前面那张打开编辑一定拿到回呼；「＋」新增照旧只传 null（新增的卡面板里没有改回）
+test('M5：点最前面那张 → onOpenCard(那张, { onUnpaid, onUndone })；「＋」→ 只传 null；卡不在集合时直接呼叫两个回呼不丢错、按钮照旧', async (t) => {
   const got = [];
   await withDom(t, async ({ dom, errors }) => {
     const { store } = await makeStore([PB_OVER, MAY_OVER]);
@@ -1964,12 +1834,11 @@ test('M5：点大卡、点清单列 → onOpenCard(那张, { onUnpaid, onUndone 
     mountCards(screen, store, { storage: memStorage(), onOpenCard: (...a) => { got.push(a); } });
     fire(screen.querySelector('.cards-add'), 'click');
     assert.deepEqual(got, [[null]], '「＋」只传 null');
-    fire(screen.querySelector('.cards-hero-main'), 'click');
-    const li = screen.querySelectorAll('.card-row').filter((x) => dom.textOf(x.querySelector('.card-row-name')) === 'Maybank');
-    assert.equal(li.length, 1, '前提：Maybank 在清单');
-    fire(li[0].querySelector('.card-row-main'), 'click');
+    const { hit, pay } = onStack(screen, dom);
+    fire(hit('Public Bank 车贷'), 'click');
+    fire(hit('Maybank'), 'click');
     assert.equal(got.length, 3);
-    for (const [i, id, where] of [[1, PB_OVER.id, '大卡'], [2, MAY_OVER.id, '清单列']]) {
+    for (const [i, id, where] of [[1, PB_OVER.id, 'Public Bank 车贷'], [2, MAY_OVER.id, 'Maybank']]) {
       assert.equal(got[i].length, 2, `${where}：两个参数`);
       assert.equal(got[i][0].id, id, where);
       assert.deepEqual(Object.keys(got[i][1]).sort(), ['onUndone', 'onUnpaid'], where);
@@ -1979,22 +1848,17 @@ test('M5：点大卡、点清单列 → onOpenCard(那张, { onUnpaid, onUndone 
       got[i][1].onUndone();
     }
     assert.deepEqual(errors(), []);
-    assert.ok(screen.querySelector('.cards-hero .cards-pay'), '不在集合：大卡按钮照旧');
-    const may = screen.querySelectorAll('.card-row').filter((x) => dom.textOf(x.querySelector('.card-row-name')) === 'Maybank');
-    assert.equal(may.length, 1);
-    assert.ok(may[0].querySelector('.card-row-pay'), '不在集合：清单按钮照旧');
+    assert.ok(pay('Public Bank 车贷') && pay('Maybank'), '不在集合：按钮照旧');
   }, { mockDate: true });
 });
 
 // =====================================================================
 // Task 18b（整条分支审核 Minor 3；主控 23:0x 裁定）：过期才按「我还了」的那张，同一次进卡包里到期规则
-// （due_kind、due_month、due_day、start_on 四栏）跟按的时候不一样了 → 不再算在「过期才按」的集合里，大卡与清单的「我还了」
+// （due_kind、due_month、due_day、start_on 四栏）跟按的时候不一样了 → 不再算在「过期才按」的集合里，「我还了」
 // 照 cardState 马上出现（下一次重画）；这台改（store.saveCard，同编辑面板）、别台改了同步进来（store.applyRemote）都一样。
 // 规则没变（只改名称、金额）照旧不显示；规则改了又改回原样，按钮照样在（已经拿掉了）。真的卡包页＋真的 payFlow＋真的 store。
 // 已有测试锁着、这里不重复写：
-// - 护栏「别台改回还没还（规则不变、paid_through 退回）→ 照旧不显示」：tests/cards-list.test.js
-//   「第 6 题：onPay 第二个参数是 { onUndone }…」「第 6 题：跨过 enter() 的 onUndone 不算…」「M1：撤销成功但卡没退回…」；
-// - 「离开再进卡包照旧清空」：tests/cards-list.test.js「过期按完（paid_through 到那一期）：同一次进卡包…enter() 之后才回来」。
+// - 别台改回还没还（规则不变、paid_through 退回）→ 照旧不显示；离开再进卡包照旧清空：都在 tests/cards-stack.test.js「过期才按」那几条。
 // =====================================================================
 // 编辑面板会送进 saveCard 的栏位（照 card-sheet.js 的 save()）：从 store 里那张带入，o 覆盖要改的
 const editInput = (c, o = {}) => ({
@@ -2004,20 +1868,18 @@ const editInput = (c, o = {}) => ({
 });
 // 别台写好、同步拉回来的那张：在 store 现在那张上改 o，updated_at＝at（要比本机新，applyRemote 才采用）；回采用笔数
 const fromRemote = (store, id, o, at) => store.applyRemote('cards', [{ ...store.cardById(id), ...o, updated_at: at }], { owner: 'u-A' });
-// 先在清单（大卡是更急的 PB）或大卡上按过期的那张「我还了」，等闸过；回来时那张已经标了、按钮先不显示
+// 先按过期的那张「我还了」，等闸过；回来时那张已经标了、按钮先不显示
 async function overPay(t, store, payEl, id, period) {
   fire(payEl, 'click');
   await settle();
-  t.mock.timers.tick(1000);   // 连按闸 800ms
-  await settle();
+  await rest(t);
   assert.equal(store.cardById(id).paid_through, period, '前提：过期才按，标了');
 }
 
-test('18b（清单）：过期才按 → 那列没有「我还了」→ 同一次进卡包里改到期规则（每月 15 号 → 每月 20 号）→ 马上回来、不抢焦点；标的是新规则算出来的那期', async (t) => {
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, hero, screen, store, calls, active, dom }) => {
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Public Bank 车贷', '前提：Maybank 在清单');
-    await overPay(t, store, row('Maybank').querySelector('.card-row-pay'), MAY_OVER.id, '2026-12');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提：这次先不显示');
+test('18b：过期才按 → 那张没有「我还了」→ 同一次进卡包里改到期规则（每月 15 号 → 每月 20 号）→ 马上回来、不抢焦点；标的是新规则算出来的那期', async (t) => {
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, screen, store, calls, active }) => {
+    await overPay(t, store, pay('Maybank'), MAY_OVER.id, '2026-12');
+    assert.equal(pay('Maybank'), null, '前提：这次先不显示');
     const eye = screen.querySelector('.cards-eye');
     eye.focus();
     await store.saveCard(editInput(store.cardById(MAY_OVER.id), { dueDay: 20 }));
@@ -2026,87 +1888,64 @@ test('18b（清单）：过期才按 → 那列没有「我还了」→ 同一�
     assert.deepEqual([fresh.due_day, fresh.paid_through, fresh.start_on], [20, '', TODAY], '前提：规则改了，从今天重新算期');
     const st = cardState(fresh, TODAY);
     assert.deepEqual([st.status, st.payTarget], ['soon', '2026-12'], '前提：新规则这期还有 2 天');
-    const pay = row('Maybank').querySelector('.card-row-pay');
-    assert.ok(pay, '规则改了：同一次进卡包马上回来');
-    assert.equal(pay.getAttribute('aria-disabled'), null);
+    const btn = pay('Maybank');
+    assert.ok(btn, '规则改了：同一次进卡包马上回来');
+    assert.equal(btn.getAttribute('aria-disabled'), null);
     assert.equal(active(), eye, '回来的按钮不抢焦点');
     calls.length = 0;
-    fire(pay, 'click');
+    fire(btn, 'click');
     await settle();
     assert.deepEqual(callList(calls), [['payCard', MAY_OVER.id, { period: st.payTarget }]], '标的是新规则算出来的那期（cardState 的 payTarget）');
   });
 });
 
-test('18b（大卡）：过期才按、按完还是最急 → 大卡没有「我还了」→ 改到期规则（每年 12 月 20 号 → 每年 12 月 19 号）→ 马上回来、不抢焦点；标的是新规则算出来的那期', async (t) => {
-  await withSheetPage(t, [ETIQA], async ({ hero, screen, store, calls, active, dom }) => {
-    await overPay(t, store, hero().querySelector('.cards-pay'), ETIQA.id, '2025');
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '还有 2 天', '前提：按完还是最急、留在大卡');
-    assert.equal(hero().querySelector('.cards-pay'), null, '前提：这次先不显示');
-    const eye = screen.querySelector('.cards-eye');
-    eye.focus();
-    await store.saveCard(editInput(store.cardById(ETIQA.id), { dueDay: 19 }));
-    await settle();
-    const st = cardState(store.cardById(ETIQA.id), TODAY);
-    assert.deepEqual([st.status, st.payTarget], ['soon', '2026'], '前提：新规则这期还有 1 天');
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-status')), '明天到期', '前提：大卡已经照新规则画（还有 1 天）');
-    const pay = hero().querySelector('.cards-pay');
-    assert.ok(pay, '规则改了：马上回来');
-    assert.equal(active(), eye, '回来的按钮不抢焦点');
-    calls.length = 0;
-    fire(pay, 'click');
-    await settle();
-    assert.deepEqual(callList(calls), [['payCard', ETIQA.id, { period: st.payTarget }]], '标的是新规则算出来的那期（cardState 的 payTarget）');
-  });
-});
-
 // 护栏（本来就绿：改之前规则没变也是照旧不显示；防以后改成「卡有任何变动就拿掉」，用变异确认）
-test('18b 护栏：只改名称、金额（到期规则四栏都没变）→ 照旧不显示（清单、大卡）', async (t) => {
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store }) => {
-    await overPay(t, store, row('Maybank').querySelector('.card-row-pay'), MAY_OVER.id, '2026-12');
+test('18b 护栏：只改名称、金额（到期规则四栏都没变）→ 照旧不显示', async (t) => {
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, store }) => {
+    await overPay(t, store, pay('Maybank'), MAY_OVER.id, '2026-12');
     await store.saveCard(editInput(store.cardById(MAY_OVER.id), { amountMinor: 99900 }));
     await settle();
     assert.equal(store.cardById(MAY_OVER.id).amount_minor, 99900, '前提：金额改了');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '只改金额：照旧不显示');
+    assert.equal(pay('Maybank'), null, '只改金额：照旧不显示');
     await store.saveCard(editInput(store.cardById(MAY_OVER.id), { name: 'Maybank Visa' }));
     await settle();
     const fresh = store.cardById(MAY_OVER.id);
     assert.deepEqual([fresh.name, fresh.paid_through, fresh.start_on], ['Maybank Visa', '2026-12', MAY_OVER.start_on], '前提：名称改了、规则没变（照旧已还到那期）');
-    assert.equal(row('Maybank Visa').querySelector('.card-row-pay'), null, '只改名称：照旧不显示');
+    assert.equal(pay('Maybank Visa'), null, '只改名称：照旧不显示');
   });
-  await withSheetPage(t, [ETIQA], async ({ hero, store, dom }) => {
-    await overPay(t, store, hero().querySelector('.cards-pay'), ETIQA.id, '2025');
+  await withSheetPage(t, [ETIQA], async ({ pay, store }) => {
+    await overPay(t, store, pay('Etiqa'), ETIQA.id, '2025');
     await store.saveCard(editInput(store.cardById(ETIQA.id), { name: 'Etiqa 保单', amountMinor: 250000 }));
     await settle();
-    assert.equal(dom.textOf(hero().querySelector('.cards-hero-name')), 'Etiqa 保单', '前提：大卡照新名称画');
     assert.equal(store.cardById(ETIQA.id).paid_through, '2025', '前提：规则没变（照旧已还到那期）');
-    assert.equal(hero().querySelector('.cards-pay'), null, '大卡：照旧不显示');
+    assert.equal(pay('Etiqa 保单'), null, '照旧不显示');
   });
 });
 
 test('18b：别台改了到期规则（同步拉回来，store.applyRemote）→ 同一次进卡包也马上回来；标的是新规则算出来的那期', async (t) => {
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store, calls }) => {
-    await overPay(t, store, row('Maybank').querySelector('.card-row-pay'), MAY_OVER.id, '2026-12');
-    assert.equal(row('Maybank').querySelector('.card-row-pay'), null, '前提：这次先不显示');
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, store, calls }) => {
+    await overPay(t, store, pay('Maybank'), MAY_OVER.id, '2026-12');
+    assert.equal(pay('Maybank'), null, '前提：这次先不显示');
     // 别台在编辑面板把每月 15 号改成每月 20 号（buildCard：paid_through 变 ''、start_on 变那天）
     assert.equal(await fromRemote(store, MAY_OVER.id, { due_day: 20, paid_through: '', start_on: TODAY }, '2026-12-18T05:00:00.000Z'), 1, '前提：采用了别台那张');
     await settle();
     const st = cardState(store.cardById(MAY_OVER.id), TODAY);
     assert.deepEqual([st.status, st.payTarget], ['soon', '2026-12'], '前提：新规则这期还有 2 天');
-    const pay = row('Maybank').querySelector('.card-row-pay');
-    assert.ok(pay, '别台改了规则：马上回来');
+    const btn = pay('Maybank');
+    assert.ok(btn, '别台改了规则：马上回来');
     calls.length = 0;
-    fire(pay, 'click');
+    fire(btn, 'click');
     await settle();
     assert.deepEqual(callList(calls), [['payCard', MAY_OVER.id, { period: st.payTarget }]], '标的是新规则算出来的那期');
   });
 });
 
 test('18b：规则改了又改回原样（四栏都跟按的时候一样、也还在那期）→ 按钮照样在（已经拿掉，不会再藏起来）', async (t) => {
-  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ row, store }) => {
-    await overPay(t, store, row('Maybank').querySelector('.card-row-pay'), MAY_OVER.id, '2026-12');
+  await withSheetPage(t, [PB_OVER, MAY_OVER], async ({ pay, store }) => {
+    await overPay(t, store, pay('Maybank'), MAY_OVER.id, '2026-12');
     await store.saveCard(editInput(store.cardById(MAY_OVER.id), { dueDay: 20 }));
     await settle();
-    assert.ok(row('Maybank').querySelector('.card-row-pay'), '前提：规则改了，回来了');
+    assert.ok(pay('Maybank'), '前提：规则改了，回来了');
     // 别台把整张改回按的时候那样（每月 15 号、从 2026-01-01 开始、已还到 2026-12；例如别台还原旧资料）
     assert.equal(await fromRemote(store, MAY_OVER.id, { due_day: 15, start_on: MAY_OVER.start_on, paid_through: '2026-12' }, '2026-12-18T05:00:00.000Z'), 1, '前提：采用了别台那张');
     await settle();
@@ -2115,7 +1954,7 @@ test('18b：规则改了又改回原样（四栏都跟按的时候一样、也�
       [MAY_OVER.due_kind, MAY_OVER.due_month, MAY_OVER.due_day, MAY_OVER.start_on, '2026-12'], '前提：四栏跟按的时候一样、还在那期');
     const st = cardState(back, TODAY);
     assert.deepEqual([st.status, st.payTarget], ['far', '2027-01'], '前提：照资料是下一期（还有 28 天）可以按');
-    assert.ok(row('Maybank').querySelector('.card-row-pay'), '改回原样：按钮照样在');
+    assert.ok(pay('Maybank'), '改回原样：按钮照样在');
   });
 });
 

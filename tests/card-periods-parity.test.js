@@ -58,7 +58,7 @@ test('复本的样子：不 import 别档、顶层名字一律 cp／Cp／CP_ 开
   assert.match('x.getDate()', LOCAL);
   assert.doesNotMatch('x.getUTCDate()', LOCAL);
   assert.doesNotMatch(SRC, LOCAL);
-  // heroPick／sortCards 不搬（合并讯息自己排，不用 sortCards）：顶层名字里没有 hero、sort、byName 之类
+  // sortCards 不搬（合并讯息自己排，不用 sortCards）：顶层名字里没有 hero、sort、byName 之类
   assert.deepEqual(names.filter((n) => /hero|sort|byName|byId|byDate|URGENT/i.test(n)), []);
 });
 

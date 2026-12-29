@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fakeDom, fire, FakeNode } from './helpers/fake-dom.js';
 import { bankLogo, openBankPicker } from '../js/ui/bank-pick.js';
-import { BANKS, bankOf } from '../js/banks.js';
+import { BANKS, BANK_LOGOS, bankOf, logoSrc } from '../js/banks.js';
 import { depth, popLayer } from '../js/ui/nav.js';
 import { said } from './helpers/pocket-ui.js';
 
@@ -43,21 +43,31 @@ async function withPicker(t, kind, fn) {
   }
 }
 
-test('小牌子：48 方格，先铺底色、再画形状、最后写缩写（位置、字大照设计），读屏不念', () => {
-  const keep = globalThis.document;
-  globalThis.document = fakeDom().doc;
+test('logo：每家一张自己的官方图；读屏不念；开关关掉就换成 App 的卡图示（一样的方块）', () => {
+  const keep = [globalThis.document, globalThis.Node];
+  Object.assign(globalThis, { document: fakeDom().doc, Node: FakeNode });
   try {
     for (const b of BANKS) {
-      const svg = bankLogo(b);
-      assert.deepEqual([svg.getAttribute('class'), svg.getAttribute('viewBox'), svg.getAttribute('aria-hidden')], ['bank-logo', '0 0 48 48', 'true']);
-      const [bg, shape, text] = svg.children;
-      assert.equal(svg.children.length, 3);
-      assert.deepEqual([bg.getAttribute('d'), bg.getAttribute('fill')], ['M0 0h48v48H0z', b.bg]);
-      assert.deepEqual([shape.getAttribute('d'), shape.getAttribute('fill')], [b.path, b.shape]);
-      assert.deepEqual(['x', 'y', 'font-size', 'fill'].map((k) => text.getAttribute(k)), ['6.5', '41', String(b.fontSize), b.text]);
-      assert.equal(text.textContent, b.code);
+      const img = bankLogo(b, true);
+      assert.deepEqual([img.tagName, img.className, img.getAttribute('src'), img.getAttribute('alt')], ['IMG', 'bank-logo', logoSrc(b), '']);
+      const off = bankLogo(b, false);
+      assert.deepEqual([off.tagName, off.className, off.getAttribute('aria-hidden')], ['SPAN', 'bank-logo is-off', 'true']);
+      assert.ok(off.querySelector('svg') && !off.querySelector('img') && off.textContent === '', '没有银行的图，也没有字母');
     }
-  } finally { if (keep === undefined) delete globalThis.document; else globalThis.document = keep; }
+  } finally { [globalThis.document, globalThis.Node] = keep; }
+});
+
+test('logo 载不到（没网络又没存过、旧手机不认这种图）：换成 App 的卡图示，不留一个破掉的图', () => {
+  const keep = [globalThis.document, globalThis.Node];
+  const dom = fakeDom();
+  Object.assign(globalThis, { document: dom.doc, Node: FakeNode });
+  try {
+    const box = dom.mk('span');
+    box.append(bankLogo(BANKS[0], true));
+    fire(box.querySelector('img'), 'error');
+    assert.equal(box.children.length, 1);
+    assert.equal(box.children[0].className, 'bank-logo is-off');
+  } finally { [globalThis.document, globalThis.Node] = keep; }
 });
 
 test('打开：标题「选银行」、左边「取消」、没有右边的钮；搜寻框的字；不弹键盘', async (t) => {
@@ -72,16 +82,17 @@ test('打开：标题「选银行」、左边「取消」、没有右边的钮�
   });
 });
 
-test('两组：先列有这种卡的，再列「其他银行」；加起来 45 家；每一格是小牌子＋名称', async (t) => {
+test('两组：先列有这种卡的，再列「其他银行」；加起来 45 家；每一格是 logo＋名称', async (t) => {
   for (const [kind, title] of [['credit', '有 Credit 卡的'], ['debit', '有 Debit 卡的']]) {
     await withPicker(t, kind, ({ groups, cell, own }) => {
       assert.deepEqual(groups().map(([h, list]) => [h, list.map((s) => s)]), [
-        [title, BANKS.filter((b) => b[kind]).map((b) => b.code + b.name)],
-        ['其他银行', BANKS.filter((b) => !b[kind]).map((b) => b.code + b.name)],
+        [title, BANKS.filter((b) => b[kind]).map((b) => b.name)],
+        ['其他银行', BANKS.filter((b) => !b[kind]).map((b) => b.name)],
       ]);
       const maybank = cell('Maybank');
       assert.deepEqual([maybank.tagName, maybank.getAttribute('type')], ['BUTTON', 'button']);
-      assert.equal(maybank.querySelector('svg').getAttribute('aria-hidden'), 'true');
+      assert.equal(BANK_LOGOS, true, '开关开着');
+      assert.equal(maybank.querySelector('img').getAttribute('src'), './icons/banks/mbb.webp');
       assert.equal(own().textContent, OWN);
     });
   }
@@ -92,10 +103,10 @@ test('打字就筛；没有的那组连标题都不显示；清空又全部回�
     panel.querySelector('.bank-scroll').scrollTop = 300;
     type('大众');
     assert.equal(panel.querySelector('.bank-scroll').scrollTop, 0, '找到的在最上面，要捲回去才看得到');
-    assert.deepEqual(groups(), [['有 Credit 卡的', ['PBBPublic Bank']]]);
+    assert.deepEqual(groups(), [['有 Credit 卡的', ['Public Bank']]]);
     assert.equal(own().textContent, OWN);
     type('gxbank');
-    assert.deepEqual(groups(), [['其他银行', ['GXGXBank']]]);
+    assert.deepEqual(groups(), [['其他银行', ['GXBank']]]);
     type('');
     assert.equal(groups().flatMap(([, l]) => l).length, 45);
   });
@@ -162,7 +173,7 @@ test('CSS：搜寻框固定、只有格子会捲；字至少 16px（iOS 聚焦�
   assert.match(rule('.bank-scroll'), /var\(--keyboard, 0px\)/, '键盘弹出来时最下面的钮捲得到');
   assert.match(rule('.bank-cell .bank-logo'), /height: 58px/, '一格至少有牌子 58 高，够按（不再固定 112，一排跟一排才是 16）');
   assert.match(rule('.bank-own'), /min-height: 54px/);
-  assert.match(rule('.bank-logo'), /border-radius: 30%;\s*overflow: hidden/, '小牌子的圆角（照设计 30%）');
+  assert.match(rule('.bank-logo'), /border-radius: 30%;\s*overflow: hidden/, '方块的圆角（照设计 30%）');
   const hc = css.slice(css.indexOf('@media (prefers-contrast: more)'));
   for (const s of ['.bank-logo', '.bank-search', '.bank-own', '.card-bank']) assert.match(hc, new RegExp(`\\n  [^\\n{]*\\${s}\\b[^\\n{]*\\{[^}]*0 0 0 1px`), s);
 });

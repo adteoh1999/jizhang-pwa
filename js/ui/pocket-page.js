@@ -6,9 +6,10 @@ import { optionSegmented } from './components.js';
 import { actionSheet } from './dialogs.js';
 import { announce } from './announce.js';
 import { onHiddenChange } from './hidden-sync.js';
-import { EASE_OUT, EASE_STAGGER, animate, cancelAnims, fade, reducedMotion } from './motion.js';
+import { EASE_STAGGER, animate, cancelAnims, fade, reducedMotion } from './motion.js';
 import { depth } from './nav.js';
 import { playStagger, measureVisible } from './stagger.js';
+import { placeStack, restack } from './stack.js';
 import { openEntrySheet } from './entry-sheet.js';
 import { cardView, line, makeCard, money, txLook } from './pocket-card.js';
 import { openPocketDetail } from './pocket-detail.js';
@@ -21,7 +22,6 @@ import { todayMY } from '../card-periods.js';
 const AGAIN_MS = 30_000; // 回到 App、换新手机自己去拿、更新最前面那张的账：两次至少隔这么久
 const ROWS = 30; // 跟里面一样多：点进去马上看得到
 const RECENT = 2;
-const PULL = 'cubic-bezier(0.3, 0.8, 0.25, 1.03)';
 const CREATE = '建一个';
 const JOIN = '我有邀请码';
 
@@ -169,7 +169,7 @@ export function mountPocketPage(screenEl, store, { api, sync, retry, cards, onSt
     }
     shown = views.map(([p]) => p);
     const draw = ([p, view], i) => deck.get(p.id).paint(view, { front: i === views.length - 1, anim: reason === 'eye' ? 'still' : reason === 'enter' ? 'grow' : undefined });
-    const moved = place(views.map(([p, view], i) => {
+    const moved = placeStack(list, views.map(([p, view], i) => {
       if (!deck.has(p.id)) {
         deck.set(p.id, makeCard({ onTap: () => tap(p.id) }));
         draw([p, view], i);
@@ -184,20 +184,6 @@ export function mountPocketPage(screenEl, store, { api, sync, retry, cards, onSt
     addBtn.hidden = !front();
     recent.hidden = !front();
     if (front()) paintRecent(front(), txs);
-  }
-
-  /** 照 els 排好，有搬过就回 true。从后面排起、只搬位置不对的：换到前面时只动到那一张，其他换样子的淡入淡出才不会断。 */
-  function place(els) {
-    let moved = false;
-    const had = list.contains(document.activeElement) ? document.activeElement : null;
-    for (const el of [...list.children]) if (!els.includes(el)) el.remove();
-    for (let i = els.length - 1; i >= 0; i -= 1) {
-      if (list.children[list.children.length - els.length + i] === els[i]) continue;
-      list.insertBefore(els[i], els[i + 1] ?? null);
-      moved = true;
-    }
-    if (had && document.activeElement !== had) had.focus({ preventScroll: true }); // 搬过的会掉焦点
-    return moved;
   }
 
   const keyOf = (p) => currentKey(rulesOf(p), todayMY(now()));
@@ -272,27 +258,16 @@ export function mountPocketPage(screenEl, store, { api, sync, retry, cards, onSt
   }
   const tap = (id) => (id === front().id ? open(id) : toFront(id));
 
-  /** 换到前面：那张从原本的位置抽出来放到最下面，其他的同时补上去（时间、曲线照设计档 sizes.json）。飞到一半再点，从当下的位置接。 */
+  /** 换到前面：那张从原本的位置抽出来放到最下面，其他的同时补上去。飞到一半再点，从当下的位置接。 */
   function toFront(id) {
     endFlight();
-    const was = [...list.children].map((el) => [el, el.getBoundingClientRect()]);
-    store.touchPocket(id);
-    render('data');
-    const top = deck.get(id).el;
-    const calm = reducedMotion();
-    for (const [el] of was) cancelAnims(el, { id: 'flip' });
-    if (typeof top.scrollIntoView === 'function') top.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); // 很多个的时候，最前面那张在画面外
-    if (calm) {
-      for (const el of [top, swap]) fade(el, 'in', { id: 'flip' });
-    } else {
-      for (const [el, a] of was) {
-        const b = el.getBoundingClientRect();
-        const from = `translateY(${a.top - b.top}px) scale(${a.width / b.width})`;
-        if (el === top) animate(el, [{ opacity: 0, transform: from, easing: PULL }, { opacity: 1, offset: 0.26 }, { opacity: 1, transform: 'none' }], { duration: 500, easing: 'linear', id: 'flip' });
-        else animate(el, [{ transform: from }, { transform: 'none' }], { duration: 520, easing: EASE_OUT, id: 'flip' });
-      }
-      animate(swap, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE_STAGGER, id: 'flip' });
-    }
+    restack(list, () => {
+      store.touchPocket(id);
+      render('data');
+      return deck.get(id).el;
+    });
+    if (reducedMotion()) fade(swap, 'in', { id: 'flip' });
+    else animate(swap, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE_STAGGER, id: 'flip' });
     announce(`${front().name}放到最前面了`);
     pullRows();
   }

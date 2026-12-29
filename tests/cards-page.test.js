@@ -1,11 +1,11 @@
 // 卡包页的壳（第 4 件 A1 Task 12；设计 §6.4、§8、附录 A「分页与页面」）：
-// js/ui/cards-page.js 的 initialTab（深链 ?tab=cards）、mountCards（页首眼睛与「＋」、空白提示、大卡与清单的空容器、导航岛小红点）；
+// js/ui/cards-page.js 的 initialTab（深链 ?tab=cards）、mountCards（页首眼睛与「＋」、空白提示、导航岛小红点）；
 // app.js 的接线（TABS 5 格、onBadge 一定带读屏字、切进卡包叫 enter、enterApp 焦点抓目前分页的标题）读原始码锁；CSS 读 css/app.css 原文。
-// DOM 用最小的假 DOM（照 tabbar-badge.test.js：只假 cards-page.js、dom.js、icons.js 用得到的）。
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { css } from './helpers/css-tokens.js';
+import { FakeNode, fakeDom, fire } from './helpers/fake-dom.js';
 import { initialTab, mountCards, urgentCount } from '../js/ui/cards-page.js';
 import * as cardsPage from '../js/ui/cards-page.js';   // openCardArgs 用命名空间取：还没有时测试照样载入、在断言红（修正第 1 轮）
 import { onHiddenChange, setHiddenAll } from '../js/ui/hidden-sync.js';
@@ -22,92 +22,6 @@ function between(src, a, b) {
   const j = src.indexOf(b, i + a.length);
   assert.ok(j > i, `找不到终点：${b}`);
   return src.slice(i, j);
-}
-
-// ---------------- 假 DOM ----------------
-class FakeNode {}
-function fakeDom() {
-  const docListeners = [];
-  const adopt = (parent, c, at) => {
-    if (c === null || c === undefined) return;
-    if (c instanceof FakeNode) {
-      if (c.parent) {
-        const old = c.parent.children.indexOf(c);
-        c.parent.children.splice(old, 1);
-        if (c.parent === parent && old < at) at -= 1;
-      }
-      c.parent = parent;
-    } else c = String(c);
-    parent.children.splice(at, 0, c);
-  };
-  const textOf = (n) => (n instanceof FakeNode ? n.children.map(textOf).join('') : String(n));
-  const mk = (tag) => {
-    const el = new FakeNode();
-    let cls = '';
-    Object.assign(el, {
-      tagName: tag.toUpperCase(), attrs: {}, children: [], parent: null, listeners: [], tabIndex: 0,
-      setAttribute(k, v) { el.attrs[k] = String(v); },
-      getAttribute(k) { return Object.prototype.hasOwnProperty.call(el.attrs, k) ? el.attrs[k] : null; },
-      hasAttribute(k) { return Object.prototype.hasOwnProperty.call(el.attrs, k); },
-      removeAttribute(k) { delete el.attrs[k]; },
-      append(...cs) { for (const c of cs) adopt(el, c, el.children.length); },
-      appendChild(c) { el.append(c); return c; },
-      // Task 13：大卡挂亮光（attachSpotlight）要用
-      prepend(...cs) { cs.forEach((c, i) => adopt(el, c, i)); },
-      insertBefore(c, ref) {
-        const at = ref ? el.children.indexOf(ref) : el.children.length;
-        assert.ok(at >= 0, 'insertBefore 的参考元素不在这个父元素里');
-        adopt(el, c, at);
-        return c;
-      },
-      replaceChildren(...cs) {
-        for (const c of el.children) if (c instanceof FakeNode) c.parent = null;
-        el.children = [];
-        el.append(...cs);
-      },
-      remove() {
-        if (el.parent) el.parent.children = el.parent.children.filter((c) => c !== el);
-        el.parent = null;
-      },
-      addEventListener(type, fn) { el.listeners.push({ type, fn }); },
-      fire(type) { for (const l of el.listeners.filter((x) => x.type === type)) l.fn({ type, target: el, preventDefault() {} }); },
-      querySelectorAll(sel) {
-        assert.match(sel, /^\.[\w-]+$/, `假 DOM 只认单一 class 选择器：${sel}`);
-        const want = sel.slice(1);
-        const out = [];
-        const walk = (n) => {
-          for (const c of n.children) {
-            if (!(c instanceof FakeNode)) continue;
-            if (c.className.split(/\s+/).includes(want)) out.push(c);
-            walk(c);
-          }
-        };
-        walk(el);
-        return out;
-      },
-      querySelector(sel) { return el.querySelectorAll(sel)[0] ?? null; },
-      // Task 14：enter() 的清单错开进场量位置
-      getBoundingClientRect: () => ({ left: 16, top: 300, right: 374, bottom: 366, width: 358, height: 66 }),
-      focus() {},
-    });
-    Object.defineProperty(el, 'className', { get: () => cls, set: (v) => { cls = String(v); } });
-    Object.defineProperty(el, 'hidden', {
-      get: () => el.hasAttribute('hidden'),
-      set: (v) => { if (v) el.attrs.hidden = ''; else delete el.attrs.hidden; },
-    });
-    Object.defineProperty(el, 'textContent', { get: () => textOf(el), set: (v) => { el.replaceChildren(String(v)); } });
-    return el;
-  };
-  const document = {
-    createElement: (tag) => mk(tag),
-    createElementNS: (ns, tag) => mk(tag),
-    activeElement: null,
-    visibilityState: 'visible',
-    hidden: false,
-    addEventListener(type, fn) { docListeners.push({ type, fn }); },
-    fire(type) { for (const l of docListeners.filter((x) => x.type === type)) l.fn({ type }); },
-  };
-  return { document, mk };
 }
 
 // 照 app.js mountShell 建的分页：section > h1.large-title「卡包」＋ div.screen-content
@@ -129,6 +43,7 @@ function fakeStore(list) {
   return {
     list,
     cards() { return this.list.map((c) => ({ ...c })); },
+    cardById(id) { return this.list.find((c) => c.id === id); },
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     notify() { for (const fn of [...subs]) fn(); },
   };
@@ -167,11 +82,15 @@ function withPage({ cards = [], storage = memStorage(), onOpenCard = () => {}, o
   const keys = ['document', 'Node', 'window'];
   const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
   const dom = fakeDom();
-  globalThis.document = dom.document;
+  globalThis.document = dom.doc;
   globalThis.Node = FakeNode;
   globalThis.window = { innerHeight: 844 };   // Task 14：enter() 的清单错开进场量视窗高
+  const logs = [];
+  const keepError = console.error;
+  console.error = (...a) => { logs.push(a.join(' ')); };
   try {
     const { screen, title, content } = cardsScreen(dom.mk);
+    dom.doc.body.append(screen);
     const store = fakeStore([...cards]);
     const badges = [];
     const page = mountCards(screen, store, { storage, onBadge: (n) => badges.push(n), onOpenCard, onPay });
@@ -180,8 +99,10 @@ function withPage({ cards = [], storage = memStorage(), onOpenCard = () => {}, o
       assert.ok(el, `找不到 ${sel}`);
       return el;
     };
-    return fn({ dom, screen, title, content, store, badges, page, q, storage });
+    fn({ dom, screen, title, content, store, badges, page, q, storage });
+    assert.deepEqual(logs, [], '不准走到「画不出来」的退路（那样画的是空的一叠，后面的断言等于没测）');
   } finally {
+    console.error = keepError;
     for (const k of keys) { if (keep[k] === undefined) delete globalThis[k]; else globalThis[k] = keep[k]; }
   }
 }
@@ -243,13 +164,13 @@ test('mountCards：回前景（visibilitychange、visible）与 enter()、rerend
     assert.equal(typeof page.enter, 'function');
     assert.equal(typeof page.rerender, 'function');
     store.list = [OVERDUE];   // 资料变了但没通知（例如跨过到期日）
-    dom.document.visibilityState = 'hidden';
-    dom.document.hidden = true;
-    dom.document.fire('visibilitychange');
+    dom.doc.visibilityState = 'hidden';
+    dom.doc.hidden = true;
+    dom.doc.fire('visibilitychange');
     assert.deepEqual(badges, [0], '切到背景不重算');
-    dom.document.visibilityState = 'visible';
-    dom.document.hidden = false;
-    dom.document.fire('visibilitychange');
+    dom.doc.visibilityState = 'visible';
+    dom.doc.hidden = false;
+    dom.doc.fire('visibilitychange');
     assert.deepEqual(badges, [0, 1]);
     store.list = [OVERDUE, OVERDUE_Y];
     page.enter();
@@ -268,7 +189,7 @@ test('mountCards：「今天」每次重算都重新取（马来西亚日期）�
     withPage({ cards: [card] }, ({ dom, badges }) => {
       assert.deepEqual(badges, [0]);
       mock.timers.tick(2 * 86400000);   // 马来西亚 12-07 01:00
-      dom.document.fire('visibilitychange');
+      dom.doc.fire('visibilitychange');
       assert.deepEqual(badges, [0, 1]);
     });
   } finally {
@@ -304,7 +225,7 @@ test('「＋」：读屏「新增」、加号图示；按了呼叫 onOpenCard(nu
     const add = q('.cards-add');
     assert.equal(add.getAttribute('aria-label'), '新增');
     assert.deepEqual(pathsOf(add), [...ICON_DATA.plus]);
-    add.fire('click');
+    fire(add, 'click');
     assert.deepEqual(calls, [[null]]);
   });
 });
@@ -354,12 +275,12 @@ test('眼睛：卡包页按眼睛 → setHiddenAll（storage 只写一次、首�
   const off = onHiddenChange((v) => seen.push(v));   // 假装首页
   try {
     withPage({ storage: st }, ({ q }) => {
-      q('.cards-eye').fire('click');
+      fire(q('.cards-eye'), 'click');
       assert.deepEqual(seen, [true]);
       assert.deepEqual(st.writes, [['set', HIDE_KEY, '1']]);
       assert.equal(q('.cards-eye').getAttribute('aria-label'), '显示金额');
       assert.deepEqual(pathsOf(q('.cards-eye')), [...ICON_DATA['eye-off']]);
-      q('.cards-eye').fire('click');
+      fire(q('.cards-eye'), 'click');
       assert.deepEqual(seen, [true, false]);
       assert.equal(q('.cards-eye').getAttribute('aria-label'), '隐藏金额');
     });
@@ -378,7 +299,7 @@ test('眼睛：首页先按眼睛 → 卡包页收到通知就遮住；storage �
       setHiddenAll(st, true);   // 首页按眼睛
       assert.equal(q('.cards-eye').getAttribute('aria-label'), '显示金额');
       // 卡包页的状态跟着通知走（不是重读 storage——storage 存不了，重读会以为还没隐藏）
-      q('.cards-eye').fire('click');
+      fire(q('.cards-eye'), 'click');
       assert.deepEqual(seen, [true, false], '卡包眼睛按下去是「打开」');
       assert.equal(q('.cards-eye').getAttribute('aria-label'), '隐藏金额');
     });
@@ -392,7 +313,7 @@ test('眼睛：onHiddenChange 在 mountCards 里只订一次（不在 render／e
   assert.equal((src.match(/onHiddenChange\(/g) || []).length, 1);
   assert.equal((src.match(/store\.subscribe\(/g) || []).length, 1);
   assert.equal((src.match(/addEventListener\('visibilitychange'/g) || []).length, 1);
-  const render = between(src, 'function render() {', '\n  }\n');
+  const render = between(src, 'function render({', '\n  }\n');
   const enter = between(src, 'function enter() {', '\n  }\n');
   for (const body of [render, enter]) {
     assert.doesNotMatch(body, /onHiddenChange\(|store\.subscribe\(|addEventListener\(/);
@@ -400,7 +321,7 @@ test('眼睛：onHiddenChange 在 mountCards 里只订一次（不在 render／e
 });
 
 // ---------------- 空白提示与容器 ----------------
-test('没有卡：空白提示两行原句（附录 A），大卡与清单的容器藏起来；有卡就反过来；卡全删了又出现', () => {
+test('没有卡：空白提示两行原句（附录 A），那一叠藏起来；有卡就反过来；卡全删了又出现', () => {
   withPage({ cards: [] }, ({ q, store }) => {
     const empty = q('.cards-empty');
     const lines = empty.children.filter((c) => c instanceof FakeNode);
@@ -415,24 +336,22 @@ test('没有卡：空白提示两行原句（附录 A），大卡与清单的容
       ['SPAN', 'nowrap', '快到期一眼就看到'],
     ]);
     assert.equal(empty.hidden, false);
-    assert.equal(q('.cards-hero-slot').hidden, true);
-    assert.equal(q('.cards-list-slot').hidden, true);
+    assert.equal(q('.cards-stack').hidden, true);
 
     store.list = [PAID];
     store.notify();
     assert.equal(empty.hidden, true);
-    assert.equal(q('.cards-hero-slot').hidden, false);
-    assert.equal(q('.cards-list-slot').hidden, false);
+    assert.equal(q('.cards-stack').hidden, false);
 
     store.list = [];
     store.notify();
     assert.equal(empty.hidden, false);
-    assert.equal(q('.cards-hero-slot').hidden, true);
+    assert.equal(q('.cards-stack').hidden, true);
   });
   withPage({ cards: [NODUE] }, ({ q, content }) => {
     assert.equal(q('.cards-empty').hidden, true);
-    // 三个都放在 .screen-content 里：空白提示、大卡容器、清单容器
-    assert.deepEqual(content.children.map((c) => c.className.split(' ')[0]), ['cards-empty', 'cards-hero-slot', 'cards-list-slot']);
+    // 两个都放在 .screen-content 里：空白提示、那一叠
+    assert.deepEqual(content.children.map((c) => c.className), ['cards-empty', 'pk-stack cards-stack']);
   });
 });
 
@@ -499,7 +418,7 @@ function ruleBody(sel) {
   return css.slice(a + 1, css.indexOf('}', a));
 }
 
-test('CSS：卡包分页自成层叠上下文（大卡后叠两张要用，照首页）', () => {
+test('CSS：卡包分页自成层叠上下文（照首页）', () => {
   assert.match(ruleBody('.screen[data-screen="cards"]'), /^\s*isolation: isolate;\s*$/);
 });
 

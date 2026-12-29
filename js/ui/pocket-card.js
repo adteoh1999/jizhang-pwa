@@ -3,6 +3,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { animate, cancelAnims, reducedMotion } from './motion.js';
+import { wide } from './stack.js';
 import { rowIconKind, rowParts } from './home.js';
 import { HIDDEN_AMOUNT } from './toast.js';
 import { face } from './pocket-sheets.js';
@@ -10,9 +11,6 @@ import { formatRM } from '../money.js';
 import { memberColor, myPocketTxs, pocketMembers, pocketTotals, toneOf } from '../pocket.js';
 import { pocketIcon } from '../pocket-icon.js';
 import { currentKey, periodLine, periodShort, periodState, rulesOf } from '../pocket-period.js';
-
-/** 一串金额大约几个字宽（em，宁可多算一点）：css 用它决定字要缩多小才放得下。 */
-const wide = (s) => [...s].reduce((n, c) => n + (/\d/.test(c) ? 0.65 : /[.,\s]/.test(c) ? 0.3 : /[A-Z]/.test(c) ? 0.85 : 1), 0);
 
 /** 金额；眼睛关着：画面写点点，读屏念「已隐藏」。 */
 export const money = (minor, hidden) => (hidden ? [h('span', { 'aria-hidden': 'true' }, HIDDEN_AMOUNT), h('span', { class: 'sr-only' }, '已隐藏')] : formatRM(minor));

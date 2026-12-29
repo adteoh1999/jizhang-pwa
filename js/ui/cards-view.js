@@ -1,5 +1,5 @@
-// 卡包画面的字（纯函数，不碰 DOM）：卡包页、大卡、清单、编辑面板、「我还了」流程都照用。
-// 字一律照设计附录 A（含「A1 开工前补的字」）与 Task 10 简报的例子；新字不在这里自己写。
+// 卡包画面的字（纯函数，不碰 DOM）：卡包页那一叠、编辑面板、「我还了」流程都照用。
+// 字照设计附录 A（含「A1 开工前补的字」）与 Task 10 简报的例子；叠起来的卡（stackView）照 2026-12-29 设计档。
 // 金额格式用 money.js 的 formatRM；隐藏用的点点用首页同一个 MASK。
 import { formatRM } from '../money.js';
 import { kindOfType, cardLabel, typeText } from '../cards.js';
@@ -51,20 +51,12 @@ export function dueLine(card, st) {
   return rule === '' ? statusText(st) : `${rule} · ${statusText(st)}`;
 }
 
-// 卡号拆三段 [前 4 位, '****', 后 4 位]（画面把中间那段变淡，照样品 tp_cp.css:47；修正轮 1）：
-// 只填一边另一边是 ****；隐藏且有填 → [圆点, '****', 圆点]（看不出填了哪一边）；都没填 → null
-export function numberParts(card, hidden) {
+// 卡号：「5412 **** 3456」，只填一边另一边是 ****，都没填 → ''；隐藏且有填 →「•••• **** ••••」（看不出填了哪一边）
+export function numberText(card, hidden) {
   const first = card.first4 || '';
   const last = card.last4 || '';
-  if (first === '' && last === '') return null;
-  if (hidden) return [MASK, '****', MASK];
-  return [first || '****', '****', last || '****'];
-}
-
-// 卡号：「5412 **** 3456」（三段空一格接起来），都没填 → ''；隐藏 → 「•••• **** ••••」
-export function numberText(card, hidden) {
-  const parts = numberParts(card, hidden);
-  return parts === null ? '' : parts.join(' ');
+  if (first === '' && last === '') return '';
+  return hidden ? `${MASK} **** ${MASK}` : `${first || '****'} **** ${last || '****'}`;
 }
 
 // 每期金额：「RM 1,250.00 / 月」「RM 2,400.00 / 年」、没设到期日「RM 1,250.00」、没填 → ''；
@@ -75,52 +67,55 @@ export function amountText(card, hidden) {
   return (hidden ? HIDDEN_AMOUNT : formatRM(a)) + (SUFFIX[card.due_kind] || '');
 }
 
-// 清单第二行拆段（画面用：卡号那段等宽字、中间变淡，照样品 tp_cp.css:133、:47；修正轮 1）：{ text, num }
-// 有金额 → 整句在 text、num null；没有金额、有卡号 → text「类型 · 」、num＝numberParts；两个都没有 → 只有类型
-// 类型一律用显示字（信用卡→Credit、借记卡→Debit，用户 2026-12-11）
-export function rowSubParts(card, hidden) {
-  const type = typeText(card.type);
+const has = (name, word) => name.normalize('NFKC').toLowerCase().includes(word.toLowerCase());
+
+/** 另一张名字（不分大小写）和类型都一样的卡的 id：这几张类型后面要加后 4 位（同到期提醒的规则，supabase/sql/16-card-remind-last4.sql）。 */
+export function twinIds(cards) {
+  const key = (c) => JSON.stringify([c.name.toLowerCase(), c.type]);
+  const n = new Map();
+  for (const c of cards) n.set(key(c), (n.get(key(c)) ?? 0) + 1);
+  return new Set(cards.filter((c) => n.get(key(c)) > 1).map((c) => c.id));
+}
+
+/**
+ * 叠起来的卡上写什么（v5.7，设计 README「每一种情况」）：tail＝叠在后面时右边那句，line／big／amount／tag＝摊开时的。
+ * first＝最急的那张；twin＝在 twinIds 里；done＝刚按了「我还了」（过期才按的，状态已经是下一期的，那一下也先写这期还了）。
+ */
+export function stackView(card, st, { hidden = false, first = false, twin = false, done = false } = {}) {
+  const paid = done || st.status === 'paid';
+  const none = !paid && st.status === 'none';
+  const over = !paid && st.status === 'over';
+  const near = !paid && st.urgent;
+  const state = paid ? '这期还了' : statusText(st);
+  const num = numberText(card, hidden);
+  const when = paid && st.nextUnpaid ? `下次 ${dayText(st.nextUnpaid.due)}` : dueRuleText(card); // 刚按完、别台把到期日改成不设：没有下次
+  const typeWord = has(card.name, typeText(card.type)) ? '' : typeText(card.type);
+  const type = (last) => [typeWord, twin && last].filter(Boolean).join(' ');
+  const last4 = card.last4 || '';
   const amount = amountText(card, hidden);
-  if (amount !== '') return { text: `${type} · ${amount}`, num: null };
-  const num = numberParts(card, hidden);
-  return num === null ? { text: type, num: null } : { text: `${type} · `, num };
-}
-
-// 清单第二行：类型 ·（有金额显示金额，没有才显示卡号）；两个都没有只写类型（＝rowSubParts 接起来）
-export function rowSubText(card, hidden) {
-  const p = rowSubParts(card, hidden);
-  return p.num === null ? p.text : p.text + p.num.join(' ');
-}
-
-// 清单第二行的读屏（Task 10 审核）：隐藏时金额／卡号那段念「已隐藏」、不念圆点（「Credit · 已隐藏」）；
-// 不隐藏、或只有类型 → 跟画面同一句（类型跟画面一样用显示字）
-export function rowSubSrText(card, hidden) {
-  const type = typeText(card.type);
-  const shown = rowSubText(card, false);
-  return hidden && shown !== type ? `${type} · ${srHiddenText}` : shown;
-}
-
-// 「下一笔：Maybank · 12 月 15 号」；next＝heroPick 的 { card, due }
-export function nextLine(next) {
-  return `下一笔：${next.card.name} · ${dayText(next.due)}`;
-}
-
-// 大卡上的字（设计 §8）：pick＝heroPick 的结果
-export function heroText(pick) {
-  switch (pick.mode) {
-    case 'urgent': return { kicker: '最先要还', title: null, sub: null };
-    case 'allPaid': return { kicker: null, title: '这期都还了 ✓', sub: nextLine(pick.next) };
-    case 'quiet': return { kicker: null, title: '这几天不用还', sub: nextLine(pick.next) };
-    case 'noDue': return { kicker: null, title: '没有要还的', sub: null };
-    default: return { kicker: null, title: null, sub: null }; // empty：不显示大卡
-  }
-}
-
-// 清单标题：大卡是某一张 →「其他 N 张」（没有其他卡 → null）；大卡不是某一张 →「共 N 张」；没有卡 → null
-export function listTitle(pick) {
-  if (pick.mode === 'empty') return null;
-  if (pick.mode === 'urgent') return pick.rest.length > 0 ? `其他 ${pick.rest.length} 张` : null;
-  return `共 ${pick.rest.length} 张`;
+  const [rm, per] = amount.split(' / ');
+  const tag = over ? { over, text: '过期了' } : near && first ? { over, text: '最先要还' } : null;
+  const days = !paid && !none && (over || st.days > 1);
+  // 读屏：卡号、金额隐藏时合起来念一次「已隐藏」；同名的两张要分得出来，所以类型（和没设到期日那张的卡号）也念
+  const say = (...parts) => parts.filter(Boolean).join('，');
+  const secret = (...parts) => (hidden && parts.some(Boolean) ? srHiddenText : say(...parts));
+  const srType = type(hidden ? '' : last4);
+  const front = nameWith(card.name, '放到最前面');
+  return {
+    name: card.name,
+    type: type(last4 && (hidden ? MASK : last4)),
+    tail: {
+      kind: paid ? 'paid' : over ? 'over' : near ? 'near' : '',
+      text: !none ? state : num === '' ? '' : hidden ? `**** ${MASK}` : last4 ? `**** ${last4}` : `${card.first4} ****`,
+    },
+    tag,
+    line: none ? [num && '卡号', ''] : [when, num],
+    big: days ? { kind: 'days', pre: over ? '已过' : '还有', main: String(st.days), post: '天' }
+      : { kind: paid ? 'paid' : 'word', pre: '', main: (none && num) || state, post: '' },
+    amount: [rm, per ? ` / ${per}` : ''],
+    tapBack: say(`把${/^[A-Za-z0-9]/.test(card.name.normalize('NFKC')) ? ' ' : ''}${front}`, state, srType, none && secret(num)),
+    tapFront: say(nameWith('打开', card.name), srType, tag && !over && tag.text, state, when, secret(num, amount)),
+  };
 }
 
 // 导航岛「卡包」分页的读屏：有快到期的卡 →「卡包，2 张快到期」
@@ -156,13 +151,8 @@ export function unpaidToast(card, deletedTx, catName, hidden = false) {
   return nameWith(card.name, '改回还没还');
 }
 
-// 清单列的圆形图示：信用卡、借记卡＝card（各自的底色）；车贷＝transport、房贷＝house（loan 底色）；
-// 保险＝shield、其他（含自己打的类型）＝other（plain 底色）
-export function rowIcon(card) {
-  const kind = kindOfType(card.type);
-  if (kind === 'credit' || kind === 'debit') return { glyph: 'card', tone: kind };
-  if (card.type === '车贷') return { glyph: 'transport', tone: 'loan' };
-  if (card.type === '房贷') return { glyph: 'house', tone: 'loan' };
-  if (card.type === '保险') return { glyph: 'shield', tone: 'plain' };
-  return { glyph: 'other', tone: 'plain' };
+// 没有银行 logo 的卡放什么图示：Credit、Debit＝卡、车贷＝车子、房贷＝房子、保险＝盾牌、其他（含自己打的类型）＝三个点
+export function cardGlyph(card) {
+  if (kindOfType(card.type) !== 'other') return 'card';
+  return { 车贷: 'car', 房贷: 'house', 保险: 'shield' }[card.type] ?? 'other';
 }

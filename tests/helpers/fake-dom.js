@@ -123,6 +123,7 @@ export function fakeDom() {
         if (el.parent) el.parent.children = el.parent.children.filter((c) => c !== el);
         el.parent = null;
       },
+      replaceWith(c) { el.parent.insertBefore(c, el); el.remove(); },
       contains(n) {
         for (let p = n; p; p = p.parent) if (p === el) return true;
         return false;

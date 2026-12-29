@@ -623,7 +623,7 @@ const nameState = ({ one, dom }) => ({
   fromList: dom.visible(one('.card-from-list')),
 });
 
-test('新增：按 Credit／Debit，0.18 秒后跳出「选银行」；选好回来是「银行」那一行（小牌子＋全名＋换一家），焦点在它上面，储存可以按', async (t) => {
+test('新增：按 Credit／Debit，0.18 秒后跳出「选银行」；选好回来是「银行」那一行（logo＋全名＋换一家），焦点在它上面，储存可以按', async (t) => {
   for (const [label, title] of [['Credit', '有 Credit 卡的'], ['Debit', '有 Debit 卡的']]) {
     await withSheet(t, { fresh: true }, async (u) => {
       const { click, typeBtn, tick, picker, pickBank, one, header, dom, save, saves, panel } = u;
@@ -637,7 +637,7 @@ test('新增：按 Credit／Debit，0.18 秒后跳出「选银行」；选好回
       assert.equal(picker().querySelector('.bank-title').textContent, title);
       pickBank('Hong Leong Bank');
       assert.equal(picker(), null);
-      assert.deepEqual(nameState(u), { label: '银行', bank: 'HLBHong Leong Bank换一家', box: null, fromList: false });
+      assert.deepEqual(nameState(u), { label: '银行', bank: 'Hong Leong Bank换一家', box: null, fromList: false });
       assert.equal(dom.doc.activeElement, one('.card-bank'));
       assert.equal(header('right').disabled, false);
       save();
@@ -664,7 +664,7 @@ test('新增：选银行按取消 → 留在「选一家银行」，按它（或
     click(typeBtn('Debit'));
     tick(1000);
     assert.equal(picker(), null);
-    assert.equal(nameState(u).bank, 'RHBRHB Bank换一家');
+    assert.equal(nameState(u).bank, 'RHB Bank换一家');
   });
 });
 
@@ -717,7 +717,7 @@ test('新增：没有我的银行，自己写 → 「名称」框（灰字「银
     assert.equal(dom.doc.activeElement, one('.card-name-input'), '按「自己写」就是要打字');
     click(one('.card-from-list'));
     pickBank('UOB');
-    assert.equal(nameState(u).bank, 'UOBUOB换一家');
+    assert.equal(nameState(u).bank, 'UOB换一家');
     click(one('.card-bank'));
     type(one('.entry-input', picker()), 'Bank XYZ');
     ownName();
@@ -798,7 +798,7 @@ test('其他类型取名叫名单里的银行，改成 Credit → 直接就是�
     u.click(u.typeBtn('Credit'));
     u.tick(1000);
     assert.equal(u.picker(), null);
-    assert.equal(nameState(u).bank, 'PBBPublic Bank换一家');
+    assert.equal(nameState(u).bank, 'Public Bank换一家');
   });
   // 大小写不一样也认得；存进去的是名单上的全名
   await withSheet(t, { fresh: true }, async (u) => {
@@ -845,7 +845,7 @@ test('Credit 改成车贷：银行拿掉、名称自己写；改回来银行还�
     click(typeBtn('Credit'));
     tick(1000);
     assert.equal(picker(), null);
-    assert.equal(nameState(u).bank, 'MBBMaybank换一家');
+    assert.equal(nameState(u).bank, 'Maybank换一家');
     assert.equal(header('right').disabled, false);
     click(typeBtn('车贷'));
     type(one('.card-name-input'), 'Myvi 车贷');
@@ -859,7 +859,7 @@ test('编辑旧的 Credit：名称在名单里（不管大小写）→「银行�
   const low = { ...MAY, name: 'maybank' };
   const own = { ...MAY, name: '我的 CIMB' };
   await withSheet(t, { cards: [low], open: MAY.id }, async (u) => {
-    assert.equal(nameState(u).bank, 'MBBmaybank换一家');
+    assert.equal(nameState(u).bank, 'maybank换一家');
     u.type(u.one('.card-amount'), '88');
     u.save();
     await settle();
@@ -1804,17 +1804,18 @@ test('改回还没还（有改动）→ 先问放弃修改：取消就留在面�
 // =====================================================================
 // 读原始码
 // =====================================================================
-test('读原始码：卡包页的「＋」、大卡、清单都在 click 里同步呼叫 onOpenCard（中间没有 await）', () => {
+test('读原始码：卡包页的「＋」、最前面那张都在 click 里同步呼叫 onOpenCard（中间没有 await）', () => {
   const page = noComments(read('js/ui/cards-page.js'));
-  const list = noComments(read('js/ui/cards-list.js'));
-  assert.match(page, /on: \{ click: \(\) => onOpenCard\(null\) \},/);
-  assert.match(page, /on: \{ click: \(\) => \{ if \(clickAllowed\(\) && heroOpen\) onOpenCard\(heroOpen\); \} \},/);
-  assert.match(list, /on: \{ click: \(\) => \{ if \(rec\.card\) onOpenCard\(rec\.card\); \} \},/);
-  const ca = page.indexOf('function clickAllowed() {');
-  assert.ok(ca >= 0);
-  const cb = page.indexOf('\n  }\n', ca);
-  assert.ok(cb > ca);
-  assert.doesNotMatch(page.slice(ca, cb), /await|async|\.then\(/, 'clickAllowed 是同步的');
+  assert.match(page, /on: \{ click: \(\) => addCard\(\) \},/);
+  assert.match(page, /mountCardsStack\(list, \{ onTap: tapCard, /);
+  assert.match(noComments(read('js/ui/cards-stack.js')), /onTap: \(\) => onTap\(cards\.get\(id\), id === order\[order\.length - 1\]\)/);
+  for (const name of ['tapCard', 'addCard']) {
+    const a = page.indexOf(`\n  function ${name}(`);
+    const b = page.indexOf('\n  }\n', a);
+    assert.ok(a >= 0 && b > a, name);
+    assert.match(page.slice(a, b), /onOpenCard\((card|null)\)/);
+    assert.doesNotMatch(page.slice(a, b), /await|async|\.then\(/, `${name} 是同步的`);
+  }
 });
 
 test('读原始码：app.js import openCardSheet（最上面那排），卡包的 onOpenCard(card, { onUnpaid, onUndone }) 接到 openCardSheet(store, { card, onUnpay: (c) => unpayFlow(store, c, { onStale: cards.rerender, amountsHidden, onUnpaid, onUndone }) })', () => {

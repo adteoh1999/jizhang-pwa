@@ -120,10 +120,9 @@ test('CSS：@keyframes stack-in 只有一份、只写 from（opacity 0、transla
   }
 });
 
-test('CSS：整份只有这两条＋减少动态那条提到 is-stack-in，都不含 .cards-hero-wrap（卡包大卡不播）；后叠两张的 animation 只在这三条', () => {
+test('CSS：整份只有这两条＋减少动态那条提到 is-stack-in；后叠两张的 animation 只在这三条', () => {
   const hits = ALL_RULES.filter((r) => /is-stack-in/.test(r.sel));
   assert.equal(hits.length, 3, `现在 ${hits.length} 条：${hits.map((r) => r.sel).join(' | ')}`);
-  for (const r of hits) assert.doesNotMatch(r.sel, /cards-hero/, r.sel);
   assert.equal(css.split('is-stack-in').length - 1, 4, '选择器里共 4 次（两条各 1、减少动态那条 2）');
   const anim = ALL_RULES.filter((r) => /home-card-wrap/.test(r.sel) && /(?:^|;)\s*animation(?:-[\w-]+)?\s*:/.test(r.body));
   assert.deepEqual(anim.map((r) => r.sel).sort(), [AFTER, BEFORE, `${BEFORE}, ${AFTER}`].sort());

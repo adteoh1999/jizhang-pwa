@@ -13,6 +13,8 @@ const box = (s) => ({ s, box: true });
 const ink = (s, at = 0) => ({ s, at, ink: true }); // 只看它里面的字（自己有底色的：钮、要传的那段字）
 const text = (s) => ({ s, text: true }); // 字的左边：有些字（「1」「卡」「设」）自己左边就空 1.5–3，照看得见的边量会差，所以量字的框
 const BAR = { s: '.nav-page-bar', box: true };
+const FRONT = '.cards-stack > .is-front'; // 卡包：最前面那张
+const STRIP = '.cards-stack > .is-strip';
 
 // 平常很难走到的样子：登录的提示和红字、要在 Telegram 里才有的「连接」那步，直接把字放进画面
 const SAY = (step, what, say) => `(() => { document.querySelector('[data-step="${step}"] .login-${what}').textContent = '${say}'; return 1; })()`;
@@ -61,14 +63,13 @@ export const APP_SCENES = [
     ['大金额 → 柱子', 16, '.sc-amt', '.sc-bar'], ['柱子 → 月份', 12, '.sc-trk', '.sc-bar-m'], ['月份 → 金额', 8, '.sc-bar-m', '.sc-bar-v'], ['图的卡里：下（金额）', 24, '.sc-card', '.sc-bar-v', 'bottom'],
   ] },
   { at: '卡包', id: 'cards', gaps: [
-    ['页边：「＋」', 16, P, '.cards-add', 'right'], ['页边：卡', 16, P, '.cards-hero', 'left'], ['页边：「其他几张」', 20, P, '.cards-list-title', 'left'],
-    ['眼睛 → 「＋」', 12, '.cards-eye', '.cards-add', 'x'], ['标题 → 分段', 12, '.large-title', '.pk-seg'], ['「＋」→ 分段', 12, '.cards-add', '.pk-seg'], ['分段 → 大卡', 16, '.pk-seg', '.cards-hero'],
-    ['大卡里：上', 24, '.cards-hero', '.cards-hero-kicker', 'top'], ['大卡里：左', 24, '.cards-hero', '.cards-hero-name', 'left'], ['大卡里：右（类型）', 24, '.cards-hero', '.cards-hero-type', 'right'],
-    ['大卡里：右（我还了）', 24, '.cards-hero', '.cards-pay', 'right'], ['大卡里：下（我还了）', 24, '.cards-hero', '.cards-pay', 'bottom'],
-    ['「最先要还」→ 名字', 8, '.cards-hero-kicker', '.cards-hero-name'], ['名字 → 还有几天', 20, '.cards-hero-name', '.cards-hero-status'], ['还有几天 → 金额', 16, '.cards-hero-status', '.cards-hero-amt'], ['金额 → 每月几号', 8, '.cards-hero-amt', '.cards-hero-rule'],
-    ['底边 → 其他几张（区跟区）', 32, { s: '.cards-hero-wrap', peek: true }, '.cards-list-title'], ['其他几张 → 第一列', 8, '.cards-list-title', '.card-row'], ['列跟列', 8, '.card-row', nth('.card-row', 1)],
-    ['列里：左（图示）', 12, '.card-row', '.card-row-ic', 'left'], ['列里：上（还有几天）', 12, '.card-row', '.card-row-status', 'top'], ['列里：右（我还了）', 16, '.card-row', '.card-row-pay', 'right'], ['列里：下（我还了）', 12, '.card-row', '.card-row-pay', 'bottom'],
-    ['图示 → 字', 12, '.card-row-ic', '.card-row-name', 'x'], ['名字 → 小字', 8, '.card-row-name', '.card-row-sub'], ['还有几天 → 我还了', 8, '.card-row-status', '.card-row-pay'],
+    ['页边：「＋」', 16, P, '.cards-add', 'right'], ['页边：卡（左）', 16, P, FRONT, 'left'], ['页边：卡（右）', 16, P, FRONT, 'right'],
+    ['眼睛 → 「＋」', 12, '.cards-eye', '.cards-add', 'x'], ['标题 → 分段', 12, '.large-title', '.pk-seg'], ['「＋」→ 分段', 12, '.cards-add', '.pk-seg'], ['分段 → 第一条', 16, '.pk-seg', STRIP],
+    ['一条里：左（logo）', 16, STRIP, `${STRIP} .pkc-strip .bkc-tile`, 'left'], ['一条里：右（还有几天）', 20, STRIP, `${STRIP} .bkc-tail`, 'right'],
+    ['logo → 名字', 12, `${STRIP} .pkc-strip .bkc-tile`, `${STRIP} .bkc-name`, 'x'], ['名字 → 类型', 8, box(`${STRIP}:nth-child(2) .bkc-name`), box(`${STRIP} .bkc-type`), 'x'],
+    ['最前面：左（logo）', 22, FRONT, `${FRONT} .pkc-face .bkc-tile`, 'left'], ['最前面：上（logo）', 21, FRONT, `${FRONT} .pkc-face .bkc-tile`, 'top'], ['最前面：右（小牌）', 20, FRONT, `${FRONT} .bkc-tag`, 'right'],
+    ['logo → 名字（最前面）', 12, `${FRONT} .pkc-face .bkc-tile`, `${FRONT} .bkc-id > b`, 'x'],
+    ['最前面：右（我还了）', 20, FRONT, `${FRONT} .bkc-pay`, 'right'], ['最前面：下（我还了）', 16, FRONT, `${FRONT} .bkc-pay`, 'bottom'],
   ] },
   { at: '设置', id: 'settings', gaps: [
     ['页边：卡', 16, P, '.inset-group', 'left'], ['页边：区标题', 20, P, text('.settings-header'), 'left'], ['页边：说明', 20, P, '.settings-footer', 'left'],

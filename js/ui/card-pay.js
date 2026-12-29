@@ -1,5 +1,5 @@
 // 「我还了」与「改回还没还」的流程（第 4 件 A1 Task 16；设计 §6.3、§8，字照附录 A「提示条」与 cards-view.js）。
-// payFlow：卡包页大卡、清单的「我还了」（cards-page.js 的 onPay）；unpayFlow：编辑面板的「改回还没还」（card-sheet.js 的 onUnpay）。
+// payFlow：卡包页的「我还了」（cards-page.js 的 onPay）；unpayFlow：编辑面板的「改回还没还」（card-sheet.js 的 onUnpay）。
 // 注意：payFlow 必须在使用者的点击事件里「同步」呼叫——没金额要开记一笔面板，面板的金额框 focus() 在任何 await 之前，
 // iOS 才会弹出键盘。回的 Promise 每条路都一定结束（卡包页的连按闸等它，见 cards-page.js startPay）。
 // 「今天」由呼叫者给（马来西亚日期 todayMY）；console 只记错误种类，不记名称、卡号、金额、讯息。

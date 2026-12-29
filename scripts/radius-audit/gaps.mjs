@@ -126,7 +126,7 @@ const ROWS = {
 const MINE = [[13, '2026-12-18', 6000, 'transport', '加油'], [13, '2026-12-17', 80000, 'bills', '房租'], [12, '2026-12-14', 3840, 'transport', '过路费'], [11, '2026-12-18', 6000, 'transport', '加油'], [11, '2026-12-12', 16830, 'transport', '换机油']];
 
 // ---------- 要量的 ----------
-const F = '.pk-stack > .is-front ';
+const F = '.pk-root .pk-stack > .is-front ';
 const IN = '.pk-page ';
 const card = (at, f, more = []) => [
   [`${at}卡里：上（头像那排）`, 24, `${f.trim()}`, `${f}.pkc-heads`, 'top'],
@@ -146,9 +146,9 @@ const card = (at, f, more = []) => [
 const LISTED = [
   ['页边：卡', 16, 'page', F.trim(), 'left'], ['页边：记一笔', 16, 'page', '.pk-root .home-add', 'left'],
   ['页边：标题', 20, 'page', '.pk-recent .pk-h h3', 'left'], ['页边：列的头像', 20, 'page', '.pk-recent .pk-av', 'left'], ['页边：列的金额', 20, 'page', '.pk-recent .pkl-a', 'right'],
-  ['卡片｜Pocket → 第一条', 16, '.pk-seg', '.pk-stack > .is-strip'],
-  ['一条的字：上', 20, '.pk-stack > .is-strip', '.pk-stack > .is-strip .pkc-strip > b', 'top'],
-  ['一条的字：下（到下一条）', 20, '.pk-stack > .is-strip .pkc-strip > b', { s: '.pk-stack > .is-strip', at: 1 }],
+  ['卡片｜Pocket → 第一条', 16, '.pk-seg', '.pk-root .pk-stack > .is-strip'],
+  ['一条的字：上', 20, '.pk-root .pk-stack > .is-strip', '.pk-root .pk-stack > .is-strip .pkc-strip > b', 'top'],
+  ['一条的字：下（到下一条）', 20, '.pk-root .pk-stack > .is-strip .pkc-strip > b', { s: '.pk-root .pk-stack > .is-strip', at: 1 }],
   ['底边 → 记一笔', 20, { s: '.pk-root .home-card-wrap', peek: true }, '.pk-root .home-add'],
   ['记一笔 → 最近（区跟区）', 32, '.pk-root .home-add', '.pk-recent .pk-h h3'],
   ['最近 → 第一行头像', 16, '.pk-recent .pk-h h3', '.pk-recent .pk-av'],
@@ -235,9 +235,9 @@ async function pocketPart(b, part) {
   const front = async (name) => { // 换到最前面，再点进去
     await b.goto(base, 1500);
     await click('#tab-cards'); await click('.pk-seg .segment', 'Pocket');
-    if (!await b.run(`document.querySelector('.pk-stack > .is-front').textContent.includes(${JSON.stringify(name)})`)) await click('.pk-stack > .is-strip .pkc-hit[aria-label*="' + name + '"]');
+    if (!await b.run(`document.querySelector('.pk-root .pk-stack > .is-front').textContent.includes(${JSON.stringify(name)})`)) await click('.pk-root .pk-stack > .is-strip .pkc-hit[aria-label*="' + name + '"]');
   };
-  const inside = async (scene, gaps) => { await click('.pk-stack > .is-front .pkc-hit'); return measure(b, scene, gaps, '.pkc-num'); };
+  const inside = async (scene, gaps) => { await click('.pk-root .pk-stack > .is-front .pkc-hit'); return measure(b, scene, gaps, '.pkc-num'); };
   if (part === 0) {
     await front('示例家庭');
     return [...await measure(b, '清单', [...LISTED, ...card('', F)], '.pkc-num'), ...await inside('里面', [...card('', `${IN}.pkc `), ...MONTHLY])];

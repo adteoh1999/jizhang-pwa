@@ -1,6 +1,6 @@
 // 卡片的期与到期（第 4 件「卡包」的核心算法）。全部用马来西亚日期（固定 UTC+8、没有夏令时），跟手机时区无关。
-// 纯函数、不读时钟（只有 todayMY 收一个 Date）、不 import 任何档：Task 21 会把这档逐字做成服务器提醒用的复本，
-// 再用矩阵比对两边结果，所以日数差自己用 Date.UTC 纯算术算，只用 UTC 系列与字串算术，绝不用本地时间的 getter。
+// 纯函数、不读时钟（只有 todayMY 收一个 Date）、不 import 任何档：服务器提醒用的复本 supabase/functions/_shared/card-periods.ts 照抄这档
+// （那边还多一个 heroPick，App 这边 v5.7 起不用了），tests/card-periods-parity.test.js 用矩阵比对两边结果，所以日数差自己用 Date.UTC 纯算术算，只用 UTC 系列与字串算术，绝不用本地时间的 getter。
 //
 // 规则 rule＝卡片的 { due_kind, due_month, due_day }；期代号：每月 'YYYY-MM'、每年 'YYYY'。
 // 日期字串一律 'YYYY-MM-DD'，同格式可以直接用字串比大小；期代号也一样（同一种规则内）。
@@ -135,7 +135,6 @@ export function cardState(card, today) {
 const byName = (a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN');
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const byDate = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-const URGENT_RANK = { over: 0, today: 1, soon: 2 };
 
 // 排序（设计 §6.2）：快到期／已过的在前（按到期日 dueShown）→ 其他有到期日的（按下次到期日＝下一期还没还的
 // nextUnpaid.due：「这期还了」的卡排到它下一期的到期日，修正轮 1）→ 没到期日的（按名称）；同值按名称、再按 id。
@@ -152,36 +151,4 @@ export function sortCards(cards, today) {
       || byName(a, b)
       || byId(a, b);
   });
-}
-
-// 大卡挑哪张（设计 §8），判断顺序：
-// 1. 没有卡 → empty  2. 有快到期／已过的 → urgent（最急那张：已过 > 今天 > 3 天内，同级到期早的先，再名称、再 id）
-// 3. 全部没设到期日 → noDue  4. 有到期日的卡全部「这期还了」→ allPaid，不然 → quiet；
-//    两者 next＝有到期日的卡里「还没还的最近一期」到期最早的 { card, due }（同日按名称、再 id）。
-// rest：urgent 时是大卡以外的全部，其他 mode 是全部（都用 sortCards 排）。
-export function heroPick(cards, today) {
-  if (cards.length === 0) return { mode: 'empty', card: null, next: null, rest: [] };
-  const states = new Map(cards.map((c) => [c, cardState(c, today)]));
-
-  const urgent = cards.filter((c) => states.get(c).urgent);
-  if (urgent.length > 0) {
-    const [card] = [...urgent].sort((a, b) => {
-      const sa = states.get(a);
-      const sb = states.get(b);
-      return URGENT_RANK[sa.status] - URGENT_RANK[sb.status]
-        || byDate(sa.dueShown, sb.dueShown)
-        || byName(a, b)
-        || byId(a, b);
-    });
-    return { mode: 'urgent', card, next: null, rest: sortCards(cards.filter((c) => c !== card), today) };
-  }
-
-  const dated = cards.filter((c) => states.get(c).status !== 'none');
-  if (dated.length === 0) return { mode: 'noDue', card: null, next: null, rest: sortCards(cards, today) };
-
-  const mode = dated.every((c) => states.get(c).status === 'paid') ? 'allPaid' : 'quiet';
-  const [first] = [...dated].sort((a, b) => byDate(states.get(a).nextUnpaid.due, states.get(b).nextUnpaid.due)
-    || byName(a, b)
-    || byId(a, b));
-  return { mode, card: null, next: { card: first, due: states.get(first).nextUnpaid.due }, rest: sortCards(cards, today) };
 }

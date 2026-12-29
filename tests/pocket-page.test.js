@@ -785,7 +785,7 @@ test('从别页切回卡包：回到「卡片」、画面在最上面；本来�
 test('有一个 Pocket 的资料坏了：不会整页当掉，日志只记错误种类', async (t) => {
   await page(t, { answers: [[pocket(P1, { name: '假机密', members: null })]] }, async (p) => {
     await p.go('Pocket');
-    assert.deepEqual([p.has('.pk-root .home-add'), p.has('.pk-all'), p.dom.doc.querySelector('.pk-stack').style.getPropertyValue('--n')], [false, false, '0']);
+    assert.deepEqual([p.has('.pk-root .home-add'), p.has('.pk-all'), p.dom.doc.querySelector('.pk-root .pk-stack').style.getPropertyValue('--n')], [false, false, '0']);
     await p.go('卡片');
     assert.equal(p.content.hidden, false);
     assert.deepEqual([...new Set(p.logs)], ['[pocket] 画不出一列：TypeError']);

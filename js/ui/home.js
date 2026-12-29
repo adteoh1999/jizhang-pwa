@@ -165,7 +165,7 @@ const STACK_IN_SAFETY_MS = 1500;
 /**
  * 开场播完、露出首页那一次：结余卡后面两张（.home-card-wrap::before 青、::after 米）依序从卡片下面滑上来（第 6 件 Task 12d，
  * 手机样品 renderHome(true) 的 p1／p2；动画写在 css .home-card-wrap.is-stack-in::before／::after）。
- * app.js 只在 splashExitHome 给 { reveal: true } 时呼叫，传首页那个 wrap（卡包大卡不传）。
+ * app.js 只在 splashExitHome 给 { reveal: true } 时呼叫，传首页那个 wrap。
  * class 不能在 splashExitHome 结束时拿（开场 0.18 秒就淡完，米色那张还没播完会跳回原位），也不能一直留着（首页藏起来再显示，
  * CSS 动画会重播）：米色那张的 stack-in 播完（animationend）或被取消（animationcancel，例如切到别页、首页 hidden），
  * 或保险计时先到，就拿掉 class，监听与计时一起清掉。class 已经在（还在播）→ 不再挂一次。

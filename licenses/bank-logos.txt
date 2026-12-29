@@ -1,0 +1,189 @@
+银行 logo（卡包「卡片」、「选银行」、编辑面板「银行」那一行用）
+
+这些 logo 是各银行的商标，权利归各银行所有。这里只用来让人认出自己的卡，跟这些银行没有合作关系，也没有得到它们的推荐或授权。
+取得日期：2026-12-29。只从各银行的官网、或各银行自己在 App Store 上架的 App 图标下载。
+做法：缩成 144×144 的 WebP；没有改颜色、没有拉长、没有裁掉图案。只有图案或字的，放在白色方块中间、四边留 12%。Ryt Bank、J.P. Morgan、Co-opbank Pertama 的 App 图标，最外圈本来有一圈半透明的浅边（只是底色的边，不是图案），去掉了 2.6%。
+要全部关掉：js/banks.js 的 BANK_LOGOS 改成 false（画面换成 App 自己的卡图示）。
+上架 App Store 前，要再决定要不要保留。
+
+SME 的图放在它母公司 Bank Pembangunan（BPMB）的官网上；App 图标上有别的字或角标的：KFH（KW）、Co-opbank Pertama（HELO）、Bank Rakyat（iRakyat）、Boost Bank（Boost SME），都是它们自己的 App。
+
+MBB  Maybank
+  档案：icons/banks/mbb.webp（sha256 0e71a1aec00960ad56a23c1aea037c876a08b29895a25385bd4ab3e40554c8c9）
+  来源：https://www.maybank2e.com/assets/logo-192-CL6e8Wr1.png（www.maybank2e.com）
+
+CIMB  CIMB Bank
+  档案：icons/banks/cimb.webp（sha256 3ffa1a3ff0759cd4deeca813b3c4e95c15f1787ce8f4ebdc4e082e1f547c379e）
+  来源：https://www.cimb.com.my/content/dam/cimb/favicon/apple-touch-icon-152x152.png（www.cimb.com.my）
+
+PBB  Public Bank
+  档案：icons/banks/pbb.webp（sha256 80799435e2633f2c41ff247584b7fd791c8fba32f2c62fe77defdba94c8b7572）
+  来源：https://www.publicislamicbank.com.my/media/yv5jkgpu/icon-pbe-logo-only.svg（www.publicislamicbank.com.my）
+
+RHB  RHB Bank
+  档案：icons/banks/rhb.webp（sha256 4367b6b0a97e73e13f8ae8ae311569ccd768b2f9215fa85b3c38af2aff29e2a9）
+  来源：https://apps.apple.com/my/app/rhb-mobile-banking/id1440953606（App Store「RHB Mobile Banking」，RHB Bank Berhad）
+
+HLB  Hong Leong Bank
+  档案：icons/banks/hlb.webp（sha256 d22d056c18e10e0a852a911d9428505e76e93fcca1926042860e0e07a441adc6）
+  来源：https://apps.apple.com/my/app/hlb-connect-mobile-banking-app/id1446719260（App Store「HLB Connect Mobile Banking App」，Hong Leong Bank Berhad）
+
+AMB  AmBank
+  档案：icons/banks/amb.webp（sha256 b52ebf5c977967a2453bcc73e0e77f0d6e932dd747adb23aee3313fa9bf119e0）
+  来源：https://www.ambank.com.my/assets/android-chrome-192x192.png（www.ambank.com.my）
+
+UOB  UOB
+  档案：icons/banks/uob.webp（sha256 4564bf0eb411f949ca1697b69b17ea9c7c4159c8fafa6582d9594684dd54ebef）
+  来源：https://www.uob.com.my/assets/web-resources/business/images/BrandAssets/UOB_Logo.svg（www.uob.com.my）
+
+SC  Standard Chartered
+  档案：icons/banks/sc.webp（sha256 51de734c7d51c8dbd35f35326464921d7032882e8f8f35161c02429783e594fe）
+  来源：https://av.sc.com/my/content/images/content/images/cropped-512x512-1-200x200.png（www.sc.com）
+
+HSBC  HSBC
+  档案：icons/banks/hsbc.webp（sha256 d4d0ca0befac90f639b61088f38a01f07863cf689b08c9ab3f8c9114f67b968f）
+  来源：https://www.hsbc.com/apple-touch-icon.png（www.hsbc.com）
+
+OCBC  OCBC
+  档案：icons/banks/ocbc.webp（sha256 641d8377c1f33e1ca1bc99bb2537d2b6f9fa550157d63f59074f9b9c34159462）
+  来源：https://www.ocbc.id/asset/media/Project/OCBC/OCBCID/ICO/favicon.png?rev=8a9a44ad072d4803bc6f84020a64ac70（www.ocbc.id）
+
+ALB  Alliance Bank
+  档案：icons/banks/alb.webp（sha256 4cb4f7f673f150b5a2f6f1619c4843566523104a21e054fd26eb58185368dda5）
+  来源：https://www.allianceonline.com.my/personal/images/favicon-96x96.png（www.allianceonline.com.my）
+
+AFB  Affin Bank
+  档案：icons/banks/afb.webp（sha256 5e9214fbe410c5d68e5911bb0b5a2d46c2ac2b929141b1a8bf13d53ad8737963）
+  来源：https://www.affinalways.com/img/icons/180x180.png（www.affinalways.com）
+
+BI  Bank Islam
+  档案：icons/banks/bi.webp（sha256 7447e67f5aadf8e1ba06d14e1c6b76abdfc039c288698a6de964852f650f970f）
+  来源：https://apps.apple.com/my/app/bimb-mobile/id6670779902（App Store「BIMB Mobile」，Bank Islam Malaysia Berhad）
+
+BSN  BSN
+  档案：icons/banks/bsn.webp（sha256 be187b8070da072a192a538013f0f699ebd86932fdf48500b5623a2c5eb3d866）
+  来源：https://apps.apple.com/my/app/mybsn/id6449446936（App Store「myBSN」，Bank Simpanan Nasional）
+
+BR  Bank Rakyat
+  档案：icons/banks/br.webp（sha256 a89372ea1f15b9279224583d578f85fceadc28b94b167de7d57374001011e24e）
+  来源：https://apps.apple.com/my/app/irakyat-mobile-banking/id1585944651（App Store「iRakyat Mobile Banking」，Bank Kerjasama Rakyat Malaysia Berhad）
+
+BM  Bank Muamalat
+  档案：icons/banks/bm.webp（sha256 5b892b9f4412882f7e09137fbe99034065a5c5f42fcda4ce33b4acde0c6d380c）
+  来源：https://www.muamalat.com.my/wp-content/uploads/2023/12/cropped-Bank-Muamalat-Favicon-180x180.jpg（www.muamalat.com.my）
+
+AC  AEON Credit
+  档案：icons/banks/ac.webp（sha256 d984f00841a4f7b31c35c7155400128cb0e68d7be8ab67f0179c1bc9f7ba3fcf）
+  来源：https://aeoncredit.com.my/wp-content/uploads/cropped-Logo1-AEON-Credit-Services-180x180.jpg（www.aeoncredit.com.my）
+
+ICBC  ICBC
+  档案：icons/banks/icbc.webp（sha256 7b4b1744448e0d3436e799b944a2bfc616b0e60f353c9d1437ea538c53954fb5）
+  来源：https://apps.apple.com/my/app/%E4%B8%AD%E5%9B%BD%E5%B7%A5%E5%95%86%E9%93%B6%E8%A1%8C/id423514795（App Store「中国工商银行」，Industrial and Commercial Bank of China）
+
+BOC  Bank of China
+  档案：icons/banks/boc.webp（sha256 cde01160bfb274975c41ff512d9b1e56b7f19351bf46e8d186bda54f6393e03f）
+  来源：https://apps.apple.com/my/app/bank-of-china/id1115667877（App Store「Bank of China」，Bank of China Limited）
+
+PD  Paydee
+  档案：icons/banks/pd.webp（sha256 427a2535bcdd69e4ab2498ede03697488d97f94334329513f217c87d5dc6631a）
+  来源：https://apps.apple.com/my/app/paydee-for-business/id6738377074（App Store「Paydee for Business」，PAYDEE SDN. BHD.）
+
+GX  GXBank
+  档案：icons/banks/gx.webp（sha256 e1b8683f4acba73574d26cd73b49df6b8b71e4a45c154c10fc243c8b624f0165）
+  来源：https://apps.apple.com/my/app/gxbank/id6454673510（App Store「GXBank」，GX Bank Berhad）
+
+BST  Boost Bank
+  档案：icons/banks/bst.webp（sha256 9f5e495deeb2beeed00a6cc69a78723da76e49c789c502aeae95ee92facaaaa5）
+  来源：https://apps.apple.com/my/app/boost-sme-business-banking/id6745201074（App Store「Boost SME: Business Banking」，Boost Bank Berhad）
+
+AEON  AEON Bank
+  档案：icons/banks/aeon.webp（sha256 b46e4d29d387273b1281fc50a7d0d751a91000e7cef0a914a9ca22e22b760ae6）
+  来源：https://apps.apple.com/my/app/aeon-bank/id6469771768（App Store「AEON Bank」，AEON BANK (M) BERHAD）
+
+RYT  Ryt Bank
+  档案：icons/banks/ryt.webp（sha256 61e08021d10df3cc7024c944a9ad90b680646a428ba2a87f27afd8e9a49dd11d）
+  来源：https://apps.apple.com/my/app/ryt-bank-ai-powered-bank/id6480042570（App Store「Ryt Bank: AI-Powered Bank」，YTL Digital Bank Berhad）
+
+KAF  KAF Digital Bank
+  档案：icons/banks/kaf.webp（sha256 b26e6bb38e8dca4d41b0b767bca26c6c90324242a7ed204967fd67dee5db203e）
+  来源：https://apps.apple.com/my/app/kaf/id6737322503（App Store「KAF」，KAF DIGITAL BERHAD）
+
+MBSB  MBSB Bank
+  档案：icons/banks/mbsb.webp（sha256 6635285c3f8df23932ba6da64854387c7533c244a5960438f3b5c23fc5cc2a96）
+  来源：https://apps.apple.com/my/app/mbsb-bank-mobile-banking/id1510279994（App Store「MBSB Bank Mobile Banking」，MBSB Bank Berhad）
+
+AGRO  Agrobank
+  档案：icons/banks/agro.webp（sha256 2a4d99e135ade17177252938a5139b1c24c9d92c8a6294f424e37d7e4362b0c3）
+  来源：https://apps.apple.com/my/app/agronet-mobile/id1491697309（App Store「AGRONet Mobile」，BANK PERTANIAN MALAYSIA BERHAD）
+
+ARB  Al Rajhi Bank
+  档案：icons/banks/arb.webp（sha256 0488d48a7fe1c5b90c7efeae02416b62be86a26fe26b7f286aa7ee3dd84f0554）
+  来源：https://www.alrajhibank.com.my/icon-512.png（www.alrajhibank.com.my）
+
+KFH  KFH
+  档案：icons/banks/kfh.webp（sha256 97176d6c6a05a00de23fb542a2370fafb2e30b9eedf84f347c1e6352abb4cdc1）
+  来源：https://apps.apple.com/my/app/kfh-online/id409153764（App Store「KFH Online」，Kuwait Finance House）
+
+CITI  Citibank
+  档案：icons/banks/citi.webp（sha256 67927a11ede67201432b9c5a4d3a0d64c52e2210b7b60613ca017863b6cbeb80）
+  来源：https://www.citi.com/cbol-hp-static-assets/assets/favicon.ico（www.citi.com）
+
+CBP  Co-opbank Pertama
+  档案：icons/banks/cbp.webp（sha256 c6e52747741b04c9947ce24770edbddbc8df01beecc3ae8a60aedde021b20e9f）
+  来源：https://apps.apple.com/my/app/helocbp/id6470252959（App Store「HELOCBP」，KOPERASI CO-OPBANK PERTAMA MALAYSIA BERHAD）
+
+BPMB  Bank Pembangunan
+  档案：icons/banks/bpmb.webp（sha256 5dfa2deab44dda980b21cc09639eebd910b61af54a41d098142108ae1c6bf6cb）
+  来源：https://www.bpmb.com.my/wp-content/uploads/cropped-icon-bpmb-180x180.webp（www.bpmb.com.my）
+
+SME  SME Bank
+  档案：icons/banks/sme.webp（sha256 8808308cbec725fb7ff6eb32c8ff8c773c1392bcf5480688d945499bd6c831af）
+  来源：https://www.bpmb.com.my/wp-content/uploads/logo-SME-bank.svg（www.bpmb.com.my）
+
+EXIM  EXIM Bank
+  档案：icons/banks/exim.webp（sha256 8e92edc67c45fb01396508ac2e722843c7450cb43ca17797f37507248e8bb777）
+  来源：https://www.exim.com.my/wp-content/uploads/2022/07/logo.png（www.exim.com.my）
+
+KNG  Kenanga
+  档案：icons/banks/kng.webp（sha256 c592a12ea5f0f6135a45fc0a42b969f0a0063fe664c5108081c055c1e4261a32）
+  来源：https://www.kenanga.com.my/wp-content/uploads/2021/11/ken-logo-new.png（www.kenanga.com.my）
+
+BMI  Bank Muamalat Indonesia
+  档案：icons/banks/bmi.webp（sha256 6678819a3ef6207005c5f1493229bbd91b00916ce76caf006abd861b74c9deff）
+  来源：https://www.bankmuamalat.co.id/assets/images/logo_bmi.ico（www.bankmuamalat.co.id）
+
+BBL  Bangkok Bank
+  档案：icons/banks/bbl.webp（sha256 24f5104010681ab13a51a6ef9980f0a2ee48a59a7cd5274c8d0ec9d4629e2eaf）
+  来源：https://apps.apple.com/th/app/bangkok-bank-mobile-banking/id660238716（App Store「Bangkok Bank Mobile Banking」，Bangkok Bank Public Company Limited）
+
+BOA  Bank of America
+  档案：icons/banks/boa.webp（sha256 5f390352db55d3e6bcda9c7138ed7e03cad0e9a44b0199b8d5f5c24496727ab5）
+  来源：https://apps.apple.com/us/app/bank-of-america-mobile-banking/id284847138（App Store「Bank of America Mobile Banking」，Bank of America）
+
+BNP  BNP Paribas
+  档案：icons/banks/bnp.webp（sha256 3beabbdca17cf78cbdf1457ac5f36f5dc069c3707e36bc5a826494ccb2f1220a）
+  来源：https://apps.apple.com/fr/app/mes-comptes-bnp-paribas/id377884617（App Store「Mes Comptes BNP Paribas」，BNP Paribas）
+
+CCB  CCB
+  档案：icons/banks/ccb.webp（sha256 75d2094fdcf5f79cdc4b1dfa89248dc32b52ac24491de06e14b5d5ac232f9ac0）
+  来源：https://apps.apple.com/cn/app/%E4%B8%AD%E5%9B%BD%E5%BB%BA%E8%AE%BE%E9%93%B6%E8%A1%8C/id391965015（App Store「中国建设银行」，China Construction Bank）
+
+DB  Deutsche Bank
+  档案：icons/banks/db.webp（sha256 fe86a76e3dbf8a67806419a378408b01d8463fa6e5ca265449b6ce88f65dc87f）
+  来源：https://prod2.master.dwebcms.db.com/application/themes/default/favicon/android-chrome-512x512.png（www.db.com）
+
+JPM  J.P. Morgan
+  档案：icons/banks/jpm.webp（sha256 9b58afe6120594cb4d37d2a0cc217e48d17e4d4ae56019ca2ad25d7ea555f522）
+  来源：https://apps.apple.com/us/app/j-p-morgan-mobile/id368221343（App Store「J.P. Morgan Mobile」，JPMorgan Chase Bank, NA）
+
+MIZ  Mizuho
+  档案：icons/banks/miz.webp（sha256 8eeae06dc06a6dc7052f76c95477d5ecf9571cca4472e175ddfcc191ec74726d）
+  来源：https://apps.apple.com/jp/app/%E3%81%BF%E3%81%9A%E3%81%BB%E9%8A%80%E8%A1%8C%E3%82%A2%E3%83%97%E3%83%AA/id839890478（App Store「みずほ銀行アプリ」，Mizuho Bank, Ltd.）
+
+MUFG  MUFG
+  档案：icons/banks/mufg.webp（sha256 f4c63cf41ff5c5e04ec324e5f79bd439d87460656cb5e4924df8747ca5ec2144）
+  来源：https://www.bk.mufg.jp/shared2019/cmn/apple-touch-icon.png（www.bk.mufg.jp）
+
+SMBC  SMBC
+  档案：icons/banks/smbc.webp（sha256 bc898b4617229a8c751c1f163073d34805b4b33ae99d819263cefe89cb3f850a）
+  来源：https://apps.apple.com/jp/app/%E4%B8%89%E4%BA%95%E4%BD%8F%E5%8F%8B%E9%8A%80%E8%A1%8C%E3%82%A2%E3%83%97%E3%83%AA/id594457652（App Store「三井住友銀行アプリ」，Sumitomo Mitsui Banking Corporation）
