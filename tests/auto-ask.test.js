@@ -4,13 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadBoth, fakeFetch, jsonRes, envOf } from './helpers/edge-fn.js';
-import { handleTelegramBot } from '../supabase/functions/telegram-bot/index.ts';
 
 const ORIGIN = 'https://jizhang.adteoh.com';
 const BASE = 'https://p.supabase.co';
 const KEY = 'sb_secret_test';
 const BOT = '1234567:FAKE-bot-token-for-tests-only_xx';
-const HOOK = 'T'.repeat(40);
 const UID = '44444444-4444-4444-8444-444444444444';
 const OTHER = '99999999-9999-4999-8999-999999999999';
 const TG = 7000000123;
@@ -134,26 +132,14 @@ for (const [label, mod] of await loadBoth('auto-ask')) {
     }
   });
 
-  test(`${label}：回应 App 之后才改 Telegram；字和按钮跟在 Telegram 按的一模一样`, async () => {
-    for (const [body, state, tx, op] of [[yes, 'yes', TX, 'y'], [no, 'no', null, 'n'], [undo, 'yes', GONE_TX, 'u'], [keep, 'no', TX, 'k']]) {
+  test(`${label}：回应 App 之后才改 Telegram 那则：字照结果写，记了的有「改分类、撤销」两颗按钮，其他没有`, async () => {
+    for (const [body, state, tx, text] of [[yes, 'yes', TX, '✅ 已记：假分类 RM 16.40（FAKE KOPI）'], [no, 'no', null, '好，这笔不记。'],
+      [undo, 'yes', GONE_TX, '↩️ 已撤销：假分类 RM 16.40（FAKE KOPI）'], [keep, 'no', TX, '好，不撤销。']]) {
       const f = routes({ answer: ans(state, tx) });
       const r = await run(f, body);
       assert.equal(r.before, 0, '回应那一刻还没碰 Telegram');
-      const g = fakeFetch([
-        ['/rpc/svc_bot_claim', () => jsonRes(200, { do: 'go', ai_ok: false })],
-        ['/rpc/svc_bot_confirm', () => jsonRes(200, { status: 'recorded', tx: TX })],
-        ['/rpc/svc_bot_discard', () => jsonRes(200, true)],
-        ['/rpc/svc_bot_undo', () => jsonRes(200, { status: 'done', tx: GONE_TX })],
-        ['/rpc/svc_bot_categories', () => jsonRes(200, CATS)],
-        ['api.telegram.org', () => jsonRes(200, { ok: true, result: {} })],
-      ]);
-      await quiet(() => handleTelegramBot(new Request(`${BASE}/functions/v1/telegram-bot`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': HOOK },
-        body: JSON.stringify({ update_id: 9, callback_query: { id: 'c', from: { id: TG, is_bot: false }, data: `${op}:${PID}`,
-          message: { message_id: MID, date: 1, chat: { id: TG, type: 'private' } } } }),
-      }), { env: envOf({ ...ENV_OBJ, TELEGRAM_WEBHOOK_SECRET: HOOK }), fetch: g, nowMs: () => NOW * 1000 }));
-      assert.equal(edits(g).length, 1);
-      assert.deepEqual(edits(f), edits(g), op);
+      const keys = { inline_keyboard: [[{ text: '改分类', callback_data: `c:${PID}` }, { text: '撤销', callback_data: `u:${PID}` }]] };
+      assert.deepEqual(edits(f), [{ chat_id: TG, message_id: MID, text, link_preview_options: { is_disabled: true }, ...(body === yes && { reply_markup: keys }) }]);
       assert.deepEqual(r.logs, []);
     }
   });

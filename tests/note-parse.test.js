@@ -5,7 +5,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import {
   NOTE_TEXT_MAX, parseNote, keywordHits, localCategory, fallbackCategory, sameDayTwin,
 } from '../js/note-parse.js';
-import { botKeywordHits } from '../supabase/functions/_shared/bot-keywords.ts';
 
 const T = { today: '2026-12-24' };
 
@@ -229,7 +228,7 @@ test('parseNote：text 只有被记的那一段（问 AI、比关键词用），
   assert.equal(parseNote('  昨天  打油 50 ', T).text, '昨天 打油 50');
 });
 
-test('keywordHits 跟 bot 的 botKeywordHits 一样', () => {
+test('keywordHits：整个字才算；全形半形、大小写、几个空格都一样；金额里的数字不算', () => {
   const cases = [
     ['business lunch 12', 'bus', false], ['bus 2', 'bus', true], ['lunch 12.50', '12', false], ['lunch 12', '12', true],
     ['房租 1,200', '1', false], ['ＧＲＡＢ 12', 'grab', true], ['Grab 12', 'grab', true], ['Grab 12', 'ＧＲＡＢ', true],
@@ -237,8 +236,7 @@ test('keywordHits 跟 bot 的 botKeywordHits 一样', () => {
     ['7-11 5.5', '7-11', true], ['nasi  lemak 5', 'nasi lemak', true], ['grabfood 5', 'grab', false], ['12.50 lunch', '50', false],
   ];
   for (const [src, k, want] of cases) {
-    assert.equal(botKeywordHits(src, k), want, `bot：${src}｜${k}`);
-    assert.equal(keywordHits(src, k), want, `App：${src}｜${k}`);
+    assert.equal(keywordHits(src, k), want, `${src}｜${k}`);
   }
 });
 

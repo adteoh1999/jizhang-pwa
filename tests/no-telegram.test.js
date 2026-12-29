@@ -42,6 +42,15 @@ test('只给 Telegram 用的档都不在了，离线清单也没有', () => {
   }
 });
 
+test('只给 Telegram 用的 4 个函数、2 个共用档都不在了；别的函数没有人还在用它们', () => {
+  for (const f of ['telegram-bot', 'tg-login', 'tg-link', 'tg-admin', '_shared/notice.ts', '_shared/bot-keywords.ts']) {
+    assert.ok(!existsSync(new URL(`supabase/functions/${f}`, root)), f);
+  }
+  const ts = walk('supabase/functions/').filter((f) => f.endsWith('.ts'));
+  assert.ok(ts.length > 20, `只扫到 ${ts.length} 个档`);
+  for (const f of ts) assert.doesNotMatch(read(f), /from '[^']*(?:\/notice|\/bot-keywords|telegram-bot|tg-(?:login|link|admin))/, f);
+});
+
 test('首页的圆扣也叫 bot，不是 Telegram 的：还在', () => {
   assert.ok(existsSync(new URL('js/ui/bot.js', root)));
   assert.match(read('css/app.css'), /\n\.bot[\s.,{-]/);

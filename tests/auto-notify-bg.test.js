@@ -111,7 +111,6 @@ function assertCleanLogs(logs, what) {
 
 // ======================= 读原始码 =======================
 const AN_SRC_CODE = readFileSync(new URL('../supabase/functions/auto-notify/index.ts', import.meta.url), 'utf8');
-const TB_SRC_CODE = readFileSync(new URL('../supabase/functions/telegram-bot/index.ts', import.meta.url), 'utf8');
 // TNG 付款的新分类名字：跟着 index.ts 的常数 AN_CAT_NAME（§6 Q6 换名字时只改常数）；找不到常数 → 空字串（用到的测试会红）
 const AN_CAT_NAME = AN_SRC_CODE.match(/^const AN_CAT_NAME = '([^']+)';/m)?.[1] ?? '';
 // svc_auto_category 的回传（已经建好、没删）：背景 AI 判成付款时才叫（r3 应该改 7）
@@ -126,14 +125,12 @@ function fnBody(name) {
   return AN_SRC_CODE.slice(start, end);
 }
 
-test('原始码：AN_AI_USER_MAX、AN_AI_SITE_MAX 跟 telegram-bot 的 TB_AI_USER_MAX、TB_AI_SITE_MAX 数字相同', () => {
+test('原始码：AI 一人 24 小时 30 次、全部人 200 次（跟 AI 记账 ai-note 一样）', () => {
   const num = (code, name) => {
     const m = code.match(new RegExp(`^const ${name} = (\\d+);`, 'm'));
     assert.ok(m, `找不到 ${name}`);
     return Number(m[1]);
   };
-  assert.equal(num(AN_SRC_CODE, 'AN_AI_USER_MAX'), num(TB_SRC_CODE, 'TB_AI_USER_MAX'));
-  assert.equal(num(AN_SRC_CODE, 'AN_AI_SITE_MAX'), num(TB_SRC_CODE, 'TB_AI_SITE_MAX'));
   assert.equal(num(AN_SRC_CODE, 'AN_AI_USER_MAX'), 30);
   assert.equal(num(AN_SRC_CODE, 'AN_AI_SITE_MAX'), 200);
 });

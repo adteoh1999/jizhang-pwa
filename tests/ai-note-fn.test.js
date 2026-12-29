@@ -54,11 +54,8 @@ test('原始码：顶层名字一律 note／Note／NOTE_ 开头；共用档都�
   assert.deepEqual(lines.map((l) => l.match(/_shared\/([\w.-]+\.ts)/)[1]).sort(), ['ai-extract.ts', 'bot-extract.ts', 'http.ts', 'user.ts']);
 });
 
-test('原始码：每人、全部人的次数跟 telegram-bot 一样；等的时间比 App 的短', () => {
-  const tb = readFileSync(new URL('../supabase/functions/telegram-bot/index.ts', import.meta.url), 'utf8');
+test('原始码：每人 24 小时 30 次、全部人 200 次；等的时间比 App 的短', () => {
   const num = (code, name) => Number(code.match(new RegExp(`^const ${name} = ([\\d_]+);`, 'm'))?.[1].replaceAll('_', ''));
-  assert.equal(num(SRC, 'NOTE_USER_MAX'), num(tb, 'TB_AI_USER_MAX'));
-  assert.equal(num(SRC, 'NOTE_SITE_MAX'), num(tb, 'TB_AI_SITE_MAX'));
   assert.deepEqual([num(SRC, 'NOTE_USER_MAX'), num(SRC, 'NOTE_SITE_MAX'), num(SRC, 'NOTE_RPC_MS'), num(SRC, 'NOTE_AI_MS')], [30, 200, 4000, 8000]);
 });
 
