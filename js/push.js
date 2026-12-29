@@ -21,6 +21,8 @@ const PUSH_DISABLE_SERVER_MS = 8000; // pushDisable 的服务器 unsubscribe
 const PUSH_DISABLE_LOCAL_MS = 3000;  // pushDisable 的本机 unsubscribe()
 const PUSH_STANDALONE = '(display-mode: standalone)';
 const PUSH_PERMS = ['default', 'granted', 'denied'];
+const PUSH_TOPICS = ['card_remind', 'auto'];  // 卡包到期提醒、付款通知：服务器分开存「发到哪里」
+const PUSH_DEVICES = ['mine', 'other', 'none'];
 
 const pushIsObj = (b) => !!b && typeof b === 'object' && !Array.isArray(b);
 
@@ -56,11 +58,10 @@ function pushKeyBytes(s) {
 }
 
 /**
- * 这台能不能开通知：Telegram 里 → telegram；不是主屏幕模式 → browser；缺 serviceWorker、PushManager、Notification → unsupported。
+ * 这台能不能开通知：不是主屏幕模式 → browser；缺 serviceWorker、PushManager、Notification → unsupported。
  * 顺序照这个（Safari 分页里就算缺功能也先说「要从主屏幕打开」）。
  */
-export function pushEnv({ telegram = null, win = globalThis } = {}) {
-  if (telegram) return 'telegram';
+export function pushEnv({ win = globalThis } = {}) {
   try {
     const nav = win.navigator;
     let standalone = false;
@@ -149,17 +150,38 @@ export function pushSubJson(sub) {
   return { endpoint: j.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
 }
 
+// 都存成「这个 App」：服务器可能还存着以前选的别的，或没选过，那样卡包提醒一则都不会推送。全部存到才 true
+async function pushUseApp(call, topics = PUSH_TOPICS) {
+  const rs = await Promise.all(topics.map((topic) => call('set-channel', { topic, channel: 'app' })));
+  return rs.every((r) => r.status === 200);
+}
+
+/**
+ * 这台手机的通知现在怎样。call(动作, 参数)：回 { status, body }，或 { reason }（登录过期、换了账号）；endpoint：本机订阅的网址，没有是 null。
+ * 两个选择一起问；这台是我的、存的却不是「这个 App」→ 当场补存那一个。
+ * 回 { device, subs, app }，app＝这台是我的而且两个都确定存着「这个 App」（要这样才可以写「通知已开」）；问不到 → { reason }（没有原因是 null）。
+ */
+export async function pushStatus(call, endpoint = null) {
+  const rs = await Promise.all(PUSH_TOPICS.map((topic) => call('status', { topic, ...(endpoint ? { endpoint } : {}) })));
+  const bad = rs.find(({ status, body }, i) => status !== 200 || !body || !PUSH_DEVICES.includes(body.device) || !(Number.isInteger(body.subs) && body.subs >= 0)
+    || (body.topic === 'auto') !== (PUSH_TOPICS[i] === 'auto')); // 付款通知的回应会写明 topic：对不上＝服务器回的是另一种
+  if (bad) return { reason: bad.reason || null };
+  const { device, subs } = rs[0].body;
+  const left = PUSH_TOPICS.filter((_, i) => rs[i].body.channel !== 'app');
+  return { device, subs, app: device === 'mine' && (left.length === 0 || await pushUseApp(call, left)) };
+}
+
 /**
  * 开启这台手机的通知（要在按钮的点按里直接叫，前面不能有 await）。
  * 同步检查：publicKey 不是合格的 87 字 base64url、没有 Notification、没有 serviceWorker 或 PushManager → unsupported
  * （都不叫 requestPermission）。第一个非同步呼叫就是 requestPermission（不加时限：用户可以看着系统对话框很久）；
  * 不是 granted → denied；granted 才等 regPromise（开页时就开始的 pushReady；没传就现在才等 pushReady）；
  * 回 null（多半只是冷启动慢）→ 再等一次 pushReady 10 秒，还是 null → error（不回 unsupported，免得对新手机说太旧）
- * → subscribe（subscribeMs，逾时 → error）→ getToken（tokenMs，逾时、丢错、null → error）→ push-sub subscribe → 200 才 ok。
- * which：{ topic: 'auto' }＝在付款通知那页开的（v5.1；没给＝卡包提醒，请求照旧）。服务器失败时本机订阅留着（下次按 subscribe 会拿回同一个）。最坏约 20＋15＋15 秒（加上等注册）。
+ * → subscribe（subscribeMs，逾时 → error）→ getToken（tokenMs，逾时、丢错、null → error）→ push-sub subscribe → 两个选择都存成「这个 App」→ 才 ok。
+ * 服务器失败时本机订阅留着（下次按 subscribe 会拿回同一个）。最坏约 20＋15＋15＋15 秒（加上等注册）。
  */
 export async function pushEnable({
-  win = globalThis, regPromise, fetchFn, getToken, publicKey = VAPID_PUBLIC_KEY, which = {},
+  win = globalThis, regPromise, fetchFn, getToken, publicKey = VAPID_PUBLIC_KEY,
   subscribeMs = PUSH_SUBSCRIBE_MS, tokenMs = PUSH_TOKEN_MS,
 } = {}) {
   const key = pushKeyBytes(publicKey);
@@ -183,8 +205,9 @@ export async function pushEnable({
     if (!s.ok || !s.value) return 'error';
     const t = await pushWithin(() => getToken(), tokenMs);
     if (!t.ok || !t.value) return 'error';
-    const r = await callPushSub(fetchFn, t.value, 'subscribe', { ...pushSubJson(s.value), ...which });
-    return r.status === 200 ? 'ok' : 'error';
+    const call = (action, args) => callPushSub(fetchFn, t.value, action, args);
+    const r = await call('subscribe', pushSubJson(s.value));
+    return r.status === 200 && await pushUseApp(call) ? 'ok' : 'error';
   } catch {
     return 'error';
   }
@@ -261,12 +284,12 @@ export function pushDetach({ win = globalThis, fetchFn, token = null, totalMs = 
  *   取注册、取订阅查不到（逾时、丢错）、订阅的 endpoint 不是非空字串、getToken 逾时（tokenMs）或给 null、
  *   status 连不上或不是 200、回的 device 看不懂 → retry；
  *   device other → pushDetach（带 token）→ 再查一次本机订阅：确定没了 → dropped，还在或查不到 → retry；
- *   device mine、none → kept；任何意外 → retry。
+ *   device mine → 两个选择都存着「这个 App」（不是就当场补存）→ kept，存不到 → retry；none → kept；任何意外 → retry。
  * getToken：给 access_token 字串或 null（呼叫的人照 getValidSession 转：只有 { session } 才给 token）。
  */
-export async function pushCheckOnOpen({ win = globalThis, fetchFn, getToken, telegram = null, tokenMs = PUSH_TOKEN_MS } = {}) {
+export async function pushCheckOnOpen({ win = globalThis, fetchFn, getToken, tokenMs = PUSH_TOKEN_MS } = {}) {
   try {
-    if (pushEnv({ telegram, win }) !== 'ok' || pushPermission(win) !== 'granted') return 'skip';
+    if (pushEnv({ win }) !== 'ok' || pushPermission(win) !== 'granted') return 'skip';
     const g = await pushGetReg(win);
     if (!g.ok) return 'retry';
     if (!g.reg) return 'skip';
@@ -278,10 +301,8 @@ export async function pushCheckOnOpen({ win = globalThis, fetchFn, getToken, tel
     const t = await pushWithin(() => getToken(), tokenMs);
     if (!t.ok || !t.value) return 'retry';
     const token = t.value;
-    const r = await callPushSub(fetchFn, token, 'status', { endpoint });
-    if (r.status !== 200 || !r.body) return 'retry';
-    const device = r.body.device;
-    if (device === 'mine' || device === 'none') return 'kept';
+    const { device, app } = await pushStatus((action, args) => callPushSub(fetchFn, token, action, args), endpoint);
+    if (device === 'none' || (device === 'mine' && app)) return 'kept';
     if (device !== 'other') return 'retry';
     await pushDetach({ win, fetchFn, token });
     const again = await pushLocalSub(g.reg);

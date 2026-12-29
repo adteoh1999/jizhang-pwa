@@ -88,7 +88,7 @@ export function showToast(message, { actionLabel, onAction, duration = 4000, hos
 }
 
 /**
- * 晚到的结果（第二批 Task 14 修正 1，主控裁定 I-1）：例如关页后才做完的提示（卡包到期提醒页、Telegram bot 子页面）。
+ * 晚到的结果（第二批 Task 14 修正 1，主控裁定 I-1）：例如关页后才做完的提示（卡包到期提醒页）。
  * 不马上叫 showToast（会取代别处刚出的「撤销」提示条）：① 等浮层都关、退场播完（nav.js whenIdle）② 再等现在没有提示条
  * （whenToastIdle，同 app.js「有新版本」）③ 轮到时再看一次：又有浮层（或退场还在播）就从 ① 重新排。
  * 多句依序出（前一句收起才出下一句）。opts 照传给 showToast；opts.skipIf()：轮到要出那一刻才问，回 true 就丢掉这句。

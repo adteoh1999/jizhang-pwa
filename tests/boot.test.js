@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { bootTarget, signOut, saveSession, savePending, saveLastUserId, loadSession, loadPending, loadLastUserId } from '../js/auth.js';
-import { accountRows } from '../js/ui/settings.js';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 
@@ -14,16 +13,6 @@ test('bootTarget：没有 session → 登录页；有 → App；过期的 sessio
   assert.equal(bootTarget(null), 'login');
   assert.equal(bootTarget(SESSION), 'app');
   assert.equal(bootTarget({ ...SESSION, expires_at: NOW - 86400e3 }), 'app');
-});
-
-test('accountRows：有 session → 邮箱一列、登出一列；没有 → 空', () => {
-  const rows = accountRows(SESSION);
-  assert.deepEqual(rows.map((r) => r.kind), ['email', 'tg-help', 'sync', 'signout']);
-  assert.equal(rows[0].label, '邮箱');
-  assert.equal(rows[0].detail, 'me@x.com');
-  assert.equal(rows[2].label, '同步');
-  assert.equal(rows[3].label, '登出');
-  assert.deepEqual(accountRows(null), []);
 });
 
 test('signOut：session、pending、lastUserId 都清掉才 reload（2f：登出清本机账本，lastUserId 也不留）', async () => {

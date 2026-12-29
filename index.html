@@ -33,25 +33,15 @@
   <link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="startup/320x568@2.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="css/app.css">
-  <!-- Telegram Mini App（3b-6）：只有 Telegram 桥接物件存在才载 SDK；一般浏览器打开带 #tgWebAppData 的链接也不载。
-       hash 有 tgWebAppData 就记在 sessionStorage，重新整理后还认得。第 6 件起也在这里第一帧套外观（深浅色）。ES5、整段 try，不印东西。 -->
+  <!-- 第一帧就套外观（深浅色）和开场的状态栏（第 6 件）。ES5、整段 try，不印东西。 -->
   <script>
   (function () {
     try {
       var w = window;
-      try {
-        // hash 判断式要跟 js/telegram.js 的 hasHint（里面的 hashHasInit）一致：hash 有 tgWebAppData=
-        if (String(w.location.hash || '').indexOf('tgWebAppData=') !== -1) w.sessionStorage.setItem('jz_tg', '1');
-      } catch (e1) { /* 无痕模式等 */ }
       // 外观（第 6 件，设计 §5）：第一帧就套选的深浅色。键名、颜色要等于 js/appearance.js 与 --sky-top（tests/appearance-inline 检查）。
-      // 平台用网址有没有 Telegram 资料猜（猜错时 boot 会再套一次）；读不到当「跟随」。自己包 try，不挡后面载 SDK。
+      // 读不到当「跟随」。自己包 try，不挡后面的开场。
       try {
-        // 判断式要跟 js/telegram.js 的 hasHint 一致：hash 有 tgWebAppData=，或 sessionStorage 的 jz_tg 是 '1'
-        var tg = String(w.location.hash || '').indexOf('tgWebAppData=') !== -1;
-        if (!tg) {
-          try { tg = w.sessionStorage.getItem('jz_tg') === '1'; } catch (e4) { /* 读不到就当不是 */ }
-        }
-        var look = w.localStorage.getItem(tg ? 'jz_appearance_tg' : 'jz_appearance');
+        var look = w.localStorage.getItem('jz_appearance');
         if (look === 'light' || look === 'dark') {
           w.document.documentElement.setAttribute('data-theme', look);
           var metas = w.document.querySelectorAll('meta[name="theme-color"]');
@@ -79,18 +69,7 @@
           r2.className = r2.className ? r2.className + ' splash-bar' : 'splash-bar';
         }
       } catch (e6) { /* 读不到就不改状态栏 */ }
-      if (w.TelegramWebviewProxy) {
-        w.__tgSdk = new Promise(function (resolve) {
-          try {
-            var s = w.document.createElement('script');
-            s.src = 'https://telegram.org/js/telegram-web-app.js?65';
-            s.onload = function () { resolve(!!(w.Telegram && w.Telegram.WebApp)); };
-            s.onerror = function () { resolve(false); };
-            w.document.head.appendChild(s);
-          } catch (e2) { resolve(false); }
-        });
-      }
-    } catch (e) { /* 忽略：交给 js/telegram.js 后备 */ }
+    } catch (e) { /* 忽略 */ }
   })();
   </script>
   <script type="module" src="js/app.js"></script>

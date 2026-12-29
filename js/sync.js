@@ -252,9 +252,9 @@ export function createSync({
       }
       return null;
     };
-    // 关键词或卡片上传失败（'fail'）不能挡住拉取（审核 I-1）：照样拉分类、账目（bot 记的账才收得到），这轮最后仍回 fail、保留退避
+    // 关键词或卡片上传失败（'fail'）不能挡住拉取（审核 I-1）：照样拉分类、账目（别处记的账才收得到），这轮最后仍回 fail、保留退避
     let sideUploadFailed = false;
-    // 账目分四堆：一般的先传（请求跟以前一模一样）；换过 Pocket 的（pocket_set）多带 pocket_id；AI 记账、Telegram 打字记的
+    // 账目分四堆：一般的先传（请求跟以前一模一样）；换过 Pocket 的（pocket_set）多带 pocket_id；AI 记账记的
     // 多带 source（自动记账的有 via，走一般那堆）；第一堆以外失败都不挡拉取
     const byAi = (r) => r.source === 'bot' && !r.via;
     for (const table of TABLES) {

@@ -12,7 +12,7 @@
 //       --layout=<名字>（存每个元素的 border-box，给 layout-diff.mjs 比）  --css-rev=<git 版本>（css/app.css 固定用那个版本）
 //       --port-offset=<N>（同时跑两份时错开埠）  --mutate（配 --check：整轮都用改坏的 css 跑，变异自检的完整版）
 // exceptions.json 每条要写 status（只放过那一类）；可以写 pin 钉住现在的 R、d、r、target，量到的对不上就失败。
-// 只连 127.0.0.1；后端、Telegram SDK 用本机假回应；其他对外请求一律拦下。
+// 只连 127.0.0.1；后端用本机假回应；其他对外请求一律拦下。
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';

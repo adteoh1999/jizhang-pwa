@@ -14,8 +14,8 @@ const LINK = 'https://www.icloud.com/shortcuts/0123456789abcdef0123456789abcdef'
 const DAY = 24 * 3600_000;
 const OWNER = { ownerFlag: { userId: USER, value: true, checkedAt: NOW } };
 const today = (o) => ({ received: 0, recorded: 0, asked: 0, dropped: 0, unsupported: 0, unnotified: 0, ...o });
-const ON = { state: 'on', tg: true, tested_at: iso(NOW - DAY), seen_at: iso(NOW - 3600_000), today: today({ received: 3, recorded: 3 }) };
-const WAIT = { state: 'waiting', tg: true, tested_at: iso(NOW - 1000) };
+const ON = { state: 'on', tg: false, tested_at: iso(NOW - DAY), seen_at: iso(NOW - 3600_000), today: today({ received: 3, recorded: 3 }) };
+const WAIT = { state: 'waiting', tg: false, tested_at: iso(NOW - 1000) };
 
 // ---------- 画哪一种 ----------
 const view = (st, o = {}) => need('autoView')({ st: st && { state: 'on', paused: null, tested_at: null, seen_at: null, today: today(), ...st }, now: NOW, canSetup: true, ...o });
@@ -46,16 +46,15 @@ test('7 天没收到才算没动静：看最近收到，没有就看试的那次
   assert.equal(kind({ tested_at: iso(NOW - 6 * DAY) }), 'waiting');
   assert.equal(kind({ paused: 'user', seen_at: iso(NOW - 9 * DAY) }), 'paused', '自己关的不说没动静');
   assert.equal(view({ tested_at: iso(NOW - 7 * DAY) }).primary, 'shortcuts');
-  assert.equal(view({ tested_at: iso(NOW - 7 * DAY) }, { telegram: true }).primary, null, 'Telegram 里打不开快捷指令');
 });
 
-test('没连 Telegram、也没有手机开通知：叫他开；问不到就不说', () => {
+test('没有一台手机开着通知：叫他开；问不到就不说', () => {
   const st = { tested_at: iso(NOW) };
-  assert.equal(kind(st, { notify: { tg: false, subs: 0 } }), 'mute');
-  assert.equal(kind(st, { notify: { tg: true, subs: 0 } }), 'waiting');
-  assert.equal(kind(st, { notify: { tg: false, subs: 1 } }), 'waiting');
+  assert.equal(kind(st, { notify: { on: false, subs: 0 } }), 'mute');
+  assert.equal(kind(st, { notify: { on: null, subs: 0 } }), 'mute', '从浏览器打开也一样：没有手机收得到');
+  assert.equal(kind(st, { notify: { on: false, subs: 1 } }), 'waiting', '别台开着');
   assert.equal(kind(st, { notify: null }), 'waiting');
-  assert.equal(kind({ ...st, seen_at: iso(NOW) }, { notify: { tg: false, subs: 0 } }), 'on');
+  assert.equal(kind({ ...st, seen_at: iso(NOW) }, { notify: { on: false, subs: 0 } }), 'on');
 });
 
 test('「另外 N 则没有记」＝收到－记好－先问，大于 0 才放；坏的数字当 0', () => {
@@ -70,12 +69,11 @@ test('「另外 N 则没有记」＝收到－记好－先问，大于 0 才放�
   assert.deepEqual(view({ tested_at: iso(NOW), today: today({ received: 1, unsupported: 1 }) }).notes, ['有 1 则认不出是哪个 App 的，没处理。'], '第一则就认不出：等着的时候也看得到');
 });
 
-test('没有母版链接＝没有［一键设定］；Telegram 里换成一句', () => {
+test('没有母版链接＝没有［一键设定］', () => {
   const p = (o) => [view({ state: 'off' }, o).primary, view({ state: 'off' }, o).foot];
   const IOS = '只有 iPhone 能用，要 iOS 27 以上。';
   assert.deepEqual(p({}), ['setup', IOS]);
   assert.deepEqual(p({ canSetup: false }), [null, IOS]);
-  assert.deepEqual(p({ telegram: true }), [null, `在主屏幕的记账 App 里设定。${IOS}`]);
 });
 
 // ---------- 画面 ----------
@@ -97,7 +95,7 @@ async function open(env, srv, { meta = {}, cats = [], ...opts } = {}) {
   return { store, page };
 }
 const HEAD = '设置|自动记账|';
-const MAIN = '自动记账|关掉就先不记，快捷指令不用动。|付款通知|Telegram|认不出的交给 AI|TNG 认不出的那句才会交给 AI，一天最多 10 次。|没记到？|重新设定|停用';
+const MAIN = '自动记账|关掉就先不记，快捷指令不用动。|付款通知|认不出的交给 AI|TNG 认不出的那句才会交给 AI，一天最多 10 次。|没记到？|重新设定|停用';
 const OFF = '付完钱，账自己记好|TNG、Apple Pay 都行|记好会跟你说一声。RM 1,000 以上、同一天有一样金额的、别人转钱给你的、Apple Pay 看不太懂的，会先问你。|会传给记账服务器的：TNG 和钱包里有小数点的通知，连标题、时间和 App 名字一起。记完不留原文。|';
 const FOOT = '|只有 iPhone 能用，要 iOS 27 以上。|手机不到 iOS 27？';
 
@@ -134,26 +132,28 @@ test('连上了：字照图 08；三格数字、另外 N 则', (t) => withAuto(t
   assert.equal(env.say(), `${HEAD}连上了|最近收到：${tngWhen(ON.seen_at, new Date(NOW))}|今天收到|5 则|记好了|3 笔|先问你|1 笔|另外 1 则没有记：重复的、广告这类。|${MAIN}`);
 }));
 
-test('暂停：字照图 09；bot 被封锁的换一句', (t) => withAuto(t, async (env) => {
+test('暂停：字照图 09；服务器说是以前的 bot 被封锁，也写一样的', (t) => withAuto(t, async (env) => {
   const main = MAIN.replace('关掉就先不记，快捷指令不用动。', '打开就继续记，快捷指令不用动。');
   const { page } = await open(env, autoServer({ ...ON, state: 'paused', paused: 'user' }));
   assert.equal(env.say(), `${HEAD}暂停中|TNG、Apple Pay 付款都不会自动记|${main}`);
   assert.equal(env.find('自动记账').getAttribute('aria-checked'), 'false');
   page.close(); await env.wait(500);
   await open(env, autoServer({ ...ON, state: 'paused', paused: 'tg_blocked' }));
-  assert.equal(env.say(), `${HEAD}暂停中|你把 bot 封锁了，到 Telegram 解除封锁，再打开开关|${main}`);
+  assert.equal(env.say(), `${HEAD}暂停中|TNG、Apple Pay 付款都不会自动记|${main}`);
 }));
 
-test('没有 Telegram：字照图 11；按下去是付款通知那页，选好回来右边跟着变', (t) => withAuto(t, async (env) => {
-  const srv = autoServer({ ...WAIT, state: 'tg', tg: false }, { push: { channel: 'app', tg: false, device: 'none', subs: 0 } });
+test('没开通知：字照图 11；按下去是付款通知那页，开好回来右边写开着', (t) => withAuto(t, async (env) => {
+  env.phone(false);
+  const srv = autoServer({ ...WAIT, state: 'tg' }, { push: { channel: null, tg: false, device: 'none', subs: 0 } });
   await open(env, srv);
-  assert.equal(env.say(), `${HEAD}连上了|等第一则付款通知|要它跟你说一声的话|开启这台手机的通知就好，不用 Telegram。|没开也会照记；要先问你的，会在首页等你。|开启这台手机的通知|${MAIN.replace('|Telegram|', '|这个 App|')}`);
+  assert.equal(env.say(), `${HEAD}连上了|等第一则付款通知|要它跟你说一声的话|开启这台手机的通知就好。|没开也会照记；要先问你的，会在首页等你。|开启这台手机的通知|${MAIN.replace('付款通知|', '付款通知|还没开|')}`);
   await env.tap('开启这台手机的通知');
-  assert.match(env.say(), /^返回\|付款通知\|/, '返回键写返回');
-  srv.push = { channel: 'both', tg: true, device: 'mine', subs: 1 };
+  assert.match(env.say(), /^返回\|付款通知\|这台手机\|开启这台手机的通知\|/, '返回键写返回');
+  env.phone(true);
+  srv.push = { channel: 'app', tg: false, device: 'mine', subs: 1 };
   await env.tap('返回');
   await env.settle();
-  assert.match(env.say(), /付款通知\|两个都要\|/);
+  assert.match(env.say(), /付款通知\|开着\|/);
   assert.match(env.say(), /下次用 TNG 或 Apple Pay 付钱/, '换成图 07');
 }));
 
@@ -220,7 +220,7 @@ test('站主：没有重新设定；打开、关掉、回来都只问状态', (t
   assert.deepEqual([...new Set(srv.actions())].sort(), ['push:status', 'status']);
 }));
 
-test('朋友按重新设定：直接到一键设定（那里先写连上了）；没有链接、在 Telegram 里不放', (t) => withAuto(t, async (env) => {
+test('朋友按重新设定：直接到一键设定（那里先写连上了）；没有链接就不放', (t) => withAuto(t, async (env) => {
   const srv = autoServer(ON);
   const { page } = await open(env, srv);
   await env.tap('重新设定');
@@ -229,9 +229,6 @@ test('朋友按重新设定：直接到一键设定（那里先写连上了）�
   assert.deepEqual([...new Set(srv.actions())].sort(), ['push:status', 'status']);
   page.close(); await env.wait(500);
   const two = await open(env, srv, { link: '' });
-  assert.ok(!env.has('重新设定'));
-  two.page.close(); await env.wait(500);
-  await open(env, srv, { telegram: true });
   assert.ok(!env.has('重新设定'));
 }));
 
@@ -307,7 +304,7 @@ test('认不出的交给 AI：打开前先问（字照定稿），不同意就�
   const note = env.doc.body.querySelectorAll('.settings-footer').find((p) => p.id && p.id === env.find('认不出的交给 AI').getAttribute('aria-describedby'));
   assert.equal(note && plain(note.textContent), 'TNG 认不出的那句才会交给 AI，一天最多 10 次。', '读屏念开关时，连下面那句一起念');
   await env.tap('认不出的交给 AI');
-  assert.match(env.say(env.doc.body), /认不出的交给 AI？\|有的 TNG 通知认不出来，就会把那整句通知交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算进你 24 小时 30 次的 AI 次数里（bot、AI 记账合起来算）。/);
+  assert.match(env.say(env.doc.body), /认不出的交给 AI？\|有的 TNG 通知认不出来，就会把那整句通知交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算进你 24 小时 30 次的 AI 次数里（跟 AI 记账合起来算）。/);
   await env.tap('取消');
   assert.equal(sw(), 'false');
   assert.ok(!srv.actions().includes('ai-consent'));
@@ -364,7 +361,8 @@ test('自动分类被删了：多一行，按放回来就没有了；没删的�
 }));
 
 test('回到 App 会重问；关页以后不问、晚到的不画；监听都拿掉', (t) => withAuto(t, async (env) => {
-  const srv = autoServer(WAIT);
+  env.phone(true);
+  const srv = autoServer(WAIT, { push: { channel: 'app', device: 'mine', subs: 1 } });
   const docs = env.docListeners('visibilitychange');
   const { page } = await open(env, srv);
   assert.equal(env.docListeners('visibilitychange'), docs + 2, '这一页一个、机器人一个');
@@ -374,7 +372,7 @@ test('回到 App 会重问；关页以后不问、晚到的不画；监听都拿
   assert.equal(env.docListeners('visibilitychange'), docs + 2, '换了一张卡：旧的那颗停了');
   srv.down = true;
   await env.leave(); await env.back();
-  assert.match(env.say(), /最近收到：.*付款通知\|Telegram\|/, '回来刚好没网：照旧');
+  assert.match(env.say(), /最近收到：.*付款通知\|开着\|/, '回来刚好没网：照旧');
   page.close();
   assert.equal(env.docListeners('visibilitychange'), docs);
   const n = srv.log.length;
@@ -500,18 +498,38 @@ test('字很大、手机很窄：「弄不好？」的标题、步骤那句封�
   assert.match(css, /\n\.auto-page \.info-para \{ font-size: min\(1rem, 15vw\); \}/, '「服务器的：」也是');
 });
 
-test('付款通知右边：没选过写还没选；问不到、旧的服务器回的是卡包那边就空着', (t) => withAuto(t, async (env) => {
-  const srv = autoServer(ON, { push: { channel: null, tg: false, device: 'none', subs: 0 } });
+test('付款通知右边：这台手机收得到才写开着；从浏览器打开、问不到、旧的服务器回的是卡包那边就空着', (t) => withAuto(t, async (env) => {
+  env.phone(true);
+  const mine = { channel: 'app', device: 'mine', subs: 1 };
+  const srv = autoServer(ON, { push: mine });
   const one = await open(env, srv);
-  assert.match(env.say(), /付款通知\|还没选\|/);
+  assert.match(env.say(), /付款通知\|开着\|/);
   assert.equal(env.page().querySelectorAll('.is-drop .is-end .inset-row-chevron').length, 1, '› 跟右边的字一起换行');
   assert.equal(env.page().querySelectorAll('.inset-row-chevron').length, 3, '付款通知、没记到？、重新设定各一个');
   one.page.close(); await env.wait(500);
-  srv.hook['push:status'] = () => [200, { channel: 'telegram', tg: true, device: 'none', subs: 0 }];
+  // 没存成「这个 App」：当场补存；存不到就是收不到，不写开着
+  srv.push = { ...mine, channel: 'telegram' };
+  const saved = await open(env, srv);
+  assert.match(env.say(), /付款通知\|开着\|/);
+  assert.equal(srv.push.channel, 'app');
+  saved.page.close(); await env.wait(500);
+  srv.push = { ...mine, channel: 'telegram' };
+  srv.hook['push:set-channel'] = () => [502, {}];
+  const lost = await open(env, srv);
+  assert.match(env.say(), /付款通知\|还没开\|/);
+  lost.page.close(); await env.wait(500);
+  srv.push = mine;
+  const blank = /付款通知\|认不出的交给 AI/;
+  srv.hook['push:status'] = () => [200, { ...mine }];
   const two = await open(env, srv);
-  assert.match(env.say(), /付款通知\|认不出的交给 AI/);
+  assert.match(env.say(), blank, '两种都没写是哪一种：旧的服务器');
   two.page.close(); await env.wait(500);
+  delete srv.hook['push:status'];
+  env.win.matchMedia = () => ({ matches: false });
+  const web = await open(env, srv);
+  assert.match(env.say(), blank, '浏览器');
+  web.page.close(); await env.wait(500);
   srv.push = null;
   await open(env, srv);
-  assert.match(env.say(), /付款通知\|认不出的交给 AI/);
+  assert.match(env.say(), blank, '断网');
 }));

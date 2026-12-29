@@ -16,9 +16,8 @@ const BAR = { s: '.nav-page-bar', box: true };
 const FRONT = '.cards-stack > .is-front'; // 卡包：最前面那张
 const STRIP = '.cards-stack > .is-strip';
 
-// 平常很难走到的样子：登录的提示和红字、要在 Telegram 里才有的「连接」那步，直接把字放进画面
+// 平常很难走到的样子：登录的提示和红字，直接把字放进画面
 const SAY = (step, what, say) => `(() => { document.querySelector('[data-step="${step}"] .login-${what}').textContent = '${say}'; return 1; })()`;
-const LINK = (what) => `(() => { for (const s of document.querySelectorAll('.login-step')) s.hidden = s.dataset.step !== 'link'; document.querySelector('.login-link-lead').textContent = '要把 demo@example.com 连到 Telegram @demo 吗？'; if ('${what}') document.querySelector('[data-step="link"] .login-${what}').textContent = '没有连上，再试一次。'; return 1; })()`;
 
 // 首页要有的几种列：TNG 自动记的、放在 Pocket 的、收入（都是假的）
 const row = (n, time, category_id, amount_minor, note, more = {}) => { const at = `2026-12-18T${time}:00.000Z`; return { id: `00000000-0000-4000-9100-00000000000${n}`, kind: 'expense', amount_minor, category_id, occurred_on: '2026-12-18', note, created_at: at, updated_at: at, deleted: false, via: null, source: 'manual', server_updated_at: '2026-12-18T01:00:00.000001+00:00', pocket_id: null, ...more }; };
@@ -131,8 +130,8 @@ export const APP_SCENES = [
     ['上面那条线 → 卡', 16, { s: TOP + '.nav-page-bar', box: true }, TOP + '.su-faq'], ['卡里：上', 16, TOP + '.su-faq', TOP + '.su-faq dt', 'top'], ['卡里：左', 16, TOP + '.su-faq', text(TOP + '.su-faq dt'), 'left'], ['问 → 答', 8, TOP + '.su-faq dt', TOP + '.su-faq dd'], ['答 → 线', 16, TOP + '.su-faq dd', nth(TOP + '.su-faq-row', 1, { box: true })], ['线 → 问', 16, nth(TOP + '.su-faq-row', 1, { box: true }), nth(TOP + '.su-faq dt', 1), 'top'],
   ] },
   { at: '卡包到期提醒', id: 'remind', gaps: [
-    ['上面那条线 → 「发到哪里」', 24, BAR, `${N}.settings-header`], ['「发到哪里」→ 卡', 8, `${N}.settings-header`, `${N}.inset-group`], ['卡 → 发一则测试通知', 16, `${N}.inset-group`, nth(`${N}.inset-group`, 1)],
-    ['卡 → 「这台手机」（区跟区）', 32, nth(`${N}.inset-group`, 1), nth(`${N}.settings-header`, 1)], ['卡 → 说明', 8, nth(`${N}.inset-group`, 2), `${N}.settings-footer`], ['说明跟说明', 8, `${N}.settings-footer`, nth(`${N}.settings-footer`, 1)], ['列里：右（打勾）', 16, `${N}.inset-group`, `${N}.appearance-check svg`, 'right'],
+    ['上面那条线 → 「这台手机」', 24, BAR, `${N}.settings-header`], ['「这台手机」→ 卡', 8, `${N}.settings-header`, `${N}.inset-group`], ['列里：左（字）', 16, `${N}.inset-group`, `${N}.inset-row-label`, 'left'],
+    ['卡 → 说明', 8, `${N}.inset-group`, `${N}.settings-footer`], ['说明跟说明', 8, `${N}.settings-footer`, nth(`${N}.settings-footer`, 1)],
   ] },
   { at: '隐私说明', id: 'info-privacy', gaps: [
     ['上面那条线 → 卡', 16, BAR, `${N}.info-card`], ['卡里：左（字）', 16, `${N}.info-card`, `${N}.info-para`, 'left'], ['卡里：上（字）', 16, `${N}.info-card`, `${N}.info-para`, 'top'], ['卡里：下（字）', 16, `${N}.info-card`, { s: `${N}.info-para`, last: true }, 'bottom'], ['段跟段', 16, `${N}.info-para`, nth(`${N}.info-para`, 1)],
@@ -150,9 +149,9 @@ export const APP_SCENES = [
   { at: '个人', id: 'me', gaps: [
     ['页边：大标题', 20, P, text('.large-title'), 'left'], ['页边：卡', 16, P, '.me-card', 'left'], ['大标题 → 卡', 16, '.large-title', '.me-card'],
     ['柠檬卡里：上（照片）', 24, '.me-card', '.me-avatar', 'top'], ['柠檬卡里：左（照片）', 24, '.me-card', '.me-avatar', 'left'], ['柠檬卡里：下（已同步）', 24, '.me-card', '.me-chip', 'bottom'],
-    ['照片（连相机）→ 字', 12, '.me-cam', '.me-card-email', 'x'], ['「登录邮箱」→ 邮箱', 8, '.me-card-label', '.me-card-email'], ['照片（连相机）→ 已同步', 16, '.me-cam', '.me-chip'], ['已同步 → Telegram 已连接', 8, '.me-chip', nth('.me-chip', 1), 'x'],
-    ['卡 → 「账号」（区跟区）', 32, '.me-card', '.settings-header'], ['「账号」→ 卡', 8, '.settings-header', '.inset-group'], ['卡 → 说明', 8, '.inset-group', '.settings-footer'], ['卡 → 「管理」（区跟区）', 32, nth('.inset-group', 1), nth('.settings-header', 2)],
-    ['列里：左（字）', 16, '.inset-group', text('.inset-row-label'), 'left'], ['列里：右（箭头）', 16, nth('.inset-group', 1), '.inset-row-chevron', 'right'], ['列里：右（已同步）', 16, '.inset-group', '.inset-row-detail', 'right'], ['说明 → 登出那张卡', 24, nth('.settings-footer', 1), nth('.inset-group', 3)], ['登出 → 删除账号', 24, nth('.inset-group', 3), nth('.inset-group', 4)],
+    ['照片（连相机）→ 字', 12, '.me-cam', '.me-card-email', 'x'], ['「登录邮箱」→ 邮箱', 8, '.me-card-label', '.me-card-email'], ['照片（连相机）→ 已同步', 16, '.me-cam', '.me-chip'],
+    ['卡 → 「账号」（区跟区）', 32, '.me-card', '.settings-header'], ['「账号」→ 卡', 8, '.settings-header', '.inset-group'], ['卡 → 说明', 8, '.inset-group', '.settings-footer'], ['说明 → 「管理」（区跟区）', 32, '.settings-footer', nth('.settings-header', 1)],
+    ['列里：左（字）', 16, '.inset-group', text('.inset-row-label'), 'left'], ['列里：右（箭头）', 16, nth('.inset-group', 1), '.inset-row-chevron', 'right'], ['列里：右（已同步）', 16, '.inset-group', '.inset-row-detail', 'right'], ['说明 → 登出那张卡', 24, nth('.settings-footer', 1), nth('.inset-group', 2)], ['登出 → 删除账号', 24, nth('.inset-group', 2), nth('.inset-group', 3)],
   ] },
   { at: '邀请码', id: 'invites', gaps: [
     ['上面那条线 → 卡', 16, BAR, N + '.invite-list'], ['列里：左（＋）', 16, N + '.invite-list', N + '.cat-row-plus', 'left'], ['＋ → 新增邀请码', 12, N + '.cat-row-plus', N + '.cat-row-name', 'x'],
@@ -165,11 +164,6 @@ export const APP_SCENES = [
     ['列里：左（邮箱）', 16, TOP + '.invite-users', TOP + '.use-row-title', 'left'], ['邮箱 → 小字', 8, TOP + '.use-row-title', TOP + '.use-row-detail'], ['列里：右（移除）', 16, TOP + '.invite-users', TOP + '.use-remove', 'right'], ['列里：右（管理的人）', 16, TOP + '.invite-users', TOP + '.use-tag', 'right'], ['卡 → 说明', 8, TOP + '.invite-users', TOP + '.settings-footer'],
   ] },
   { at: '邀请码已生成', id: 'invite-result', gaps: [['标题 → 码', 24, M + '.modal-sheet-title', M + '.invite-big-code-text'], ['码 → 说明', 12, M + '.invite-big-code-text', M + '.invite-result-hint'], ['说明 → 钮', 24, M + '.invite-result-hint', M + '.invite-action']] },
-  { at: '在 Telegram 记账', id: 'info-telegram', gaps: [
-    ['上面那条线 → 卡', 16, BAR, N + '.info-card'], ['卡里：左（字）', 16, N + '.info-card', N + '.info-para', 'left'], ['卡里：上（字）', 16, N + '.info-card', N + '.info-para', 'top'], ['字 → 第 1 步', 16, N + '.info-para', N + '.info-steps li'], ['一步跟一步', 12, N + '.info-steps li', nth(N + '.info-steps li', 1)], ['卡里：下（第 3 步）', 16, N + '.info-card', nth(N + '.info-steps li', 2), 'bottom'],
-    ['卡 → 打开 @adjizhangbot', 16, N + '.info-card', N + '.info-action'], ['钮 → 说明', 8, N + '.info-action', N + '.settings-footer'], ['说明跟说明', 8, N + '.settings-footer', nth(N + '.settings-footer', 1)],
-  ] },
-  { at: 'Telegram bot', id: 'tg-bot', gaps: [['上面那条线 → 卡', 16, BAR, N + '.inset-group'], ['列里：左（字）', 16, N + '.inset-group', N + '.inset-row-label', 'left']] },
   { at: '加一张卡', id: 'card-new', gaps: [
     ['标题 → 「类型」', 24, M + '.modal-sheet-title', M + '.entry-section-label'], ['「类型」→ 钮', 8, M + '.entry-section-label', M + '.card-type-option'], ['页边：「类型」', 20, P, M + '.entry-section-label', 'left'], ['页边：钮', 16, P, M + '.card-type-option', 'left'],
     ['钮跟钮（左右）', 8, M + '.card-type-option', nth(M + '.card-type-option', 1), 'x'], ['钮跟钮（上下）', 8, M + '.card-type-option', nth(M + '.card-type-option', 3)],
@@ -212,8 +206,8 @@ export const APP_SCENES = [
   ] },
   { at: 'Pocket 成员', id: 'pocket-members', gaps: [['标题 → 卡', 20, M + '.modal-sheet-title', M + '.pk-members'], ['列里：左（头像）', 16, M + '.pk-members', M + '.pk-av', 'left'], ['头像 → 名字', 12, M + '.pk-av', text(M + '.pk-member-n'), 'x'], ['列里：右（建的人）', 16, M + '.pk-members', M + '.use-tag', 'right'], ['列里：右（移出）', 16, M + '.pk-members', M + '.use-remove', 'right']] },
   { at: '付款通知', id: 'pay-notify', gaps: [
-    ['上面那条线 → 「发到哪里」', 24, { s: TOP + '.nav-page-bar', box: true }, TOP + '.settings-header'], ['「发到哪里」→ 卡', 8, TOP + '.settings-header', TOP + '.inset-group'], ['列里：左（字）', 16, TOP + '.inset-group', TOP + '.inset-row-label', 'left'], ['列里：右（打勾）', 16, TOP + '.inset-group', TOP + '.appearance-check svg', 'right'], ['卡 → 发一则测试通知', 16, TOP + '.inset-group', nth(TOP + '.inset-group', 1)],
-    ['卡 → 「这台手机」（区跟区）', 32, nth(TOP + '.inset-group', 1), nth(TOP + '.settings-header', 1)], ['「这台手机」→ 卡', 8, nth(TOP + '.settings-header', 1), nth(TOP + '.inset-group', 2)], ['卡 → 说明', 8, nth(TOP + '.inset-group', 2), TOP + '.settings-footer'], ['说明跟说明', 8, TOP + '.settings-footer', nth(TOP + '.settings-footer', 1)], ['说明跟说明（第 2、3 句）', 8, nth(TOP + '.settings-footer', 1), nth(TOP + '.settings-footer', 2)],
+    ['上面那条线 → 「这台手机」', 24, { s: TOP + '.nav-page-bar', box: true }, TOP + '.settings-header'], ['「这台手机」→ 卡', 8, TOP + '.settings-header', TOP + '.inset-group'], ['列里：左（字）', 16, TOP + '.inset-group', TOP + '.inset-row-label', 'left'],
+    ['卡 → 说明', 8, TOP + '.inset-group', TOP + '.settings-footer'], ['说明跟说明', 8, TOP + '.settings-footer', nth(TOP + '.settings-footer', 1)], ['说明跟说明（第 2、3 句）', 8, nth(TOP + '.settings-footer', 1), nth(TOP + '.settings-footer', 2)],
   ] },
   { at: '首页（几笔等你决定）', id: 'pay-bar', gaps: [
     ['记一笔 → 等你决定', 16, '.home-add', '.pay-bar'], ['页边：等你决定', 16, P, '.pay-bar', 'left'], ['等你决定 → 账单（区跟区）', 32, '.pay-bar', '.home-drawer-title'], ['里面：左（小圆扣）', 12, '.pay-bar', '.pay-mini .bot-skin', 'left'], ['小圆扣 → 字', 12, nth('.pay-mini .bot-skin', 1), '.pay-bar-text', 'x'], ['里面：右（箭头）', 16, '.pay-bar', '.pay-bar > svg', 'right'],
@@ -244,11 +238,6 @@ export const APP_SCENES = [
   ] },
   { at: '邮箱登录（写错）', id: 'login-email', state: 'error', gaps: [['说明 → 红字', 16, '.login-field-hint', '[data-step="email"] .login-error'], ['页边：红字', 20, P, '[data-step="email"] .login-error', 'left'], ['红字 → 发送验证码', 16, '[data-step="email"] .login-error', '[data-step="email"] .login-primary']] },
   { at: '邮箱登录（有提示）', id: 'login-email', run: SAY('email', 'notice', '验证码过期了，再发一次。'), gaps: [['说明 → 提示', 16, '.login-field-hint', '[data-step="email"] .login-notice'], ['页边：提示', 20, P, '[data-step="email"] .login-notice', 'left'], ['提示 → 发送验证码', 16, '[data-step="email"] .login-notice', '[data-step="email"] .login-primary']] },
-  { at: '连接 Telegram', id: 'welcome', run: LINK(''), gaps: [
-    ['页边：大标题', 20, P, text('[data-step="link"] .login-title'), 'left'], ['页边：说明', 20, P, text('.login-link-lead'), 'left'], ['页边：钮', 16, P, '[data-step="link"] .login-primary', 'left'], /* 大标题 → 说明：「Telegram」的 g 有尾巴，低 3；跟邮箱登录同一条规则，量那边 */ ['说明 → 小字', 16, '.login-link-lead', '.login-link-note'], ['小字 → 连接', 24, '.login-link-note', '[data-step="link"] .login-primary'],
-  ] },
-  { at: '连接 Telegram（没连上）', id: 'welcome', run: LINK('error'), gaps: [['小字 → 红字', 16, '.login-link-note', '[data-step="link"] .login-error'], ['红字 → 连接', 16, '[data-step="link"] .login-error', '[data-step="link"] .login-primary']] },
-  { at: '连接 Telegram（有提示）', id: 'welcome', run: LINK('notice'), gaps: [['小字 → 提示', 16, '.login-link-note', '[data-step="link"] .login-notice'], ['提示 → 连接', 16, '[data-step="link"] .login-notice', '[data-step="link"] .login-primary']] },
   { at: '输入验证码', id: 'login-code', gaps: [
     ['页边：返回', 20, P, '[data-step="code"] .login-back', 'left'], ['页边：六格', 16, P, '.login-cell', 'left'], ['说明 → 六格', 16, '#login-code-desc', '.login-cells'], ['六格 → 几秒后重发', 16, '.login-cells', '.login-resend-text'], ['几秒后重发 → 垃圾邮件', 16, '.login-resend-text', '.login-spam'], ['垃圾邮件 → 登录', 24, '.login-spam', '[data-step="code"] .login-primary'], ['页边：几秒后重发', 20, P, '.login-resend-text', 'left'], ['页边：垃圾邮件', 20, P, '.login-spam', 'left'],
   ] },

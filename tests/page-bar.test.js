@@ -1,15 +1,11 @@
-// 第 6 件 Task 7：子页面顶栏共用（js/ui/page-bar.js 的 pageBar／focusPageStart），Telegram 里不放 App 自己的返回键（设计 §4.6、附录 A；
-// 简报 .superpowers/sdd/2026-12-11-nav-theme/task-7-brief.md）。
-// - 「Telegram 的返回键能不能用」用真的 tg-chrome.js：装上假的 Telegram（版本 6.1 → 能用；6.0 → 不能用），不碰真的 Telegram 环境；
-//   每条测试结束 _resetTgChrome()。页面一律照各自的预设（pageBar 的 hideBack 预设＝tgBackAvailable()）。
-// - 跑在最小的假 DOM 上（照 tests/tg-bot-page.test.js，多了：dataset 对应 data-* 属性、tabIndex 对应 tabindex 属性、
+// 第 6 件 Task 7：子页面顶栏共用（js/ui/page-bar.js 的 pageBar／focusPageStart）、焦点留在这一页（trapFocus）。
+// - 跑在最小的假 DOM 上（dataset 对应 data-* 属性、tabIndex 对应 tabindex 属性、
 //   compareDocumentPosition、焦点所在的元素被拿掉后 activeElement 回到 body——同浏览器）。
-// - 绝不连网：邀请码、TNG 的 fetchFn 用假的；全域 fetch 换成会丢错的假函数，最后检查一次都没被叫。
+// - 绝不连网：邀请码、自动记账的 fetchFn 用假的；全域 fetch 换成会丢错的假函数，最后检查一次都没被叫。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { depth, popLayer, canPop, onDepthChange } from '../js/ui/nav.js';
-import { installTgChrome, _resetTgChrome, tgBackAvailable } from '../js/tg-chrome.js';
+import { depth, popLayer } from '../js/ui/nav.js';
 import { FOCUSABLE, trapFocus } from '../js/ui/dialogs.js';
 import { openCategoriesPage } from '../js/ui/categories-page.js';
 import { openKeywordsPage } from '../js/ui/keywords-page.js';
@@ -19,8 +15,6 @@ import { AUTO_NET } from '../js/auto-control.js';
 import { plain } from './helpers/plain.js';
 import { openInfoPage, INFO_PAGES } from '../js/ui/info-page.js';
 import { openAppearancePage } from '../js/ui/appearance-page.js';
-import { openTgBotPage } from '../js/ui/tg-bot-page.js';
-import { mountSettings } from '../js/ui/settings.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
 
 // 还没写 page-bar.js 之前：整档照样载得进来，各条红在「功能缺失」（不是 import 失败）
@@ -277,37 +271,6 @@ function fakeWindow() {
   };
 }
 
-// 假的 Telegram（照 tests/tg-chrome-appearance.test.js 的 fakeWa）：记下 BackButton 的显示／隐藏，接住按返回的处理函数
-function cmp(a, b) {
-  const x = String(a).split('.').map(Number);
-  const y = String(b).split('.').map(Number);
-  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
-    const d = (x[i] || 0) - (y[i] || 0);
-    if (d) return d;
-  }
-  return 0;
-}
-function fakeTelegram(version) {
-  const state = { shown: null, onClick: null };
-  const wa = {
-    version, colorScheme: 'light',
-    isVersionAtLeast: (v) => cmp(version, v) >= 0,
-    setHeaderColor() {}, setBackgroundColor() {}, disableVerticalSwipes() {},
-    onEvent() {},
-    BackButton: {
-      show() { state.shown = true; },
-      hide() { state.shown = false; },
-      onClick(fn) { state.onClick = fn; },
-    },
-  };
-  return {
-    wa,
-    shown: () => state.shown,
-    // 按 Telegram 的「返回」
-    back() { assert.equal(typeof state.onClick, 'function', 'tg-chrome 有接 BackButton.onClick'); state.onClick(); },
-  };
-}
-
 const one = (root, sel) => {
   const found = root.querySelectorAll(sel);
   assert.equal(found.length, 1, `${sel} 要刚好一个（现在 ${found.length} 个）`);
@@ -361,13 +324,10 @@ function fakeNet() {
   return { calls, fetchFn };
 }
 
-const NAV = { depth, canPop, popLayer, onDepthChange };
-
 /**
- * 换上假 DOM、假 window、假 localStorage，装上（或不装）假 Telegram，跑 fn；结束关掉所有层、拆掉 tg-chrome、还原全域。
- * tg：null＝不在 Telegram（主屏幕 App）；'6.1'／'6.0'＝Telegram 的版本。
+ * 换上假 DOM、假 window、假 localStorage，跑 fn；结束关掉所有层、还原全域。
  */
-async function withEnv(t, { tg = null } = {}, fn) {
+async function withEnv(t, fn) {
   const keys = ['document', 'Node', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage'];
   const keep = Object.fromEntries(keys.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   const dom = fakeDom();
@@ -384,14 +344,8 @@ async function withEnv(t, { tg = null } = {}, fn) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const stray = [];
   const fetchSpy = t.mock.method(globalThis, 'fetch', (url) => { stray.push(String(url)); throw new Error(`测试不准连网：${url}`); });
-  _resetTgChrome();
-  let tele = null;
   try {
     assert.equal(depth(), 0, '前提：没有浮层');
-    if (tg) {
-      tele = fakeTelegram(tg);
-      assert.equal(installTgChrome(tele.wa, { root: dom.doc.documentElement, win, nav: NAV, defer: (f) => f() }), true, '装上假 Telegram');
-    }
     const store = fakeStore();
     const net = fakeNet();
     const top = () => {
@@ -399,11 +353,10 @@ async function withEnv(t, { tg = null } = {}, fn) {
       assert.ok(pages.length > 0, '有子页面');
       return pages.at(-1);
     };
-    await fn({ dom, doc: dom.doc, win, store, net, tg: tele, top });
+    await fn({ dom, doc: dom.doc, win, store, net, top });
     assert.deepEqual(stray, [], '没有用全域 fetch 连网');
   } finally {
     for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
-    _resetTgChrome();
     fetchSpy.mock.restore();
     t.mock.timers.reset();
     for (const k of keys) {
@@ -413,19 +366,11 @@ async function withEnv(t, { tg = null } = {}, fn) {
   }
 }
 
-// 假的三列（照 settings.js adminRowEl 的样子）
-const fakeRows = (dom, labels) => labels.map((text) => {
-  const b = dom.mk('button');
-  b.className = 'inset-row is-action';
-  b.textContent = text;
-  return b;
-});
-
 // ---------------- pageBar／focusPageStart 本身 ----------------
-test('pageBar hideBack=false：第一格是 .nav-back、字＝backLabel；三格依序是返回键、h2.nav-page-title、占位 span；按返回键叫 onBack', async (t) => {
-  await withEnv(t, {}, ({ doc }) => {
+test('pageBar：第一格是 .nav-back、字＝backLabel；三格依序是返回键、h2.nav-page-title、占位 span；按返回键叫 onBack', async (t) => {
+  await withEnv(t, ({ doc }) => {
     let backs = 0;
-    const r = pageBar({ backLabel: '设置', onBack: () => { backs += 1; }, title: '外观', titleId: 'x-title', hideBack: false });
+    const r = pageBar({ backLabel: '设置', onBack: () => { backs += 1; }, title: '外观', titleId: 'x-title' });
     assert.equal(r.bar.tagName, 'HEADER');
     assert.equal(r.bar.className, 'nav-page-bar');
     assert.equal(r.bar.children.length, 3, '三格');
@@ -451,88 +396,14 @@ test('pageBar hideBack=false：第一格是 .nav-back、字＝backLabel；三格
   });
 });
 
-test('pageBar hideBack=true：没有 .nav-back、backBtn null、bar 仍有 3 个子元素（第一格是 aria-hidden 的空 span，标题照样在中间那格）', async (t) => {
-  await withEnv(t, {}, () => {
-    const r = pageBar({ backLabel: '设置', onBack: () => assert.fail('不该有返回键'), title: '外观', titleId: 'x-title', hideBack: true });
-    assert.equal(r.backBtn, null);
-    assert.equal(r.bar.querySelectorAll('.nav-back').length, 0, '没有 .nav-back');
-    assert.equal(r.bar.querySelectorAll('button').length, 0, '顶栏没有任何按钮');
-    assert.equal(r.bar.children.length, 3, '还是三格');
-    const [lead, title, tail] = r.bar.children;
-    assert.equal(lead.tagName, 'SPAN');
-    assert.equal(lead.getAttribute('aria-hidden'), 'true');
-    assert.equal(lead.children.length, 0, '第一格是空的');
-    assert.equal(title, r.titleEl);
-    assert.equal(title.textContent, '外观');
-    assert.equal(tail.tagName, 'SPAN');
-    assert.equal(tail.getAttribute('aria-hidden'), 'true');
-  });
-});
-
-test('pageBar 不给 hideBack：照 tgBackAvailable()——不在 Telegram、Telegram 6.0 → 有返回键；Telegram 6.1 → 没有', async (t) => {
-  for (const [tg, want] of [[null, true], ['6.0', true], ['6.1', false]]) {
-    await withEnv(t, { tg }, () => {
-      const r = pageBar({ backLabel: '设置', onBack: () => {}, title: '外观', titleId: 'x-title' });
-      assert.equal(r.backBtn !== null, want, `${tg ?? '主屏幕 App'}：${want ? '有' : '没有'}返回键`);
-      assert.equal(r.bar.querySelectorAll('.nav-back').length, want ? 1 : 0);
-      assert.equal(r.bar.children.length, 3);
-    });
-  }
-});
-
-// 整条分支最后审核 M-2：版本够（6.1），但 BackButton.onClick 注册丢错 → 以前 caps.back 还是 true：子页面、登录页不画 App 的「‹」，
-// Telegram 的返回键又没接上，困在子页面。现在当作返回键不能用：tgBackAvailable() false、照样画 App 的返回键，
-// 后面那些返回键的接线（浮层深度、jizhang:blocked）也不接，之后不再碰 Telegram 的返回键。
-test('Telegram 6.1 但 BackButton.onClick 注册丢错 → tgBackAvailable() false；pageBar 预设照样画返回键；子页面有 App 的返回键、按了关掉；不接浮层、阻挡画面的监听，之后不碰 Telegram 的返回键', async (t) => {
-  await withEnv(t, {}, async (env) => {
-    const tele = fakeTelegram('6.1');
-    const calls = [];
-    tele.wa.BackButton = {
-      show() { calls.push('show'); },
-      hide() { calls.push('hide'); },
-      onClick() { calls.push('onClick'); throw new Error('onClick 坏了'); },
-    };
-    const subs = [];
-    const nav = { ...NAV, onDepthChange: (fn) => { subs.push(fn); return onDepthChange(fn); } };
-    const added = [];
-    const addEventListener = env.win.addEventListener.bind(env.win);
-    env.win.addEventListener = (type, fn) => { added.push(type); addEventListener(type, fn); };
-    assert.equal(installTgChrome(tele.wa, { root: env.doc.documentElement, win: env.win, nav, defer: (f) => f() }), true, '照样装得上');
-    assert.ok(calls.includes('onClick'), '前提：有试着注册 onClick（丢错了）');
-    assert.equal(tgBackAvailable(), false, '接不上：当作 Telegram 的返回键不能用');
-    assert.deepEqual(subs, [], '不接浮层深度的监听');
-    assert.equal(added.includes('jizhang:blocked'), false, '不接 jizhang:blocked');
-    const r = pageBar({ backLabel: '设置', onBack: () => {}, title: '外观', titleId: 'x-title' });
-    assert.notEqual(r.backBtn, null, 'pageBar 预设画 App 的返回键');
-    const before = calls.length;
-    openInfoPage('privacy');
-    assert.equal(depth(), 1, '推入子页面');
-    const back = one(env.top(), '.nav-back');
-    assert.equal(back.textContent, '设置', '子页面有 App 的返回键');
-    assert.equal(env.doc.activeElement, back, '焦点在返回键');
-    fire(back, 'click');
-    assert.equal(depth(), 0, '按 App 的返回键关掉（不会困在子页面）');
-    env.win.dispatchEvent(new Event('jizhang:blocked'));
-    assert.deepEqual(calls.slice(before), [], '之后不再碰 Telegram 的返回键');
-  });
-});
-
-test('focusPageStart：有 backBtn → 焦点在返回键（标题不加 tabindex）；没有 backBtn → 焦点在标题、标题 tabIndex -1；都用 preventScroll', async (t) => {
-  await withEnv(t, {}, ({ doc }) => {
-    const a = pageBar({ backLabel: '设置', onBack: () => {}, title: '外观', titleId: 'a-title', hideBack: false });
+test('focusPageStart：焦点在返回键（标题不加 tabindex）、用 preventScroll', async (t) => {
+  await withEnv(t, ({ doc }) => {
+    const a = pageBar({ backLabel: '设置', onBack: () => {}, title: '外观', titleId: 'a-title' });
     doc.body.append(a.bar);
     focusPageStart(a);
     assert.equal(doc.activeElement, a.backBtn, '焦点在返回键');
     assert.deepEqual(a.backBtn.focusCalls, [{ preventScroll: true }]);
-    assert.equal(a.titleEl.hasAttribute('tabindex'), false, '有返回键时标题不加 tabindex');
-
-    const b = pageBar({ backLabel: '设置', onBack: () => {}, title: '外观', titleId: 'b-title', hideBack: true });
-    doc.body.append(b.bar);
-    focusPageStart(b);
-    assert.equal(doc.activeElement, b.titleEl, '焦点在标题');
-    assert.equal(b.titleEl.getAttribute('tabindex'), '-1', '标题 tabindex -1（程式放得进去、Tab 不停）');
-    assert.equal(b.titleEl.tabIndex, -1);
-    assert.deepEqual(b.titleEl.focusCalls, [{ preventScroll: true }]);
+    assert.equal(a.titleEl.hasAttribute('tabindex'), false, '标题不加 tabindex');
   });
 });
 
@@ -558,109 +429,80 @@ const PAGES = [
   {
     id: '自动记账', back: '设置', title: '自动记账',
     open: async (env) => {
-      openAutoPage(env.store, S, { telegram: true, fetchFn: env.net.fetchFn });
+      openAutoPage(env.store, S, { fetchFn: env.net.fetchFn });
       await until(() => env.net.calls.length >= 1, '自动记账问服务器');
     },
   },
   { id: '隐私说明', back: '设置', title: INFO_PAGES.privacy.title, open: () => { openInfoPage('privacy'); } },
-  { id: '在 Telegram 记账', back: '个人', title: INFO_PAGES.telegram.title, open: () => { openInfoPage('telegram', { from: '个人' }); } },
-  { id: '外观', back: '设置', title: '外观', open: () => { openAppearancePage({ platform: 'telegram', onPick: () => {} }); } },
-  { id: 'Telegram bot', back: '个人', title: 'Telegram bot', open: ({ dom }) => { openTgBotPage({ rows: fakeRows(dom, ['设定', '检查', '暂停']) }); } },
+  { id: '外观', back: '设置', title: '外观', open: () => { openAppearancePage({ onPick: () => {} }); } },
 ];
 
 for (const c of PAGES) {
-  test(`Telegram 6.1（返回键能用）：${c.id} 没有 .nav-back、顶栏还是三格、标题在中间；打开后焦点在标题（tabindex -1）；按 Telegram「返回」关掉这一层`, async (t) => {
-    await withEnv(t, { tg: '6.1' }, async (env) => {
+  test(`${c.id}：返回键「${c.back}」在第一格、焦点在返回键、标题不加 tabindex；按返回键关掉这一层`, async (t) => {
+    await withEnv(t, async (env) => {
       await c.open(env);
       const layers = c.layers || 1;
       assert.equal(depth(), layers, '推入');
       const pg = env.top();
-      assert.equal(pg.querySelectorAll('.nav-back').length, 0, '页里没有 App 的返回键');
       const bar = one(pg, '.nav-page-bar');
-      assert.equal(bar.children.length, 3, '还是三格');
-      const [lead, title, tail] = bar.children;
-      assert.equal(lead.tagName, 'SPAN');
-      assert.equal(lead.getAttribute('aria-hidden'), 'true');
-      assert.equal(lead.children.length, 0, '左上那格留空');
-      assert.equal(title.tagName, 'H2');
+      assert.equal(bar.children.length, 3);
+      const back = one(pg, '.nav-back');
+      const title = bar.children[1];
+      assert.equal(bar.children[0], back, '返回键在第一格');
+      assert.equal(back.tagName, 'BUTTON');
+      assert.equal(back.textContent, c.back);
+      assert.equal(env.doc.activeElement, back, '焦点在返回键');
+      assert.equal(title.hasAttribute('tabindex'), false, '标题不加 tabindex');
       assert.ok(title.classList.contains('nav-page-title'), '中间是标题');
       if (c.titleClass) assert.ok(title.classList.contains(c.titleClass), `标题还有 ${c.titleClass}（码用等宽字）`);
       if (c.title) assert.equal(title.textContent, c.title);
       assert.equal(pg.getAttribute('aria-labelledby'), title.getAttribute('id'), '页面名字＝标题');
-      assert.equal(tail.getAttribute('aria-hidden'), 'true');
-      assert.equal(env.doc.activeElement, title, '焦点在标题（读屏从标题开始念）');
-      assert.equal(title.getAttribute('tabindex'), '-1');
-      // 返回靠 Telegram：BackButton 显示中，按了关掉最上面这一层
-      assert.equal(env.tg.shown(), true, 'Telegram 的返回键显示');
-      env.tg.back();
-      assert.equal(depth(), layers - 1, '按 Telegram「返回」关掉一层');
+      fire(back, 'click');
+      assert.equal(depth(), layers - 1, '按返回键关掉一层');
     });
   });
 }
 
-for (const c of PAGES) {
-  for (const tg of [null, '6.0']) {
-    test(`${tg ? 'Telegram 6.0（返回键不能用）' : '主屏幕 App'}：${c.id} 照样有 .nav-back「${c.back}」、焦点在返回键、标题不加 tabindex；按返回键关掉这一层`, async (t) => {
-      await withEnv(t, { tg }, async (env) => {
-        await c.open(env);
-        const layers = c.layers || 1;
-        const pg = env.top();
-        const bar = one(pg, '.nav-page-bar');
-        assert.equal(bar.children.length, 3);
-        const back = one(pg, '.nav-back');
-        assert.equal(bar.children[0], back, '返回键在第一格');
-        assert.equal(back.tagName, 'BUTTON');
-        assert.equal(back.textContent, c.back);
-        assert.equal(env.doc.activeElement, back, '焦点在返回键');
-        assert.equal(bar.children[1].hasAttribute('tabindex'), false, '标题不加 tabindex');
-        if (c.titleClass) assert.ok(bar.children[1].classList.contains(c.titleClass), `标题还有 ${c.titleClass}`);
-        if (tg) assert.equal(env.tg.shown(), null, '6.0：tg-chrome 不碰 Telegram 的返回键');
-        fire(back, 'click');
-        assert.equal(depth(), layers - 1, '按返回键关掉一层');
-      });
-    });
-  }
-}
-
 // ---------------- 焦点留在这一页 ----------------
-test('隐私说明页 hideBack=true：页里没有可聚焦元素，焦点在标题；按 Tab、Shift+Tab 焦点都不会跑出这一页（留在标题）', async (t) => {
-  await withEnv(t, { tg: '6.1' }, ({ doc, top }) => {
+test('隐私说明页：只有返回键按得到——Tab、Shift+Tab 都拦下、焦点留在它上面', async (t) => {
+  await withEnv(t, ({ doc, top }) => {
     openInfoPage('privacy');
     const pg = top();
-    const tabbable = pg.querySelectorAll(FOCUSABLE).filter((el) => el.getAttribute('tabindex') !== '-1');
-    assert.deepEqual(tabbable, [], '页里没有 Tab 按得到的东西');
-    const title = one(pg, '.nav-page-title');
-    assert.equal(doc.activeElement, title, '焦点在标题');
+    const back = one(pg, '.nav-back');
+    assert.deepEqual(pg.querySelectorAll(FOCUSABLE).filter((el) => el.getAttribute('tabindex') !== '-1'), [back], '前提：页里只有返回键');
     for (const shiftKey of [false, true]) {
-      const ev = fire(title, 'keydown', { key: 'Tab', shiftKey });
+      const ev = fire(back, 'keydown', { key: 'Tab', shiftKey });
       assert.equal(ev.defaultPrevented, true, `${shiftKey ? 'Shift+Tab' : 'Tab'} 被拦下（浏览器不会把焦点移出这一页）`);
-      assert.equal(doc.activeElement, title, '焦点还在标题');
+      assert.equal(doc.activeElement, back);
     }
   });
 });
 
-test('Telegram 里焦点在标题（在第一个按得到的东西前面）：Shift+Tab 绕到最后一个、不跑出这一页；Tab 交给浏览器往下走到第一个', async (t) => {
-  await withEnv(t, { tg: '6.1' }, ({ dom, doc, top }) => {
-    const rows = fakeRows(dom, ['设定', '检查', '暂停']);
-    openTgBotPage({ rows });
-    const title = one(top(), '.nav-page-title');
-    assert.equal(doc.activeElement, title, '前提：焦点在标题');
-    const back = fire(title, 'keydown', { key: 'Tab', shiftKey: true });
-    assert.equal(back.defaultPrevented, true, 'Shift+Tab 被拦下');
-    assert.equal(doc.activeElement, rows[2], 'Shift+Tab 绕到最后一列');
+test('trapFocus：一个按得到的都没有 → Tab、Shift+Tab 都拦下；焦点在第一个之前（tabindex -1 的标题）→ Shift+Tab 绕到最后一个、Tab 交给浏览器', async (t) => {
+  await withEnv(t, ({ dom, doc }) => {
+    const panel = dom.mk('div');
+    const title = dom.mk('h2');
+    title.setAttribute('tabindex', '-1');
+    panel.append(title);
+    doc.body.append(panel);
+    trapFocus(panel, panel);
     title.focus();
-    const fwd = fire(title, 'keydown', { key: 'Tab', shiftKey: false });
-    assert.equal(fwd.defaultPrevented, false, 'Tab：浏览器自己往下走（下一个就是第一列，还在页里）');
-    // 最后一列按 Tab：照旧绕回第一个
-    rows[2].focus();
-    const wrap = fire(rows[2], 'keydown', { key: 'Tab', shiftKey: false });
-    assert.equal(wrap.defaultPrevented, true);
-    assert.equal(doc.activeElement, rows[0], '最后一列按 Tab 回到第一列');
+    for (const shiftKey of [false, true]) {
+      assert.equal(fire(title, 'keydown', { key: 'Tab', shiftKey }).defaultPrevented, true, '没有东西可去：拦下');
+      assert.ok(doc.activeElement === title);
+    }
+    const a = dom.mk('button');
+    const b = dom.mk('button');
+    panel.append(a, b);
+    assert.equal(fire(title, 'keydown', { key: 'Tab', shiftKey: true }).defaultPrevented, true);
+    assert.ok(doc.activeElement === b, 'Shift+Tab 绕到最后一个');
+    title.focus();
+    assert.equal(fire(title, 'keydown', { key: 'Tab', shiftKey: false }).defaultPrevented, false, 'Tab：浏览器自己往下走');
   });
 });
 
 test('trapFocus：焦点在最后一个之后（tabindex -1 的字）按 Tab → 绕回第一个；中间的照旧交给浏览器；不支援 compareDocumentPosition 的环境照旧不拦', async (t) => {
-  await withEnv(t, {}, ({ dom, doc }) => {
+  await withEnv(t, ({ dom, doc }) => {
     const panel = dom.mk('div');
     const a = dom.mk('button');
     const b = dom.mk('button');
@@ -711,43 +553,42 @@ const tabFrom = (doc, el, shiftKey) => {
   assert.ok(doc.activeElement === el, '前提：焦点放得上去');
   return fire(el, 'keydown', { key: 'Tab', shiftKey });
 };
-const keyName = (shiftKey) => (shiftKey ? 'Shift+Tab' : 'Tab');
+/** 页里头一个（返回键）和最后一个之间绕：最后一个按 Tab 回返回键，返回键按 Shift+Tab 到最后一个 */
+function bothEnds(doc, back, last, name) {
+  assert.equal(tabFrom(doc, last, false).defaultPrevented, true, `${name}按 Tab：拦下`);
+  assert.ok(doc.activeElement === back, `${name}按 Tab 回到返回键`);
+  assert.equal(tabFrom(doc, back, true).defaultPrevented, true, '返回键按 Shift+Tab：拦下');
+  assert.ok(doc.activeElement === last, `返回键按 Shift+Tab 到${name}`);
+}
 
-test('Telegram 6.1 邀请码页（有码）：最后一列按 Tab 回到「新增邀请码」；「新增邀请码」按 Shift+Tab 到最后一列（藏着的「重试」不算）', async (t) => {
-  await withEnv(t, { tg: '6.1' }, async (env) => {
+test('邀请码页（有码）：最后一列按 Tab 回到返回键；返回键按 Shift+Tab 到最后一列（藏着的「重试」不算）', async (t) => {
+  await withEnv(t, async (env) => {
     await openInvites(env);
     const pg = env.top();
     assert.ok(one(pg, '.invites-status-button').hidden, '前提：「重试」藏着');
-    const addMain = one(pg, '.cat-row-add > .cat-row-main');
+    const back = one(pg, '.nav-back');
     const row = one(pg, '.invite-row');
-    const fwd = tabFrom(env.doc, row, false);
-    assert.equal(fwd.defaultPrevented, true, '最后一列按 Tab：拦下');
-    assert.ok(env.doc.activeElement === addMain, '最后一列按 Tab 回到「新增邀请码」（没有卡住）');
-    const back = tabFrom(env.doc, addMain, true);
-    assert.equal(back.defaultPrevented, true, '「新增邀请码」按 Shift+Tab：拦下（不跑出这一页）');
-    assert.ok(env.doc.activeElement === row, '「新增邀请码」按 Shift+Tab 到最后一列');
+    assert.equal(tabFrom(env.doc, row, false).defaultPrevented, true, '最后一列按 Tab：拦下');
+    assert.ok(env.doc.activeElement === back, '最后一列按 Tab 回到返回键（没有卡住）');
+    assert.equal(tabFrom(env.doc, back, true).defaultPrevented, true, '返回键按 Shift+Tab：拦下（不跑出这一页）');
+    assert.ok(env.doc.activeElement === row, '返回键按 Shift+Tab 到最后一列');
   });
 });
 
-test('Telegram 6.1 邀请码页（一个码都没有）：只剩「新增邀请码」，Tab、Shift+Tab 都拦下、焦点留在它上面', async (t) => {
-  await withEnv(t, { tg: '6.1' }, async (env) => {
+test('邀请码页（一个码都没有）：在返回键和「新增邀请码」之间绕（藏着的「重试」不算）', async (t) => {
+  await withEnv(t, async (env) => {
     const net = invitesNet([() => res(200, { invites: [] })]);
     openInvitesPage(env.store, { userId: 'u-A', fetchFn: net.fetchFn });
     await until(() => { const l = env.top().querySelectorAll('.invite-list')[0]; return !!l && !l.hidden; }, '空清单画好');
     const pg = env.top();
     assert.equal(one(pg, '.invites-status-text').textContent, INVITE_TEXT.empty, '前提：空状态');
     assert.ok(one(pg, '.invites-status-button').hidden, '前提：「重试」藏着');
-    const addMain = one(pg, '.cat-row-add > .cat-row-main');
-    for (const shiftKey of [false, true]) {
-      const ev = tabFrom(env.doc, addMain, shiftKey);
-      assert.equal(ev.defaultPrevented, true, `${keyName(shiftKey)}：拦下（不跑出这一页）`);
-      assert.ok(env.doc.activeElement === addMain, `${keyName(shiftKey)}：焦点留在「新增邀请码」`);
-    }
+    bothEnds(env.doc, one(pg, '.nav-back'), one(pg, '.cat-row-add > .cat-row-main'), '「新增邀请码」');
   });
 });
 
-test('Telegram 6.1 邀请码页：载入过、再载入失败（清单连「新增邀请码」一起藏起来、只剩「重试」）：Tab、Shift+Tab 都留在「重试」', async (t) => {
-  await withEnv(t, { tg: '6.1' }, async (env) => {
+test('邀请码页：载入过、再载入失败（清单连「新增邀请码」一起藏起来）：在返回键和「重试」之间绕', async (t) => {
+  await withEnv(t, async (env) => {
     const net = invitesNet([() => res(200, { invites: [INV] }), () => res(500, { error: 'boom' })]);
     openInvitesPage(env.store, { userId: 'u-A', fetchFn: net.fetchFn });
     await until(() => env.top().querySelectorAll('.invite-row').length === 1, '清单载入');
@@ -761,92 +602,63 @@ test('Telegram 6.1 邀请码页：载入过、再载入失败（清单连「新�
     popLayer(); // 关掉明细页，回到清单页
     assert.equal(depth(), 1, '回到清单页');
     assert.ok(one(listPage, '.invite-list').hidden, '前提：清单（含「新增邀请码」）藏起来了');
-    const retry = one(listPage, '.invites-status-button');
-    for (const shiftKey of [false, true]) {
-      const ev = tabFrom(env.doc, retry, shiftKey);
-      assert.equal(ev.defaultPrevented, true, `${keyName(shiftKey)}：拦下（不跑出这一页）`);
-      assert.ok(env.doc.activeElement === retry, `${keyName(shiftKey)}：焦点留在「重试」`);
-    }
+    bothEnds(env.doc, one(listPage, '.nav-back'), one(listPage, '.invites-status-button'), '「重试」');
   });
 });
 
-test('邀请码明细（没有可移除的人，藏着的「重试」排在最后）：Telegram 6.1 只剩「停用」、Tab 和 Shift+Tab 都留在它上面；主屏幕 App 在返回键和「停用」之间绕', async (t) => {
-  for (const tg of ['6.1', null]) {
-    await withEnv(t, { tg }, async (env) => {
-      await openInvites(env);
-      fire(one(env.top(), '.invite-row'), 'click');
-      await until(() => env.net.calls.some((c) => c.action === 'uses'), '明细问「用这个码注册的人」');
-      const pg = env.top();
-      await until(() => one(pg, '.invite-users-status').textContent === INVITE_TEXT.usersEmpty, '「还没有人用」画好');
-      assert.ok(one(pg, '.invite-users-box > .invites-status-button').hidden, '前提：「重试」藏着');
-      assert.equal(pg.querySelectorAll('.use-remove').length, 0, '前提：没有可移除的人');
-      const toggle = one(pg, '.inset-row.is-action');
-      const where = tg ? 'Telegram 6.1' : '主屏幕 App';
-      if (tg) {
-        for (const shiftKey of [false, true]) {
-          const ev = tabFrom(env.doc, toggle, shiftKey);
-          assert.equal(ev.defaultPrevented, true, `${where}「停用」按 ${keyName(shiftKey)}：拦下（不跑出这一页）`);
-          assert.ok(env.doc.activeElement === toggle, `${where}「停用」按 ${keyName(shiftKey)}：焦点留在它上面`);
-        }
-      } else {
-        const back = one(pg, '.nav-back');
-        const fwd = tabFrom(env.doc, toggle, false);
-        assert.equal(fwd.defaultPrevented, true, `${where}「停用」按 Tab：拦下`);
-        assert.ok(env.doc.activeElement === back, `${where}「停用」按 Tab 回到返回键`);
-        const bwd = tabFrom(env.doc, back, true);
-        assert.equal(bwd.defaultPrevented, true, `${where}返回键按 Shift+Tab：拦下`);
-        assert.ok(env.doc.activeElement === toggle, `${where}返回键按 Shift+Tab 到「停用」`);
-      }
-    });
-  }
+test('邀请码明细（没有可移除的人，藏着的「重试」排在最后）：在返回键和「停用」之间绕', async (t) => {
+  await withEnv(t, async (env) => {
+    await openInvites(env);
+    fire(one(env.top(), '.invite-row'), 'click');
+    await until(() => env.net.calls.some((c) => c.action === 'uses'), '明细问「用这个码注册的人」');
+    const pg = env.top();
+    await until(() => one(pg, '.invite-users-status').textContent === INVITE_TEXT.usersEmpty, '「还没有人用」画好');
+    assert.ok(one(pg, '.invite-users-box > .invites-status-button').hidden, '前提：「重试」藏着');
+    assert.equal(pg.querySelectorAll('.use-remove').length, 0, '前提：没有可移除的人');
+    bothEnds(env.doc, one(pg, '.nav-back'), one(pg, '.inset-row.is-action'), '「停用」');
+  });
 });
 
 // ---------------- 原本放返回键的焦点后备 ----------------
-test('关键词页：满 200 个时编辑中的那列被删掉、关掉编辑面板 → Telegram 6.1 焦点到标题；主屏幕 App 照旧放返回键', async (t) => {
-  for (const tg of ['6.1', null]) {
-    await withEnv(t, { tg }, async ({ doc, store, top }) => {
-      store.kws = fullKeywords(200);
-      openKeywordsPage(store);
-      const pg = top();
-      const row = pg.querySelectorAll('.kw-row-main')[5];
-      row.focus();
-      fire(row, 'click'); // 开编辑面板
-      assert.equal(depth(), 2, '编辑面板叠上来');
-      // 编辑中的那列在别处被删掉、又多了一个别的：还是 200 个（「新增关键词」停用）
-      store.kws = [...fullKeywords(200, 5), { keyword: 'zzz', category_id: 'c1', kind: 'expense' }];
-      store.emit();
-      popLayer(); // 关掉编辑面板（没改东西：直接关）
-      await until(() => depth() === 1, '编辑面板关掉');
-      t.mock.timers.tick(400); // 面板退场后备
-      const want = tg ? one(pg, '.nav-page-title') : one(pg, '.nav-back');
-      const at = doc.activeElement;
-      assert.ok(at === want, `${tg ? 'Telegram：焦点到标题' : '主屏幕 App：焦点到返回键'}（现在在 ${at.tagName}.${at.className}）`);
-    });
-  }
+test('关键词页：满 200 个时编辑中的那列被删掉、关掉编辑面板 → 焦点放返回键', async (t) => {
+  await withEnv(t, async ({ doc, store, top }) => {
+    store.kws = fullKeywords(200);
+    openKeywordsPage(store);
+    const pg = top();
+    const row = pg.querySelectorAll('.kw-row-main')[5];
+    row.focus();
+    fire(row, 'click'); // 开编辑面板
+    assert.equal(depth(), 2, '编辑面板叠上来');
+    // 编辑中的那列在别处被删掉、又多了一个别的：还是 200 个（「新增关键词」停用）
+    store.kws = [...fullKeywords(200, 5), { keyword: 'zzz', category_id: 'c1', kind: 'expense' }];
+    store.emit();
+    popLayer(); // 关掉编辑面板（没改东西：直接关）
+    await until(() => depth() === 1, '编辑面板关掉');
+    t.mock.timers.tick(400); // 面板退场后备
+    const at = doc.activeElement;
+    assert.ok(at === one(pg, '.nav-back'), `焦点到返回键（现在在 ${at.tagName}.${at.className}）`);
+  });
 });
 
 const fullKeywords = (n, skip = -1) => Array.from({ length: n }, (_, i) => i).filter((i) => i !== skip)
   .map((i) => ({ keyword: `kw${String(i).padStart(3, '0')}`, category_id: 'c1', kind: 'expense' }));
 
-test('关键词页：满 200 个时有焦点的那列被删掉 → Telegram 6.1 焦点到标题；主屏幕 App 照旧放返回键', async (t) => {
-  for (const tg of ['6.1', null]) {
-    await withEnv(t, { tg }, ({ doc, store, top }) => {
-      store.kws = fullKeywords(200);
-      openKeywordsPage(store);
-      const pg = top();
-      const row = pg.querySelectorAll('.kw-row-main')[5];
-      row.focus();
-      // 元素用 === 比（页里有上千个假元素，assert.equal 失败时印差异要好几秒）
-      assert.ok(doc.activeElement === row, '前提：焦点在第 6 列');
-      // 那列被删掉、又多了一个别的：还是 200 个（「新增关键词」停用）
-      store.kws = [...fullKeywords(200, 5), { keyword: 'zzz', category_id: 'c1', kind: 'expense' }];
-      store.emit();
-      assert.equal(pg.querySelectorAll('.kw-row-main').length, 200, '前提：还是满的');
-      const want = tg ? one(pg, '.nav-page-title') : one(pg, '.nav-back');
-      const at = doc.activeElement;
-      assert.ok(at === want, `${tg ? 'Telegram：焦点到标题' : '主屏幕 App：焦点到返回键'}（现在在 ${at.tagName}.${at.className}）`);
-    });
-  }
+test('关键词页：满 200 个时有焦点的那列被删掉 → 焦点放返回键', async (t) => {
+  await withEnv(t, ({ doc, store, top }) => {
+    store.kws = fullKeywords(200);
+    openKeywordsPage(store);
+    const pg = top();
+    const row = pg.querySelectorAll('.kw-row-main')[5];
+    row.focus();
+    // 元素用 === 比（页里有上千个假元素，assert.equal 失败时印差异要好几秒）
+    assert.ok(doc.activeElement === row, '前提：焦点在第 6 列');
+    // 那列被删掉、又多了一个别的：还是 200 个（「新增关键词」停用）
+    store.kws = [...fullKeywords(200, 5), { keyword: 'zzz', category_id: 'c1', kind: 'expense' }];
+    store.emit();
+    assert.equal(pg.querySelectorAll('.kw-row-main').length, 200, '前提：还是满的');
+    const at = doc.activeElement;
+    assert.ok(at === one(pg, '.nav-back'), `焦点到返回键（现在在 ${at.tagName}.${at.className}）`);
+  });
 });
 
 // ---------------- 改字（附录 A） ----------------
@@ -857,49 +669,11 @@ test('改字（附录 A）：邀请码页返回「个人」；自动记账、邀
   assert.equal(AUTO_NET.relogin, NEW);
 });
 
-// 照 tests/tg-bot-page.test.js 的 withPages：搭设置、个人两页，挂设置页（PWA、站主）
-test('个人页「在 Telegram 记账」→ 说明页返回「个人」', async (t) => {
-  await withEnv(t, {}, async ({ dom, doc, top }) => {
-    const warns = [];
-    const warnSpy = t.mock.method(console, 'warn', (...a) => { warns.push(a.join(' ')); });
-    try {
-      const page = (title) => {
-        const s = dom.mk('section');
-        s.className = 'screen';
-        const h1 = dom.mk('h1');
-        h1.className = 'large-title';
-        h1.textContent = title;
-        const content = dom.mk('div');
-        content.className = 'screen-content';
-        s.append(h1, content);
-        doc.body.append(s);
-        return content;
-      };
-      const set = page('设置');
-      const me = page('个人');
-      const sync = { status: () => ({ state: 'idle', txPending: 0, pending: 0, errors: 0, txErrors: 0 }), diagnostics: () => ({ lastRunAt: null, lastResult: null, lastAdopted: 0, failures: 0, runningSince: null }), subscribe: () => () => {}, stop() {} };
-      mountSettings(set, fakeStore(), { session: S, sync, telegram: null, meRoot: me });
-      await flush();
-      const rows = me.querySelectorAll('.inset-row').filter((r) => r.textContent === '在 Telegram 记账');
-      assert.equal(rows.length, 1, '个人页有「在 Telegram 记账」那列');
-      rows[0].focus();
-      fire(rows[0], 'click');
-      assert.equal(depth(), 1, '推入说明页');
-      const pg = top();
-      assert.equal(one(pg, '.nav-page-title').textContent, '在 Telegram 记账');
-      assert.equal(one(pg, '.nav-back').textContent, '个人');
-      assert.deepEqual(warns, [], '没有出错');
-    } finally {
-      warnSpy.mock.restore();
-    }
-  });
-});
-
 // ---------------- 接线 ----------------
 test('page-bar.js 在 sw.js 的 ASSETS（一行一个、两格缩排）；各子页面都用 pageBar、不再自己建 .nav-back', () => {
   assert.match(read('../sw.js'), /\n {2}'\.\/js\/ui\/page-bar\.js',\n/);
   const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/.*$/gm, '$1');
-  for (const f of ['categories-page', 'info-page', 'keywords-page', 'invites-page', 'setup-page', 'appearance-page', 'tg-bot-page']) {
+  for (const f of ['categories-page', 'info-page', 'keywords-page', 'invites-page', 'setup-page', 'appearance-page']) {
     const src = strip(read(`../js/ui/${f}.js`));
     assert.match(src, /from '\.\/page-bar\.js'/, `${f}.js import page-bar.js`);
     assert.match(src, /pageBar\(\{/, `${f}.js 用 pageBar`);

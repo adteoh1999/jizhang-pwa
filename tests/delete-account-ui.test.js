@@ -70,7 +70,7 @@ test('离线：只显示「需要网络」，没叫服务器、没停同步', as
 });
 
 test('第一步说清楚：你建的 Pocket 会对大家一起消失（用户 2026-12-22 定的字）', () => {
-  assert.equal(DELETE_TEXT.firstMessage, '删掉后，这台手机和服务器上的账、分类、关键词、设置都会没了，Telegram 也会断开，救不回来。你建的 Pocket 会对大家一起消失。');
+  assert.equal(DELETE_TEXT.firstMessage, '删掉后，这台手机和服务器上的账、分类、关键词、设置都会没了，救不回来。你建的 Pocket 会对大家一起消失。');
 });
 
 test('第一步：标题、内文、三个按钮（先导出 CSV 不关窗／继续删除红字／取消有焦点）', async () => {
@@ -78,7 +78,7 @@ test('第一步：标题、内文、三个按钮（先导出 CSV 不关窗／继
   await runDeleteAccount(deps);
   const o = dialogs.lastChoice;
   assert.equal(o.title, '删除账号和全部数据？');
-  // 3f（审核 M-3，用户 2026-11-28 定）：口语、提到 Telegram 会断开
+  // 3f（审核 M-3，用户 2026-11-28 定）：口语
   assert.equal(o.message, DELETE_TEXT.firstMessage);
   assert.deepEqual(o.buttons.map((b) => b.label), ['先导出 CSV', '继续删除', '取消']);
   assert.equal(o.buttons[0].keepOpen, true);
@@ -128,12 +128,11 @@ test('成功：正在删除（挡住画面）→ 拿 session → 停同步与 Re
   assert.equal(await store.getMeta('lastUserId'), undefined);
 });
 
-test('服务器失败：不清本机、显示服务器的中文＋Telegram 可能已断（3f 审核 M-2）、重新整理（让同步重新开始）', async () => {
+test('服务器失败：不清本机、显示服务器的中文、重新整理（让同步重新开始）', async () => {
   const { store, log, dialogs, deps } = await setup({ deleteRes: () => res(500, { error: '暂时无法删除，请稍后再试' }) });
   assert.equal(await runDeleteAccount(deps), 'fail');
   assert.equal(dialogs.lastMessage.title, '没能删除账号');
-  assert.equal(dialogs.lastMessage.message, '暂时无法删除，请稍后再试\nTelegram 连接可能已经断了。');
-  assert.equal(DELETE_TEXT.failTgNote, 'Telegram 连接可能已经断了。');
+  assert.equal(dialogs.lastMessage.message, '暂时无法删除，请稍后再试');
   assert.equal(store.transactions().length, 1);
   assert.deepEqual(await store.getMeta('session'), SESSION);
   assert.ok(!ran(log, 'storage.remove') && !ran(log, 'announce'));
@@ -635,7 +634,7 @@ test('设置页挂上删除那一区（红字按钮、放在最下面、传挂�
   assert.match(src, /dangerRows\(session\)/);
   assert.match(src, /runDeleteAccount\(/);
   const about = src.indexOf("section('关于'");
-  const danger = src.indexOf('...[dangerSection()]');
+  const danger = src.indexOf('...[signOutSection, dangerSection()]');
   assert.ok(about >= 0 && danger >= 0, '两段都要找得到');
   assert.ok(about < danger, '删除区要在「关于」之后');
   const sec = src.slice(src.indexOf('const dangerSection = () =>'), src.indexOf("return rows.length ? section('', rows) : null;"));

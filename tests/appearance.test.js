@@ -1,12 +1,12 @@
 // 第 6 件 Task 1：js/appearance.js（外观设定读写、套到 <html> 与 theme-color、读画面现在是深还是浅）。
-// 全部用假的 storage／root／doc／win；颜色一律从 TG_SKY_TOP 取，不写死。
+// 全部用假的 storage／root／doc／win；颜色一律从 SKY_TOP 取，不写死。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  APPEARANCE_KEYS, THEME_COLOR_FOLLOWS_CHOICE, readAppearance, writeAppearance, systemPrefersDark, followDark,
-  effectiveTheme, shownTheme, appearanceLabel, applyAppearance, setAppearance, syncThemeColor, setCropBar, CROP_BAR, SPLASH_BAR,
+  APPEARANCE_KEY, THEME_COLOR_FOLLOWS_CHOICE, readAppearance, writeAppearance, systemPrefersDark,
+  effectiveTheme, shownTheme, appearanceLabel, applyAppearance, setAppearance, syncThemeColor, setCropBar, CROP_BAR, SPLASH_BAR, SKY_TOP,
 } from '../js/appearance.js';
-import { TG_SKY_TOP } from '../js/tg-chrome.js';
+import { light, mediaDark, attrDark } from './helpers/css-tokens.js';
 
 function fakeStorage(init = {}, { throws = false } = {}) {
   const m = new Map(Object.entries(init));
@@ -30,8 +30,8 @@ function fakeMeta(media, content) {
 // 假 root 用 dataset；假 doc 的 querySelectorAll 只认 theme-color 那两个 meta（跟 index.html 一样，浅色那个在前）
 function fakeDom() {
   const metas = [
-    fakeMeta('(prefers-color-scheme: light)', TG_SKY_TOP.light),
-    fakeMeta('(prefers-color-scheme: dark)', TG_SKY_TOP.dark),
+    fakeMeta('(prefers-color-scheme: light)', SKY_TOP.light),
+    fakeMeta('(prefers-color-scheme: dark)', SKY_TOP.dark),
   ];
   const root = { dataset: {} };
   const doc = { querySelectorAll: (sel) => (sel === 'meta[name="theme-color"]' ? metas : []) };
@@ -41,63 +41,60 @@ function fakeDom() {
 }
 
 const contents = (metas) => metas.map((m) => m.attrs.content);
-const LIGHT = TG_SKY_TOP.light;
-const DARK = TG_SKY_TOP.dark;
+const LIGHT = SKY_TOP.light;
+const DARK = SKY_TOP.dark;
 // 选了浅／深时两个 meta 应该是什么：跟着状态栏退路常数走（true → 都是选的颜色；false → 维持手机的颜色）。
 // 期待值不写死 true：常数改 false 时这档跟着改期待，内嵌 script 没跟着改的话 tests/appearance-inline 会红（审核 Minor 2）。
-const chosenMetas = (pref, follows = THEME_COLOR_FOLLOWS_CHOICE) => (follows ? [TG_SKY_TOP[pref], TG_SKY_TOP[pref]] : [LIGHT, DARK]);
+const chosenMetas = (pref, follows = THEME_COLOR_FOLLOWS_CHOICE) => (follows ? [SKY_TOP[pref], SKY_TOP[pref]] : [LIGHT, DARK]);
+
+test('SKY_TOP 等于 CSS 的 --sky-top（浅色、两块深色）', () => {
+  assert.equal(SKY_TOP.light, light['--sky-top']);
+  assert.equal(SKY_TOP.dark, mediaDark['--sky-top']);
+  assert.equal(SKY_TOP.dark, attrDark['--sky-top']);
+});
 
 // ---------- 读写 ----------
 test("readAppearance：没存、怪值（'blue'、''）、storage.getItem 丢错 → 'system'", () => {
-  assert.equal(readAppearance('pwa', fakeStorage()), 'system');
-  assert.equal(readAppearance('telegram', fakeStorage()), 'system');
+  assert.equal(readAppearance(fakeStorage()), 'system');
   for (const v of ['blue', '', 'DARK', ' dark', 'null']) {
-    assert.equal(readAppearance('pwa', fakeStorage({ jz_appearance: v })), 'system', v);
-    assert.equal(readAppearance('telegram', fakeStorage({ jz_appearance_tg: v })), 'system', v);
+    assert.equal(readAppearance(fakeStorage({ jz_appearance: v })), 'system', v);
   }
-  assert.equal(readAppearance('pwa', fakeStorage({}, { throws: true })), 'system');
-  assert.equal(readAppearance('pwa', null), 'system');
-  assert.equal(readAppearance('pwa', {}), 'system', '没有 getItem');
+  assert.equal(readAppearance(fakeStorage({}, { throws: true })), 'system');
+  assert.equal(readAppearance(null), 'system');
+  assert.equal(readAppearance({}), 'system', '没有 getItem');
 });
 
-test('readAppearance：pwa 读 jz_appearance、telegram 读 jz_appearance_tg，互不影响', () => {
-  assert.deepEqual(APPEARANCE_KEYS, { pwa: 'jz_appearance', telegram: 'jz_appearance_tg' });
-  const both = fakeStorage({ jz_appearance: 'dark', jz_appearance_tg: 'light' });
-  assert.equal(readAppearance('pwa', both), 'dark');
-  assert.equal(readAppearance('telegram', both), 'light');
-  assert.equal(readAppearance('telegram', fakeStorage({ jz_appearance: 'dark' })), 'system', '只有 PWA 的键');
-  assert.equal(readAppearance('pwa', fakeStorage({ jz_appearance_tg: 'dark' })), 'system', '只有 Telegram 的键');
+test('readAppearance：读 jz_appearance', () => {
+  assert.equal(APPEARANCE_KEY, 'jz_appearance');
+  for (const v of ['light', 'dark', 'system']) assert.equal(readAppearance(fakeStorage({ jz_appearance: v })), v);
 });
 
 test('writeAppearance：只收 system／light／dark；setItem 丢错回 false', () => {
   for (const v of ['system', 'light', 'dark']) {
     const s = fakeStorage();
-    assert.equal(writeAppearance('pwa', v, s), true, v);
+    assert.equal(writeAppearance(v, s), true, v);
     assert.deepEqual([...s.map], [['jz_appearance', v]], v);
-    const t = fakeStorage();
-    assert.equal(writeAppearance('telegram', v, t), true, v);
-    assert.deepEqual([...t.map], [['jz_appearance_tg', v]], v);
   }
   for (const v of ['blue', '', 'DARK', null, undefined, 1, {}]) {
     const s = fakeStorage();
-    assert.equal(writeAppearance('pwa', v, s), false, String(v));
+    assert.equal(writeAppearance(v, s), false, String(v));
     assert.equal(s.map.size, 0, `不合格的值不写：${String(v)}`);
   }
-  assert.equal(writeAppearance('pwa', 'dark', fakeStorage({}, { throws: true })), false);
-  assert.equal(writeAppearance('pwa', 'dark', null), false);
-  assert.equal(writeAppearance('pwa', 'dark', {}), false, '没有 setItem');
+  assert.equal(writeAppearance('dark', fakeStorage({}, { throws: true })), false);
+  assert.equal(writeAppearance('dark', null), false);
+  assert.equal(writeAppearance('dark', {}), false, '没有 setItem');
 });
 
 test("readAppearance／writeAppearance 不给 storage：取 localStorage 本身丢错 → 'system'／false，不丢错；拿得到就用它", () => {
   const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   try {
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
-    assert.equal(readAppearance('pwa'), 'system');
-    assert.equal(writeAppearance('pwa', 'dark'), false);
-    const s = fakeStorage({ jz_appearance_tg: 'dark' });
+    assert.equal(readAppearance(), 'system');
+    assert.equal(writeAppearance('dark'), false);
+    const s = fakeStorage({ jz_appearance: 'dark' });
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { return s; } });
-    assert.equal(readAppearance('telegram'), 'dark');
-    assert.equal(writeAppearance('pwa', 'light'), true);
+    assert.equal(readAppearance(), 'dark');
+    assert.equal(writeAppearance('light'), true);
     assert.equal(s.map.get('jz_appearance'), 'light');
   } finally {
     if (had) Object.defineProperty(globalThis, 'localStorage', had);
@@ -117,7 +114,7 @@ test("effectiveTheme：system＋true → 'dark'；light 永远 'light'；dark �
   assert.equal(effectiveTheme(undefined, false), 'light', '怪值当「跟随」');
 });
 
-test("systemPrefersDark／followDark('pwa')：matchMedia 说深色 → true；没有 matchMedia、丢错 → false", () => {
+test("systemPrefersDark：matchMedia 说深色 → true；没有 matchMedia、丢错 → false", () => {
   const asked = [];
   const winOf = (matches) => {
     const w = {
@@ -140,40 +137,35 @@ test("systemPrefersDark／followDark('pwa')：matchMedia 说深色 → true；�
   const had = Object.getOwnPropertyDescriptor(globalThis, 'window');
   try {
     globalThis.window = winOf(true);
-    assert.equal(followDark('pwa'), true);
+    assert.equal(systemPrefersDark(), true);
     globalThis.window = winOf(false);
-    assert.equal(followDark('pwa'), false);
+    assert.equal(systemPrefersDark(), false);
   } finally {
     if (had) Object.defineProperty(globalThis, 'window', had);
     else delete globalThis.window;
   }
 });
 
-test('appearanceLabel：pwa system →「跟随手机」；telegram system →「跟随 Telegram」；light「浅色」；dark「深色」', () => {
-  assert.equal(appearanceLabel('system', 'pwa'), '跟随手机');
-  assert.equal(appearanceLabel('system', 'telegram'), '跟随 Telegram');
-  for (const p of ['pwa', 'telegram']) {
-    assert.equal(appearanceLabel('light', p), '浅色', p);
-    assert.equal(appearanceLabel('dark', p), '深色', p);
-  }
+test('appearanceLabel：system「跟随手机」；light「浅色」；dark「深色」', () => {
+  assert.deepEqual(['system', 'light', 'dark'].map(appearanceLabel), ['跟随手机', '浅色', '深色']);
 });
 
 // ---------- 套用 ----------
-test("applyAppearance：dark → data-theme='dark'，两个 theme-color 都等于 TG_SKY_TOP.dark；再 system → 没有 data-theme，两个 meta 各回 TG_SKY_TOP.light／.dark", () => {
-  // 两个 meta 的期待跟着 THEME_COLOR_FOLLOWS_CHOICE 走（默认 true＝都等于 TG_SKY_TOP.dark）；false 那条路见「themeColorFollowsChoice 可注入」那条
+test("applyAppearance：dark → data-theme='dark'，两个 theme-color 都等于 SKY_TOP.dark；再 system → 没有 data-theme，两个 meta 各回 SKY_TOP.light／.dark", () => {
+  // 两个 meta 的期待跟着 THEME_COLOR_FOLLOWS_CHOICE 走（默认 true＝都等于 SKY_TOP.dark）；false 那条路见「themeColorFollowsChoice 可注入」那条
   const d = fakeDom();
   applyAppearance('dark', d.deps);
   assert.equal(d.root.dataset.theme, 'dark');
   assert.deepEqual(contents(d.metas), chosenMetas('dark'));
   applyAppearance('system', d.deps);
   assert.equal('theme' in d.root.dataset, false, '跟随：删掉 data-theme');
-  assert.deepEqual(contents(d.metas), [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
+  assert.deepEqual(contents(d.metas), [SKY_TOP.light, SKY_TOP.dark]);
   applyAppearance('light', d.deps);
   assert.equal(d.root.dataset.theme, 'light');
   assert.deepEqual(contents(d.metas), chosenMetas('light'));
   applyAppearance('blue', d.deps);
   assert.equal('theme' in d.root.dataset, false, '怪值当「跟随」');
-  assert.deepEqual(contents(d.metas), [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
+  assert.deepEqual(contents(d.metas), [SKY_TOP.light, SKY_TOP.dark]);
 });
 
 test('applyAppearance：发出 jizhang:theme-changed；doc 没有 querySelectorAll 也不丢错', () => {
@@ -196,9 +188,6 @@ test('applyAppearance：发出 jizhang:theme-changed；doc 没有 querySelectorA
   assert.doesNotThrow(() => applyAppearance('dark', { root: null, doc: null, win: null }));
   assert.doesNotThrow(() => applyAppearance('dark', { win: { dispatchEvent() { throw new Error('x'); } } }));
   assert.doesNotThrow(() => applyAppearance('system'), 'Node 没有 document／window');
-  const g = fakeDom();
-  assert.doesNotThrow(() => applyAppearance('dark', { ...g.deps, platform: 'telegram' }), 'Telegram 分支不丢错');
-  assert.deepEqual(g.events, ['jizhang:theme-changed']);
 });
 
 test('applyAppearance：themeColorFollowsChoice 可注入（状态栏退路）：false → data-theme 照设、两个 meta 维持手机的颜色；true → 都是选的颜色', () => {
@@ -231,24 +220,18 @@ test("applyAppearance：meta 没有 media 属性（旧浏览器）→ 照 getAtt
   assert.deepEqual(contents(metas), [LIGHT, DARK]);
 });
 
-test('setAppearance：写进那个平台的键，再套到画面；存不了也照样套（这次开启有效）', () => {
+test('setAppearance：写进 jz_appearance，再套到画面；存不了也照样套（这次开启有效）', () => {
   const d = fakeDom();
   const s = fakeStorage();
-  setAppearance('pwa', 'dark', { storage: s, ...d.deps });
+  setAppearance('dark', { storage: s, ...d.deps });
   assert.deepEqual([...s.map], [['jz_appearance', 'dark']]);
   assert.equal(d.root.dataset.theme, 'dark');
   assert.deepEqual(contents(d.metas), chosenMetas('dark'));
   assert.deepEqual(d.events, ['jizhang:theme-changed']);
 
   const e = fakeDom();
-  assert.doesNotThrow(() => setAppearance('pwa', 'light', { storage: fakeStorage({}, { throws: true }), ...e.deps }));
+  assert.doesNotThrow(() => setAppearance('light', { storage: fakeStorage({}, { throws: true }), ...e.deps }));
   assert.equal(e.root.dataset.theme, 'light');
-
-  const t = fakeStorage();
-  const g = fakeDom();
-  assert.doesNotThrow(() => setAppearance('telegram', 'dark', { storage: t, ...g.deps }));
-  assert.deepEqual([...t.map], [['jz_appearance_tg', 'dark']], 'Telegram 写自己的键');
-  assert.deepEqual(g.events, ['jizhang:theme-changed']);
 });
 
 test('setAppearance：不是 system／light／dark 的值 → 什么都不做（不写入、data-theme 与 meta 不变、不发事件）', () => {
@@ -257,7 +240,7 @@ test('setAppearance：不是 system／light／dark 的值 → 什么都不做（
     d.root.dataset.theme = 'dark';
     for (const m of d.metas) m.attrs.content = DARK;
     const s = fakeStorage({ jz_appearance: 'dark' });
-    assert.doesNotThrow(() => setAppearance('pwa', v, { storage: s, ...d.deps }), String(v));
+    assert.doesNotThrow(() => setAppearance(v, { storage: s, ...d.deps }), String(v));
     assert.equal(d.root.dataset.theme, 'dark', String(v));
     assert.deepEqual(contents(d.metas), [DARK, DARK], String(v));
     assert.deepEqual(d.events, [], String(v));

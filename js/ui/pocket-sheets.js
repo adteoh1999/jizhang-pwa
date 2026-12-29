@@ -14,7 +14,6 @@ import { bigCode, copyText, sendButtons, shareOut } from './invites-page.js';
 import { depth, whenIdle } from './nav.js';
 import { formSection, nextField, periodField } from './pocket-period-ui.js';
 import { showToastLater } from './toast.js';
-import { haptic } from '../tg-chrome.js';
 import { todayMY } from '../card-periods.js';
 import { formatDay, toLocalDateString } from '../dates.js';
 import { expiryTimeLabel, pocketShareText } from '../invite-format.js';
@@ -92,7 +91,6 @@ export function addEntry(store, pocket, key, { onAddCategory, onSaved, now }) {
     pocket: { id: pocket.id, name: pocket.name, note: (day) => entryNote(rules, key, day, today()) },
     date: entryDate(rules, key, today()), onAddCategory, onSaved,
   });
-  haptic('light');
 }
 
 const sorry = (title, message) => messageDialog({ title, message })
@@ -114,7 +112,6 @@ async function hold(text, fn) {
 /** 挡住画面做一件事，没成功就说原因。「不在了」由明细页自己说（面板都关掉之后），这里不说。 */
 export async function perform(text, failTitle, fn) {
   const r = await hold(text, fn);
-  if (!r.ok) haptic('error');
   if (!r.ok && r.reason !== 'gone') sorry(failTitle, REASON[r.reason] || REASON.error);
   return r;
 }
@@ -189,7 +186,6 @@ function openForm({ kind, busyText, failTitle, again, fields: rows, before = () 
     const res = await hold(busyText, () => send(values));
     busy = false;
     if (res.ok) {
-      haptic('success');
       sheet.close();
       if (res.say) showToastLater(res.say);
       else if (depth()) announce(res.spoken); // 底下是明细页：等不到浮层全关
@@ -201,7 +197,6 @@ function openForm({ kind, busyText, failTitle, again, fields: rows, before = () 
     const text = REASON[res.reason] || REASON.error;
     const row = rows.find((r) => r.key === res.field);
     if (row) { row.fail(text); return; }
-    haptic('error');
     sorry(failTitle, (text === REASON.net || text === REASON.error) && again || text);
   }
 
@@ -377,7 +372,7 @@ export function openPocketInvite({ pocket, invite, act }) {
   async function drop() {
     if (!await confirmRed('作废这个邀请码？', '还没加入的朋友不能再用它，已经加入的不受影响。', '作废')) return;
     const r = await perform('正在作废…', '没作废', () => act('revoke', { pocket: pocket.id }, (p) => !p.invite));
-    if (r.ok) { haptic('success'); announce('邀请码作废了'); }
+    if (r.ok) announce('邀请码作废了');
     if (r.ok || r.reason === 'gone') sheet.close();
   }
 
@@ -411,7 +406,6 @@ export function openPocketMembers({ store, id, act }) {
     const r = await perform('正在移出…', '没移出', () => act('remove', { pocket: id, no: m.no }, (p) => p.members.some((x) => x.no === m.no && x.left)));
     if (r.reason === 'gone') { sheet.close(); return; }
     if (!r.ok) return;
-    haptic('success');
     announce(`移出了 ${m.name}`);
     paint();
     if (!sheet.panel.contains(document.activeElement)) focusDone();

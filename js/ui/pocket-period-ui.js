@@ -3,7 +3,6 @@
 import { h } from './dom.js';
 import { optionSegmented } from './components.js';
 import { icon } from './icons.js';
-import { haptic } from '../tg-chrome.js';
 import { dayNumber, isValidDateString, shiftDay } from '../dates.js';
 import { dayText } from '../pocket-period.js';
 
@@ -46,7 +45,6 @@ export function formSection({ id, label, hint, parts, shake, controls, live }) {
       shake.classList.add('is-shaking');
       setTimeout(() => shake.classList.remove('is-shaking'), 500);
       el.focus({ preventScroll: false });
-      haptic('error');
     },
   };
 }

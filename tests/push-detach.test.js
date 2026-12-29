@@ -689,7 +689,7 @@ test('pushCheckLoop：stopped() 一开始就丢错 → 当成 true：一次都�
 
 // ---------------- app.js 接线（读原文） ----------------
 
-test('app.js：mountShell 在「回前景叫 settings.enter」之后、Telegram 那段之前接上 pushCheckLoop；只在不是 Telegram 而且没有阻挡画面时；stopped 看 blockingShown；getToken 等锁 3 秒', () => {
+test('app.js：mountShell 在「回前景叫 settings.enter」之后接上 pushCheckLoop；只在没有阻挡画面时；stopped 看 blockingShown；getToken 等锁 3 秒', () => {
   const app = stripComments(readFileSync(new URL('../js/app.js', import.meta.url), 'utf8'));
   const a = app.indexOf('function mountShell(');
   assert.ok(a >= 0, '找得到 function mountShell(');
@@ -704,19 +704,16 @@ test('app.js：mountShell 在「回前景叫 settings.enter」之后、Telegram 
   assert.ok(v >= 0, '找得到回前景叫 settings.enter 那行');
   assert.ok(at > v + vis.length, '在那行之后');
   assert.ok(shell.indexOf('realtime.start();') < v, 'realtime.start() 在更前面');
-  const tg = shell.indexOf('if (telegram) {');
-  assert.ok(tg > at, '在 if (telegram) { 之前');
-  // 所在的 if：条件含 !telegram 与 !blockingShown，而且 pushCheckLoop 在它的大括号里
+  // 所在的 if：条件是 !blockingShown，而且 pushCheckLoop 在它的大括号里
   const ifAt = shell.lastIndexOf('if (', at);
   assert.ok(ifAt > v + vis.length, '有自己的 if');
   const open = shell.indexOf('{', ifAt);
   const cond = shell.slice(ifAt, open);
-  assert.match(cond, /!telegram\b/);
   assert.match(cond, /!blockingShown\b/);
   const inner = shell.slice(open, at);
   assert.equal(inner.split('{').length - inner.split('}').length, 1, 'pushCheckLoop 在那个 if 的大括号里');
   assert.match(inner, /const getToken = async \(\) => \{ try \{ const r = await getValidSession\(store, fetchFn, \{ waitMs: 3000 \}\); return r && r\.session \? r\.session\.access_token : null; \} catch \{ return null; \} \};/);
   const call = shell.slice(at, shell.indexOf(';', at) + 1);
-  assert.equal(call, 'pushCheckLoop({ check: () => pushCheckOnOpen({ fetchFn, getToken, telegram }), stopped: () => blockingShown });');
+  assert.equal(call, 'pushCheckLoop({ check: () => pushCheckOnOpen({ fetchFn, getToken }), stopped: () => blockingShown });');
   assert.match(app, /^import \{ pushCheckLoop, pushCheckOnOpen \} from '\.\/push\.js';$/m);
 });

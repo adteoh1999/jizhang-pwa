@@ -1,4 +1,4 @@
-// 全屏阻挡画面（开库失败、Telegram 启动时的「需要网络」「无法确认 Telegram 身份」等）。
+// 全屏阻挡画面（开库失败）。
 // 开场：错误画面要马上看得到 → renderFatal 先叫走开场；开场太久还没好 → renderHomeWait 先画首页的样子（用户 2026-12-21）。
 import { h } from './dom.js';
 import { announce } from './announce.js';
@@ -27,7 +27,7 @@ export function renderDbError(root, err) {
   });
 }
 
-/** 「正在载入…」（Telegram 启动等服务器超过 1 秒时）。没有按钮。 */
+/** 「正在读取…」（开库超过 1 秒时）。没有按钮。 */
 export function renderLoading(root, text) {
   if (waitShell && root.children[0] === waitShell) return;
   root.replaceChildren(h('div', { class: 'fatal' }, h('p', { class: 'fatal-message' }, text)));

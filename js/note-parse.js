@@ -1,5 +1,5 @@
 // AI 记账（v5.0）：App 自己认一句话里的金额、日期、名字，再找分类。全部是纯函数，不送出任何东西。
-// 规则跟 Telegram bot 同一套精神（_shared/bot-extract.ts），多认日期和「一句两笔」。例子表在 tests/note-parse.test.js。
+// 例子表在 tests/note-parse.test.js。
 // 正则不能往回看（lookbehind）：旧 iPhone 当成语法错，整个 App 开不了。
 import { MAX_MINOR } from './money.js';
 import { isValidDateString, shiftDay } from './dates.js';
@@ -172,7 +172,6 @@ export function parseNote(text, { today, day = null }) {
 }
 
 // ---------- 找分类 ----------
-// 下面三个跟 supabase/functions/_shared/bot-keywords.ts 的 botKeywordHits 一样，要改两边一起改（测试用同一批输入比对）
 const WORD = /[a-z0-9]/;
 const DIGIT = /[0-9]/;
 function sameWordGoesOn(src, at, step, edge) {

@@ -8,7 +8,6 @@ import { carryBot, cardHead, catCells } from './note-card.js';
 import { announce } from './announce.js';
 import { showToastLater } from './toast.js';
 import { markSaved, unmarkSaved } from './motion.js';
-import { haptic } from '../tg-chrome.js';
 import { formatRM, minorToDecimalString } from '../money.js';
 import { formatDay, formatDayHeader, todayLocal } from '../dates.js';
 import { parseNote, localCategory, fallbackCategory, sameDayTwin, AUTO_CATS, NOT_A_CHOICE, NOTE_TEXT_MAX } from '../note-parse.js';
@@ -123,7 +122,6 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
       reveal(turn);
       announce(line);
       bot.huh();
-      haptic('error');
     };
 
     const today = todayLocal();
@@ -162,7 +160,6 @@ export function openAiSheet(store, { ai, day = null, homeBot }) {
     await thought;
     if (closed) return;
     const answered = addCard(turn, tx, why(miss), hints);
-    haptic('success');
     if (miss !== 'slow') return;
     const late = await asked;
     if (!closed) answered(why(late));

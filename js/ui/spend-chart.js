@@ -8,7 +8,6 @@ import { optionSegmented } from './components.js';
 import { createBot } from './bot.js';
 import { showToast } from './toast.js';
 import { animate, cancelAnims, fade, reducedMotion, EASE_STAGGER } from './motion.js';
-import { haptic } from '../tg-chrome.js';
 import { formatRM, rmParts } from '../money.js';
 import { dayNumber, shiftMonth } from '../dates.js';
 import {
@@ -267,13 +266,12 @@ export function mountSpendChart({ onMonth, onSeeDay, below }) {
     reveal();
     if (date === picked) return;
     picked = date;
-    haptic('selection');
     lively(() => { if (draw()) jumpUp('day'); });
   }
   function tapMonth(i) {
     const b = bars[i];
     if (b.next) showToast(`${Number(b.month.slice(5))} 月还没到`);
-    else if (b.month !== data.month) { haptic('selection'); onMonth(b.month); }
+    else if (b.month !== data.month) onMonth(b.month);
   }
   /** 会滑的那层停在哪：选中的那根要看得到。 */
   const spotFor = (from) => rollSpot(geo, nowBar(), width, from);

@@ -92,10 +92,9 @@ test('接线：app.js 只建一个 aiNote，面板和设置页用同一个', () 
 test('关键词的 4 处字：AI 记账也会用', () => {
   const k = read('js/ui/keywords-page.js');
   for (const line of [
-    "export const KEYWORDS_FOOTER = '用 AI 记账或在 Telegram 记账时，备注或店名有你的关键词，就一定记成对应的分类。';",
-    "'例如加「grab → 交通」，之后写「Grab 12.50」或在 Telegram 传 Grab 的付款截图，就一定记成交通。'",
+    "export const KEYWORDS_FOOTER = '用 AI 记账时，备注或店名有你的关键词，就一定记成对应的分类。';",
+    "'例如加「grab → 交通」，之后写「Grab 12.50」，就一定记成交通。'",
     "'备注或店名含关键词（不分大小写），就一定记成那个分类，不管 AI 怎么认。两个都对上时，用比较长的那个。'",
     '`之后记账不会再用「${rec.keyword}」决定分类，旧的记录不会改`',
   ]) assert.ok(k.includes(line), line);
-  assert.doesNotMatch(k, /需要先连接 Telegram/);
 });

@@ -341,9 +341,9 @@ export function openInvitesPage(store, {
   let closed = false;
   let loading = false;
 
-  // 顶栏：Telegram 里没有 App 的返回键（pageBar）；焦点的最后后备是返回键，没有就是标题（focusPageStart 已给它 tabindex -1）
+  // 焦点的最后后备是返回键
   const top = pageBar({ backLabel: T.back, onBack: () => close(), title: T.title, titleId: `${uid}-title` });
-  const startEl = top.backBtn || top.titleEl;
+  const startEl = top.backBtn;
 
   // 状态（载入中／离线／没有权限…）：role=status，文字变了读屏会念
   const statusText = h('p', { class: 'invites-status-text', tabindex: '-1' }); // 重试按钮被藏起来时焦点的下一站
@@ -474,12 +474,12 @@ function openInviteDetail(deps, invite, { onChanged, onOwnerChanged, restoreFocu
   let closed = false;
   let toggling = false;
 
-  // 顶栏：Telegram 里没有 App 的返回键（pageBar）；标题的字由 renderInfo 填（码用等宽字：invite-code）
+  // 标题的字由 renderInfo 填（码用等宽字：invite-code）
   const top = pageBar({ backLabel: T.detailBack, onBack: () => close(), titleId: `${uid}-title` });
   const title = top.titleEl;
   title.classList.add('invite-code');
   top.bar.classList.add('is-code');
-  const startEl = top.backBtn || title; // 焦点的最后后备：返回键，没有就是标题（focusPageStart 已给它 tabindex -1）
+  const startEl = top.backBtn; // 焦点的最后后备
 
   const infoRow = (label) => {
     const detail = h('span', { class: 'inset-row-detail' });

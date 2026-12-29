@@ -5,7 +5,7 @@
 import { writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { launch, serve, REPO, sleep } from './cdp.mjs';
-import { FAKE_NOW, ENV_INIT, FAKE_TG_SDK, backendMocks, seed } from './env.mjs';
+import { FAKE_NOW, ENV_INIT, backendMocks, seed } from './env.mjs';
 import { SCENARIOS, PAGE_HELPERS } from './screens.mjs';
 import { helper } from './app.mjs';
 import { APP_SCENES, APP_ROWS, APP_CATS } from './gaps-app.mjs';
@@ -251,7 +251,6 @@ async function pocketPart(b, part) {
 const originOf = (id) => SCENARIOS.find((x) => x.id === id).origin;
 /** Pocket 以外的页（清单在 gaps-app.mjs），画面照 screens.mjs 打开。一份里面要嘛都登录了，要嘛都没有。 */
 async function appPart(b, scenes) {
-  b.tgSdk = FAKE_TG_SDK;
   // 后端给的那几笔要等 seed 放好假资料才给（先到的话，seed 以为已经有账就不放了）；只给一次
   const wait = { transactions: APP_ROWS, categories: APP_CATS };
   let ready = false;

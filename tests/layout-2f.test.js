@@ -16,7 +16,7 @@ test('① ② 右边内容很长的列：左边标签不缩、不换行（不会
   const r = rule('.inset-row.has-long-detail > .inset-row-label');
   assert.match(r, /flex: 1 0 auto;/);
   assert.match(r, /white-space: nowrap;/);
-  assert.match(read('../js/ui/settings.js'), /class: 'inset-row has-long-detail'/);
+  assert.match(read('../js/ui/settings.js'), /class: 'inset-row has-long-detail is-drop'/);
   assert.match(read('../js/ui/invites-page.js'), /for \(const r of \[rUses, rExpiry, rNote\]\) r\.el\.classList\.add\('has-long-detail'\);/);
 });
 
@@ -60,4 +60,9 @@ test('has-long-detail 自足：右边内容可缩、可换行、靠右（复核 
   for (const d of ['flex: 0 1 auto;', 'min-width: 0;', 'overflow-wrap: anywhere;', 'text-align: right;']) assert.ok(r.includes(d), d);
   assert.ok(!css.includes('.inset-row-detail.account-email {'), '旧的重复规则要并掉');
   assert.ok(!css.includes('\n.invite-detail-note {'), '旧的重复规则要并掉');
+});
+
+test('安全区四边直接看手机给的；「正在…」遮罩按 Esc 关不掉', () => {
+  for (const side of ['top', 'right', 'bottom', 'left']) assert.ok(css.includes(`\n  --safe-${side}: env(safe-area-inset-${side}, 0px);`), side);
+  assert.match(read('../js/ui/dialogs.js'), /pushLayer\(\{ element: overlay, onDismiss: \(\) => \{\}, locked: true \}\)/);
 });

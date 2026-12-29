@@ -1,12 +1,10 @@
 // 进入点：开 DB → 建 store → init → 读登录状态：没登录 → 登录页（2d）；有 → 挂载 Tab Bar 与四个分页（含卡包） → 安装提示。
-// Telegram Mini App（3b-9）：同时判断平台；在 Telegram 里改走 runTgBoot（凭 initData 问服务器），
-// 进 App 后在线就确认一次连接，回前景最多 30 分钟一次；服务器说已解除连接 → runTgGone。
 // 最后注册 Service Worker（离线 + 更新提示）。
 import { openDatabase, whenSlow } from './db.js';
 import { createStore } from './store.js';
 import { h } from './ui/dom.js';
 import { mountTabBar } from './ui/tabbar.js';
-import { onDepthChange, depth, canPop, popLayer } from './ui/nav.js';
+import { onDepthChange, depth } from './ui/nav.js';
 import { maybeShowInstallHint } from './ui/install-hint.js';
 import { mountHome, playStackIn } from './ui/home.js';
 import { openAiSheet } from './ui/ai-sheet.js';
@@ -31,30 +29,21 @@ import { openCategoriesPage } from './ui/categories-page.js';
 import { todayMY } from './card-periods.js';
 import { badgeLabel } from './ui/cards-view.js';
 import { onLedgerResetElsewhere, onPulledElsewhere, announcePulled } from './ledger-channel.js';
-import { mountLogin, askReset } from './ui/login.js';
-import { loadSession, bootTarget, getValidSession, replaceSessionIfSameUser, wipeLocalLocked, logoutServer } from './auth.js';
-import { detectTelegram, closeMiniApp } from './telegram.js';
-import { installTgChrome, setPageBack } from './tg-chrome.js';
-import { setTgAppearance } from './tg-chrome.js';
+import { mountLogin } from './ui/login.js';
+import { loadSession, bootTarget, getValidSession } from './auth.js';
 import { readAppearance, applyAppearance, endSplashBar } from './appearance.js';
 import { installTapRelay } from './view-fx.js';
 import { startSplash, splashExitHome } from './splash.js';
 import { splashGone, SPLASH_WAIT_TEXT } from './splash.js';
-import { tgLogin, tgLink } from './tg-api.js';
-import { runTgBoot, runTgCheck, checkDue, TG_TEXT } from './tg-boot.js';
-import { runTgGone, TG_GONE_EXPORT_FAIL } from './ui/tg-gone.js';
-import { renderFatal, renderDbError, renderLoading } from './ui/fatal.js';
+import { renderDbError, renderLoading } from './ui/fatal.js';
 import { renderHomeWait } from './ui/fatal.js';
-import { HIDE_KEY } from './ui/home.js';
-import { announceLedgerReset } from './ledger-channel.js';
 import { createRealtime } from './realtime.js';
 import { showToast, whenToastIdle } from './ui/toast.js';
 import { initAnnouncer } from './ui/announce.js';
 import { onUpdateAvailable, markUpdateAvailable, applyUpdate } from './update.js';
 import { createSync, ensureClaimed, createClaimRunner } from './sync.js';
 import { askSyncStart } from './ui/sync-prompt.js';
-import { canShareCsv, createExporter } from './ui/export-csv.js';
-import { messageDialog, choiceDialog, confirmDialog } from './ui/dialogs.js';
+import { messageDialog } from './ui/dialogs.js';
 import { APP_VERSION } from './version.js';
 import { animate, fade, cancelAnims, reducedMotion, clipSupported, DUR, EASE_OUT } from './ui/motion.js';
 import { pushCheckLoop, pushCheckOnOpen } from './push.js';
@@ -75,32 +64,6 @@ const CALM_AFTER_SPLASH_MS = 1000; // 开场退完再多等这么久才做完整
 const isDevHost = () => location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
 const fetchFn = (url, init) => fetch(url, init);
-
-/** 清掉这台设备的账本＋隐藏金额设定（登出、删号、Telegram 已解除连接共用的做法）。回 true／false。 */
-async function wipeDevice(store) {
-  const ok = await wipeLocalLocked(store);
-  if (ok) { try { localStorage.removeItem(HIDE_KEY); } catch { /* 隐私模式等 */ } }
-  return ok;
-}
-
-/** 按了「关闭」但 close() 没作用（例如内建浏览器）时显示的挡画面。 */
-function renderClosed(tg) {
-  renderFatal(document.getElementById('app'), {
-    title: TG_TEXT.closedTitle, message: TG_TEXT.closedMessage, buttonLabel: TG_TEXT.close, onClick: () => closeMiniApp(tg.webApp),
-  });
-}
-
-/** 「Telegram 已解除连接」流程（启动时、App 开着检查到时共用）。stop：停同步与即时连线。 */
-function tgGone(store, tg, stop = () => {}) {
-  return runTgGone({
-    store, stop, wipe: () => wipeDevice(store), reload: () => location.reload(),
-    choice: choiceDialog, message: messageDialog,
-    closeMiniApp: () => closeMiniApp(tg.webApp), announceReset: announceLedgerReset,
-    onClosed: () => renderClosed(tg),
-    // 3f（审核 M-1）：能分享 CSV 才给「导出」；分享失败叫人按「先关闭」；有没上传的清除前再问
-    exportable: canShareCsv(), exportCsv: createExporter(store, { tgFallback: TG_GONE_EXPORT_FAIL }), confirm: confirmDialog,
-  });
-}
 
 /** 资料库被其他分页升级 / 删除：连线已关闭，写入会失败 → 不可关闭的阻挡画面（不入 nav 栈，Esc 关不掉）。 */
 export function showDbClosedNotice() {
@@ -148,11 +111,11 @@ function showBlockingNotice(head, tail) {
   btn.focus({ preventScroll: true });
 }
 
-function mountShell(root, store, session, { telegram = null } = {}) {
+function mountShell(root, store, session) {
   const hintSlot = h('div', { class: 'hint-slot' });
   const screens = new Map();
   const scrollPos = new Map(); // 每个分页各自记住滚动位置（只在记忆体）
-  let active = initialTab(location.search); // 深链 ?tab=cards（bot 按钮）一开始就在卡包；不改网址
+  let active = initialTab(location.search); // 深链 ?tab=cards（卡包提醒的通知）一开始就在卡包；不改网址
 
   const main = h('main', { class: 'screens' }, TABS.map((t) => {
     const s = h('section', {
@@ -237,7 +200,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   const pockets = createPockets({ store, fetchFn, userId: session.user_id, onPhoto: photoArrived });
   // 设置页与个人页（第 6 件 Task 5）由同一个 mountSettings 画：设置页画进 settings 分页，身份卡、账号等画进 meRoot
   const settings = mountSettings(screens.get('settings').querySelector('.screen-content'), store, {
-    session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), telegram, aiNote, pockets,
+    session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), aiNote, pockets,
     meRoot: screens.get('me').querySelector('.screen-content'),
     openAi: () => { tabbar.select('home'); openAi({ homeBot: homeView.homeBot }); }, // 自动记账「用机器人写一句」：切到首页打开 AI 记账
   });
@@ -319,7 +282,7 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   // splashLeave 当下跑 mountShell），nav.js 的 notify 先复制了监听清单，这一次收不到（整条分支最后审核 M-1）
   syncLayer(depth());
 
-  if (!telegram) maybeShowInstallHint(hintSlot, store).catch((e) => console.error(e)); // Telegram 里没有「加到主屏幕」
+  maybeShowInstallHint(hintSlot, store).catch((e) => console.error(e));
 
   // 画面都挂好了才开始同步、才问认领（前面任何一步丢错，就不会在错误画面上跑）
   sync.start();
@@ -329,10 +292,10 @@ function mountShell(root, store, session, { telegram = null } = {}) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) settings.enter(); });
 
   // 推送（第二批 Task 8）：开 App 核对这台手机的通知订阅是不是现在这个人的（别人的就关掉）；连不上就等回前景、连上网络再试。
-  // 也涵盖不经过 signOut 的两条路：forgetSession（重新登录）、wipeDevice（换账号）。Telegram 里收不到推送、阻挡画面出现过就不做
-  if (!telegram && !blockingShown) {
+  // 也涵盖不经过 signOut 的两条路：forgetSession（重新登录）、登录时换了账号。阻挡画面出现过就不做
+  if (!blockingShown) {
     const getToken = async () => { try { const r = await getValidSession(store, fetchFn, { waitMs: 3000 }); return r && r.session ? r.session.access_token : null; } catch { return null; } };
-    pushCheckLoop({ check: () => pushCheckOnOpen({ fetchFn, getToken, telegram }), stopped: () => blockingShown });
+    pushCheckLoop({ check: () => pushCheckOnOpen({ fetchFn, getToken }), stopped: () => blockingShown });
   }
 
   // 点付款通知进来（v5.1）：画面、浮层的监听都挂好了才看网址
@@ -341,95 +304,23 @@ function mountShell(root, store, session, { telegram = null } = {}) {
     open: (link) => { fromPush = true; openPayLink(store, { link, asks, fuel, sync, homeBot: homeView.homeBot, onAddCategory }); },
   });
   // 「一键设定」做到一半，iPhone 把 App 关掉重开了：自己打开到那一步
-  if (!telegram) reopenSetup(store, session, { fetchFn, stopped: () => blockingShown }).catch((e) => console.warn(`[setup] 没能接着做：${e?.name || '未知'}`));
+  reopenSetup(store, session, { fetchFn, stopped: () => blockingShown }).catch((e) => console.warn(`[setup] 没能接着做：${e?.name || '未知'}`));
 
-  // Telegram：确认这个 Telegram 还连着这个账号（启动后一次；回前景时 ok 之后最多 30 分钟一次、skip 之后 1 分钟，r1-S11；
-  // 连上网络时也检查）。initData 过 24 小时后 check 会回 init_stale → skip（要关掉重开才会再检查）。
-  if (telegram) {
-    const last = { lastAt: 0, lastResult: null };
-    let running = false;
-    const check = async () => {
-      if (running || !navigator.onLine) return;
-      running = true;
-      try {
-        const r = await runTgCheck({
-          env: telegram, userId: session.user_id,
-          getSession: () => getValidSession(store, fetchFn),
-          tgLink: (token, action, opts) => tgLink(fetchFn, token, action, opts),
-          tgLogin: (initData) => tgLogin(fetchFn, initData, Date.now()),
-          saveSession: (s) => replaceSessionIfSameUser(store, s, session.user_id),
-          discard: (s) => { logoutServer(fetchFn, s.access_token).catch(() => {}); },
-        });
-        Object.assign(last, { lastAt: Date.now(), lastResult: r });
-        if (r === 'renewed') { sync.schedule({ force: true }); realtime.check(); } // 同步可能已停在「登录已过期」
-        if (r === 'gone') await tgGone(store, telegram, () => { realtime.stop(); sync.stop(); });
-      } catch (e) {
-        Object.assign(last, { lastAt: Date.now(), lastResult: 'skip' });
-        console.warn(`[tg] 检查连接失败：${e && e.name ? e.name : '未知'}`);
-      } finally {
-        running = false;
-      }
-    };
-    check();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && checkDue(last, Date.now())) check(); });
-    window.addEventListener('online', () => { if (checkDue(last, Date.now())) check(); });
-  }
 }
 
 /**
- * 登录成功后进 App（PWA 与 Telegram 共用）：挂好画面、焦点移到目前分页的大标题（深链进来时是卡包）。
- * 开场还在（Telegram 启动直接进 App）→ 等 C 款播完才淡掉。
+ * 登录成功后进 App：挂好画面、焦点移到目前分页的大标题（深链进来时是卡包）。开场还在 → 等 C 款播完才淡掉。
  * splashExitHome 给的 exit.reveal＝开场播完才露出首页 → 后叠两张依序滑上来（Task 12d；减少动态、已经先进首页时给 false；深链进卡包不播）。
  */
-function enterApp(root, store, s, opts) {
+function enterApp(root, store, s) {
   window.scrollTo(0, 0); // 键盘曾让页面滚动过：首页从顶端开始
   splashExitHome((exit = {}) => {
-    mountShell(root, store, s, opts);
+    mountShell(root, store, s);
     if (exit.reveal && initialTab(location.search) === 'home') playStackIn(root.querySelector('#screen-home .home-card-wrap'));
     const title = root.querySelector('.screen:not([hidden]) .large-title');
     if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
   }, {
     onError: (err) => { console.error(err); renderDbError(root, err); }, // 不要留白屏：显示「重新整理」
-  });
-}
-
-/** Telegram Mini App 启动（3b-9）。 */
-async function bootTelegram(root, store, tg) {
-  const stale = () => {
-    setPageBack(null); // 终点画面：左上不能还留着登录页的「返回」（审核 M2）
-    renderFatal(root, {
-      title: TG_TEXT.invalidTitle, message: TG_TEXT.invalidMessage, buttonLabel: TG_TEXT.close, onClick: () => closeMiniApp(tg.webApp),
-    });
-  };
-  await runTgBoot({
-    store, env: tg,
-    online: () => navigator.onLine,
-    tgLogin: (initData) => tgLogin(fetchFn, initData, Date.now()),
-    logoutServer: (s) => { logoutServer(fetchFn, s.access_token).catch(() => {}); },
-    choice: choiceDialog,
-    askReset: (info) => askReset(store, info, { exportable: canShareCsv() }), // Telegram：能分享 CSV 才给「先导出」（3c-2）
-    wipe: () => wipeDevice(store),
-    showScreen: (o) => renderFatal(root, o),
-    showLoading: () => renderLoading(root, '正在载入…'),
-    mountShell: (s) => enterApp(root, store, s, { telegram: tg }),
-    mountLogin: (r) => mountLogin(root, {
-      store, fetchFn,
-      telegram: {
-        tgId: tg.tgId, label: r.label, authDate: tg.authDate, bindDeadline: r.bindDeadline,
-        link: (s) => tgLink(fetchFn, s.access_token, 'bind', { initData: tg.initData }),
-        status: (s) => tgLink(fetchFn, s.access_token, 'status'),
-        onInitStale: stale,
-        onCancelUncertain: (linked) => messageDialog({
-          title: linked ? '已经连接成功' : '可能已经连接成功',
-          message: '如果不想让这个 Telegram 使用这本账，请到手机 PWA 的「个人」页按「解除 Telegram 连接」。', // 第 6 件附录 A
-        }),
-      },
-      onSignedIn: (s) => enterApp(root, store, s, { telegram: tg }),
-    }),
-    closeMiniApp: () => closeMiniApp(tg.webApp),
-    toast: (text) => showToast(text, { duration: 8000 }), // 第一次用 Telegram 身份进入的提示（伪造身份的防线之一）：留久一点
-    announceReset: announceLedgerReset,
-    runTgGone: () => tgGone(store, tg),
   });
 }
 
@@ -485,19 +376,9 @@ async function boot() {
     if (isDevHost() && new URLSearchParams(location.search).has('simulateDbError')) {
       throw new Error('（模拟）IndexedDB 已停用');
     }
-    // 开库与判断平台同时进行（判断平台最多等 SDK 8 秒；一般浏览器马上回 pwa）。
-    // Telegram：SDK 一载完就套主题、接返回键（3c-2），不等资料库，第一个画面就是对的深浅色（外观设定；「跟随」时照 Telegram）
+    applyAppearance(readAppearance()); // 外观（第 6 件）：index.html 的内嵌 script 第一帧已经套过；那段没跑成的话这里补上（不播动效）
     // 开库超过 1 秒（例如别的分页占着、正在升级）→ 显示「正在读取…」，不让画面一直空白
-    // 外观（第 6 件）：Telegram 装上前先把设定交给 tg-chrome（装上时第一次就照设定）；
-    // PWA 再套一次自己的设定（内嵌 script 用网址猜平台，可能猜错；不播动效）
-    const [db, tg] = await Promise.all([whenSlow(openDatabase(), 1000, () => renderLoading(root, SPLASH_WAIT_TEXT)), detectTelegram().then((t) => {
-      if (t.mode === 'telegram') {
-        setTgAppearance(readAppearance('telegram'));
-        installTgChrome(t.webApp, { nav: { depth, canPop, popLayer, onDepthChange } });
-      }
-      if (t.mode === 'pwa') applyAppearance(readAppearance('pwa'));
-      return t;
-    })]);
+    const db = await whenSlow(openDatabase(), 1000, () => renderLoading(root, SPLASH_WAIT_TEXT));
     const store = createStore({ db });
     await store.init();
     // 别的分页换账号清除了账本：这个分页的画面与快取都旧了 → 阻挡画面、请重新整理（审核 M-2）
@@ -507,13 +388,6 @@ async function boot() {
     store.onLocalWrite(announcePulled); // 这个分页自己记账：其他分页也重新载入（游标会被这边推过去，复审 S5）
     onPulledElsewhere(() => { store.reloadFromDb().catch((e) => console.warn(`[sync] 重新载入失败：${e && e.name ? e.name : '未知'}`)); });
     if (isDevHost()) window.__store = store;
-    if (tg.mode === 'tg-broken') {
-      renderFatal(root, tg.reason === 'offline'
-        ? { title: TG_TEXT.netTitle, message: TG_TEXT.netMessage, buttonLabel: TG_TEXT.retry, onClick: () => location.reload() }
-        : { title: TG_TEXT.noInitTitle, message: TG_TEXT.noInitMessage }); // 内建浏览器里 close() 没作用：不放按钮（实测 7）
-      return;
-    }
-    if (tg.mode === 'telegram') { await bootTelegram(root, store, tg); return; }
     const session = await loadSession(store);
     if (bootTarget(session) === 'login') {
       mountLogin(root, {

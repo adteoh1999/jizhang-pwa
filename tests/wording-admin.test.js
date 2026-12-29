@@ -1,17 +1,15 @@
-// 第 6 件 Task 8：「站主」改「管理的人」、服务器两句旧句子在 App 显示时换字、邀请码页标题改「邀请朋友」
+// 第 6 件 Task 8：「站主」改「管理的人」、服务器一句旧句子在 App 显示时换字、邀请码页标题改「邀请朋友」
 // （设计附录 A；简报 .superpowers/sdd/2026-12-11-nav-theme/task-8-brief.md）。
-// - 服务器不改：假服务器照旧回原句（「不能移除站主」、「…请先在 PWA 设置里解除连接」），画面拿到的是附录 A 的新句。
-// - 邀请码页、明细页跑在最小的假 DOM 上（照抄 tests/tg-no-back.test.js 的假 DOM，不在 Telegram 里：有 App 的返回键）。
+// - 服务器不改：假服务器照旧回原句（「不能移除站主」），画面拿到的是附录 A 的新句。
+// - 邀请码页、明细页跑在最小的假 DOM 上（照抄 tests/page-bar.test.js 的假 DOM）。
 // - 绝不连网：邀请码的 fetchFn 用假的；全域 fetch 换成会丢错的假函数，最后检查一次都没被叫。
 // - 护栏：js/ 底下（去掉 // 与 /* */ 注释之后）给用户看的字串不再有「站主」；允许清单写死在 ALLOWED。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { depth, popLayer } from '../js/ui/nav.js';
-import { _resetTgChrome } from '../js/tg-chrome.js';
 import { openInvitesPage, INVITE_TEXT } from '../js/ui/invites-page.js';
 import { callInvites } from '../js/admin-api.js';
-import { tgLink } from '../js/tg-api.js';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 import { stripComments } from './helpers/strip-comments.js';
@@ -276,9 +274,6 @@ async function until(cond, what) {
 // ---------------- 附录 A 的句子（逐字） ----------------
 const ADMIN_OLD = '不能移除站主'; // 服务器原句（invites remove_user 的 403）
 const ADMIN_NEW = '不能移除管理的人';
-const TG_OLD = '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接'; // 服务器原句（tg-link user_taken）
-const TG_NEW = '这个邮箱已连接另一个 Telegram，请先在 PWA 的「个人」页解除连接';
-const APP_NEW = '如果不想让这个 Telegram 使用这本账，请到手机 PWA 的「个人」页按「解除 Telegram 连接」。';
 const GENERIC = '暂时无法完成，请稍后再试';
 
 // ---------------- 假资料、环境 ----------------
@@ -307,7 +302,7 @@ function fakeNet() {
   return { calls, fetchFn };
 }
 
-/** 换上假 DOM、假 window（不在 Telegram 里），跑 fn；结束关掉所有层、还原全域。 */
+/** 换上假 DOM、假 window，跑 fn；结束关掉所有层、还原全域。 */
 async function withDom(t, fn) {
   const keys = ['document', 'Node', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'];
   const keep = Object.fromEntries(keys.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -323,7 +318,6 @@ async function withDom(t, fn) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const stray = [];
   const fetchSpy = t.mock.method(globalThis, 'fetch', (url) => { stray.push(String(url)); throw new Error(`测试不准连网：${url}`); });
-  _resetTgChrome();
   try {
     assert.equal(depth(), 0, '前提：没有浮层');
     const net = fakeNet();
@@ -336,7 +330,6 @@ async function withDom(t, fn) {
     assert.deepEqual(stray, [], '没有用全域 fetch 连网');
   } finally {
     for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
-    _resetTgChrome();
     fetchSpy.mock.restore();
     t.mock.timers.reset();
     for (const k of keys) {
@@ -396,24 +389,6 @@ test('callInvites 403「不能移除站主」→ 画面拿到「不能移除管�
     assert.equal((await callInvites(async () => res(status, { error: s }), 'tok', 'list')).error, s, `${s} 照原样`);
   }
   assert.equal((await callInvites(async () => res(403, { error: '点这里 evil.com' }), 'tok', 'list')).error, GENERIC, '白名单外照旧换成通用句');
-});
-
-test('tg 409 user_taken → 画面拿到附录 A 的新句（code、retry 照旧）；其他句子照原样', async (t) => {
-  t.mock.method(console, 'warn', () => {});
-  const r = await tgLink(async () => res(409, { code: 'user_taken', error: TG_OLD }), 'tok', 'bind', { initData: 'x' });
-  assert.deepEqual(r, { ok: false, status: 409, code: 'user_taken', error: TG_NEW, retry: false });
-  const g = await tgLink(async () => res(409, { code: 'telegram_taken', error: '这个 Telegram 已连接另一个邮箱' }), 'tok', 'bind', { initData: 'x' });
-  assert.equal(g.error, '这个 Telegram 已连接另一个邮箱');
-});
-
-test('app.js：解除连接提醒是附录 A 的新句', () => {
-  const app = stripComments(read('js/app.js'));
-  const i = app.indexOf('onCancelUncertain: (linked) => messageDialog({');
-  assert.ok(i >= 0, '找得到 onCancelUncertain 的对话框');
-  const j = app.indexOf('}),', i);
-  assert.ok(j > i, '找得到对话框的结尾');
-  assert.ok(app.slice(i, j).includes(`message: '${APP_NEW}',`), '对话框的句子是附录 A 的新句');
-  assert.ok(!app.includes('PWA 的设置里'), '旧句不在了');
 });
 
 // ---------------- 护栏：js/ 底下给用户看的字串不再有「站主」 ----------------

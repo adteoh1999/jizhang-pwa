@@ -50,7 +50,7 @@ test('存好一笔、撤销删除 → 列表跳到那一天：先换月份（set
 
 test('点一天：开着过了午夜、那格还写着「今天」→ 当成今天；已经在看的那天不做事；换日子 → 那排马上换 → 走 goMonth(0)（关滑开的列、淡出、错开进场都照旧）', () => {
   inOrder(slice('function pickDay(picked) {', '\n  }'),
-    'const day = picked === today ? todayLocal() : picked;', 'if (day === viewMonth.getDay()) return;', "haptic('selection');", "viewMonth.setDay(day, 'home');",
+    'const day = picked === today ? todayLocal() : picked;', 'if (day === viewMonth.getDay()) return;', "viewMonth.setDay(day, 'home');",
     'view = viewMonth.resolve(all);', 'paintDays(all);', 'goMonth(0);');
   assert.match(js, /const dayStrip = mountDayStrip\(\{ onPick: pickDay \}\);/);
 });
@@ -68,7 +68,7 @@ test('那排日子：插在标题跟列表中间；每次画列表时更新（�
 test('记一笔的日期＝那排亮着的那天，不管是自己点的还是跳过去的（用户 2026-12-22）：跟那排同一次画好时记下；亮着今天、没有亮着 → null，面板用按下那一刻的今天；照旧同步打开（iPhone 才弹键盘）', () => {
   assert.match(js, /let entryDate = null;/);
   assert.equal(js.split(/\bentryDate = /).length - 1, 2, '只有一开始和 paintDays 会写它');
-  assert.match(js, /on: \{ click: \(\) => \{ closeOpenRow\(\); openEntrySheet\(store, \{ onAddCategory, date: entryDate \}\); haptic\('light'\); \} \}/);
+  assert.match(js, /on: \{ click: \(\) => \{ closeOpenRow\(\); openEntrySheet\(store, \{ onAddCategory, date: entryDate \}\); \} \}/);
   assert.doesNotMatch(js, /getPicked/);
 });
 

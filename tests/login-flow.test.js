@@ -22,7 +22,7 @@ function fakeApi(handlers = {}) {
   return { api, calls };
 }
 
-function setup({ handlers, nowRef = { t: T0 }, db = createMemoryDb(), confirmReset = async () => true, store = createStore({ db }), onReset, telegram } = {}) {
+function setup({ handlers, nowRef = { t: T0 }, db = createMemoryDb(), confirmReset = async () => true, store = createStore({ db }), onReset } = {}) {
   const { api, calls } = fakeApi(handlers);
   const signed = [];
   const switches = [];
@@ -31,7 +31,6 @@ function setup({ handlers, nowRef = { t: T0 }, db = createMemoryDb(), confirmRes
     confirmReset: async (info) => { switches.push(info); return confirmReset(info); },
     onSignedIn: (s) => signed.push(s),
     onReset,
-    telegram,
   });
   return { flow, store, db, calls, signed, switches, nowRef };
 }
@@ -798,344 +797,9 @@ test('复审 8：验证成功但重新载入失败 → 不登录、尽力作废 
 });
 
 
-// ---------- 3b-8：Telegram 模式的「连接」步骤（R1）、事前检查 ----------
-const SEC = (ms) => Math.floor(ms / 1000);
-function tg({ link = async () => ({ ok: true, data: { result: 'linked' } }), authDate = SEC(T0) - 60, bindDeadline = null, label = '@zed', status = async () => ({ ok: true, data: { linked: false, label: '' } }), tgId = '987654321' } = {}) {
-  const tc = { link: [], stale: 0, status: [], uncertain: [] };
-  const telegram = {
-    tgId, label, authDate, bindDeadline,
-    link: async (s) => { tc.link.push(s); return link(s); },
-    status: async (s) => { tc.status.push(s); return status(s); },
-    onInitStale: () => { tc.stale += 1; },
-    onCancelUncertain: (linked) => { tc.uncertain.push(linked); },
-  };
-  return { telegram, tc };
-}
-function spyMetas(store) {
-  const seen = [];
-  const orig = store.setMetas.bind(store);
-  store.setMetas = (m, ...rest) => { seen.push(Object.keys(m).sort()); return orig(m, ...rest); };
-  return seen;
-}
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-test('Telegram：验证成功后先不存 session，进「连接」步骤（带邮箱与名字），pending 清掉', async () => {
-  const { telegram, tc } = tg();
-  const { flow, store, signed } = setup({ telegram });
-  await login(flow);
-  assert.equal(flow.state.step, 'link');
-  assert.equal(flow.state.linkEmail, 'me@x.com');
-  assert.equal(flow.state.linkLabel, '@zed');
-  assert.equal(await loadSession(store), null);
-  assert.equal(await loadPending(store, T0), null);
-  assert.equal(signed.length, 0);
-  assert.equal(tc.link.length, 0);
-});
-
-test('Telegram：按「连接」成功 → 一次 setMetas 写入 session、lastUserId、tgId → onSignedIn', async () => {
-  const { telegram, tc } = tg();
-  const { flow, store, signed } = setup({ telegram });
-  await login(flow);
-  const seen = spyMetas(store);
-  await flow.confirmLink();
-  assert.equal(tc.link.length, 1);
-  assert.equal(tc.link[0].user_id, 'u-1');
-  assert.deepEqual(seen, [['lastUserId', 'session', 'tgId']]);
-  assert.equal((await loadSession(store)).user_id, 'u-1');
-  assert.equal(await store.getMeta('tgId'), '987654321');
-  assert.equal(flow.state.step, 'done');
-  assert.equal(signed.length, 1);
-});
-
-test('Telegram：换账号（已确认清除）→ 连接成功才 resetForAccount（meta 含 tgId）、onReset', async () => {
-  const { telegram } = tg();
-  const resets = [];
-  const { flow, store, signed } = setup({ ...B(), telegram, onReset: () => resets.push(1) });
-  await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });
-  await login(flow);
-  assert.equal(flow.state.step, 'link');
-  assert.equal(store.transactions().length, 2, '连接前不清');
-  await flow.confirmLink();
-  assert.equal(store.transactions().length, 0);
-  assert.equal(await store.getMeta('owner_user_id'), 'u-B');
-  assert.equal(await store.getMeta('tgId'), '987654321');
-  assert.equal(resets.length, 1);
-  assert.equal(signed.length, 1);
-});
-
-test('Telegram：user_taken → 作废 session、不存、本地账不动、回邮箱页显示服务器句子', async () => {
-  const msg = '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接';
-  const { telegram } = tg({ link: async () => ({ ok: false, status: 409, code: 'user_taken', error: msg, retry: false }) });
-  const { flow, store, calls, signed } = setup({ ...B(), telegram });
-  await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });
-  await login(flow);
-  await flow.confirmLink();
-  await flush();
-  assert.equal(calls.discardSession.length, 1);
-  assert.equal(await loadSession(store), null);
-  assert.equal(store.transactions().length, 2);
-  assert.equal(flow.state.step, 'email');
-  assert.equal(flow.state.error, msg);
-  assert.equal(signed.length, 0);
-});
-
-// 第 6 件 Task 9b（用户 12-12）：上面那条照 v4.2 模拟「服务器回旧句」；新句另外两条——
-// ① link 回的已经是新句：flow 照样显示（flow 不改字）；② 服务器回旧句、经过真的 tgLink（js/tg-api.js 的 SHOW_AS）→ 显示新句
-const TAKEN_OLD = '这个邮箱已连接另一个 Telegram，请先在 PWA 设置里解除连接';
-const TAKEN_NEW = '这个邮箱已连接另一个 Telegram，请先在 PWA 的「个人」页解除连接';
-
-test('Telegram：user_taken，link 回新句（Task 9b ①）→ 作废 session、本地账不动、回邮箱页照样显示新句', async () => {
-  const { telegram, tc } = tg({ link: async () => ({ ok: false, status: 409, code: 'user_taken', error: TAKEN_NEW, retry: false }) });
-  const { flow, store, calls, signed } = setup({ ...B(), telegram });
-  await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });
-  await login(flow);
-  await flow.confirmLink();
-  await flush();
-  assert.equal(tc.link.length, 1, '叫了一次 link');
-  assert.equal(calls.discardSession.length, 1);
-  assert.equal(await loadSession(store), null);
-  assert.equal(store.transactions().length, 2);
-  assert.equal(flow.state.step, 'email');
-  assert.equal(flow.state.error, TAKEN_NEW);
-  assert.equal(signed.length, 0);
-});
-
-test('Telegram：user_taken，服务器回旧句、经过真的 tgLink（Task 9b ②）→ 回邮箱页显示 App 换过的新句', async () => {
-  const { tgLink } = await import('../js/tg-api.js');
-  const sent = [];
-  const fetchFn = async (url, init) => {
-    sent.push({ url, body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ code: 'user_taken', error: TAKEN_OLD }), { status: 409 });
-  };
-  const { telegram } = tg({ link: (s) => tgLink(fetchFn, s.access_token, 'bind', { initData: 'init-data' }) });
-  const { flow, store, calls, signed } = setup({ ...B(), telegram });
-  await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });
-  await login(flow);
-  const warns = [];
-  const orig = console.warn;
-  console.warn = (...a) => { warns.push(a.join(' ')); };
-  try {
-    await flow.confirmLink();
-    await flush();
-  } finally { console.warn = orig; }
-  assert.equal(sent.length, 1, '真的 tgLink 送了一次请求（假 fetch）');
-  assert.deepEqual(sent[0].body, { action: 'bind', initData: 'init-data' });
-  assert.ok(warns.some((w) => w.includes('tg-link bind') && w.includes('409')), `真的 tgLink 记了失败：${warns.join(' | ')}`);
-  assert.equal(calls.discardSession.length, 1);
-  assert.equal(store.transactions().length, 2);
-  assert.equal(signed.length, 0);
-  assert.equal(flow.state.step, 'email');
-  assert.notEqual(flow.state.error, TAKEN_OLD, '不显示服务器旧句');
-  assert.equal(flow.state.error, TAKEN_NEW);
-});
-
-test('Telegram：init_stale → 作废 session、onInitStale 一次、不回邮箱页', async () => {
-  const { telegram, tc } = tg({ link: async () => ({ ok: false, status: 422, code: 'init_stale', error: '太久没有完成，请关掉再重新打开', retry: false }) });
-  const { flow, store, calls } = setup({ telegram });
-  await login(flow);
-  await flow.confirmLink();
-  await flush();
-  assert.equal(calls.discardSession.length, 1);
-  assert.equal(tc.stale, 1);
-  assert.notEqual(flow.state.step, 'email');
-  assert.equal(await loadSession(store), null);
-});
-
-test('Telegram：retry（网络错／busy）→ 留在连接步骤显示错误，再按一次成功', async () => {
-  let n = 0;
-  const { telegram, tc } = tg({ link: async () => (++n === 1 ? { ok: false, status: 0, code: null, error: '需要网络', retry: true } : { ok: true, data: { result: 'already' } }) });
-  const { flow, calls, signed } = setup({ telegram });
-  await login(flow);
-  await flow.confirmLink();
-  assert.equal(flow.state.step, 'link');
-  assert.equal(flow.state.error, '需要网络');
-  assert.equal(calls.discardSession.length, 0);
-  await flow.confirmLink();
-  assert.equal(tc.link.length, 2);
-  assert.equal(flow.state.step, 'done');
-  assert.equal(signed.length, 1);
-});
-
-test('Telegram：连接成功但写入失败 → 作废 session、回邮箱页、不登录', async () => {
-  const { telegram } = tg();
-  const db = createMemoryDb();
-  const { flow, store, calls, signed } = setup({ db, telegram });
-  await login(flow);
-  db.failNextWrite(new Error('disk'));
-  await flow.confirmLink();
-  await flush();
-  assert.equal(calls.discardSession.length, 1);
-  assert.equal(await loadSession(store), null);
-  assert.equal(flow.state.step, 'email');
-  assert.equal(flow.state.error, '登录资料没存好，请关掉后重新打开');
-  assert.equal(signed.length, 0);
-});
-
-test('Telegram：取消、或在连接步骤按返回 → 作废 session、回欢迎页、本地资料不动', async () => {
-  for (const how of ['cancelLink', 'back']) {
-    const { telegram } = tg();
-    const { flow, store, calls } = setup({ ...B(), telegram });
-    await prep(store, { owner: 'u-A', last: 'u-A', txs: 2 });
-    await login(flow);
-    flow[how]();
-    await flush();
-    assert.equal(calls.discardSession.length, 1, how);
-    assert.equal(flow.state.step, 'welcome', how);
-    assert.equal(store.transactions().length, 2, how);
-    assert.equal(await loadSession(store), null, how);
-    await flow.confirmLink(); // 取消之后按连接没作用
-    assert.equal(flow.state.step, 'welcome');
-  }
-});
-
-test('Telegram：连接中再按一次 → 只叫一次 link', async () => {
-  const d = deferred();
-  const { telegram, tc } = tg({ link: () => d.p });
-  const { flow } = setup({ telegram });
-  await login(flow);
-  const a = flow.confirmLink();
-  assert.equal(flow.state.busy, 'link');
-  await flow.confirmLink();
-  d.resolve({ ok: true, data: { result: 'linked' } });
-  await a;
-  assert.equal(tc.link.length, 1);
-});
-
-test('Telegram 事前检查：只剩 100 秒 → 送邮箱不叫 register、送验证码不叫 verify（pending 还在），都叫 onInitStale', async () => {
-  const { telegram, tc } = tg({ authDate: SEC(T0) - 500 });
-  const { flow, store, calls } = setup({ telegram });
-  flow.goEmail();
-  await flow.submitEmail('me@x.com', '');
-  assert.equal(calls.registerEmail.length, 0);
-  assert.equal(tc.stale, 2, 'goEmail 与 submitEmail 各一次');
-
-  const t2 = tg({ authDate: SEC(T0) - 60 });
-  const s2 = setup({ telegram: t2.telegram, nowRef: { t: T0 } });
-  s2.flow.goEmail();
-  await s2.flow.submitEmail('me@x.com', '');
-  assert.equal(s2.flow.state.step, 'code');
-  s2.nowRef.t += 430_000; // 剩 110 秒
-  await s2.flow.inputCode('481203');
-  assert.equal(s2.calls.verifyOtp.length, 0);
-  assert.equal(t2.tc.stale, 1);
-  assert.equal((await loadPending(s2.store, s2.nowRef.t)).email, 'me@x.com');
-});
-
-test('Telegram 事前检查：start() 时已不够 → onInitStale，不读 pending 换页', async () => {
-  const { telegram, tc } = tg({ authDate: SEC(T0) - 590 });
-  const { flow, store } = setup({ telegram });
-  await savePending(store, { email: 'me@x.com', sentAt: T0 - 30_000 });
-  await flow.start();
-  assert.equal(tc.stale, 1);
-  assert.notEqual(flow.state.step, 'code');
-  assert.equal((await loadPending(store, T0)).email, 'me@x.com', 'pending 保留');
-});
-
-test('Telegram 事前检查用 bindDeadline（服务器算的）：手机时钟快 8 分钟也能登录', async () => {
-  // 本机时间比真实快 480 秒：用 authDate 算会以为只剩 60 秒；服务器说还剩 540 秒
-  const { telegram, tc } = tg({ authDate: SEC(T0) - 540, bindDeadline: T0 + 540_000 });
-  const { flow, signed } = setup({ telegram });
-  await login(flow);
-  await flow.confirmLink();
-  assert.equal(tc.stale, 0);
-  assert.equal(signed.length, 1);
-});
-
-test('Telegram：按「连接」时只剩 5 秒以内 → 不送 bind、作废 session、onInitStale', async () => {
-  const { telegram, tc } = tg({ bindDeadline: T0 + 300_000 });
-  const { flow, calls, nowRef } = setup({ telegram });
-  await login(flow);
-  nowRef.t = T0 + 296_000;
-  await flow.confirmLink();
-  await flush();
-  assert.equal(tc.link.length, 0);
-  assert.equal(calls.discardSession.length, 1);
-  assert.equal(tc.stale, 1);
-});
-
-test('PWA（没有 telegram）：没有连接步骤，confirmLink／cancelLink 没作用', async () => {
-  const { flow, signed, store } = setup();
-  await login(flow);
-  assert.equal(flow.state.step, 'done');
-  assert.equal(signed.length, 1);
-  assert.equal((await store.getMeta('tgId')) ?? null, null);
-  await flow.confirmLink();
-  flow.cancelLink();
-  assert.equal(flow.state.step, 'done');
-});
-
-
-// ---------- 3b 前端审核修正 ----------
-test('审核：连接结果不明（retry）之后按取消 → 先问服务器状态；连上了 → onCancelUncertain(true)；问不到 → (null)；没连上 → 不说明', async () => {
-  const retry = async () => ({ ok: false, status: 0, code: null, error: '需要网络', retry: true });
-  for (const [status, want] of [
-    [async () => ({ ok: true, data: { linked: true, label: '@zed' } }), [true]],
-    [async () => ({ ok: false, status: 0, code: null, error: '需要网络', retry: true }), [null]],
-    [async () => ({ ok: true, data: { linked: false, label: '' } }), []],
-  ]) {
-    const { telegram, tc } = tg({ link: retry, status });
-    const { flow, calls } = setup({ telegram });
-    await login(flow);
-    await flow.confirmLink();
-    await flow.cancelLink();
-    await flush();
-    assert.equal(tc.status.length, 1);
-    assert.equal(tc.status[0].user_id, 'u-1');
-    assert.deepEqual(tc.uncertain, want);
-    assert.equal(calls.discardSession.length, 1);
-    assert.equal(flow.state.step, 'welcome');
-  }
-});
-
-test('审核：没有结果不明的 bind 就取消 → 不问状态', async () => {
-  const { telegram, tc } = tg();
-  const { flow } = setup({ telegram });
-  await login(flow);
-  await flow.cancelLink();
-  assert.equal(tc.status.length, 0);
-  assert.deepEqual(tc.uncertain, []);
-});
-
-test('审核：Telegram 模式的 pending 绑 tgId；换了别的 Telegram 打开 → 清掉 pending、回欢迎页（不显示别人的邮箱）', async () => {
-  const a = tg({ tgId: 'A-111' });
-  const s1 = setup({ telegram: a.telegram });
-  s1.flow.goEmail();
-  await s1.flow.submitEmail('me@x.com', '');
-  assert.equal((await s1.store.getMeta('loginPending')).tgId, 'A-111');
-  const b = tg({ tgId: 'B-222' });
-  const s2 = setup({ telegram: b.telegram, store: s1.store, db: s1.db });
-  await s2.flow.start();
-  assert.equal(s2.flow.state.step, 'welcome');
-  assert.equal(s2.flow.state.email, '');
-  assert.equal(await loadPending(s1.store, T0), null);
-  // 同一个 Telegram 重开 → 照样回验证码页
-  const s3 = setup({ telegram: a.telegram });
-  s3.flow.goEmail();
-  await s3.flow.submitEmail('me@x.com', '');
-  const s4 = setup({ telegram: a.telegram, store: s3.store, db: s3.db });
-  await s4.flow.start();
-  assert.equal(s4.flow.state.step, 'code');
-});
-
-test('审核：PWA 的 pending 不存 tgId（行为不变）', async () => {
-  const { flow, store } = setup();
-  flow.goEmail();
-  await flow.submitEmail('me@x.com', '');
-  assert.equal((await store.getMeta('loginPending')).tgId, undefined);
-});
-
-test('审核：重发也做事前检查（剩不到 120 秒不再寄）', async () => {
-  const { telegram, tc } = tg({ authDate: SEC(T0) - 60 });
-  const { flow, calls, nowRef } = setup({ telegram });
-  flow.goEmail();
-  await flow.submitEmail('me@x.com', '');
-  nowRef.t += 430_000;
-  await flow.resend();
-  assert.equal(calls.requestOtp.length, 1);
-  assert.equal(tc.stale, 1);
-});
-
-test('审核：PWA 存登录资料（setMetas）失败 → 也尽力作废这次的 session', async () => {
+test('审核：存登录资料（setMetas）失败 → 也尽力作废这次的 session', async () => {
   const { flow, calls, store } = setup();
   flow.goEmail();
   await flow.submitEmail('me@x.com', '');
@@ -1147,20 +811,17 @@ test('审核：PWA 存登录资料（setMetas）失败 → 也尽力作废这次
 });
 
 // ---------- 3c-2（代码审核 r1 建议 5）：验证中按「重新发送」不做事 ----------
-test('Telegram：验证中按重新发送（又刚好快过期）→ 不叫 onInitStale、不寄信；验证照常完成', async () => {
+test('验证中按重新发送 → 不寄信；验证照常完成', async () => {
   const d = deferred();
-  const { telegram, tc } = tg();
-  const { flow, calls, nowRef } = setup({ telegram, handlers: { verifyOtp: () => d.p } });
+  const { flow, calls, nowRef, signed } = setup({ handlers: { verifyOtp: () => d.p } });
   flow.goEmail();
   await flow.submitEmail('me@x.com', '');
-  nowRef.t = T0 + 61_000;
+  nowRef.t = T0 + 61_000; // 已经可以重发
   const v = flow.inputCode('123456');
   assert.equal(flow.state.busy, 'verify');
-  nowRef.t = T0 + 430_000; // initData 只剩不到 120 秒，而且已经可以重发
   await flow.resend();
-  assert.equal(tc.stale, 0);
   assert.equal(calls.requestOtp.length, 1);
   d.resolve({ ok: true, session: session() });
   await v;
-  assert.equal(flow.state.step, 'link');
+  assert.equal(signed.length, 1);
 });

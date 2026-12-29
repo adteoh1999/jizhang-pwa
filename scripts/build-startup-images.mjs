@@ -37,7 +37,7 @@ export const STARTUP_SIZES = [
   { w: 320, h: 568, dpr: 2, bar: 20 },
 ];
 export const startupFile = (s, ext = 'png') => `${s.w}x${s.h}@${s.dpr}.${ext}`;
-// 浅、深各拍一次比对用；页面上 --sky-top 应该是这个值（＝js/tg-chrome.js 的 TG_SKY_TOP），用来证明深浅真的切过去了
+// 浅、深各拍一次比对用；页面上 --sky-top 应该是这个值（＝js/appearance.js 的 SKY_TOP），用来证明深浅真的切过去了
 const SCHEMES = ['light', 'dark'];
 const SKY_TOP = { light: '#F1F3E6', dark: '#121310' };
 

@@ -8,7 +8,6 @@ import vm from 'node:vm';
 import { css, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 import { stripComments } from './helpers/strip-comments.js';
 import * as A from '../js/appearance.js';
-import { TG_SKY_TOP } from '../js/tg-chrome.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const BAR = '#1C1C1B';
@@ -96,7 +95,7 @@ function animNames(value) {
   return parts.map((p) => p.trim().split(/\s+/)[0]).filter((n) => n && n !== 'none');
 }
 
-// ---------- 内嵌 script 小工具（取法同 tests/telegram-env.test.js:68、tests/appearance-inline.test.js） ----------
+// ---------- 内嵌 script 小工具（取法同 tests/appearance-inline.test.js） ----------
 function inlineScript() {
   const m = [...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*type="module")[^>]*>([\s\S]*?)<\/script>/g)];
   assert.equal(m.length, 1, 'index.html 应该刚好有一段内嵌脚本');
@@ -148,7 +147,7 @@ const contents = (w) => w.metas.map((m) => m.attrs.content);
 const classes = (w) => w.root.className.split(/\s+/).filter(Boolean);
 // 选了浅／深时两个 meta 应该是什么：跟着状态栏退路常数走（同 tests/appearance-inline.test.js:16）
 const chosen = (color) => (A.THEME_COLOR_FOLLOWS_CHOICE ? [color, color] : [LIGHT, DARK]);
-const chosenMetas = (pref) => (A.THEME_COLOR_FOLLOWS_CHOICE ? [TG_SKY_TOP[pref], TG_SKY_TOP[pref]] : [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
+const chosenMetas = (pref) => (A.THEME_COLOR_FOLLOWS_CHOICE ? [A.SKY_TOP[pref], A.SKY_TOP[pref]] : [A.SKY_TOP.light, A.SKY_TOP.dark]);
 
 // ---------- appearance.js 的假 DOM：root 用 dataset＋classList；win.getComputedStyle 回画面现在的 color-scheme ----------
 function fakeClassList(init) {
@@ -158,8 +157,8 @@ function fakeClassList(init) {
 // scheme：画面现在的 color-scheme；没给就照 data-theme，再没有就 light
 function fakeDom({ cls = [], theme, scheme, metaInit } = {}) {
   const metas = [
-    fakeMeta('(prefers-color-scheme: light)', metaInit ?? TG_SKY_TOP.light),
-    fakeMeta('(prefers-color-scheme: dark)', metaInit ?? TG_SKY_TOP.dark),
+    fakeMeta('(prefers-color-scheme: light)', metaInit ?? A.SKY_TOP.light),
+    fakeMeta('(prefers-color-scheme: dark)', metaInit ?? A.SKY_TOP.dark),
   ];
   const root = { dataset: theme ? { theme } : {}, classList: fakeClassList(cls) };
   const doc = { querySelectorAll: (sel) => (sel === 'meta[name="theme-color"]' ? metas : []) };
@@ -363,9 +362,7 @@ test("内嵌 script：navigation type 'reload' → <html> 有 no-splash、theme-
   assert.doesNotThrow(() => runInline(broken), 'document 坏掉也不丢错');
 });
 
-test('内嵌 script：开场不分深浅（用户 12-13）——跟随（手机浅／深）、没有 matchMedia、选浅色、选深色、Telegram 选深色：两个 theme-color 都是 #1C1C1B、有 splash-bar；data-theme 照第一帧套外观', () => {
-  const tgDark = fakeWin({ local: fakeStorage({ jz_appearance_tg: 'dark' }) });
-  tgDark.location.hash = '#tgWebAppData=x';
+test('内嵌 script：开场不分深浅（用户 12-13）——跟随（手机浅／深）、没有 matchMedia、选浅色、选深色：两个 theme-color 都是 #1C1C1B、有 splash-bar；data-theme 照第一帧套外观', () => {
   const cases = [
     ['跟随、手机浅色', fakeWin({ dark: false }), {}],
     ['跟随、手机深色', fakeWin({ dark: true }), {}],
@@ -373,7 +370,6 @@ test('内嵌 script：开场不分深浅（用户 12-13）——跟随（手机�
     ['选浅色、手机深色', fakeWin({ local: fakeStorage({ jz_appearance: 'light' }), dark: true }), { 'data-theme': 'light' }],
     ['选深色、手机浅色', fakeWin({ local: fakeStorage({ jz_appearance: 'dark' }) }), { 'data-theme': 'dark' }],
     ['选深色、手机深色', fakeWin({ local: fakeStorage({ jz_appearance: 'dark' }), dark: true }), { 'data-theme': 'dark' }],
-    ['Telegram 选深色', tgDark, { 'data-theme': 'dark' }],
   ];
   for (const [name, w, attrs] of cases) {
     runInline(w);
@@ -386,13 +382,11 @@ test('内嵌 script：开场不分深浅（用户 12-13）——跟随（手机�
   }
 });
 
-test('内嵌 script：开场那段（var nav 到载 Telegram SDK 之前，去注释）不读深浅：没有 matchMedia、prefers-color-scheme、data-theme、getAttribute', () => {
+test('内嵌 script：开场那段（从 var nav 起，去注释）不读深浅：没有 matchMedia、prefers-color-scheme、data-theme、getAttribute', () => {
   const s = stripComments(inlineScript());
   const a = s.indexOf("var nav = '';");
-  const b = s.indexOf('if (w.TelegramWebviewProxy)');
   assert.ok(a >= 0, '找得到开场那段的开头');
-  assert.ok(b > a, '找得到开场那段的结尾');
-  const part = s.slice(a, b);
+  const part = s.slice(a);
   assert.ok(part.includes("'splash-bar'") && part.includes("'no-splash'"), '切到的是开场那段');
   for (const bad of ['matchMedia', 'prefers-color-scheme', 'data-theme', 'getAttribute']) {
     assert.ok(!part.includes(bad), `开场那段不准出现 ${bad}（开场不分深浅）`);
@@ -452,9 +446,9 @@ test("SPLASH_BAR＝'#1C1C1B'＝内嵌 script 里那个字串＝.splash 的 backg
 // =====================================================================
 // js/appearance.js
 // =====================================================================
-test("syncThemeColor：root 有 splash-bar → 两个 meta 都是 SPLASH_BAR（画面浅色、深色都一样，用户 12-13）；没有 splash-bar → 照 pref（值同 applyAppearance 的测试，从 TG_SKY_TOP 取）", () => {
+test("syncThemeColor：root 有 splash-bar → 两个 meta 都是 SPLASH_BAR（画面浅色、深色都一样，用户 12-13）；没有 splash-bar → 照 pref（值同 applyAppearance 的测试，从 A.SKY_TOP 取）", () => {
   assert.equal(typeof A.syncThemeColor, 'function', 'syncThemeColor 要 export');
-  const want = { system: [TG_SKY_TOP.light, TG_SKY_TOP.dark], light: chosenMetas('light'), dark: chosenMetas('dark') };
+  const want = { system: [A.SKY_TOP.light, A.SKY_TOP.dark], light: chosenMetas('light'), dark: chosenMetas('dark') };
   for (const pref of ['system', 'light', 'dark']) {
     const on = fakeDom({ cls: ['splash-bar'], scheme: 'light' });
     A.syncThemeColor(pref, on.deps);
@@ -492,16 +486,16 @@ test("syncThemeColor：root 有 splash-bar → 两个 meta 都是 SPLASH_BAR（�
   // 退路开关注入 false（同 applyAppearance）：没有 splash-bar → 维持手机的颜色
   const keep = fakeDom();
   A.syncThemeColor('dark', { ...keep.deps, themeColorFollowsChoice: false });
-  assert.deepEqual(metaOf(keep), [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
+  assert.deepEqual(metaOf(keep), [A.SKY_TOP.light, A.SKY_TOP.dark]);
 });
 
-test("endSplashBar：拿掉 splash-bar 与 splash-lit；data-theme 'dark' → 两个 meta 都是 TG_SKY_TOP.dark；没有 data-theme → 各回 light／dark；doc 没有 querySelectorAll 也不丢错", () => {
+test("endSplashBar：拿掉 splash-bar 与 splash-lit；data-theme 'dark' → 两个 meta 都是 A.SKY_TOP.dark；没有 data-theme → 各回 light／dark；doc 没有 querySelectorAll 也不丢错", () => {
   assert.equal(typeof A.endSplashBar, 'function', 'endSplashBar 要 export');
   const d = fakeDom({ cls: ['splash-bar', 'splash-lit', 'other'], theme: 'dark', metaInit: A.SPLASH_BAR_LIT });
   A.endSplashBar(d.deps);
   assert.deepEqual([...d.root.classList.set], ['other'], '只拿掉开场的两个');
   assert.deepEqual(metaOf(d), chosenMetas('dark'));
-  assert.deepEqual(metaOf(d), A.THEME_COLOR_FOLLOWS_CHOICE ? [TG_SKY_TOP.dark, TG_SKY_TOP.dark] : [TG_SKY_TOP.light, TG_SKY_TOP.dark]);
+  assert.deepEqual(metaOf(d), A.THEME_COLOR_FOLLOWS_CHOICE ? [A.SKY_TOP.dark, A.SKY_TOP.dark] : [A.SKY_TOP.light, A.SKY_TOP.dark]);
   // 开场退场：先拿掉 splash-bar 再写，所以不会留着开场的颜色
   const l = fakeDom({ cls: ['splash-bar'], theme: 'light', metaInit: A.SPLASH_BAR });
   A.endSplashBar(l.deps);
@@ -511,7 +505,7 @@ test("endSplashBar：拿掉 splash-bar 与 splash-lit；data-theme 'dark' → �
     const s = fakeDom({ cls: ['splash-bar'], theme, metaInit: A.SPLASH_BAR });
     A.endSplashBar(s.deps);
     assert.equal(s.root.classList.contains('splash-bar'), false, String(theme));
-    assert.deepEqual(metaOf(s), [TG_SKY_TOP.light, TG_SKY_TOP.dark], `${theme}：当跟随，各回自己的颜色`);
+    assert.deepEqual(metaOf(s), [A.SKY_TOP.light, A.SKY_TOP.dark], `${theme}：当跟随，各回自己的颜色`);
   }
   assert.deepEqual(l.events, [], '不发事件');
   const noQs = fakeDom({ cls: ['splash-bar'], theme: 'dark' });

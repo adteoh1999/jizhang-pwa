@@ -101,7 +101,7 @@ export function buildCategory(input, existing, { now, uuid }) {
   };
 }
 
-// ---------- 关键词（3e）：Telegram bot 记账时，文字或店名含关键词就一定记成这个分类 ----------
+// ---------- 关键词（3e）：AI 记账时，文字或店名含关键词就一定记成这个分类 ----------
 // 服务器 CHECK：keyword = lower(btrim(keyword)) and char_length(keyword) between 1 and 20（码点数）。
 // JS trim() 去的空白比 btrim 多，转小写后的结果 Postgres lower() 不会再变 → 这里通过的，服务器一定收。
 export const KEYWORD_MAX = 20;

@@ -360,7 +360,7 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       });
     },
 
-    // ---------- 关键词（3e）：只给 Telegram bot 用；本地 id＝keyword ----------
+    // ---------- 关键词（3e）：AI 记账用；本地 id＝keyword ----------
     /** 没删除的关键词，按关键词字串排序，复制品。 */
     keywords() {
       return [...kws.values()].filter((k) => !k.deleted)

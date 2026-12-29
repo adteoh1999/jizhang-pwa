@@ -1,5 +1,5 @@
 // 第 6 件 Task 11：开场接到 fatal.js、login.js、app.js（简报 .superpowers/sdd/2026-12-11-nav-theme/task-11-brief.md Step 2）。
-// fatal.js 用最小的假 DOM 真的跑（照 tests/tg-gone.test.js 的写法）；app.js、login.js 不能在 Node 跑，读原文（去注释）检查接线。
+// fatal.js 用最小的假 DOM 真的跑；app.js、login.js 不能在 Node 跑，读原文（去注释）检查接线。
 // 2026-12-21 换 C 款时照新的改（用户同意）：等 C 款播完（1650ms）、退场 0.18 秒、上限 4 秒到了先进首页的样子、不再缩成首页卡。
 // 注意：renderLoading 那条要是这个档第一个呼叫 announce 的（announce.js 第一次呼叫时才用当下的 document 建读屏区）。
 import { test, mock } from 'node:test';
@@ -170,7 +170,7 @@ test('renderLoading → #app 里有载入字、有 announce；开场还在时照
   }
 });
 
-test('上限到了资料还没好 → #app 换成首页的样子：标题「记账」＋柠檬卡写「正在读取…」，没有金额、没有按钮；之后的 renderLoading（Telegram 等服务器）不会把它退回载入画面', async () => {
+test('上限到了资料还没好 → #app 换成首页的样子：标题「记账」＋柠檬卡写「正在读取…」，没有金额、没有按钮；之后的 renderLoading 不会把它退回载入画面', async () => {
   await withDom(async (doc) => {
     const root = doc.createElement('div');
     const s = start({ onSlow: () => renderHomeWait(root) });
@@ -247,8 +247,8 @@ test('mountLogin 挂了、开场还在播时出现错误页（renderFatal）→ 
   });
 });
 
-// ---------------- 浮层：Telegram 启动时的 askReset ----------------
-test('Telegram 启动时弹 askReset 对话框（经 pushLayer，深度变 1）→ 开场淡出（接真的 ui/nav.js）', async () => {
+// ---------------- 浮层：对话框一开，开场就退 ----------------
+test('开场时弹出对话框（拿 askReset 试；经 pushLayer，深度变 1）→ 开场淡出（接真的 ui/nav.js）', async () => {
   const s = start({ onDepth: onDepthChange });
   assert.equal(depth(), 0);
   let seen = null;
@@ -259,7 +259,7 @@ test('Telegram 启动时弹 askReset 对话框（经 pushLayer，深度变 1）�
     layer.close();
     return 'cancel';
   };
-  assert.equal(await askReset({}, { txCount: 3 }, { choice, exportable: false }), false);
+  assert.equal(await askReset({}, { txCount: 3 }, { choice, exporter: () => () => {} }), false);
   assert.deepEqual(seen, { depth: 1, active: false, fades: 1 }, '对话框一开，开场马上淡出');
   assert.equal(s.ends(), 1);
   await s.clock.advance(200);
@@ -303,7 +303,7 @@ test('app.js：boot 有 startSplash(，参数里 onEnd 呼叫 endSplashBar(（im
   assert.equal(app.split('startSplash(').length - 1, 1, '整个 app.js 只呼叫一次');
   // 在 boot 里任何会画画面、开对话框的呼叫之前
   const at = boot.indexOf('startSplash(');
-  for (const k of ['renderLoading(', 'renderFatal(', 'renderDbError(', 'mountLogin(', 'mountShell(', 'splashExitHome(', 'bootTelegram(', 'detectTelegram(']) {
+  for (const k of ['renderLoading(', 'renderDbError(', 'mountLogin(', 'mountShell(', 'splashExitHome(']) {
     const i = boot.indexOf(k);
     assert.ok(i >= 0, `boot 里找得到 ${k}`);
     assert.ok(at < i, `startSplash 要在 ${k} 之前`);
@@ -311,7 +311,7 @@ test('app.js：boot 有 startSplash(，参数里 onEnd 呼叫 endSplashBar(（im
 });
 
 test('app.js：进首页的两处都经过 splashExitHome(；不再有缩卡（viewTransitionName、hero）', () => {
-  for (const [name, fn, call] of [['enterApp', enterFn(), 'mountShell(root, store, s, opts);'], ['boot', bootFn(), 'mountShell(root, store, session);']]) {
+  for (const [name, fn, call] of [['enterApp', enterFn(), 'mountShell(root, store, s);'], ['boot', bootFn(), 'mountShell(root, store, session);']]) {
     assert.equal(fn.split('splashExitHome(').length - 1, 1, `${name}：刚好一个 splashExitHome(`);
     assert.equal(fn.split('mountShell(').length - 1, 1, `${name}：刚好一个 mountShell(`);
     const { update } = exitCall(fn, name);
@@ -330,7 +330,7 @@ test('app.js：enterApp 的焦点（.screen:not([hidden]) .large-title）在 upd
   assert.ok(update.indexOf('.large-title') > update.indexOf('mountShell('), '画好才移焦点');
   assert.doesNotMatch(fn, /try \{/);
   assert.match(onError, /^\s*console\.error\(err\); renderDbError\(root, err\);\s*$/);
-  assert.match(fn, /^function enterApp\(root, store, s, opts\) \{\s*window\.scrollTo\(0, 0\);/, 'scrollTo 照旧在最前面');
+  assert.match(fn, /^function enterApp\(root, store, s\) \{\s*window\.scrollTo\(0, 0\);/, 'scrollTo 照旧在最前面');
 });
 
 test('app.js：boot 进首页那条的 update 里没有 .large-title（照旧不移焦点）；onError 照旧 console.warn＋renderDbError；外层 try/catch 还在', () => {
@@ -377,7 +377,7 @@ test('阻挡画面：mountShell 挂好 jizhang:blocked 的 once 监听之后，�
 // 整条分支最后审核 M-1：mountShell 如果是在 nav.js 派发中才挂上浮层监听（例如首页在等字出完时有对话框打开 → splashLeave
 // 当下跑 mountShell），notify 先复制了监听清单，这一次收不到：底下的 shell、导航没有 inert，<html> 没有 has-layer。
 // 所以监听写成具名函数，挂好之后马上用 depth() 自己套一次。app.js 不能在 Node 跑：读原文（上面的 app 已去掉 // 与 /* */ 注释）。
-// onDepthChange((d) => 照旧留着：tests/tg-chrome-wiring.test.js、tests/cards-page.test.js 拿它当分页 onSelect 范围的终点。
+// onDepthChange((d) => 照旧留着：tests/cards-page.test.js 拿它当分页 onSelect 范围的终点。
 test('mountShell：浮层监听是具名函数（inert、has-layer 照旧），onDepthChange((d) => 它(d)) 挂好之后下一句马上用 depth() 自己套一次', () => {
   const shell = between(app, 'function mountShell(', '\n}\n');
   assert.equal(shell.split('onDepthChange(').length - 1, 1, 'mountShell 只挂一个浮层监听');

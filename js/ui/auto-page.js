@@ -6,7 +6,7 @@ import { confirmDialog } from './dialogs.js';
 import { announce } from './announce.js';
 import { showToast } from './toast.js';
 import { createBot } from './bot.js';
-import { openRemindPage, payChannel, PAY_TEXT } from './remind-page.js';
+import { openRemindPage, payOn, PAY_TEXT } from './remind-page.js';
 import { openSetupPage, subPage, SETUP_TEXT } from './setup-page.js';
 import { autoCall, createTngController, tngWhen } from '../auto-control.js';
 import { setupConnected, setupStart, SETUP_KEY } from '../auto-setup.js';
@@ -28,12 +28,11 @@ export const AUTO_TEXT = Object.freeze({
   setup: '一键设定',
   resume: '接着设定',
   ios: '只有 iPhone 能用，要 iOS 27 以上。',
-  inTelegram: '在主屏幕的记账 App 里设定。',
   oldPhone: '手机不到 iOS 27？',
   on: '连上了',
   waiting: '等第一则付款通知',
   waitCard: Object.freeze(['下次用 TNG 或 Apple Pay 付钱，账就自己记好。', '付完大约一分钟还没记好，就是 iPhone 漏了。到首页按机器人写一句，例如「午餐 12.50」。']),
-  muteCard: Object.freeze([b('要它跟你说一声的话'), '开启这台手机的通知就好，不用 Telegram。', '没开也会照记；要先问你的，会在首页等你。']),
+  muteCard: Object.freeze([b('要它跟你说一声的话'), '开启这台手机的通知就好。', '没开也会照记；要先问你的，会在首页等你。']),
   notify: '开启这台手机的通知',
   seen: (when) => `最近收到：${when}`,
   sums: Object.freeze(['今天收到', '记好了', '先问你']),
@@ -42,20 +41,20 @@ export const AUTO_TEXT = Object.freeze({
   unnotified: (n) => `有 ${n} 笔记好了，但没通知到你，可以到账单看。`,
   paused: '暂停中',
   pausedSmall: 'TNG、Apple Pay 付款都不会自动记',
-  pausedBlocked: '你把 bot 封锁了，到 Telegram 解除封锁，再打开开关',
   quiet: '好几天没动静',
   quietCard: Object.freeze(['这几天有用 TNG 或 Apple Pay 付过钱的话，看看快捷指令里「自动记账」的「自动化」有没有关掉。']),
   shortcuts: '打开快捷指令',
   footOn: '关掉就先不记，快捷指令不用动。',
   footOff: '打开就继续记，快捷指令不用动。',
   pay: PAY_TEXT.title,
-  notPicked: '还没选',
+  payOn: '开着',
+  payOff: '还没开',
   ai: '认不出的交给 AI',
   aiFoot: 'TNG 认不出的那句才会交给 AI，一天最多 10 次。',
   // 用户 2026-12-03 定稿（原本在 TNG 页）
   aiAsk: Object.freeze({
     title: '认不出的交给 AI？',
-    message: '有的 TNG 通知认不出来，就会把那整句通知交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算进你 24 小时 30 次的 AI 次数里（bot、AI 记账合起来算）。',
+    message: '有的 TNG 通知认不出来，就会把那整句通知交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算进你 24 小时 30 次的 AI 次数里（跟 AI 记账合起来算）。',
     confirmLabel: '同意',
   }),
   missed: '没记到？',
@@ -89,10 +88,10 @@ const count = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
 /**
  * 画哪一种（纯函数）→ { kind, hero, notes, card, primary, foot, main }。
  * st：auto-key status（null＝还没问到；{state:'error', message}＝问不到）；rec：一键设定做到哪一步；
- * notify：「付款通知」选哪边（null＝问不到）；canSetup：有母版链接。
- * 不看 st.state 的 'tg'、'setup'…：没连 Telegram 照样能用。
+ * notify：「付款通知」开着没（payOn 的结果；null＝问不到）；canSetup：有母版链接。
+ * st.state 只看 'off'、'error'；服务器回的其他几种不拿来画，看试过、收过没有。
  */
-export function autoView({ st, rec = null, notify = null, now, owner = false, canSetup = false, telegram = false }) {
+export function autoView({ st, rec = null, notify = null, now, owner = false, canSetup = false }) {
   const v = { kind: 'loading', hero: null, notes: [], card: null, primary: null, foot: null, main: false };
   if (!st) return v;
   if (st.state === 'error') return { ...v, kind: 'error', card: [st.message], primary: 'retry' };
@@ -100,18 +99,18 @@ export function autoView({ st, rec = null, notify = null, now, owner = false, ca
   if (off || !setupConnected(st, rec)) {
     if (!owner && st.can === false) return { ...v, kind: 'closed', card: [T.closed] };
     return { ...v, kind: off ? 'off' : 'pending', hero: { big: T.off, small: T.offSmall, mood: 'smile' }, card: T.offCard,
-      primary: !canSetup || telegram ? null : off ? 'setup' : 'resume', foot: telegram ? T.inTelegram + T.ios : T.ios };
+      primary: !canSetup ? null : off ? 'setup' : 'resume', foot: T.ios };
   }
   const t = st.today || {};
   const [got, done, asked] = [t.received, t.recorded, t.asked].map(count);
   const more = [[T.unsupported, count(t.unsupported)], [T.unnotified, count(t.unnotified)]].filter(([, n]) => n).map(([f, n]) => f(n));
   const seen = T.seen(tngWhen(st.seen_at, new Date(now)));
   const m = { ...v, main: true, notes: more };
-  if (st.paused) return { ...m, kind: 'paused', hero: { big: T.paused, small: st.paused === 'tg_blocked' ? T.pausedBlocked : T.pausedSmall, mood: 'sleep', plain: true } };
-  if (now - Date.parse(st.seen_at || st.tested_at) >= QUIET_MS) return { ...m, kind: 'quiet', hero: { big: T.quiet, small: seen, plain: true }, card: T.quietCard, primary: telegram ? null : 'shortcuts' };
+  if (st.paused) return { ...m, kind: 'paused', hero: { big: T.paused, small: T.pausedSmall, mood: 'sleep', plain: true } };
+  if (now - Date.parse(st.seen_at || st.tested_at) >= QUIET_MS) return { ...m, kind: 'quiet', hero: { big: T.quiet, small: seen, plain: true }, card: T.quietCard, primary: 'shortcuts' };
   if (!st.seen_at) {
     const hero = { big: T.on, small: T.waiting, mood: 'smile' };
-    return notify && !notify.tg && !notify.subs ? { ...m, kind: 'mute', hero, card: T.muteCard, primary: 'notify' } : { ...m, kind: 'waiting', hero, card: T.waitCard };
+    return notify && !notify.subs ? { ...m, kind: 'mute', hero, card: T.muteCard, primary: 'notify' } : { ...m, kind: 'waiting', hero, card: T.waitCard };
   }
   const rest = got - done - asked;
   return { ...m, kind: 'on', notes: rest > 0 ? [T.rest(rest), ...more] : more,
@@ -166,8 +165,8 @@ export const openOldPhonePage = ({ toBot = null } = {}) => cardPage(T.oldTitle, 
 /** 「没记到？」。keep：留原文的开关（toggle 回的那个；服务器还没有这个功能＝null，不放）。 */
 export const openMissedPage = ({ toBot = null, keep = null } = {}) => cardPage(T.missed, T.missedCards, { toBot, more: keep && group([keep.el], footer(T.keepFoot)) });
 
-/** openAutoPage(store, session, { telegram?, fetchFn?, openAi?, onClosed?, win?, link? }) → { close }。openAi：切到首页、打开 AI 记账（在点击里同步叫）。 */
-export function openAutoPage(store, session, { telegram = false, fetchFn = (url, init) => fetch(url, init), openAi = null, onClosed = () => {}, win = globalThis, link = AUTO_SHORTCUT_URL } = {}) {
+/** openAutoPage(store, session, { fetchFn?, openAi?, onClosed?, win?, link? }) → { close }。openAi：切到首页、打开 AI 记账（在点击里同步叫）。 */
+export function openAutoPage(store, session, { fetchFn = (url, init) => fetch(url, init), openAi = null, onClosed = () => {}, win = globalThis, link = AUTO_SHORTCUT_URL } = {}) {
   const userId = session.user_id;
   const deps = { store, fetchFn, userId, win, isOnline: () => win.navigator.onLine !== false };
   let owner = false;
@@ -214,7 +213,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
 
   function render() {
     const s = ready ? st() : null;
-    const v = autoView({ st: s, rec, notify, now: Date.now(), owner, canSetup: !!link, telegram });
+    const v = autoView({ st: s, rec, notify, now: Date.now(), owner, canSetup: !!link });
     const next = JSON.stringify(v);
     if (next !== sig) {
       sig = next;
@@ -244,8 +243,8 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     ai.sync();
     keep?.sync();
     autoFoot.textContent = glue(s.paused ? T.footOff : T.footOn);
-    chan.textContent = glue(!notify ? '' : PAY_TEXT[notify.channel || (notify.tg ? 'telegram' : '')] || T.notPicked);
-    againRow.hidden = owner || !link || telegram || s.can === false; // 站主那张跟朋友的不一样，不给他换（他 12-28 答第 1 题）；拿出名单了＝拿不到新的
+    chan.textContent = glue({ true: T.payOn, false: T.payOff }[notify?.on] || ''); // 从浏览器打开、问不到：不知道就空着
+    againRow.hidden = owner || !link || s.can === false; // 站主那张跟朋友的不一样，不给他换（他 12-28 答第 1 题）；拿出名单了＝拿不到新的
     const gone = AUTO_CATS.map((id) => store.categoryById(id)).filter((c) => c?.deleted);
     goneBox.replaceChildren(...(gone.length ? [group(gone.map((c) => h('div', { class: 'inset-row is-drop' },
       h('span', { class: 'inset-row-label ap-gone' }, glue(T.gone(c.name))),
@@ -254,7 +253,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
 
   // ---------- 问 ----------
   async function askNotify() {
-    notify = await payChannel(deps) || notify;
+    notify = await payOn(deps) || notify;
     render();
   }
   async function load({ quiet = false } = {}) {
@@ -267,7 +266,7 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
 
   // ---------- 他按了什么 ----------
   const toSetup = () => openSetupPage(store, session, { owner, fetchFn, win, link, onDone: () => load({ quiet: true }) });
-  const toNotify = () => openRemindPage(store, session, { topic: 'auto', telegram, fetchFn, win, from: SETUP_TEXT.back, onClosed: askNotify });
+  const toNotify = () => openRemindPage(store, session, { topic: 'auto', fetchFn, win, from: SETUP_TEXT.back, onClosed: askNotify });
   const toBot = openAi && (() => { sub.close(); close(); openAi(); });
   function toMissed() {
     keep = typeof st()?.keep === 'boolean' ? toggle(T.keep, () => st()?.keep === true, async (on, show) => {

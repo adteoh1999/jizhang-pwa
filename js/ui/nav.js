@@ -1,5 +1,5 @@
 // 浮层堆叠：sheet、子画面、action sheet、对话框都要入栈。
-// 不使用 history API（iOS 主屏幕 App 没有返回手势）；Esc 与日后的 Telegram BackButton 都接到 popLayer。
+// 不使用 history API（iOS 主屏幕 App 没有返回手势）；Esc 接到 popLayer。
 const stack = [];
 const listeners = new Set();
 
@@ -58,7 +58,7 @@ export function trackExit({ timeout = 1000 } = {}) {
  * 推入一层；回传的 close() 只关闭这一层，已关闭再呼叫不做事。
  * element：这一层的根元素（遮罩），不在最上层时自动 inert。
  * onDismiss：popLayer（Esc 等）时改为呼叫它，由它决定要不要 close()（例如先确认放弃修改）。
- * locked：这一层在最上面时 popLayer 完全不做事、canPop() 为 false（「正在…」遮罩；Telegram 返回键不出现）。
+ * locked：这一层在最上面时 popLayer 完全不做事（「正在…」遮罩）。
  */
 export function pushLayer({ onClose, onDismiss, element, locked = false } = {}) {
   const layer = { closed: false, onDismiss, element, locked: !!locked };
@@ -87,8 +87,6 @@ export function popLayer() {
 }
 
 export const depth = () => stack.length;
-/** 有浮层、而且最上层不是 locked（popLayer 会做事）。 */
-export const canPop = () => stack.length > 0 && !stack[stack.length - 1].locked;
 /** 没有浮层、退场也播完（whenIdle 会马上执行）。 */
 export const isIdle = () => stack.length === 0 && exits === 0;
 

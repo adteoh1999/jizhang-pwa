@@ -14,7 +14,6 @@ import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-token
 import { plain } from './helpers/plain.js';
 
 const PWA_FOOTER = '「跟随手机」：手机换深浅色，记账也跟着换。选浅色或深色，就一直用这个。';
-const TG_FOOTER = '「跟随 Telegram」：Telegram 换深浅色，记账也跟着换。选浅色或深色，就一直用这个。';
 
 // ---------------- 假 DOM ----------------
 class FakeNode {}
@@ -261,7 +260,7 @@ async function withEnv(t, { storage = {}, dark = false, scheme = null } = {}, fn
     await fn({ dom, win, store });
   } finally {
     for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
-    t.mock.timers.reset(); // 同一条测试会进来两次（设置页 PWA、Telegram）
+    t.mock.timers.reset(); // 同一条测试可以进来两次
     for (const k of keys) {
       if (keep[k]) Object.defineProperty(globalThis, k, keep[k]);
       else delete globalThis[k];
@@ -289,7 +288,7 @@ const recorder = () => {
 // ---------------- 外观页 ----------------
 test('外观页：PWA 三列「跟随手机」「浅色」「深色」，设定 dark 时「深色」那列 aria-checked true、tabindex 0', async (t) => {
   await withEnv(t, { storage: { jz_appearance: 'dark', jz_appearance_tg: 'light' } }, ({ dom }) => {
-    const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+    const ui = openAppearancePage({ onPick: () => {} });
     const pg = onePage(dom);
     assert.equal(one(pg, '.nav-page-title').textContent, '外观');
     assert.equal(one(pg, '.nav-back').textContent, '设置');
@@ -304,16 +303,12 @@ test('外观页：PWA 三列「跟随手机」「浅色」「深色」，设定 
   });
 });
 
-test('外观页：radiogroup 的 aria-label 是「外观」；Telegram 第一列「跟随 Telegram」、小字是附录 A 的 Telegram 版', async (t) => {
-  await withEnv(t, { storage: { jz_appearance: 'dark', jz_appearance_tg: 'light' } }, ({ dom }) => {
-    const ui = openAppearancePage({ platform: 'telegram', onPick: () => {} });
-    const pg = onePage(dom);
-    const group = one(pg, '[role="radiogroup"]');
+test('外观页：radiogroup 的 aria-label 是「外观」，三列都在这一组里', async (t) => {
+  await withEnv(t, { storage: {} }, ({ dom }) => {
+    const ui = openAppearancePage({ onPick: () => {} });
+    const group = one(onePage(dom), '[role="radiogroup"]');
     assert.equal(group.getAttribute('aria-label'), '外观');
-    assert.equal(group.querySelectorAll('[role="radio"]').length, 3, '三列都在这一组里');
-    assert.deepEqual(radios(pg).map((r) => r.textContent), ['跟随 Telegram', '浅色', '深色']);
-    assert.deepEqual(checked(pg), [['false', '-1'], ['true', '0'], ['false', '-1']], 'Telegram 读 jz_appearance_tg');
-    assert.equal(one(pg, '.settings-footer').textContent, TG_FOOTER);
+    assert.equal(group.querySelectorAll('[role="radio"]').length, 3);
     ui.close();
   });
 });
@@ -321,7 +316,7 @@ test('外观页：radiogroup 的 aria-label 是「外观」；Telegram 第一列
 test("外观页：按「深色」缩图 → onPick 收到的参数只有 ['dark']；缩图 aria-hidden、tabindex -1", async (t) => {
   await withEnv(t, { storage: {} }, ({ dom }) => {
     const r = recorder();
-    const ui = openAppearancePage({ platform: 'pwa', onPick: r.onPick });
+    const ui = openAppearancePage({ onPick: r.onPick });
     const pg = onePage(dom);
     const ts = thumbs(pg);
     assert.equal(ts.length, 2);
@@ -341,7 +336,7 @@ test("外观页：按「深色」缩图 → onPick 收到的参数只有 ['dark'
 test("外观页：下键从「跟随手机」到「浅色」→ onPick 收到的参数只有 ['light']", async (t) => {
   await withEnv(t, { storage: { jz_appearance: 'system' } }, ({ dom }) => {
     const r = recorder();
-    const ui = openAppearancePage({ platform: 'pwa', onPick: r.onPick });
+    const ui = openAppearancePage({ onPick: r.onPick });
     const pg = onePage(dom);
     const [follow, lightRow] = radios(pg);
     follow.focus();
@@ -357,7 +352,7 @@ test("外观页：下键从「跟随手机」到「浅色」→ onPick 收到的
 test("外观页：上键从「跟随手机」绕到「深色」；右键／左键同下键／上键（护栏）；其他键不选；按「跟随手机」那列 → onPick 收到的参数只有 ['system']", async (t) => {
   await withEnv(t, { storage: {} }, ({ dom }) => {
     const r = recorder();
-    const ui = openAppearancePage({ platform: 'pwa', onPick: r.onPick });
+    const ui = openAppearancePage({ onPick: r.onPick });
     const pg = onePage(dom);
     const [follow, , darkRow] = radios(pg);
     follow.focus();
@@ -390,7 +385,7 @@ test("外观页：上键从「跟随手机」绕到「深色」；右键／左�
 test('外观页：方向键按住不放（keydown 的 repeat 为 true）→ 不移焦点、不呼叫 onPick；不是 repeat 的那一下照常移动并选取', async (t) => {
   await withEnv(t, { storage: { jz_appearance: 'system' } }, ({ dom }) => {
     const r = recorder();
-    const ui = openAppearancePage({ platform: 'pwa', onPick: r.onPick });
+    const ui = openAppearancePage({ onPick: r.onPick });
     const pg = onePage(dom);
     const [follow, lightRow] = radios(pg);
     follow.focus();
@@ -408,7 +403,7 @@ test('外观页：方向键按住不放（keydown 的 repeat 为 true）→ 不�
 
 test('外观页：圈框照 shownTheme，不照设定（设定 system、画面深色 → 深色缩图有 is-shown）', async (t) => {
   await withEnv(t, { storage: { jz_appearance: 'system' }, dark: true }, ({ dom }) => {
-    const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+    const ui = openAppearancePage({ onPick: () => {} });
     const pg = onePage(dom);
     assert.deepEqual(shownThumbs(pg), ['深色']);
     assert.deepEqual(checked(pg)[0], ['true', '0'], '打勾照设定：跟随手机');
@@ -416,7 +411,7 @@ test('外观页：圈框照 shownTheme，不照设定（设定 system、画面�
   });
   // 设定是浅色、画面却是深色（例如还没套上）：圈框照画面
   await withEnv(t, { storage: { jz_appearance: 'light' }, dark: false, scheme: 'dark' }, ({ dom }) => {
-    const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+    const ui = openAppearancePage({ onPick: () => {} });
     const pg = onePage(dom);
     assert.deepEqual(shownThumbs(pg), ['深色']);
     assert.deepEqual(checked(pg)[1], ['true', '0']);
@@ -426,11 +421,11 @@ test('外观页：圈框照 shownTheme，不照设定（设定 system、画面�
 
 test('外观页：收到 jizhang:theme-changed → 圈框跟着换；关页后不再监听', async (t) => {
   await withEnv(t, { storage: { jz_appearance: 'system' } }, ({ dom, win, store }) => {
-    const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+    const ui = openAppearancePage({ onPick: () => {} });
     const pg = onePage(dom);
     assert.deepEqual(shownThumbs(pg), ['浅色']);
     assert.equal(win.count('jizhang:theme-changed'), 1, '打开时挂一个');
-    // 选了深色：存进去、画面变深，再发事件（Telegram 里会连发两次：只重读重画，结果一样）
+    // 选了深色：存进去、画面变深，再发事件
     store.map.set('jz_appearance', 'dark');
     win.state.scheme = 'dark';
     win.dispatchEvent(new Event('jizhang:theme-changed'));
@@ -451,7 +446,7 @@ test('外观页：收到 jizhang:theme-changed → 圈框跟着换；关页后�
 
 test('外观页：手机换深浅色（prefers-color-scheme 的 change）→ 圈框跟着换；关页后解除', async (t) => {
   await withEnv(t, { storage: { jz_appearance: 'system' }, dark: false }, ({ dom, win }) => {
-    const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+    const ui = openAppearancePage({ onPick: () => {} });
     const pg = onePage(dom);
     assert.deepEqual(shownThumbs(pg), ['浅色']);
     assert.equal(win.mqlOn.length, 1, '打开时挂一个');
@@ -471,14 +466,14 @@ test('外观页：打开时焦点在返回键；关页时焦点回到打开它�
     dom.doc.body.append(opener);
     opener.focus();
     let restored = 0;
-    const ui = openAppearancePage({ platform: 'pwa', onPick: () => {}, restoreFocus: () => { restored += 1; } });
+    const ui = openAppearancePage({ onPick: () => {}, restoreFocus: () => { restored += 1; } });
     assert.equal(dom.doc.activeElement, one(onePage(dom), '.nav-back'));
     ui.close();
     assert.equal(dom.doc.activeElement, opener);
     assert.equal(restored, 0);
 
     opener.focus();
-    const ui2 = openAppearancePage({ platform: 'pwa', onPick: () => {}, restoreFocus: () => { restored += 1; } });
+    const ui2 = openAppearancePage({ onPick: () => {}, restoreFocus: () => { restored += 1; } });
     opener.remove();
     ui2.close();
     assert.equal(restored, 1);
@@ -487,7 +482,7 @@ test('外观页：打开时焦点在返回键；关页时焦点回到打开它�
 
 test('外观页：返回键关掉这一层', async (t) => {
   await withEnv(t, {}, ({ dom }) => {
-    openAppearancePage({ platform: 'pwa', onPick: () => {} });
+    openAppearancePage({ onPick: () => {} });
     assert.equal(depth(), 1);
     fire(one(onePage(dom), '.nav-back'), 'click');
     assert.equal(depth(), 0);
@@ -513,7 +508,7 @@ test('假 DOM 自我检查：认得 :not([属性])、:not([属性="值"])；其�
 test('外观页：选中的列按 Tab 回到返回键；返回键按 Shift+Tab 到选中的列', async (t) => {
   for (const [pref, at] of [['system', 0], ['light', 1], ['dark', 2]]) {
     await withEnv(t, { storage: { jz_appearance: pref } }, ({ dom }) => {
-      const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+      const ui = openAppearancePage({ onPick: () => {} });
       const pg = onePage(dom);
       const back = one(pg, '.nav-back');
       const row = radios(pg)[at];
@@ -535,7 +530,7 @@ test('外观页：radiogroup 用 aria-describedby 指向下面那句小字（每
   await withEnv(t, {}, ({ dom }) => {
     const ids = [];
     for (let i = 0; i < 2; i += 1) {
-      const ui = openAppearancePage({ platform: 'pwa', onPick: () => {} });
+      const ui = openAppearancePage({ onPick: () => {} });
       const pg = dom.doc.body.querySelectorAll('.nav-page').at(-1);
       const note = one(pg, '.settings-footer');
       const id = note.getAttribute('id');
@@ -567,28 +562,27 @@ test('设置页：第一区只有「外观」一列，右边小字＝appearanceL
     assert.equal(one(row, '.inset-row-label').textContent, '外观');
     assert.equal(row.querySelectorAll('.inset-row-chevron').length, 1, '推入子页面的列有 ›');
     const detail = one(row, '.inset-row-detail');
-    assert.equal(detail.textContent, appearanceLabel('system', 'pwa'));
+    assert.equal(detail.textContent, appearanceLabel('system'));
     // 按那一列 → 外观页；按「深色」（预设 onPick＝setAppearance）→ 存进 jz_appearance、小字变「深色」
     row.focus();
     fire(row, 'click');
     const pg = onePage(dom);
     fire(radios(pg)[2], 'click');
     assert.equal(store.map.get('jz_appearance'), 'dark');
-    assert.equal(detail.textContent, appearanceLabel('dark', 'pwa'));
+    assert.equal(detail.textContent, appearanceLabel('dark'));
     fire(radios(pg)[0], 'click');
     assert.equal(store.map.get('jz_appearance'), 'system');
     assert.equal(detail.textContent, '跟随手机');
   });
-  // Telegram：读 jz_appearance_tg，「跟随 Telegram」；收到 jizhang:theme-changed 就重读
+  // 收到 jizhang:theme-changed 就重读
   await withEnv(t, { storage: { jz_appearance: 'dark' } }, ({ dom, win, store }) => {
     const root = dom.mk('div');
     const meRoot = dom.mk('div');
     dom.doc.body.append(root, meRoot);
-    mountSettings(root, fakeAppStore(), { telegram: { platform: 'ios', version: '9.1' }, meRoot });
-    const first = root.children.find((c) => c instanceof FakeNode);
-    const detail = one(first, '.inset-row-detail');
-    assert.equal(detail.textContent, '跟随 Telegram');
-    store.map.set('jz_appearance_tg', 'light');
+    mountSettings(root, fakeAppStore(), { meRoot });
+    const detail = one(root.children.find((c) => c instanceof FakeNode), '.inset-row-detail');
+    assert.equal(detail.textContent, '深色');
+    store.map.set('jz_appearance', 'light');
     win.dispatchEvent(new Event('jizhang:theme-changed'));
     assert.equal(detail.textContent, '浅色');
   });
@@ -598,7 +592,7 @@ test('设置页：第一区只有「外观」一列，右边小字＝appearanceL
 // 不支援 View Transitions 时同步；有的话回呼跑完（setAppearance 发 jizhang:theme-changed）才存、才重画。
 test('外观页：预设 onPick（switchAppearance）——方向键选完马上存、马上重画；有 View Transitions 时回呼跑完才存、才重画', async (t) => {
   await withEnv(t, { storage: { jz_appearance: 'system' } }, ({ dom, store }) => {
-    const ui = openAppearancePage({ platform: 'pwa' });
+    const ui = openAppearancePage();
     const pg = onePage(dom);
     const [follow] = radios(pg);
     follow.focus();
@@ -621,7 +615,7 @@ test('外观页：预设 onPick（switchAppearance）——方向键选完马上
       return vt;
     };
     dom.html.animate = () => ({});
-    const ui = openAppearancePage({ platform: 'pwa' });
+    const ui = openAppearancePage();
     const pg = onePage(dom);
     const [follow] = radios(pg);
     follow.focus();

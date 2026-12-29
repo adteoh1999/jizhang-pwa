@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { openPocketDetail } from '../js/ui/pocket-detail.js';
 import * as nav from '../js/ui/nav.js';
-import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
 import { setHiddenAll } from '../js/ui/hidden-sync.js';
 import { whenToastIdle } from '../js/ui/toast.js';
 import { FakeNode, fire } from './helpers/fake-dom.js';
@@ -112,20 +111,6 @@ test('打开：名字、那张卡、每个人花多少；焦点在返回键，�
     p.click('.nav-back');
     assert.deepEqual([depth(), p.closed(), p.dom.doc.activeElement], [0, 1, p.opener]);
   });
-});
-
-test('在 Telegram 里（用它自己的返回键）：不画「卡包」，焦点放标题；面板关掉也回到标题', async (t) => {
-  const wa = { isVersionAtLeast: (v) => v === '6.1', onEvent() {}, BackButton: { show() {}, hide() {}, onClick() {} } };
-  assert.ok(installTgChrome(wa, { root: {}, win: {}, nav, defer: (f) => f() }));
-  try {
-    await page(t, {}, async (p) => {
-      await flush();
-      assert.equal(p.has('.nav-back'), false);
-      assert.equal(p.dom.doc.activeElement, p.one('.nav-page-title'));
-      await p.menu('取消');
-      assert.equal(p.dom.doc.activeElement, p.one('.nav-page-title'));
-    });
-  } finally { _resetTgChrome(); }
 });
 
 test('谁花了多少：横条＝占大家一共花的几成；我第一、花最多的先、没花的也列；退出而且花过的最后、变浅、写「已退出」，没花过的不列', async (t) => {

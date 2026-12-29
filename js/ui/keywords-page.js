@@ -1,6 +1,6 @@
-// 关键词管理子画面（3e）：设置 › 关键词。AI 记账（v5.0）、Telegram bot 记账时，文字、截图说明或店名含关键词，就一定记成那个分类。
+// 关键词管理子画面（3e）：设置 › 关键词。AI 记账（v5.0）时，写的字含关键词，就一定记成那个分类。
 // 版面沿用分类管理页（nav-page、inset-group 列）；编辑 sheet 沿用记一笔的分类格（只用 CSS 类，DOM 自己建）。
-// 用户 2026-11-27 决定：清单 L1（一张清单、按关键词排序）；只用在 Telegram bot（v5.0 起 AI 记账也用）；收支相同才套用；英文／数字要整个词。
+// 用户 2026-11-27 决定：清单 L1（一张清单、按关键词排序）；收支相同才套用；英文／数字要整个词。
 import { h } from './dom.js';
 import { icon, iconKey } from './icons.js';
 import { pushLayer } from './nav.js';
@@ -16,7 +16,7 @@ export const KEYWORD_HELP = '备注或店名含这几个字（不分大小写）
   + 'AI 认成的收入／支出跟这个分类不同时，不会套用。';
 const GONE_NOTICE = '原本的分类已删除，请重新选';
 
-/** 清单列（纯函数）：分类不存在或已删除 → gone（红字「分类已删除」，bot 也不会用它）。 */
+/** 清单列（纯函数）：分类不存在或已删除 → gone（红字「分类已删除」，记账时也不会用它）。 */
 export function keywordRows(keywords, categoryById) {
   return keywords.map((k) => {
     const c = categoryById(k.category_id);
@@ -63,7 +63,7 @@ export function keywordSaveEnabled(cur, start) {
 export const keywordCountDetail = (n) => (n > 0 ? `${n} 个` : '');
 
 /** 设置页「分类」组尾说明。 */
-export const KEYWORDS_FOOTER = '用 AI 记账或在 Telegram 记账时，备注或店名有你的关键词，就一定记成对应的分类。';
+export const KEYWORDS_FOOTER = '用 AI 记账时，备注或店名有你的关键词，就一定记成对应的分类。';
 
 /** 错误显示在哪（审核 M-10）：没选分类 → 分类区；其他 → 关键词框下。 */
 export const keywordErrorTarget = (code) => (code === 'category' ? 'category' : 'keyword');
@@ -269,7 +269,7 @@ export function openKeywordsPage(store) {
   const opener = document.activeElement;
   const uid = `kwpage-${++seq}`;
 
-  // ---------- 导航列（Telegram 里没有 App 的返回键：pageBar） ----------
+  // ---------- 导航列 ----------
   const top = pageBar({ backLabel: '设置', onBack: () => close(), title: '关键词', titleId: `${uid}-title` });
 
   // ---------- 新增（独立一组，在最上面） ----------
@@ -286,13 +286,13 @@ export function openKeywordsPage(store) {
   const list = h('ul', { class: 'inset-group cat-list kw-list', role: 'list', 'aria-label': '关键词' });
   const empty = h('div', { class: 'kw-empty', hidden: true },
     h('p', { class: 'kw-empty-title' }, '还没有关键词'),
-    h('p', { class: 'kw-empty-text' }, '例如加「grab → 交通」，之后写「Grab 12.50」或在 Telegram 传 Grab 的付款截图，就一定记成交通。'));
+    h('p', { class: 'kw-empty-text' }, '例如加「grab → 交通」，之后写「Grab 12.50」，就一定记成交通。'));
   const footer = h('p', { class: 'settings-footer' },
     '备注或店名含关键词（不分大小写），就一定记成那个分类，不管 AI 怎么认。两个都对上时，用比较长的那个。');
   const rows = new Map(); // keyword → { li, main, sig }
 
   // 编辑 sheet 关闭后：焦点不在页里（开启者那列被删掉或改名换掉）→ 存了就放到新的那一列；
-  // 否则「新增关键词」；满 200 时它停用 → 返回键（审核 M-11；Telegram 里没有返回键 → 标题，focusPageStart）
+  // 否则「新增关键词」；满 200 时它停用 → 返回键（审核 M-11）
   let lastSaved = null;
   function noteSaved(rec) { lastSaved = rec ? rec.keyword : null; }
   function afterEditorClosed() {
@@ -352,7 +352,7 @@ export function openKeywordsPage(store) {
     const same = wanted.length === list.children.length && wanted.every((el, i) => list.children[i] === el);
     if (!same) list.replaceChildren(...wanted);
     if (hadFocus && document.activeElement !== hadFocus) {
-      // 原本那列还在 → 放回去；不在了 →「新增关键词」；满 200 时它停用 → 返回键（Telegram 里没有 → 标题）
+      // 原本那列还在 → 放回去；不在了 →「新增关键词」；满 200 时它停用 → 返回键
       if (list.contains(hadFocus)) hadFocus.focus({ preventScroll: true });
       else if (addMain.disabled) focusPageStart(top);
       else addMain.focus({ preventScroll: true });

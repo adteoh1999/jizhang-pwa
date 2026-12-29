@@ -49,8 +49,6 @@ export const NOT_SCREEN = {
   'js/ui/pay-sheet.js#openFill': '小面板「自动记账」里打实际金额那格：在 pay-fuel 的 fill、over 状态量',
   'js/ui/card-sheet.js#showError': '卡片面板的错误状态（.has-error）：在 card-new 的 error 状态量',
   'js/ui/settings.js#renderSync': '设置页同步列：在 me 量',
-  'js/ui/settings.js#renderAccount': '个人页账号区：在 me 量',
-  'js/ui/settings.js#renderChips': '个人页身份卡的状态胶囊：在 me 量',
   'js/ui/cards-page.js#openCardArgs': '纯函数（组参数），不是画面',
   'js/ui/ring.js#mountRing': '圆环：在 home、stats 量',
   'js/ui/pocket-sheets.js#openForm': '新增、加入共用的小表单：在 pocket-new 量',
@@ -62,8 +60,7 @@ export const NOT_SCREEN = {
   'js/app.js#showBlockingNotice': '阻挡画面本体：在 blocking 量',
   'js/app.js#showBlockingNotice（dialog）': '阻挡画面本体：在 blocking 量',
   'js/app.js#showBlockingNotice（overlay）': '阻挡画面本体：在 blocking 量',
-  'js/app.js#renderClosed': 'Telegram「关不掉」挡画面＝renderFatal 同一个元件：在 fatal 量',
-  'js/ui/fatal.js#renderFatal': 'renderDbError、renderClosed 都用它：在 fatal 量',
+  'js/ui/fatal.js#renderFatal': 'renderDbError 用它：在 fatal 量',
   'js/ui/fatal.js#renderHomeWait': '开场等到 4 秒时「首页的样子」：柠檬卡、后叠两张跟首页同一个元件、同一份样式，里面只有一行字：在 home 量',
   'js/ui/sheet.js#openSheet（dialog）': '面板本体：在 entry-new 等面板画面量',
   'js/ui/sheet.js#openSheet（overlay）': '面板遮罩：在 entry-new 等面板画面量',
@@ -74,7 +71,7 @@ export const NOT_SCREEN = {
 };
 
 // ---------- 情境 ----------
-// origin：data（有假资料）、empty（登录了、没资料）、login（没登录）。tg：在 Telegram 里。browserTab：iOS Safari 分页（不是主屏幕 App）。
+// origin：data（有假资料）、empty（登录了、没资料）、login（没登录）。browserTab：iOS Safari 分页（不是主屏幕 App）。
 // open(S)：打开画面；states：另外要量的状态（选中、错误…）；press／focus：要不要量按住、焦点框（预设要）。
 const tab = (id) => async (S) => { await S.click(`#tab-${id}`); };
 const openPocketTab = async (S) => { await S.click('#tab-cards'); await S.click('.pk-seg .segment', 'Pocket', 1200); };
@@ -120,7 +117,7 @@ const calm = async (S) => { await waitUntil(S, "!document.querySelector('.ap-bot
 const autoRow = async (S) => { await settingsRow('自动记账')(S); await calm(S); };
 const openIn = (file, fn, st, opts) => `(async () => {
   const { ${fn} } = await import('/js/ui/${file}.js');
-  const reply = (p) => (p.topic ? { channel: 'both', tg: true, device: 'mine', subs: 1, topic: p.topic } : p.action === 'create' ? { key: 'jza_' + 'k'.repeat(32) } : ${JSON.stringify(st)});
+  const reply = (p) => (p.topic ? { channel: 'app', device: 'mine', subs: 1, topic: p.topic } : p.action === 'create' ? { key: 'jza_' + 'k'.repeat(32) } : ${JSON.stringify(st)});
   const fetchFn = async (url, init) => { const body = reply(JSON.parse(init.body)); return { status: 200, json: async () => body }; };
   ${fn}(window.__store, await window.__store.getMeta('session'), { fetchFn, link: 'https://example.com/', openAi: () => {}, ${opts} });
   return 1; })()`;
@@ -236,21 +233,17 @@ export const SCENARIOS = [
   { id: 'setup-done', covers: [], open: openSetup(0) },
   { id: 'setup-help', covers: ['js/ui/setup-page.js#openSetupHelp'], open: async (S) => { await openSetup(1)(S); await S.click('.su-page button', '弄不好？', 900); } },
   // 第二批 Task 7：卡包到期提醒子页（有登录就有，从设置页「提醒」区打开）。先装 REMIND_PUSH_STUB（上面），假后端 push-sub status 回
-  // 「两个都要、有连 Telegram、这台已开（mine）、1 台」→「这台手机」画「通知已开」三列＋两句小字。
+  // 「存着『这个 App』、这台已开（mine）、1 台」→「这台手机」画「通知已开」三列＋两句小字。
   // 量之前等页面读完：「这台手机」区出现测试、关掉两颗按钮（不量到「正在读取…」）；8 秒等不到就让这个情境失败，印出那区当下的字
   { id: 'remind', covers: ['js/ui/remind-page.js#openRemindPage', 'js/ui/remind-page.js#openRemindPage（dialog）'],
     open: openRemind('卡包到期提醒') },
   { id: 'pay-notify', covers: [], open: openRemind('付款通知', autoRow, '.auto-page') }, // 同一页，换了字、多一句说明；从自动记账那页进
   { id: 'info-privacy', covers: ['js/ui/info-page.js#openInfoPage', 'js/ui/info-page.js#openInfoPage（dialog）'], open: settingsRow('隐私说明') },
-  { id: 'info-telegram', covers: [], open: meRow('在 Telegram 记账') },
   { id: 'appearance', covers: ['js/ui/appearance-page.js#openAppearancePage', 'js/ui/appearance-page.js#openAppearancePage（dialog）'], open: settingsRow('外观'),
     states: [
       { id: 'pick-light', apply: async (S) => { await S.click('.nav-page .appearance-option', '浅色', 1400); } },
       { id: 'pick-dark', apply: async (S) => { await S.click('.nav-page .appearance-option', '深色', 1400); } },
     ] },
-  // 第 6 件 Task 6：Telegram bot 子页面（管理的人、从个人页管理区按「Telegram bot」打开；三列只用 CSS 强制按住，不会真的按）
-  { id: 'tg-bot', covers: ['js/ui/tg-bot-page.js#openTgBotPage', 'js/ui/tg-bot-page.js#openTgBotPage（dialog）'], open: meRow('Telegram bot') },
-  { id: 'dialog-unlink', covers: [], open: meRow('解除 Telegram 连接') },
   { id: 'dialog-signout', covers: [], open: meRow('登出') },
   { id: 'dialog-delete-account', covers: [], open: meRow('删除账号和全部数据') },
   { id: 'dialog-message', covers: ['js/ui/dialogs.js#alertPanel（dialog）', 'js/ui/dialogs.js#present（overlay）'], open: dlg(`import('./js/ui/dialogs.js').then((m) => m.messageDialog({ title: '储存失败', message: '请稍后再试一次。' }))`) },
@@ -269,8 +262,6 @@ export const SCENARIOS = [
   { id: 'empty-home', origin: 'empty', covers: [], open: async () => {} },
   { id: 'empty-stats', origin: 'empty', covers: [], open: tab('stats') },
   { id: 'empty-cards', origin: 'empty', covers: [], open: tab('cards') },
-  { id: 'tg-me', tg: true, covers: [], open: tab('me') },
-  { id: 'tg-appearance', tg: true, covers: [], open: settingsRow('外观') },
   // AI 记账（v5.0）。会真的记几笔，排后面才不影响前面的画面
   { id: 'ai', covers: ['js/ui/ai-sheet.js#openAiSheet'], ready: '.ai-hello-title', open: async (S) => { await S.click('.home-ai', undefined, 1400); },
     states: [

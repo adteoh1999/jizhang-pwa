@@ -4,7 +4,7 @@
 // 「先同步」：还没归属先认领（审核 S12；按了就当同意、不再问），再跑一轮同步，之后重新判断（审核 S13：失败说明原因）。
 // 登录已过期、只剩无法同步、账本属于别的账号、离线时不提供「先同步」，改在内文说明。
 import { choiceDialog, confirmDialog, messageDialog, busyOverlay } from './dialogs.js';
-import { createExporter, withCardsNote, TG_EXPORT_SIGNOUT_TEXT } from './export-csv.js';
+import { createExporter, withCardsNote } from './export-csv.js';
 import { HIDE_KEY } from './home.js';
 import { signOut, loadSession } from '../auth.js';
 import { announceLedgerReset } from '../ledger-channel.js';
@@ -49,7 +49,7 @@ const T = SIGNOUT_TEXT;
 export const unsyncedTitle = (txCount) => (txCount > 0 ? `还有 ${txCount} 笔没同步` : '还有改动没同步');
 
 // 不能「先同步」的原因（null＝可以）
-function noSyncReason({ sync, owner, userId, store, online, T = SIGNOUT_TEXT }) {
+function noSyncReason({ sync, owner, userId, store, online }) {
   if (!sync) return T.reasonNoSync;
   const st = sync.status().state;
   if (st === 'signed-out') return T.reasonSignedOut;
@@ -68,8 +68,6 @@ let running = false;
  * 跑一次登出流程。回 'done' | 'cancel' | 'fail'。正在跑时再叫直接回 'cancel'。
  * deps：store、userId（设置页挂载时的账号）、sync、realtime、onStartSync（认领，回 claimState 结果）、
  * fetchFn、isOnline、reload、onBusy(bool)；测试另可注入 dialogs、storage、announce、exportCsv、locks、block、detachPush。
- * 3b-10（Mini App「解除连接」用）：text 覆盖 SIGNOUT_TEXT 的部分键；beforeWipe() → boolean 在挡住画面之后、清除之前跑，
- * false（或丢错）→ 解除遮罩、回 'fail'、不清、不 reload。不给时行为不变。
  */
 export async function runSignOut(deps) {
   if (running) return 'cancel';
@@ -90,15 +88,11 @@ async function flow({
   dialogs = { choiceDialog, confirmDialog, messageDialog },
   storage = globalThis.localStorage,
   announce = announceLedgerReset,
-  exportCsv = createExporter(store, { tgFallback: TG_EXPORT_SIGNOUT_TEXT }), // 有没上传的记录才问：Telegram 里不叫人去浏览器导出
+  exportCsv = createExporter(store),
   locks,
   block = (text) => busyOverlay(text),
   syncWaitMs = 25_000, // 「正在同步…」最多挡这么久（审核 S-6：一轮上限 120 秒，不能挡那么久）
-  text = null,
-  beforeWipe = null,
-  exportable = true, // false：不提供「导出 CSV」（Mini App 解除连接：手机不能分享 CSV 时）
 }) {
-  const T = text ? { ...SIGNOUT_TEXT, ...text } : SIGNOUT_TEXT;
   for (;;) {
     // 别的分页已换成另一个账号：不能替那个账号登出、清掉它的账本
     const cur = await loadSession(store);
@@ -124,16 +118,16 @@ async function flow({
       if (!ok) return 'cancel';
       break;
     }
-    const reason = noSyncReason({ sync, owner, userId, store, online: !offlineNote, T });
+    const reason = noSyncReason({ sync, owner, userId, store, online: !offlineNote });
     // 原因另起一行（2f 截图⑥：接在同一段句尾会落单）；离线那句已含「要连上网络才能再登录」，不再重复
     const message = T.unsyncedMessage + withBreak(reason) + withBreak(reason === T.reasonOffline ? '' : offlineNote);
     const answer = await dialogs.choiceDialog({
       title: unsyncedTitle(info.txCount),
-      message: exportable ? withCardsNote(store, message) : message, // 有「导出 CSV」：有卡片时最后加卡包那句（第 4 件）
+      message: withCardsNote(store, message), // 有卡片时最后加卡包那句（第 4 件）
       // 直排四个（用户决定）；焦点放「取消」（登出会丢资料，Enter 不该往下走）
       buttons: [
         ...(reason ? [] : [{ label: T.syncLabel, value: 'sync' }]),
-        ...(exportable ? [{ label: T.exportLabel, keepOpen: true, onClick: exportCsv }] : []),
+        { label: T.exportLabel, keepOpen: true, onClick: exportCsv },
         { label: T.forceLabel, value: 'signout', destructive: true },
         { label: T.cancelLabel, value: 'cancel', focus: true },
       ],
@@ -148,11 +142,6 @@ async function flow({
   onBusy(true);
   let unblock = block(T.busyLabel);
   const release = () => { if (unblock) { const u = unblock; unblock = null; try { u(); } catch { /* 忽略 */ } } };
-  if (beforeWipe) {
-    let go = false;
-    try { go = (await beforeWipe()) === true; } catch (e) { console.warn(`[sign-out] 清除前步骤出错：${e && e.name ? e.name : '未知'}`); }
-    if (!go) { release(); onBusy(false); return 'fail'; }
-  }
   let done = false;
   try {
     done = await signOut(store, () => {

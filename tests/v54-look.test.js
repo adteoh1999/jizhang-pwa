@@ -71,7 +71,7 @@ const SPACE = [
   ['.cards-actions', 'gap', '12px'], ['.cards-actions', 'padding', '0 0 10px'],
   ['.settings-section:first-child', 'margin-top', '6px'], ['.settings-header', 'padding', '4.5px 4px 6px'], ['.settings-footer', 'padding', '5px 4px 0'], ['.settings-footer', 'margin-bottom', '-2px'],
   ['.nav-page-body > .settings-section:first-child', 'margin-top', '0'], ['.nav-page-body .segmented', 'margin', '0 0 16px'], ['.inset-row-chevron', 'margin-left', '-2px'], ['.inset-row-chevron', 'margin-right', '-4.5px'], ['.appearance-check', 'margin-right', '-3px'],
-  ['.info-para', 'margin', '11px 0'], ['.info-steps', 'margin', '0 0 11px'], ['.info-action', 'margin-top', '16px'], ['.info-note', 'padding-top', '5px'],
+  ['.info-para', 'margin', '11px 0'], ['.info-action', 'margin-top', '16px'],
   ['.pk-page .nav-page-body', 'padding-top', '10px'],   // Pocket 里面照 v5.3，不跟别的子页一起变
   ['.kw-add', 'margin-bottom', '16px'], ['.kw-notice', 'margin', '0 0 8px'], ['.kw-input', 'padding-inline', '0'],
   ['.cat-grid', 'padding', '12px 6px 9.5px'], ['.icon-grid', 'row-gap', '4px'], ['.icon-grid', 'padding-block', '10px'], ['.icon-grid .cat-tile', 'min-height', '60px'],
@@ -79,7 +79,7 @@ const SPACE = [
   // 第 2 轮：21–37 和没看过图的画面
   ['.me-card', 'padding', '24px'], ['.me-card', 'gap', '12px 18px'], ['.me-card', 'margin-top', '5.5px'], ['.me-chips', 'margin-top', '9px'],
   ['.invite-list .cat-row-plus', 'margin', '0 -3.3px'], ['.kw-add .cat-row-plus', 'margin', '0 -3.3px'], ['.invite-row-text', 'padding', '5.5px 0'], ['.invite-row-text > .invite-code', 'margin-bottom', '-3px'], ['.use-remove', 'margin-right', '-6px'],
-  ['.info-steps li + li', 'margin-top', '8px'], ['.invite-big-code', 'margin', '-3px 0 0'], ['.invite-result-hint', 'margin', '-14.5px 0 5px'],
+  ['.invite-big-code', 'margin', '-3px 0 0'], ['.invite-result-hint', 'margin', '-14.5px 0 5px'],
   ['.card-type-custom', 'margin-top', '16px'], ['.card-due .card-due-rows', 'margin-top', '16px'], ['.pk-form .segmented + .pk-dates', 'margin-top', '16px'], ['.card-sheet-actions', 'gap', '16px'], ['.card-from-list', 'margin', '2px 0 -14.5px'], ['.card-from-list', 'display', 'block'], ['.card-from-list', 'position', 'relative'],
   ['.bank-scroll', 'margin', '7px -6px 0'], ['.bank-title', 'padding', '14px 10px 0'], ['.bank-cell', 'gap', '5.5px'], ['.bank-cell', 'padding', '5.5px 0 3.5px'], ['.bank-own', 'margin', '9px 6px 0'],
   ['.ai-card', 'padding', '12px'], ['.ai-ask', 'padding', '12px'], ['.ai-card-head', 'padding', '2px 4px 14px'], ['.ai-hint', 'margin', '-2.5px 4px 6.5px'], ['.ai-ask-text', 'padding', '0 4px 14px'], ['.ai-btn', 'border-radius', '11px'], ['.ai-cat', 'border-radius', '11px'], ['.ai-undone', 'padding', '4px 6px 4px 15px'], ['.ai-back', 'padding', '0 10px'],
@@ -88,7 +88,7 @@ const SPACE = [
   ['.login', 'padding', 'var(--safe-top) calc(var(--margin) + var(--safe-right)) 0 calc(var(--margin) + var(--safe-left))'], ['.wl-brand', 'gap', '12px'], ['.wl-stage', 'width', 'min(100% - 16px, 342px)'], ['.wl-layer-card', 'top', '10px'],
   ['.wl-card', 'padding', '21.5px 23.5px 19.5px'], ['.wl-amt', 'margin-top', '-3.5px'], ['.wl-flow', 'margin-top', '16.5px'], ['.wl-tx', 'padding', '7.5px 16px 7.5px 12px'], ['.wl-tx-t', 'gap', '4px'], ['.login-title.login-title-welcome', 'padding', '8px 4px 28px'],
   ['.login-back', 'margin-left', '-14px'], ['.login-body .login-sub', 'margin-bottom', '16px'], ['.login-footnote', 'margin-top', '13px'], ['.login-input + .login-field', 'margin-top', '15px'], ['.login-form .login-primary', 'margin-top', '4px'], ['.login-code', 'margin-top', '-4px'], ['.login-resend', 'margin-top', '-4px'], ['.login-spam', 'margin-top', '-8px'],
-  ['.login-link-note', 'margin', '-8px 0 22.5px'], ['.login-link-note ~ .login-error:not(:empty)', 'margin', '-10.5px 0 13.5px'], ['.login-link-note ~ .login-notice:not(:empty)', 'margin', '-10.5px 0 13.5px'], ['.login-form > .login-error:not(:empty)', 'margin-bottom', '3.5px'], ['.login-form > .login-notice:not(:empty)', 'margin', '6px 0 -2.5px'],
+  ['.login-form > .login-error:not(:empty)', 'margin-bottom', '3.5px'], ['.login-form > .login-notice:not(:empty)', 'margin', '6px 0 -2.5px'],
 ];
 test('间距：每个地方的样式数字', () => {
   const val = (sel, prop) => rules.filter((r) => r.sels.includes(sel)).flatMap((r) => [...r.body.matchAll(new RegExp(`(?<![\\w-])${prop}:\\s*([^;]+);`, 'g'))].map((m) => m[1].trim()));
@@ -116,9 +116,9 @@ test('登录页：钮、输入框离边 16，直接写在页面上的字再让 4
   assert.ok(inset);
   const login = readFileSync(new URL('../js/ui/login.js', import.meta.url), 'utf8');
   // 卡、钮、输入框、六格，和包在别的东西里面的（外面那层让过了）
-  const BOX = ['login', 'login-step', 'login-welcome', 'login-body', 'login-form', 'login-back', 'login-primary', 'login-secondary', 'login-input', 'login-input-invite', 'login-code', 'login-cells', 'login-cell', 'login-code-input', 'login-hint', 'login-label', 'login-link', 'login-resend-text', 'wl-badge', 'wl-name', 'wl-cta', 'wl-hero'];
+  const BOX = ['login', 'login-step', 'login-welcome', 'login-body', 'login-form', 'login-back', 'login-primary', 'login-input', 'login-input-invite', 'login-code', 'login-cells', 'login-cell', 'login-code-input', 'login-hint', 'login-label', 'login-link', 'login-resend-text', 'wl-badge', 'wl-name', 'wl-cta', 'wl-hero'];
   const used = [...new Set([...login.matchAll(/class: '([^']+)'/g)].flatMap((m) => m[1].split(' ')).filter((c) => /^(login|wl)(-|$)/.test(c)))].filter((c) => !/^wl-(stage|layer|card|amt|flow|tx)/.test(c));
-  const ALSO = { 'login-link-lead': 'login-sub', 'login-link-note': 'login-field-hint', 'login-title-welcome': 'login-title' }; // 同一个元素还有另一个 class
+  const ALSO = { 'login-title-welcome': 'login-title' }; // 同一个元素还有另一个 class
   assert.ok(used.length >= 25, `${used.length}`);
   assert.deepEqual(used.filter((c) => !BOX.includes(c) && !inset.sels.includes(`.${ALSO[c] ?? c}`)), []);
   assert.deepEqual(inset.sels.filter((s) => !used.includes(s.slice(1))), []);

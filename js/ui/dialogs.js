@@ -5,7 +5,7 @@ import { pushLayer } from './nav.js';
 
 let seq = 0;
 
-// 3f：加 a[href]（说明页的「打开 @adjizhangbot」是真的链接，Tab 要按得到）
+// 3f：加 a[href]（自动记账页的「打开快捷指令」是真的链接，Tab 要按得到）
 export const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 /**
@@ -13,8 +13,8 @@ export const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href]
  * 只算 Tab 按得到的：FOCUSABLE 的 button／input／a 不管 tabindex，tabindex -1 的另外排掉（第 6 件 Task 3 审核 Important 1：
  * 外观页的缩图与没选中的列都是 -1，不排掉的话最后一个永远是「深色」那列，没选深色时 Tab 会跑出这一页）。
  * 用 getAttribute 比字串（不用 el.tabIndex）。
- * 第 6 件 Task 7：Telegram 里子页面没有 App 的返回键，打开时焦点在标题（tabindex -1，不算在里面）：
- * - 一个都没有（例如隐私说明）：Tab、Shift+Tab 都拦下，焦点留在原地，不跑出这一层；
+ * 第 6 件 Task 7：焦点可能在标题这类 tabindex -1 的地方（不算在里面）：
+ * - 一个都没有：Tab、Shift+Tab 都拦下，焦点留在原地，不跑出这一层；
  * - 焦点在第一个之前（标题）按 Shift+Tab、在最后一个之后按 Tab：一样绕回来（不支援 compareDocumentPosition 的环境照旧）。
  * Task 7 审核 I-1：自己或祖先带 hidden 的也排掉（藏着的 focus() 没作用；邀请码页藏着的「重试」排在清单前面、
  * 明细页的排在最后，算进首尾的话 Shift+Tab 会跑出这一页、Tab 会卡住）。
@@ -231,7 +231,7 @@ export function busyOverlay(text) {
   const panel = h('div', { class: 'alert alert-busy', role: 'dialog', 'aria-modal': 'true', 'aria-label': text },
     h('div', { class: 'alert-body' }, msg));
   const overlay = h('div', { class: 'overlay overlay-alert' }, panel);
-  const handle = pushLayer({ element: overlay, onDismiss: () => {}, locked: true }); // locked：Telegram 返回键不出现
+  const handle = pushLayer({ element: overlay, onDismiss: () => {}, locked: true });
   document.body.append(overlay);
   msg.focus({ preventScroll: true });
   requestAnimationFrame(() => requestAnimationFrame(() => { if (overlay.isConnected) overlay.classList.add('is-visible'); }));

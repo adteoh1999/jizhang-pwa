@@ -14,7 +14,6 @@ import { bankLogo, openBankPicker } from './bank-pick.js';
 import { icon } from './icons.js';
 import { whenIdle } from './nav.js';
 import { nameWith } from './cards-view.js';
-import { haptic } from '../tg-chrome.js';
 import { parseAmount, minorToDecimalString } from '../money.js';
 import { ValidationError } from '../model.js';
 import { uuid } from '../uuid.js';
@@ -207,7 +206,6 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
         switchTouched = true;
         recordExpense = !recordExpense;
         paintSwitch();
-        haptic('selection');
       },
     },
   }, h('span', { class: 'inset-row-label' }, '还款时记成支出'), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
@@ -292,10 +290,7 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
   function chooseType(t) {
     const short = typeChoice === null && sheet.panel.getBoundingClientRect().top; // 矮的时候在哪里：要在栏位出来以前量
     const untouched = !editing && !isDirty();
-    if (t !== typeChoice) {
-      typeChoice = t;
-      haptic('selection');
-    }
+    typeChoice = t;
     followType();
     syncType();
     if (untouched) initial = snapshot(); // 新增一定要先选类型：只选了类型不算有改动，按取消不问
@@ -456,7 +451,6 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     } catch (e) {
       saving = false;
       syncSave();
-      haptic('error');
       const text = e instanceof ValidationError ? cardErrorText(e.field) : null;
       if (text) showError(e.field, text);
       else {
@@ -469,7 +463,6 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
       }
       return;
     }
-    haptic('success');
     // 已经存好：马上关。saving 维持 true，退场中不能再存或删除
     sheet.panel.classList.add('is-saving');
     sheet.close();
@@ -494,7 +487,6 @@ export function openCardSheet(store, { card = null, onUnpay = () => {} } = {}) {
     } catch (e) {
       saving = false;
       console.error(`[cards] 删卡失败：${errName(e)}`);
-      haptic('error');
       // messageDialog 开不出来是 reject：接住、不 await（同 card-pay.js 的「撤销失败」；Task 18b）
       messageDialog({ title: '删除失败', message: '请稍后再试一次。' }).catch((err) => {
         console.error(`[cards] 删除失败的对话框没开出来：${errName(err)}`);

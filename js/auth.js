@@ -295,25 +295,6 @@ export async function getValidSession(store, fetchFn, { now = Date.now, locks, f
   }
 }
 
-/**
- * Telegram 回前景检查换到新 session（3b-9 runTgCheck 的 renewed，r2-S2-7）：在 jizhang-auth 锁内、带账本代号写，
- * 写前再读一次：本机 session 还是 userId 这个账号才换（途中登出或换了账号 → 不写）。回 true（换了）／false，不会 reject。
- */
-export async function replaceSessionIfSameUser(store, next, userId, { locks, waitMs = LOCK_WAIT_MS } = {}) {
-  if (!next || next.user_id !== userId) return false;
-  try {
-    return await withLock(AUTH_LOCK, async () => {
-      const ledger = (await store.getMeta('ledgerId')) ?? null;
-      const cur = await loadSession(store);
-      if (!cur || cur.user_id !== userId) return false;
-      return (await store.setMeta('session', next, { ledger })) === true;
-    }, locks, { waitMs });
-  } catch (e) {
-    console.warn(`[auth] 换新登录状态失败：${errName(e)}`);
-    return false;
-  }
-}
-
 /** 「重新登录」：只清本机 session（已失效，不通知服务器），走同一把锁，之后呼叫者重载到登录页。 */
 export function forgetSession(store, { locks, waitMs } = {}) {
   return withLock(AUTH_LOCK, () => clearSession(store), locks, { waitMs });
@@ -372,10 +353,9 @@ export const clearSession = (store) => store.setMeta('session', null);
 export async function loadPending(store, nowMs) {
   const p = await store.getMeta('loginPending');
   if (!p || !isStr(p.email) || !Number.isFinite(p.sentAt)) return null;
-  return { email: p.email, sentAt: p.sentAt, expired: nowMs - p.sentAt >= OTP_TTL_MS, ...(isStr(p.tgId) ? { tgId: p.tgId } : {}) };
+  return { email: p.email, sentAt: p.sentAt, expired: nowMs - p.sentAt >= OTP_TTL_MS };
 }
-// tgId：Telegram 模式记下是哪个 Telegram 要的验证码（同一台手机换了 Telegram 账号，不显示别人的邮箱，3b 前端审核 7）
-export const savePending = (store, { email, sentAt, tgId }) => store.setMeta('loginPending', { email, sentAt, ...(isStr(tgId) ? { tgId } : {}) });
+export const savePending = (store, { email, sentAt }) => store.setMeta('loginPending', { email, sentAt });
 export const clearPending = (store) => store.setMeta('loginPending', null);
 
 export async function loadLastUserId(store) {

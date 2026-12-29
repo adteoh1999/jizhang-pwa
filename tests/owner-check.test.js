@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 import * as oc from '../js/owner-check.js';
-import { adminRows } from '../js/ui/settings.js';
 import { SUPABASE_URL } from '../js/config.js';
 
 const { refreshOwnerFlag, readOwnerFlag, usesAuto, OWNER_CHECK_MS, OWNER_FLAG_KEY } = oc;
@@ -135,11 +134,6 @@ test('readOwnerFlag：没有快取、value 不是 true → false', async () => {
   assert.equal(await readOwnerFlag(store, 'u-A'), false);
   await store.setMeta(OWNER_FLAG_KEY, { userId: 'u-A', value: 'true', checkedAt: NOW });
   assert.equal(await readOwnerFlag(store, 'u-A'), false);
-});
-
-test('adminRows：只有站主才有管理用的 4 列（邀请朋友、设定／检查／暂停 Telegram bot；由画的地方分到设置页、个人页、bot 子页面）', () => {
-  assert.deepEqual(adminRows(false), []);
-  assert.deepEqual(adminRows(true), [{ kind: 'invites', label: '邀请朋友' }, { kind: 'tg-setup', label: '设定' }, { kind: 'tg-status', label: '检查' }, { kind: 'tg-pause', label: '暂停' }]);
 });
 
 test('usesAuto（在用自动记账的人）：站主、有钥匙，或本机有自动记的账；自己记的、别的账号的快取都不算', async () => {

@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { SUPABASE_URL, SUPABASE_KEY, VAPID_PUBLIC_KEY } from '../js/config.js';
 import {
   PUSH_SUB_URL, pushEnv, pushPermission, pushReady, pushGetReg, pushLocalSub, callPushSub,
-  pushSubJson, pushEnable, pushDisable, pushDetach, pushCheckOnOpen,
+  pushSubJson, pushStatus, pushEnable, pushDisable, pushDetach, pushCheckOnOpen,
 } from '../js/push.js';
 
 const URL_PS = `${SUPABASE_URL}/functions/v1/push-sub`;
@@ -25,6 +25,10 @@ const PUB = Buffer.from(RAW).toString('base64url');
 
 const res = (status, obj) => new Response(obj === undefined ? null : JSON.stringify(obj), { status });
 const never = () => new Promise(() => {});
+// 开启：subscribe 之后，卡包提醒和付款通知各存一次「这个 App」（v5.8）
+const SAVED = () => [res(200, { ok: true }), res(200, { ok: true })];
+const SUBBED = () => [res(200, { ok: true, channel: null }), ...SAVED()];
+const APP_BOTH = [{ topic: 'card_remind', channel: 'app', action: 'set-channel' }, { topic: 'auto', channel: 'app', action: 'set-channel' }];
 const tick = () => new Promise((r) => setImmediate(r));
 function deferred() {
   let resolve;
@@ -204,11 +208,6 @@ test('原始码：push.js 一行 console 都没有（订阅网址、金钥、tok
 
 // ---------------- pushEnv、pushPermission ----------------
 
-test('pushEnv：在 Telegram 里 → telegram（就算是主屏幕模式、什么都有）', () => {
-  assert.equal(pushEnv({ telegram: { WebApp: {} }, win: fakeWin().win }), 'telegram');
-  assert.equal(pushEnv({ telegram: { WebApp: {} }, win: fakeWin({ standalone: false, pm: false }).win }), 'telegram');
-});
-
 test('pushEnv：不是主屏幕模式（matchMedia 与 navigator.standalone 都不是）→ browser，先于 unsupported', () => {
   assert.equal(pushEnv({ win: fakeWin({ standalone: false }).win }), 'browser');
   assert.equal(pushEnv({ win: fakeWin({ standalone: false, navStandalone: false }).win }), 'browser');
@@ -229,7 +228,6 @@ test('pushEnv：主屏幕模式但缺 serviceWorker、PushManager、Notification
 
 test('pushEnv：主屏幕模式（matchMedia standalone，或旧 iOS 的 navigator.standalone）而且三样都在 → ok', () => {
   assert.equal(pushEnv({ win: fakeWin().win }), 'ok');
-  assert.equal(pushEnv({ telegram: null, win: fakeWin().win }), 'ok');
   assert.equal(pushEnv({ win: fakeWin({ standalone: false, navStandalone: true }).win }), 'ok');
 });
 
@@ -373,7 +371,7 @@ test('pushEnable：前面只有同步检查，第一个非同步呼叫就是 req
   const permD = deferred();
   const regD = deferred();
   const { win, log, reg, subOpts } = fakeWin({ hasSub: false, ask: () => permD.promise });
-  const f = fakeFetch([res(200, { ok: true, channel: 'app' })]);
+  const f = fakeFetch(SUBBED());
   const p = pushEnable({ win, regPromise: regD.promise, fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB });
   assert.deepEqual([...log], ['requestPermission'], '同步就叫了 requestPermission，前面没有别的呼叫'); // 复本：失败讯息印的是当下的值
   permD.resolve('granted');
@@ -391,11 +389,42 @@ test('pushEnable：前面只有同步检查，第一个非同步呼叫就是 req
 
 test('pushEnable：服务器 200 → ok；subscribe 送 { endpoint, keys: { p256dh, auth }, action }、Bearer 是 getToken 给的', async () => {
   const { win, reg } = fakeWin({ hasSub: false });
-  const f = fakeFetch([res(200, { ok: true, channel: 'both' })]);
+  const f = fakeFetch(SUBBED());
   assert.equal(await pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: f, getToken: async () => 'tok-B', publicKey: PUB }), 'ok');
-  assert.equal(f.calls.length, 1);
-  assert.equal(f.calls[0].init.headers.Authorization, 'Bearer tok-B');
+  assert.ok(f.calls.length > 0);
+  assert.ok(f.calls.every((c) => c.init.headers.Authorization === 'Bearer tok-B'));
   assert.deepEqual(f.calls[0].body, { endpoint: EP, keys: { p256dh: P256, auth: AUTH }, action: 'subscribe' });
+});
+
+test('v5.8 pushEnable：订阅好以后，卡包提醒和付款通知都存成「这个 App」；两个都存到才算开好', async () => {
+  const run = async (replies) => {
+    const { win, reg, state, sub } = fakeWin({ hasSub: false });
+    const f = fakeFetch(replies);
+    const r = await pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB });
+    assert.equal(state.sub, sub, '本机订阅留着，下次按会重用');
+    return { r, later: f.calls.slice(1).map((c) => c.body) };
+  };
+  // 服务器说已经是 app 也照存：那句说的只是卡包的
+  for (const channel of [null, 'telegram', 'both', 'app']) {
+    const { r, later } = await run([res(200, { ok: true, channel }), ...SAVED()]);
+    assert.equal(r, 'ok', String(channel));
+    assert.deepEqual(later, APP_BOTH, String(channel));
+  }
+  const ok = () => res(200, { ok: true });
+  const no = () => res(503, { error: 'x' });
+  const down = () => { throw new TypeError('Failed to fetch'); };
+  for (const [a, b] of [[no(), ok()], [ok(), no()], [no(), no()], [ok(), down], [down, ok()]]) {
+    const { r, later } = await run([res(200, { ok: true, channel: 'app' }), a, b]);
+    assert.equal(r, 'error');
+    assert.deepEqual(later, APP_BOTH, '一个存不到，另一个照样存');
+  }
+});
+
+test('v5.8 pushEnable：订阅没成功 → 不存选择', async () => {
+  const { win, reg } = fakeWin({ hasSub: false });
+  const f = fakeFetch([res(503, { error: 'x' }), ...SAVED()]);
+  assert.equal(await pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB }), 'error');
+  assert.deepEqual(f.calls.map((c) => c.body.action), ['subscribe']);
 });
 
 test('pushEnable：拒绝或没回答（denied、default）→ denied，不 subscribe、不连服务器', async () => {
@@ -432,7 +461,7 @@ test('pushEnable：regPromise 回 null、再等一次 ready 也是 null → erro
 
 test('pushEnable：regPromise 回 null（冷启动慢）→ 再等一次 ready（10 秒）拿到注册 → 照样 subscribe → ok', async () => {
   const { win, log } = fakeWin({ hasSub: false });
-  const f = fakeFetch([res(200, { ok: true, channel: 'app' })]);
+  const f = fakeFetch(SUBBED());
   let r;
   const seen = await delaysOf(async () => {
     r = await pushEnable({ win, regPromise: Promise.resolve(null), fetchFn: f, getToken: async () => 'tok-A', publicKey: PUB });
@@ -440,12 +469,12 @@ test('pushEnable：regPromise 回 null（冷启动慢）→ 再等一次 ready�
   assert.equal(r, 'ok');
   assert.deepEqual(log, ['requestPermission', 'ready', 'subscribe']);
   assert.ok(seen.includes(10000), String(seen));
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls.length, 3);
 });
 
 test('pushEnable：没传 regPromise → 同意之后才读 ready（顺序 requestPermission → ready → subscribe）；拒绝时没读 ready', async () => {
   const a = fakeWin({ hasSub: false });
-  assert.equal(await pushEnable({ win: a.win, fetchFn: fakeFetch([res(200, { ok: true, channel: 'app' })]), getToken: async () => 'tok-A', publicKey: PUB }), 'ok');
+  assert.equal(await pushEnable({ win: a.win, fetchFn: fakeFetch(SUBBED()), getToken: async () => 'tok-A', publicKey: PUB }), 'ok');
   assert.deepEqual(a.log, ['requestPermission', 'ready', 'subscribe']);
   const b = fakeWin({ hasSub: false, ask: 'denied' });
   assert.equal(await pushEnable({ win: b.win, fetchFn: fakeFetch([]), getToken: async () => 'tok-A', publicKey: PUB }), 'denied');
@@ -501,14 +530,14 @@ test('pushEnable：getToken() 一直不回 → tokenMs 到了回 error，不连�
   assert.equal(state.sub, sub, '本机订阅留着（下次按会重用）');
 });
 
-test('pushEnable：预设 subscribe 20 秒、getToken 15 秒（另一个 15 秒是 push-sub）；等 requestPermission 时不开计时器', async () => {
+test('pushEnable：预设 subscribe 20 秒、getToken 15 秒（另外 3 个 15 秒是 push-sub：订阅、存两个选择）；等 requestPermission 时不开计时器', async () => {
   const permD = deferred();
   const { win, reg } = fakeWin({ hasSub: false, ask: () => permD.promise });
   const orig = globalThis.setTimeout;
   const seen = [];
   globalThis.setTimeout = (cb, ms, ...a) => { seen.push(ms); return orig(cb, ms, ...a); };
   try {
-    const p = pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: fakeFetch([res(200, { ok: true, channel: 'app' })]), getToken: async () => 'tok-A', publicKey: PUB });
+    const p = pushEnable({ win, regPromise: Promise.resolve(reg), fetchFn: fakeFetch(SUBBED()), getToken: async () => 'tok-A', publicKey: PUB });
     await tick();
     assert.deepEqual([...seen], [], '用户还在看系统对话框：不计时');
     permD.resolve('granted');
@@ -517,7 +546,7 @@ test('pushEnable：预设 subscribe 20 秒、getToken 15 秒（另一个 15 秒�
     globalThis.setTimeout = orig;
   }
   assert.ok(seen.includes(20000), String(seen));
-  assert.equal(seen.filter((x) => x === 15000).length, 2, String(seen));
+  assert.equal(seen.filter((x) => x === 15000).length, 4, String(seen));
 });
 
 test('pushEnable：服务器失败（503、连不上、400）→ error，本机订阅留着（不叫 unsubscribe，下次按会重用）', async () => {
@@ -773,19 +802,73 @@ test('pushDetach：预设整体 3 秒；取注册、取订阅、本机取消各 
 
 const okToken = async () => 'tok-A';
 const ST_MINE = { channel: 'app', tg: false, device: 'mine', subs: 1 };
+// 两个 status 一起问：卡包提醒在前、付款通知在后
+const two = (a, b = a) => [res(200, { ...ST_MINE, ...a }), res(200, { ...ST_MINE, ...b, topic: 'auto' })];
+const ASK_BOTH = [{ topic: 'card_remind', endpoint: EP, action: 'status' }, { topic: 'auto', endpoint: EP, action: 'status' }];
 
-test('pushCheckOnOpen：不是主屏幕、在 Telegram 里、缺功能、权限不是 granted → skip，什么都不查', async () => {
-  const cases = [
-    [{ standalone: false }, null],
-    [{}, { WebApp: {} }],
-    [{ pm: false }, null],
-    [{ permission: 'default' }, null],
-    [{ permission: 'denied' }, null],
+// 假的 call（跟通知页、开 App 核对给的一样：(动作, 参数) → { status, body } 或 { reason }）
+function fakeCall(replies) {
+  const calls = [];
+  const call = async (action, args) => { calls.push({ action, ...args }); return replies[calls.length - 1]; };
+  return { call, calls };
+}
+const say = (status, body = null) => ({ status, body });
+const ST = (o) => say(200, { ...ST_MINE, ...o });
+const AU = (o) => ST({ ...o, topic: 'auto' }); // 付款通知的回应会写明
+
+test('v5.8 pushStatus：两个选择一起问；这台是我的而且都存「这个 App」→ app true，不用再存', async () => {
+  const { call, calls } = fakeCall([ST(), AU()]);
+  assert.deepEqual(await pushStatus(call, EP), { device: 'mine', subs: 1, app: true });
+  assert.deepEqual(calls, [{ action: 'status', topic: 'card_remind', endpoint: EP }, { action: 'status', topic: 'auto', endpoint: EP }]);
+});
+
+test('v5.8 pushStatus：这台是我的，但存的是 Telegram、两个都要、还没选 → 只补存那一个；存到才 app true', async () => {
+  for (const old of ['telegram', 'both', null]) {
+    for (const [a, b, topics] of [[old, 'app', ['card_remind']], ['app', old, ['auto']], [old, old, ['card_remind', 'auto']]]) {
+      const saves = topics.map((topic) => ({ action: 'set-channel', topic, channel: 'app' }));
+      const good = fakeCall([ST({ channel: a }), AU({ channel: b }), say(200, { ok: true }), say(200, { ok: true })]);
+      assert.deepEqual(await pushStatus(good.call, EP), { device: 'mine', subs: 1, app: true }, `${a}／${b}`);
+      assert.deepEqual(good.calls.slice(2), saves);
+      const bad = fakeCall([ST({ channel: a }), AU({ channel: b }), ...topics.map((_, i) => (i === topics.length - 1 ? say(503) : say(200, { ok: true })))]);
+      assert.equal((await pushStatus(bad.call, EP)).app, false, `${a}／${b} 存不到`);
+    }
+  }
+});
+
+test('v5.8 pushStatus：这台还没开（none）、是别人的（other）、没给网址 → app false，不动存的选择', async () => {
+  for (const device of ['none', 'other']) {
+    const { call, calls } = fakeCall([ST({ device, channel: null, subs: 2 }), AU({ device, channel: 'telegram', subs: 2 })]);
+    assert.deepEqual(await pushStatus(call, EP), { device, subs: 2, app: false });
+    assert.equal(calls.length, 2);
+  }
+  const { call, calls } = fakeCall([ST({ device: 'none', subs: 0 }), AU({ device: 'none', subs: 0 })]);
+  assert.deepEqual(await pushStatus(call), { device: 'none', subs: 0, app: false });
+  assert.deepEqual(calls, [{ action: 'status', topic: 'card_remind' }, { action: 'status', topic: 'auto' }], '没有网址就不写那一栏');
+});
+
+test('v5.8 pushStatus：有一个问不到、看不懂 → 回 { reason }（登录过期、换了账号照传；其他是 null），不存东西', async () => {
+  const bads = [
+    [{ reason: 'relogin' }, 'relogin'], [{ reason: 'switched' }, 'switched'],
+    [say(0), null], [say(503, { error: 'x' }), null], [{ ...ST(), status: 503 }, null], [say(200), null],
+    [ST({ device: 'weird' }), null], [ST({ device: undefined }), null], [ST({ subs: '1' }), null], [ST({ subs: -1 }), null],
   ];
-  for (const [o, telegram] of cases) {
+  for (const [bad, reason] of bads) {
+    const badAuto = bad.body ? { ...bad, body: { ...bad.body, topic: 'auto' } } : bad;
+    for (const replies of [[bad, AU({ channel: null })], [ST({ channel: null }), badAuto]]) {
+      const { call, calls } = fakeCall(replies);
+      assert.deepEqual(await pushStatus(call, EP), { reason }, JSON.stringify(bad));
+      assert.equal(calls.length, 2, JSON.stringify(bad));
+    }
+  }
+  // 付款通知那份没写 topic（回的是卡包的）→ 当问不到
+  assert.deepEqual(await pushStatus(fakeCall([ST(), ST()]).call, EP), { reason: null });
+});
+
+test('pushCheckOnOpen：不是主屏幕、缺功能、权限不是 granted → skip，什么都不查', async () => {
+  for (const o of [{ standalone: false }, { pm: false }, { permission: 'default' }, { permission: 'denied' }]) {
     const { win, log } = fakeWin(o);
     const f = fakeFetch([]);
-    assert.equal(await pushCheckOnOpen({ win, fetchFn: f, getToken: okToken, telegram }), 'skip', JSON.stringify(o));
+    assert.equal(await pushCheckOnOpen({ win, fetchFn: f, getToken: okToken }), 'skip', JSON.stringify(o));
     assert.deepEqual(log, [], JSON.stringify(o));
     assert.equal(f.calls.length, 0);
   }
@@ -842,62 +925,77 @@ test('pushCheckOnOpen：getToken 回 null 或丢错 → retry、不连服务器�
     assert.ok(!log.includes('unsubscribe'));
   }
   const replies = [
-    res(503, { error: 'x' }),
+    () => res(503, { error: 'x' }),
     () => { throw new TypeError('Failed to fetch'); },
-    new Response('<html>', { status: 200 }),
-    res(200, { ...ST_MINE, device: 'weird' }),
-    res(401, { error: 'x' }),
+    () => new Response('<html>', { status: 200 }),
+    () => res(200, { ...ST_MINE, device: 'weird' }),
+    () => res(401, { error: 'x' }),
   ];
   for (const reply of replies) {
     const { win, log } = fakeWin();
-    const f = fakeFetch([reply]);
+    const f = fakeFetch([reply, reply]);
     assert.equal(await pushCheckOnOpen({ win, fetchFn: f, getToken: okToken }), 'retry');
-    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls.length, 2);
     assert.ok(!log.includes('unsubscribe'));
   }
 });
 
-test('pushCheckOnOpen：device mine、none → kept，不取消；status 送 { endpoint, action: status }、Bearer 是 getToken 给的', async () => {
+test('pushCheckOnOpen：device mine、none → kept，不取消；两个 status 都带网址、Bearer 是 getToken 给的', async () => {
   for (const device of ['mine', 'none']) {
     const { win, log, state, sub } = fakeWin();
-    const f = fakeFetch([res(200, { ...ST_MINE, device })]);
+    const f = fakeFetch(two({ device }));
     assert.equal(await pushCheckOnOpen({ win, fetchFn: f, getToken: okToken }), 'kept', device);
-    assert.equal(f.calls.length, 1);
-    assert.deepEqual(f.calls[0].body, { endpoint: EP, action: 'status' });
-    assert.equal(f.calls[0].init.headers.Authorization, 'Bearer tok-A');
+    assert.deepEqual(f.calls.map((c) => c.body), ASK_BOTH);
+    assert.ok(f.calls.every((c) => c.init.headers.Authorization === 'Bearer tok-A'));
     assert.ok(!log.includes('unsubscribe'));
     assert.equal(state.sub, sub);
   }
 });
 
+test('v5.8 pushCheckOnOpen：以前就开着通知、存的是 Telegram 或还没选 → 打开 App 就补存成「这个 App」；存不到 → retry', async () => {
+  const run = async (replies) => {
+    const { win, log } = fakeWin();
+    const f = fakeFetch(replies);
+    const r = await pushCheckOnOpen({ win, fetchFn: f, getToken: okToken });
+    assert.ok(!log.includes('unsubscribe'), '订阅不动');
+    assert.ok(f.calls.every((c) => c.init.headers.Authorization === 'Bearer tok-A'));
+    return { r, later: f.calls.slice(2).map((c) => c.body) };
+  };
+  assert.deepEqual(await run([...two({ channel: null }, { channel: 'app' }), res(200, { ok: true })]), { r: 'kept', later: [APP_BOTH[0]] });
+  assert.deepEqual(await run([...two({ channel: 'telegram' }, { channel: 'both' }), ...SAVED()]), { r: 'kept', later: APP_BOTH });
+  assert.deepEqual(await run([...two({ channel: 'telegram' }, { channel: 'both' }), res(200, { ok: true }), res(503, { error: 'x' })]), { r: 'retry', later: APP_BOTH });
+  // 这台还没登记（none）：不替他改
+  assert.deepEqual(await run(two({ device: 'none', channel: null })), { r: 'kept', later: [] });
+});
+
 test('pushCheckOnOpen：device other → 带 token 关掉（服务器 unsubscribe＋本机取消）→ 再查本机确定没了 → dropped', async () => {
   const { win, log, state } = fakeWin();
-  const f = fakeFetch([res(200, { ...ST_MINE, device: 'other' }), res(200, { ok: true })], log);
+  const f = fakeFetch([...two({ device: 'other' }), res(200, { ok: true })], log);
   assert.equal(await pushCheckOnOpen({ win, fetchFn: f, getToken: okToken }), 'dropped');
-  assert.deepEqual(f.calls.map((c) => c.body), [{ endpoint: EP, action: 'status' }, { endpoint: EP, action: 'unsubscribe' }]);
-  assert.equal(f.calls[1].init.headers.Authorization, 'Bearer tok-A');
+  assert.deepEqual(f.calls.map((c) => c.body), [...ASK_BOTH, { endpoint: EP, action: 'unsubscribe' }]);
+  assert.equal(f.calls[2].init.headers.Authorization, 'Bearer tok-A');
   assert.equal(state.sub, null);
   assert.equal(log.at(-1), 'getSubscription', '最后再查一次本机');
   assert.ok(log.lastIndexOf('unsubscribe') < log.lastIndexOf('getSubscription'), '取消之后才再查');
   // 服务器那列删不掉（503）但本机确定没了 → 也是 dropped（服务器那列等推送回 410 再删）
   const b = fakeWin();
-  const fb = fakeFetch([res(200, { ...ST_MINE, device: 'other' }), res(503, { error: 'x' })]);
+  const fb = fakeFetch([...two({ device: 'other' }), res(503, { error: 'x' })]);
   assert.equal(await pushCheckOnOpen({ win: b.win, fetchFn: fb, getToken: okToken }), 'dropped');
 });
 
 test('pushCheckOnOpen：device other 但关掉后本机订阅还在、或再查查不到 → retry', async () => {
   const a = fakeWin({ unsubscribe: () => Promise.resolve(true) }); // 回成功但其实没取消
-  const fa = fakeFetch([res(200, { ...ST_MINE, device: 'other' }), res(200, { ok: true })]);
+  const fa = fakeFetch([...two({ device: 'other' }), res(200, { ok: true })]);
   assert.equal(await pushCheckOnOpen({ win: a.win, fetchFn: fa, getToken: okToken }), 'retry');
   assert.ok(a.log.includes('unsubscribe'));
   let n = 0;
   const b = fakeWin({ getSubscription: (st) => (++n >= 3 ? Promise.reject(new Error('x')) : Promise.resolve(st.sub)) });
-  const fb = fakeFetch([res(200, { ...ST_MINE, device: 'other' }), res(200, { ok: true })]);
+  const fb = fakeFetch([...two({ device: 'other' }), res(200, { ok: true })]);
   assert.equal(await pushCheckOnOpen({ win: b.win, fetchFn: fb, getToken: okToken }), 'retry');
   assert.equal(n, 3, '第三次 getSubscription 是关掉之后的再查');
 });
 
-test('pushCheckOnOpen：getToken() 一直不回 → tokenMs 到了 retry、不连服务器、没有挂着的计时器；预设 15 秒（另一个 15 秒是 status）', async () => {
+test('pushCheckOnOpen：getToken() 一直不回 → tokenMs 到了 retry、不连服务器、没有挂着的计时器；预设 15 秒（另外两个 15 秒是 status）', async () => {
   const { win } = fakeWin();
   const f = fakeFetch([]);
   let r;
@@ -908,8 +1006,8 @@ test('pushCheckOnOpen：getToken() 一直不回 → tokenMs 到了 retry、不�
   assert.equal(f.calls.length, 0);
   assert.equal(live, 0);
   const b = fakeWin();
-  const seen = await delaysOf(() => pushCheckOnOpen({ win: b.win, fetchFn: fakeFetch([res(200, ST_MINE)]), getToken: okToken }));
-  assert.equal(seen.filter((x) => x === 15000).length, 2, String(seen));
+  const seen = await delaysOf(() => pushCheckOnOpen({ win: b.win, fetchFn: fakeFetch(two({})), getToken: okToken }));
+  assert.equal(seen.filter((x) => x === 15000).length, 3, String(seen));
 });
 
 test('pushCheckOnOpen：本机订阅的 endpoint 不是非空字串 → retry，不叫 getToken、不连服务器', async () => {

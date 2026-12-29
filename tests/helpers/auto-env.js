@@ -29,7 +29,7 @@ const URL_PUSH = `${SUPABASE_URL}/functions/v1/push-sub`;
 const FRESH = { state: 'setup', paused: null, tg: false, tested_at: null, seen_at: null, recorded_at: null, ai_ok: {}, today: { received: 0, recorded: 0, asked: 0, dropped: 0, unsupported: 0, unnotified: 0 } };
 
 /** 假服务器：st 是 null＝没有钥匙。hook[动作] 可以换掉回应（回 {status, body}；丢错＝断网；done＝服务器其实做了）。 */
-export function autoServer(st = null, { push = { channel: null, tg: true, device: 'none', subs: 0 }, extra = {} } = {}) {
+export function autoServer(st = null, { push = { channel: 'app', tg: false, device: 'other', subs: 1 }, extra = {} } = {}) {
   const srv = {
     st: st && { ...FRESH, ...st }, extra, push, log: [], keys: [], hook: {}, down: false,
     actions: () => srv.log.map((x) => x.action),
@@ -119,6 +119,12 @@ export async function withAuto(t, run, { clipboard = 'ok', online = true } = {})
   const env = {
     ...dom, win, clip, board, logs, scrolled, settle, winListeners,
     async wait(ms) { t.mock.timers.tick(ms); await settle(); },
+    /** 换成从主屏幕打开的记账 App（预设是浏览器）：通知允许了；sub＝这台手机订阅着。 */
+    phone(sub) {
+      const reg = { pushManager: { getSubscription: async () => (sub ? { endpoint: 'https://web.push.apple.com/QFAKE1' } : null) } };
+      Object.assign(win, { matchMedia: () => ({ matches: true }), PushManager: class {}, Notification: { permission: 'granted' } });
+      win.navigator.serviceWorker = { ready: Promise.resolve(reg), getRegistration: async () => reg };
+    },
     /** 离开 App 再回来。 */
     async leave(ms = 1000) {
       doc.hidden = true; doc.visibilityState = 'hidden'; doc.fire('visibilitychange'); await env.wait(ms);

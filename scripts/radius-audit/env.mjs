@@ -1,4 +1,4 @@
-// 量测用的假环境（只在无头浏览器里）：固定时间、假即时连线、假 Telegram、假资料。没有任何真实个人资料。
+// 量测用的假环境（只在无头浏览器里）：固定时间、假即时连线、假资料。没有任何真实个人资料。
 
 // 时间固定在马来西亚 2026-12-18 20:30（真实时间照走，只加位移）
 export const FAKE_NOW = `(() => {
@@ -35,28 +35,6 @@ export const ENV_INIT = (standalone = true) => `(() => {
   window.WebSocket = FakeWS;
 })();`;
 
-// Telegram：桥接物件＋深浅色（假 SDK 由 cdp.mjs 拦 telegram-web-app.js 的请求回给它）
-export const TG_INIT = (scheme) => `(() => { window.TelegramWebviewProxy = { postEvent: function () {} }; window.__tgScheme = '${scheme}'; })();`;
-export const FAKE_TG_SDK = `(function () {
-  var w = window;
-  var cmp = function (a, b) { var x = a.split('.').map(Number), y = b.split('.').map(Number); for (var i = 0; i < Math.max(x.length, y.length); i++) { var d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
-  var authDate = Math.floor(Date.now() / 1000);
-  w.Telegram = { WebApp: {
-    initData: 'query_id=demo&user=%7B%22id%22%3A777000111%2C%22first_name%22%3A%22Demo%22%7D&auth_date=' + authDate + '&hash=demo',
-    initDataUnsafe: { user: { id: 777000111, first_name: 'Demo' }, auth_date: authDate },
-    platform: 'ios', version: '9.1',
-    get colorScheme() { return w.__tgScheme === 'dark' ? 'dark' : 'light'; },
-    themeParams: {}, isFullscreen: false,
-    safeAreaInset: { top: 0, right: 0, bottom: 0, left: 0 }, contentSafeAreaInset: { top: 0, right: 0, bottom: 0, left: 0 },
-    isVersionAtLeast: function (v) { return cmp('9.1', String(v)) >= 0; },
-    ready: function () {}, expand: function () {}, close: function () {},
-    setHeaderColor: function () {}, setBackgroundColor: function () {},
-    disableVerticalSwipes: function () {}, onEvent: function () {}, offEvent: function () {},
-    BackButton: { show: function () { w.__tgBack = true; }, hide: function () { w.__tgBack = false; }, onClick: function () {}, offClick: function () {} },
-    HapticFeedback: { impactOccurred: function () {}, selectionChanged: function () {}, notificationOccurred: function () {} },
-  } };
-})();`;
-
 export const UID = '00000000-0000-4000-8000-000000000001';
 export const EMAIL = 'demo@example.com';
 // 假账目（虚构的店名、金额）：十二月＋十一月、十月（趋势图要有几个月）
@@ -79,15 +57,14 @@ export function backendMocks(state = { owner: true }) {
   return [
     { re: /^\/rest\/v1\//, method: 'POST', body: (body) => (Array.isArray(body) ? body.map((r) => ({ id: r.id ?? r.keyword, updated_at: r.updated_at })) : []) },
     { re: /^\/rest\/v1\//, method: 'GET', body: [] },
-    { re: /^\/functions\/v1\/tg-link/, body: { linked: true, label: 'Demo' } },
     { re: /^\/functions\/v1\/invites/, match: (body) => body && body.action === 'check', body: () => ({ owner: state.owner }) },
     { re: /^\/functions\/v1\/invites/, match: (body) => body && body.action === 'list', body: () => ({ invites: INVITES }) },
     { re: /^\/functions\/v1\/invites/, match: (body) => body && body.action === 'uses', body: () => ({ uses: USES }) },
     { re: /^\/functions\/v1\/invites/, match: (body) => body && body.action === 'create', body: () => ({ code: 'NEWC0DE2' }) },
     { re: /^\/functions\/v1\/auto-key/, match: (body) => body && body.action === 'status', body: () => TNG_ON },
-    // 第二批 Task 7：卡包到期提醒页开页时问 push-sub status（假资料：两个都要、有连 Telegram、这台已开、1 台）。
+    // 第二批 Task 7：卡包到期提醒页开页时问 push-sub status（假资料：存着「这个 App」、这台已开、1 台）。
     // 选 device 'mine'：配 screens.mjs 的 REMIND_PUSH_STUB（假的本机订阅＋granted），「这台手机」画「通知已开」，是这页元件最多的状态
-    { re: /^\/functions\/v1\/push-sub/, match: (body) => body && body.action === 'status', body: ({ topic }) => ({ channel: 'both', tg: true, device: 'mine', subs: 1, ...(topic && { topic }) }) }, // topic：付款通知那页要看到自己的才认
+    { re: /^\/functions\/v1\/push-sub/, match: (body) => body && body.action === 'status', body: ({ topic }) => ({ channel: 'app', device: 'mine', subs: 1, ...(topic && { topic }) }) }, // topic：付款通知那页要看到自己的才认
     { re: /^\/functions\/v1\/auto-ask$/, body: { asks: [] } },
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'list', body: () => ({ pockets: POCKETS }) },
     { re: /^\/functions\/v1\/pocket$/, match: (body) => body && body.action === 'rows', body: (body) => { const i = POCKETS.findIndex((p) => p.id === body.pocket); return { pocket: POCKETS[i], rows: POCKET_ROWS[i], more: i === 0 }; } },
@@ -130,13 +107,13 @@ const USES = [
 const TNG_ON = { state: 'on', seen_at: '2026-12-18T11:00:00Z', recorded_at: '2026-12-18T10:30:00Z', tested_at: '2026-12-10T00:00:00Z',
   today: { received: 3, recorded: 3, asked: 0, dropped: 0 }, ai_ok: { tng: false } };
 
-/** 写登录状态、站主、Telegram 已连接；withData＝true 再导入假账目、3 张卡、关键词。 */
+/** 写登录状态、站主；withData＝true 再导入假账目、3 张卡、关键词。 */
 export async function seed(b, base, { withData = true } = {}) {
   await b.goto(base, 1500);
   await b.run(`(async () => {
     const s = window.__store; const now = Date.now();
-    await s.setMetas({ session: ${sessionOf()}, owner_user_id: '${UID}', lastUserId: '${UID}', tgId: '777000111',
-      ownerFlag: { userId: '${UID}', value: true, checkedAt: now }, tgStatus: { userId: '${UID}', linked: true, label: 'Demo', checkedAt: now } });
+    await s.setMetas({ session: ${sessionOf()}, owner_user_id: '${UID}', lastUserId: '${UID}',
+      ownerFlag: { userId: '${UID}', value: true, checkedAt: now } });
     return true; })()`);
   await b.goto(base, 1800);
   if (!withData) return 'no data';

@@ -1,0 +1,49 @@
+// v5.8：Telegram 不用了（用户 2026-12-29）。App 送到手机的档里不准再有 Telegram：程式、画面的字、注释都算。
+// 服务器那边（_shared/telegram.ts、auto-notify、auto-ask、card-remind、push-sub）还有，不归这里管。旧的在 git 标签 telegram-last。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const read = (f) => readFileSync(new URL(f, root), 'utf8');
+const walk = (dir) => readdirSync(new URL(dir, root), { withFileTypes: true })
+  .flatMap((e) => (e.isDirectory() ? walk(`${dir}${e.name}/`) : [`${dir}${e.name}`]));
+const FILES = ['index.html', 'sw.js', 'manifest.webmanifest', ...walk('js/'), ...walk('css/')].filter((f) => /\.(js|css|html|webmanifest)$/.test(f));
+
+// 留着的，每一句都要写明为什么
+const KEEP = {
+  // 从 Telegram 里点开的旧网址后面会带这一串：认得出来才不会当成付款通知的链接
+  'js/pay-link.js': /#tgWebAppData=/,
+  // 自动记账的状态名：服务器还会回这个字（以前是「还没连 Telegram」），收到要认得，不然整页写连不上
+  'js/auto-control.js': /STATES = \['off', 'tg', /,
+};
+
+test('送到手机的档里没有 Telegram（留着的逐句列在 KEEP）', () => {
+  assert.ok(FILES.length > 80, `只扫到 ${FILES.length} 个档`);
+  const bad = [];
+  for (const f of FILES) {
+    read(f).split('\n').forEach((line, i) => {
+      if (!/telegram|tgWebApp|jz_tg|adjizhangbot|\bhaptic\b|jz-inset|\btg-|['"`]tg['"`]/i.test(line)) return;
+      if (KEEP[f]?.test(line)) return;
+      bad.push(`${f}:${i + 1} ${line.trim().slice(0, 90)}`);
+    });
+  }
+  assert.deepEqual(bad, []);
+  for (const [f, re] of Object.entries(KEEP)) assert.match(read(f), re, `${f} 已经没有这一句：从 KEEP 拿掉`);
+});
+
+test('只给 Telegram 用的档都不在了，离线清单也没有', () => {
+  const gone = ['js/telegram.js', 'js/tg-api.js', 'js/tg-boot.js', 'js/tg-chrome.js', 'js/tg-status.js',
+    'js/ui/tg-admin-actions.js', 'js/ui/tg-bot-page.js', 'js/ui/tg-gone.js', 'js/ui/tg-unlink.js'];
+  const sw = read('sw.js');
+  for (const f of gone) {
+    assert.ok(!existsSync(new URL(f, root)), f);
+    assert.ok(!sw.includes(f), `sw.js：${f}`);
+  }
+});
+
+test('首页的圆扣也叫 bot，不是 Telegram 的：还在', () => {
+  assert.ok(existsSync(new URL('js/ui/bot.js', root)));
+  assert.match(read('css/app.css'), /\n\.bot[\s.,{-]/);
+  assert.match(read('sw.js'), /js\/ui\/bot\.js/);
+});

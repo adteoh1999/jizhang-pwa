@@ -2050,7 +2050,6 @@ test('app.js：import { payFlow, unpayFlow }；编辑面板的 onUnpay 接 unpay
 // 补做（主控 20:0x 裁定，顾虑 3）：提示条遮不遮跟卡包画面当下一样——用 mountCards 记着的眼睛（cards.amountsHidden()），不只读 storage
 test('app.js（第 5 题＋补做）：卡包提示条的眼睛＝卡包页记着的（cards.amountsHidden()）；在 mountCards 之前定义，onPay、onUnpay 各传一次；不再自己读 readHidden', () => {
   const src = noComments(read('js/app.js'));
-  assert.match(src, /\nimport \{ HIDE_KEY \} from '\.\/ui\/home\.js';/);
   assert.doesNotMatch(src, /readHidden/, 'app.js 不自己读 storage 的眼睛');
   const a = src.indexOf('const cards = mountCards(');
   const def = src.indexOf('const amountsHidden = ');

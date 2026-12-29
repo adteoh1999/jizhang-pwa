@@ -11,7 +11,7 @@ import { launch, serve, REPO, TMP } from './cdp.mjs';
 import { trackSheets, measureState } from './core.mjs';
 import { COMBOS, IPHONE_UA, JS_PRESSED, J, helper, forceAll, unforce, activeTargets } from './app.mjs';
 import { SCENARIOS, PAGE_HELPERS } from './screens.mjs';
-import { FAKE_NOW, ENV_INIT, TG_INIT, FAKE_TG_SDK, backendMocks, seed } from './env.mjs';
+import { FAKE_NOW, ENV_INIT, backendMocks, seed } from './env.mjs';
 import { CORNER_NAME } from './measure.mjs';
 
 const args = process.argv.slice(2);
@@ -36,7 +36,6 @@ const origins = Object.fromEntries(Object.entries(PORTS).map(([k, p]) => [k, `ht
 const ctx = { b, repo: REPO, vw: 390, vh: 844, sheets, repoUrl: origins.data, bCache: new Map(), origins };
 const S = helper(b);
 const actives = activeTargets(CSS_NOW);
-b.tgSdk = FAKE_TG_SDK;
 b.mocks.push(...backendMocks());
 await b.addInit(FAKE_NOW); await b.addInit(ENV_INIT(true)); await b.addInit(PAGE_HELPERS);
 const ua = (await b.send('Browser.getVersion')).userAgent;
@@ -57,7 +56,6 @@ async function capture(it, combo, css, reuse = null) {
   const sc = SCENARIOS.find((x) => x.id === it.scenario);
   if (!sc) throw new Error(`没有这个情境：${it.scenario}`);
   const inits = [];
-  if (sc.tg) inits.push(await b.addInit(TG_INIT(combo.dark ? 'dark' : 'light')));
   if (sc.browserTab) { inits.push(await b.addInit(ENV_INIT(false))); await b.send('Emulation.setUserAgentOverride', { userAgent: IPHONE_UA }); }
   let forced = [];
   try {

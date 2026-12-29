@@ -208,7 +208,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
       moreBtn.textContent = s === 'busy' ? '正在读取…' : s === 'fail' ? '连不上，再试一次' : '看更早的';
     });
     stale.set(fail, got ? got.at : store.pocketsAt(), now());
-    keepFocus(page, had, [top.backBtn, top.titleEl]);
+    keepFocus(page, had, [top.backBtn]);
   }
 
   function render(reason = 'data') {

@@ -4,11 +4,10 @@
 //   光晕元素（只在新画面）跟着圆的边缘放大、快盖满时淡掉，只动 transform／opacity。
 // - 快照上的 clip-path 与滤镜 blur 只准写在这个档（全局限制；tests/view-fx.test.js 的护栏会扫 js/ 与 css/）。
 // - 动画中整个画面被动画层盖住，手指点到的是根元素：installTapRelay 先结束动画，再把这一下补送给手指下的按钮。
-// 只 import appearance.js、tg-chrome.js（haptic）、ui/motion.js。import 时不碰 document／window（只在函数里用）。
+// 只 import appearance.js、ui/motion.js。import 时不碰 document／window（只在函数里用）。
 // switchAppearance 绝不丢错、绝不 reject（外观页的 onPick 没接 promise）；每条路都刚好呼叫一次 setAppearance（它会发
 // jizhang:theme-changed，外观页、设置页靠它重画）。
-import { setAppearance, effectiveTheme, followDark, shownTheme } from './appearance.js';
-import { haptic, TG_SKY_TOP } from './tg-chrome.js';
+import { setAppearance, effectiveTheme, systemPrefersDark, shownTheme, SKY_TOP } from './appearance.js';
 import { reducedMotion } from './ui/motion.js';
 
 export const THEME_FX = Object.freeze({ coverMs: 380, blurMs: 620, blurPx: 12, fadeMs: 200 });
@@ -30,7 +29,7 @@ const noop = () => {};
 
 // 正在跑的 transition：开始时设、结束（含 reject）时清
 let running = null;
-// 最后一次要求的外观 { platform, pref }（整条分支最后审核 I-2b「最后按的赢」）：switchAppearance 每次（pref 合格）一开始就更新；
+// 最后一次要求的外观（整条分支最后审核 I-2b「最后按的赢」）：switchAppearance 每次（pref 合格）一开始就更新；
 // 每个 apply（同步那条、回呼里、收尾保险）一律套它，不套自己闭包里的（前一次的回呼晚一帧才跑，不能把后来按的盖掉）
 let wanted = null;
 
@@ -66,7 +65,7 @@ function settle(vt, doc) {
 // 所以开播前先写新外观的颜色（它不画出来，看不到）；null＝拿掉，回到 css 的 token。
 // 写着的时候会盖过 css「面板开着要变暗」那几条：只有外观页会叫，那时上面没有面板
 function tintStrip(doc, theme) {
-  for (const el of doc.querySelectorAll('.top-strip')) el.style.backgroundColor = theme ? TG_SKY_TOP[theme] : '';
+  for (const el of doc.querySelectorAll('.top-strip')) el.style.backgroundColor = theme ? SKY_TOP[theme] : '';
 }
 
 // 收尾时取消这次自己建的动画（裁定 9-4）：fill 'forwards' 的动画结束后还一直生效，下一次转场新建同名伪元素时又套上去
@@ -98,25 +97,23 @@ function makeGlow(doc, x, y) {
 
 /**
  * 外观页按下时用：存＋套用，颜色有变才播切换动效。回 Promise<void>（动画全部收尾后 resolve；绝不 reject）。
- * platform：'pwa' | 'telegram'；pref：'system' | 'light' | 'dark'。deps：{ doc, win }（测试注入；不给用全域）。
+ * pref：'system' | 'light' | 'dark'。deps：{ doc, win }（测试注入；不给用全域）。
  * 颜色一样、不支援、startViewTransition 本身丢错：在第一个 await 之前同步 setAppearance（按下马上存、马上重画）。
  */
-export function switchAppearance(platform, pref, deps = {}) {
+export function switchAppearance(pref, deps = {}) {
   const { doc = globalThis.document, win = globalThis.window } = deps ?? {};
   const valid = PREFS.includes(pref);
-  if (valid) wanted = { platform, pref };
+  if (valid) wanted = pref;
   let applied = false;
   // 套最后一次要求的值；pref 不合格的这次只套自己的（setAppearance 会忽略），不去动别人要求的
   const apply = () => {
     if (applied) return;
     applied = true;
-    const w = valid ? wanted : { platform, pref };
-    setAppearance(w.platform, w.pref, { root: doc?.documentElement, doc, win });
+    setAppearance(valid ? wanted : pref, { root: doc?.documentElement, doc, win });
   };
   try {
-    if (platform === 'telegram') haptic('selection');
     const root = doc.documentElement;
-    const next = effectiveTheme(pref, followDark(platform));
+    const next = effectiveTheme(pref, systemPrefersDark());
     const same = valid && shownTheme(root, win) === next;
     if (!valid || same || !vtSupported(doc)) {
       apply();

@@ -1,4 +1,4 @@
-// 第 6 件 Task 5：个人页（身份卡、账号、Telegram、管理、登出、删号）＋设置页拆分
+// 第 6 件 Task 5：个人页（身份卡、账号、管理、登出、删号）＋设置页拆分
 // （设计 §4.2、§4.3、附录 A；简报 .superpowers/sdd/2026-12-11-nav-theme/task-5-brief.md）。
 // 画面的测试跑在最小的假 DOM 上（选择器、事件冒泡照 tests/appearance-page.test.js，多一个 before()），用真的 dom.js、icons.js、settings.js。
 // localStorage 一律换成假的（换 globalThis.localStorage 的 getter，finally 还原）：不去碰 Node 自己的 localStorage（会印 ExperimentalWarning）。
@@ -8,14 +8,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as settingsMod from '../js/ui/settings.js';
 import { OWNER_FLAG_KEY } from '../js/owner-check.js';
-import { TG_STATUS_KEY } from '../js/tg-status.js';
 import { depth, popLayer } from '../js/ui/nav.js';
 import { glue } from '../js/ui/dom.js';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 import { color, parse, over, contrast } from './helpers/contrast.js';
 import { plain } from './helpers/plain.js';
 
-const { identityParts, meGroups, accountRows, adminRows, mountSettings, syncLabel, createSyncLabeler } = settingsMod;
+const { identityParts, mountSettings, syncLabel, createSyncLabeler } = settingsMod;
 // Task 5c 新增的纯函数：还没写之前是 undefined（测试照样载得进来，红在「功能缺失」，不是 import 失败）
 const syncStatus = (...a) => {
   assert.equal(typeof settingsMod.syncStatus, 'function', 'settings.js 要 export syncStatus');
@@ -36,30 +35,6 @@ test("identityParts：'me@x.com' → { initial: 'M', email: 'me@x.com' }；没�
   assert.deepEqual(identityParts({ user_id: 'u-A', email: '' }), { initial: '', email: '' });
   assert.deepEqual(identityParts({ user_id: 'u-A' }), { initial: '', email: '' });
   assert.deepEqual(identityParts(null), { initial: '', email: '' });
-});
-
-test("meGroups：PWA 已连接 → account ['sync']、telegram ['tg','tg-help','tg-unlink']、signout 有；Telegram → telegram ['tg','tg-unlink']、signout null", () => {
-  const pwa = meGroups(accountRows(S, { platform: 'pwa', tg: { linked: true, label: '@zed' } }));
-  assert.deepEqual(kinds(pwa.account), ['sync']);
-  assert.deepEqual(kinds(pwa.telegram), ['tg', 'tg-help', 'tg-unlink']);
-  assert.deepEqual(pwa.signout, { kind: 'signout', label: '登出' });
-  assert.equal(pwa.telegram[0].detail, '@zed', '列物件原样交出（label、detail 不改）');
-  const tg = meGroups(accountRows(S, { platform: 'telegram', tg: null }));
-  assert.deepEqual(kinds(tg.account), ['sync']);
-  assert.deepEqual(kinds(tg.telegram), ['tg', 'tg-unlink']);
-  assert.equal(tg.signout, null);
-  // 邮箱不进任何组（给身份卡用）
-  for (const g of [pwa, tg]) assert.ok(![...g.account, ...g.telegram, g.signout].some((r) => r && r.kind === 'email'));
-  // Telegram 那组照输入的顺序（不自己排）
-  assert.deepEqual(kinds(meGroups([{ kind: 'tg-unlink' }, { kind: 'email' }, { kind: 'tg' }]).telegram), ['tg-unlink', 'tg']);
-  assert.deepEqual(meGroups(accountRows(null)), { account: [], telegram: [], signout: null });
-});
-
-test('adminRows(true)：4 列，kind 顺序不变', () => {
-  const rows = adminRows(true);
-  assert.deepEqual(kinds(rows), ['invites', 'tg-setup', 'tg-status', 'tg-pause']);
-  assert.deepEqual(rows.map((r) => r.label), ['邀请朋友', '设定', '检查', '暂停']);
-  assert.deepEqual(adminRows(false), []);
 });
 
 test('「自动记账」那一列：站主一直有；朋友要开放了（或有钥匙）、而且有母版链接；右边写开着／关着／还没开，还没问到先空着', () => {
@@ -343,12 +318,11 @@ function fakeWindow() {
   };
 }
 
-// owner：站主快取（24 小时内问过 → enter() 不问服务器）；tg：Telegram 状态快取（没有 checkedAt → enter() 会问服务器）。
+// owner：站主快取（24 小时内问过 → enter() 不问服务器）。
 // session 也放进 meta（getValidSession、loadSession 读的），token 一小时后才到期（不会去换新）
-function fakeStore({ owner, tg, session }) {
+function fakeStore({ owner, session }) {
   const meta = new Map();
   if (owner !== null) meta.set(OWNER_FLAG_KEY, { userId: 'u-A', value: owner, checkedAt: Date.now() });
-  if (tg) meta.set(TG_STATUS_KEY, { userId: 'u-A', ...tg });
   if (session) meta.set('session', { access_token: 'tok-A', refresh_token: 'ref-A', expires_at: Date.now() + 3600_000, ...session });
   return {
     meta,
@@ -380,9 +354,9 @@ const IDLE = { state: 'idle', txPending: 2, pending: 2, errors: 0, txErrors: 0 }
 
 /**
  * 照 app.js 搭两页（各自一个 .screen：大标题＋.screen-content），挂设置页，等快取读完再跑 fn。
- * owner：站主快取（null＝没有快取）；tg：Telegram 状态快取；telegram：Telegram 环境（null＝PWA）。
+ * owner：站主快取（null＝没有快取）。
  */
-async function withPages(t, { owner = true, tg = { linked: true, label: '@zed' }, telegram = null, st = IDLE, session = S, mount: autoMount = true } = {}, fn) {
+async function withPages(t, { owner = true, st = IDLE, session = S, mount: autoMount = true } = {}, fn) {
   const keys = ['document', 'Node', 'window', 'localStorage'];
   const keep = Object.fromEntries(keys.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   const dom = fakeDom();
@@ -414,10 +388,10 @@ async function withPages(t, { owner = true, tg = { linked: true, label: '@zed' }
     const set = page('设置');
     const me = page('个人');
     const sync = fakeSync(st);
-    const store = fakeStore({ owner, tg, session });
+    const store = fakeStore({ owner, session });
     // mount(extra)：照 app.js 挂（extra 盖掉个别选项）；mount: false 时交给测试自己挂
     const asked = { n: 0 }; // 问了几次自己的照片
-    const mount = (extra = {}) => mountSettings(set.content, store, { session, sync, telegram, meRoot: me.content, pockets: { mine: async () => { asked.n += 1; return { ok: true }; } }, ...extra });
+    const mount = (extra = {}) => mountSettings(set.content, store, { session, sync, meRoot: me.content, pockets: { mine: async () => { asked.n += 1; return { ok: true }; } }, ...extra });
     let api = null;
     if (autoMount) {
       api = mount();
@@ -456,8 +430,7 @@ const shownSyncText = (meRoot) => {
   return one(rows[0], '.inset-row-detail').textContent;
 };
 
-// 身份卡的胶囊（Task 5c）：同步胶囊 data-chip="sync"、Telegram 胶囊 data-chip="tg"；字在 .me-chip-text
-const TG_ENV = { platform: 'ios', version: '9.1', webApp: {} };
+// 身份卡的胶囊（Task 5c）：同步胶囊 data-chip="sync"；字在 .me-chip-text
 const chipOf = (meRoot, kind) => one(one(meRoot, '.me-card'), `.me-chip[data-chip="${kind}"]`);
 const chipText = (chip) => one(chip, '.me-chip-text').textContent;
 const shownChips = (meRoot) => one(meRoot, '.me-card').querySelectorAll('.me-chip').filter((c) => !c.hidden).map(chipText);
@@ -465,42 +438,39 @@ const shownChips = (meRoot) => one(meRoot, '.me-card').querySelectorAll('.me-chi
 // ---------------- 个人页 ----------------
 // Task 5c（停点 1 用户答复：第二行只写状态、不写动作）：原本「第二行跟同步列的字一样」改成同步胶囊＝syncStatus、同步列照旧＝syncLabel
 test('个人页：没有「邮箱」那一列；同步胶囊＝syncStatus 的字（只写状态）、同步列照旧＝syncLabel 的字，状态变了两边一起变', async (t) => {
-  for (const telegram of [null, TG_ENV]) {
-    await withPages(t, { telegram }, ({ meRoot, sync }) => {
-      const tag = telegram ? 'Telegram' : 'PWA';
-      assert.ok(!labels(meRoot).includes('邮箱'), `${tag}：没有「邮箱」那一列`);
-      const card = one(meRoot, '.me-card');
-      assert.equal(meRoot.children[0], card, `${tag}：身份卡在最上面`);
-      const avatar = one(card, '.me-avatar');
-      assert.equal(avatar.textContent, 'M', `${tag}：头像放邮箱第一个字（大写）`);
-      assert.equal(avatar.getAttribute('aria-hidden'), 'true', `${tag}：头像不念`);
-      assert.equal(one(card, '.me-card-email').textContent, 'me@x.com');
-      assert.equal(card.querySelectorAll('.me-card-sync').length, 0, `${tag}：原本跟同步列同字的第二行拿掉`);
-      const chip = chipOf(meRoot, 'sync');
-      assert.equal(chip.hidden, false);
-      // 一开始（IDLE：待上传 2 笔）
-      assert.equal(shownSyncText(meRoot), syncLabel(IDLE).text, `${tag}：同步列是 syncLabel 的字`);
-      assert.equal(chipText(chip), syncStatus(IDLE).text, `${tag}：胶囊是 syncStatus 的字`);
-      assert.equal(chip.getAttribute('data-tone'), syncStatus(IDLE).tone);
-      // 状态变了 → 两边一起变；同步列字与可按行为照旧（登录过期、还没开始同步时同步列是按钮）
-      const cases = [
-        [{ ...IDLE, state: 'signed-out' }, '登录已过期 · 重新登录', true, '登录过期了', 'alert'],
-        [{ ...IDLE, state: 'unclaimed' }, '尚未开始同步 · 开始', true, '还没开始同步', 'wait'],
-        [{ ...IDLE, errors: 1, txErrors: 1 }, '有 1 笔无法同步', true, '有 1 笔没同步成功', 'alert'],
-        [{ ...IDLE, state: 'error', txPending: 0, pending: 0 }, '稍后重试', false, '暂时连不上', 'wait'],
-        [{ ...IDLE, state: 'offline', txPending: 0, pending: 0 }, '离线', false, '离线', 'wait'],
-        [{ ...IDLE, txPending: 0, pending: 0 }, '已同步', false, '已同步', 'ok'],
-      ];
-      for (const [st, rowText, rowIsButton, text, tone] of cases) {
-        sync.set(st);
-        assert.equal(shownSyncText(meRoot), rowText, `${tag} ${st.state}：同步列照旧`);
-        const shownRow = meRoot.querySelectorAll('.sync-row').find((r) => !r.hidden);
-        assert.equal(shownRow.tagName === 'BUTTON', rowIsButton, `${tag} ${st.state}：同步列可不可按照旧`);
-        assert.equal(chipText(chip), text, `${tag} ${st.state}：胶囊字`);
-        assert.equal(chip.getAttribute('data-tone'), tone, `${tag} ${st.state}：胶囊圆点`);
-      }
-    });
-  }
+  await withPages(t, {}, ({ meRoot, sync }) => {
+    assert.ok(!labels(meRoot).includes('邮箱'), '没有「邮箱」那一列');
+    const card = one(meRoot, '.me-card');
+    assert.equal(meRoot.children[0], card, '身份卡在最上面');
+    const avatar = one(card, '.me-avatar');
+    assert.equal(avatar.textContent, 'M', '头像放邮箱第一个字（大写）');
+    assert.equal(avatar.getAttribute('aria-hidden'), 'true', '头像不念');
+    assert.equal(one(card, '.me-card-email').textContent, 'me@x.com');
+    assert.equal(card.querySelectorAll('.me-card-sync').length, 0, '原本跟同步列同字的第二行拿掉');
+    const chip = chipOf(meRoot, 'sync');
+    assert.equal(chip.hidden, false);
+    // 一开始（IDLE：待上传 2 笔）
+    assert.equal(shownSyncText(meRoot), syncLabel(IDLE).text, '同步列是 syncLabel 的字');
+    assert.equal(chipText(chip), syncStatus(IDLE).text, '胶囊是 syncStatus 的字');
+    assert.equal(chip.getAttribute('data-tone'), syncStatus(IDLE).tone);
+    // 状态变了 → 两边一起变；同步列字与可按行为照旧（登录过期、还没开始同步时同步列是按钮）
+    const cases = [
+      [{ ...IDLE, state: 'signed-out' }, '登录已过期 · 重新登录', true, '登录过期了', 'alert'],
+      [{ ...IDLE, state: 'unclaimed' }, '尚未开始同步 · 开始', true, '还没开始同步', 'wait'],
+      [{ ...IDLE, errors: 1, txErrors: 1 }, '有 1 笔无法同步', true, '有 1 笔没同步成功', 'alert'],
+      [{ ...IDLE, state: 'error', txPending: 0, pending: 0 }, '稍后重试', false, '暂时连不上', 'wait'],
+      [{ ...IDLE, state: 'offline', txPending: 0, pending: 0 }, '离线', false, '离线', 'wait'],
+      [{ ...IDLE, txPending: 0, pending: 0 }, '已同步', false, '已同步', 'ok'],
+    ];
+    for (const [st, rowText, rowIsButton, text, tone] of cases) {
+      sync.set(st);
+      assert.equal(shownSyncText(meRoot), rowText, `${st.state}：同步列照旧`);
+      const shownRow = meRoot.querySelectorAll('.sync-row').find((r) => !r.hidden);
+      assert.equal(shownRow.tagName === 'BUTTON', rowIsButton, `${st.state}：同步列可不可按照旧`);
+      assert.equal(chipText(chip), text, `${st.state}：胶囊字`);
+      assert.equal(chip.getAttribute('data-tone'), tone, `${st.state}：胶囊圆点`);
+    }
+  });
   // 没有邮箱：头像不放字
   await withPages(t, { session: { user_id: 'u-A' } }, ({ meRoot }) => {
     assert.equal(one(meRoot, '.me-avatar').textContent, '');
@@ -510,70 +480,32 @@ test('个人页：没有「邮箱」那一列；同步胶囊＝syncStatus 的字
 
 // ---------------- 停点 1 修正：身份卡「登录邮箱」小字＋状态胶囊（Task 5c，简报 5c-1～3、7；样图 docs/nav-theme/tools/mock.js:188-191） ----------------
 test('身份卡：头像右边上「登录邮箱」小字、下邮箱；卡片下方一排胶囊（排在文字栏后面、卡片最后一个）', async (t) => {
-  for (const telegram of [null, TG_ENV]) {
-    await withPages(t, { telegram }, ({ meRoot }) => {
-      const tag = telegram ? 'Telegram' : 'PWA';
-      const card = one(meRoot, '.me-card');
-      const text = one(card, '.me-card-text');
-      assert.deepEqual(text.children.map((c) => [c.tagName, c.className, c.textContent]),
-        [['P', 'me-card-label', '登录邮箱'], ['P', 'me-card-email', 'me@x.com']], `${tag}：小字在上、邮箱在下`);
-      const box = one(card, '.me-chips');
-      assert.deepEqual(card.children.map((c) => c.className), ['me-photo', 'me-card-text', 'me-chips'], `${tag}：头像、文字栏、胶囊排`);
-      assert.equal(one(card, '.me-photo button').getAttribute('aria-label'), '放张照片', `${tag}：圆圈是一颗按钮`);
-      assert.equal(box.children.length, 2, `${tag}：两颗胶囊（同步、Telegram）`);
-      assert.deepEqual(box.children.map((c) => c.getAttribute('data-chip')), ['sync', 'tg'], `${tag}：同步在前`);
-    });
-  }
-});
-
-test('Telegram 胶囊：跟「解除 Telegram 连接」那列同一份资料——已连接才显示「Telegram 已连接」（绿点 ok）；没连接、还没读到都不显示', async (t) => {
-  await withPages(t, { tg: { linked: true, label: '@zed' } }, ({ meRoot }) => {
-    assert.ok(labels(meRoot).includes('解除 Telegram 连接'), '前提：同一份资料让「解除 Telegram 连接」出现');
-    const tg = chipOf(meRoot, 'tg');
-    assert.equal(tg.hidden, false);
-    assert.equal(chipText(tg), 'Telegram 已连接');
-    assert.equal(tg.getAttribute('data-tone'), 'ok');
-    assert.deepEqual(shownChips(meRoot), [syncStatus(IDLE).text, 'Telegram 已连接'], '同一排、同步在前');
-    assert.equal(one(meRoot, '.me-chips').hidden, false);
-  });
-  await withPages(t, { tg: { linked: false } }, ({ meRoot }) => {
-    assert.ok(!labels(meRoot).includes('解除 Telegram 连接'), '前提：资料说没连接');
-    assert.equal(chipOf(meRoot, 'tg').hidden, true, '没连接：不显示');
-    assert.deepEqual(shownChips(meRoot), [syncStatus(IDLE).text]);
-  });
-  // 还没读到（没有快取、没叫 enter()）：PWA 与 Telegram 都不显示（Telegram 的「解除连接」那列一直在，但资料还没读到）
-  for (const telegram of [null, TG_ENV]) {
-    await withPages(t, { tg: null, telegram }, ({ meRoot }) => {
-      assert.equal(chipOf(meRoot, 'tg').hidden, true, `${telegram ? 'Telegram' : 'PWA'}：还没读到不显示`);
-    });
-  }
-  // Telegram 里读到已连接 → 显示
-  await withPages(t, { tg: { linked: true, label: '@zed' }, telegram: TG_ENV }, ({ meRoot }) => {
-    assert.equal(chipOf(meRoot, 'tg').hidden, false);
+  await withPages(t, {}, ({ meRoot }) => {
+    const card = one(meRoot, '.me-card');
+    const text = one(card, '.me-card-text');
+    assert.deepEqual(text.children.map((c) => [c.tagName, c.className, c.textContent]),
+      [['P', 'me-card-label', '登录邮箱'], ['P', 'me-card-email', 'me@x.com']], '小字在上、邮箱在下');
+    const box = one(card, '.me-chips');
+    assert.deepEqual(card.children.map((c) => c.className), ['me-photo', 'me-card-text', 'me-chips'], '头像、文字栏、胶囊排');
+    assert.equal(one(card, '.me-photo button').getAttribute('aria-label'), '放张照片', '圆圈是一颗按钮');
+    assert.deepEqual(box.children.map((c) => c.getAttribute('data-chip')), ['sync'], '一颗胶囊：同步');
   });
 });
 
-test('Telegram 胶囊：已连接 → 服务器说没连接（enter() 重建账号区）时跟着藏起来；fetch 换成假的，绝不连网', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url) => {
-    if (String(url).includes('tg-link')) return { status: 200, json: async () => ({ linked: false }) };
-    if (String(url).includes('auto-key')) return { status: 200, json: async () => ({ state: 'off' }) };
-    throw new Error(`测试没准备这个网址：${url}`);
-  });
-  await withPages(t, {}, async ({ meRoot, api, asked }) => {
-    assert.equal(chipOf(meRoot, 'tg').hidden, false, '前提：快取已连接');
+test('进设置会再问一次自己的照片（v5.3：别的手机可能换过）', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({ status: 200, json: async () => ({ state: 'off' }) }));
+  await withPages(t, {}, async ({ api, asked }) => {
     const before = asked.n;
     await api.enter();
     await flush();
-    assert.equal(asked.n, before + 1, '自己的照片也问一次（v5.3：别的手机可能换过）');
-    assert.ok(!labels(meRoot).includes('解除 Telegram 连接'), '前提：解除连接那列没了');
-    assert.equal(chipOf(meRoot, 'tg').hidden, true);
+    assert.equal(asked.n, before + 1);
   });
 });
 
 test('胶囊不能按：不是 button／a、没有 role、tabindex、aria-live、点按监听、pressable；圆点 aria-hidden；身份卡本身也不能按', async (t) => {
   await withPages(t, {}, ({ meRoot }) => {
     const card = one(meRoot, '.me-card');
-    assert.equal(card.querySelectorAll('.me-chip').length, 2, '前提：两颗胶囊都在（不然下面的检查会空过）');
+    assert.equal(card.querySelectorAll('.me-chip').length, 1, '前提：胶囊在（不然下面的检查会空过）');
     const face = one(card, '.me-photo');   // v5.3：左边的头像可以按（换照片），卡片其他地方照旧不能按
     for (const el of [card, ...card.querySelectorAll('*')].filter((e) => !face.contains(e))) {
       const name = `${el.tagName}.${el.className}`;
@@ -596,11 +528,9 @@ const spoken = (el) => {
   if (el.getAttribute('aria-hidden') === 'true' || el.hidden) return [];
   return el.children.flatMap(spoken);
 };
-test('身份卡读屏顺序：「登录邮箱」→ 邮箱 → 同步状态 → Telegram 已连接（头像、圆点不念；没连接就没有最后一句）', async (t) => {
-  await withPages(t, {}, ({ meRoot }) => {
-    assert.deepEqual(spoken(one(meRoot, '.me-card')), ['登录邮箱', 'me@x.com', syncStatus(IDLE).text, 'Telegram 已连接']);
-  });
-  await withPages(t, { tg: { linked: false } }, ({ meRoot, sync }) => {
+test('身份卡读屏顺序：「登录邮箱」→ 邮箱 → 同步状态（头像、圆点不念）', async (t) => {
+  await withPages(t, {}, ({ meRoot, sync }) => {
+    assert.deepEqual(spoken(one(meRoot, '.me-card')), ['登录邮箱', 'me@x.com', syncStatus(IDLE).text]);
     sync.set({ ...IDLE, txPending: 0, pending: 0 });
     assert.deepEqual(spoken(one(meRoot, '.me-card')), ['登录邮箱', 'me@x.com', '已同步']);
   });
@@ -620,42 +550,32 @@ test('同步胶囊跟同步列同一个计时：同步中未满 1 秒两边都�
   });
 });
 
-test('个人页：由上到下＝身份卡、账号、Telegram、管理、登出、删除账号；Telegram 里没有登出', async (t) => {
+test('个人页：由上到下＝身份卡、账号、管理、登出、删除账号', async (t) => {
   await withPages(t, {}, ({ meRoot }) => {
     assert.equal(meRoot.children[0], one(meRoot, '.me-card'), '身份卡在最上面');
     const secs = sections(meRoot);
-    assert.deepEqual(secs.map(headerOf), ['账号', 'Telegram', '管理', '', '']);
+    assert.deepEqual(secs.map(headerOf), ['账号', '管理', '', '']);
     assert.deepEqual(labels(secs[0]), ['同步', '同步']);   // 普通列、按钮（一次只显示一个）
     assert.ok(secs[0].querySelector('.sync-diag'), '同步列下面的诊断小字照旧');
-    assert.deepEqual(labels(secs[1]), ['Telegram', '在 Telegram 记账', '解除 Telegram 连接']);
-    assert.deepEqual(labels(secs[3]), ['登出']);
-    assert.deepEqual(labels(secs[4]), ['删除账号和全部数据']);
-    for (const s of [secs[3], secs[4]]) assert.equal(one(s, 'button').className, 'inset-row is-destructive');
-  });
-  await withPages(t, { telegram: { platform: 'ios', version: '9.1', webApp: {} } }, ({ meRoot }) => {
-    const secs = sections(meRoot);
-    assert.deepEqual(secs.map(headerOf), ['账号', 'Telegram', '管理', '']);
-    assert.deepEqual(labels(secs[1]), ['Telegram', '解除连接']);
+    assert.deepEqual(labels(secs[2]), ['登出']);
     assert.deepEqual(labels(secs[3]), ['删除账号和全部数据']);
-    assert.ok(!labels(meRoot).includes('登出'));
+    for (const s of [secs[2], secs[3]]) assert.equal(one(s, 'button').className, 'inset-row is-destructive');
   });
 });
 
-test('个人页：管理区标题「管理」、小字「只有管理的人看得到这一区。」、列「邀请朋友」（小字「邀请码」）、「Telegram bot」；不是管理的人 → 管理区与设置页的自动记账区都藏起来', async (t) => {
+test('个人页：管理区标题「管理」、小字「只有管理的人看得到这一区。」、只有一列「邀请朋友」（小字「邀请码」）；不是管理的人 → 管理区与设置页的自动记账区都藏起来', async (t) => {
   await withPages(t, { owner: true }, ({ root, meRoot }) => {
     const admin = sectionNamed(meRoot, '管理');
     assert.equal(admin.hidden, false);
     assert.equal(one(admin, '.settings-footer').textContent, '只有管理的人看得到这一区。');
     const rows = admin.querySelectorAll('.inset-row');
-    assert.deepEqual(rows.map((r) => one(r, '.inset-row-label').textContent), ['邀请朋友', 'Telegram bot']);
+    assert.deepEqual(rows.map((r) => one(r, '.inset-row-label').textContent), ['邀请朋友']);
     for (const r of rows) {
       assert.equal(r.tagName, 'BUTTON');
       assert.equal(r.querySelectorAll('.inset-row-chevron').length, 1, '推入子页面的列有 ›');
     }
     assert.equal(one(rows[0], '.inset-row-detail').textContent, '邀请码');
-    assert.equal(rows[1].querySelectorAll('.inset-row-detail').length, 0);
-    // 三列 bot 动作不画在这两页（Task 6 的子页面）；自动记账那列画在设置页
-    for (const gone of ['设定', '检查', '暂停', '自动记账']) assert.ok(!labels(meRoot).includes(gone), gone);
+    assert.ok(!labels(meRoot).includes('自动记账'), '自动记账那列画在设置页');
     const auto = autoSec(root);
     assert.equal(auto.hidden, false);
     assert.deepEqual(labels(auto), ['自动记账'], '两列合成一列');
@@ -693,7 +613,7 @@ test('设置页：区的顺序＝外观、自动记账、提醒、分类、数�
     assert.deepEqual([look.className, auto.className], Array(2).fill('inset-row has-long-detail is-drop'), '外观跟自动记账一样：放不下就把右边换到下一行');
     assert.equal(look.querySelectorAll('.is-end .inset-row-chevron').length, 1, '› 跟右边的字一起换');
     assert.deepEqual(labels(root), ['外观', '自动记账', '卡包到期提醒', '管理分类', '关键词', '导出 CSV', '导入 CSV', '版本', '环境', '隐私说明']);
-    for (const gone of ['账号', 'Telegram', '管理']) assert.ok(!secs.map(headerOf).includes(gone), gone);
+    for (const gone of ['账号', '管理']) assert.ok(!secs.map(headerOf).includes(gone), gone);
     assert.equal(root.querySelectorAll('.sync-row').length, 0, '没有同步列');
     assert.equal(root.querySelectorAll('.me-card').length, 0, '没有身份卡');
   });
@@ -707,8 +627,8 @@ test('设置「自动记账」：按了推入那一页，关掉以后右边跟�
     const name = String(url).split('/').pop();
     calls.push(`${name}:${JSON.parse(init.body).action}`);
     if (name === 'auto-key') return { status: 200, json: async () => st };
-    if (name === 'push-sub') return { status: 200, json: async () => ({ channel: null, tg: true, device: 'none', subs: 0, topic: 'auto' }) };
-    return { status: 200, json: async () => ({ linked: false }) }; // tg-link、invites
+    if (name === 'push-sub') return { status: 200, json: async () => ({ channel: 'app', device: 'none', subs: 0, topic: 'auto' }) };
+    return { status: 200, json: async () => ({}) }; // invites
   });
   const keepRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
   globalThis.requestAnimationFrame = () => 0;
@@ -753,13 +673,12 @@ test('设置「自动记账」：按了推入那一页，关掉以后右边跟�
 // 链接从外面给（跟自动记账、一键设定两页一样）：母版链接填进 config.js 以后，两种都还测得到
 const inviteRow = async (t, { link, reply }) => {
   const calls = [];
-  t.mock.method(globalThis, 'fetch', async (url) => { calls.push(String(url).split('/').pop()); return { status: 200, json: async () => (String(url).endsWith('/auto-key') ? reply : { linked: false }) }; });
+  t.mock.method(globalThis, 'fetch', async (url) => { calls.push(String(url).split('/').pop()); return { status: 200, json: async () => (String(url).endsWith('/auto-key') ? reply : {}) }; });
   let sec = null;
   await withPages(t, { owner: false, mount: false }, async ({ root, mount, store }) => {
     await store.setMeta('autoFlag', { userId: 'u-A', can: true, state: 'on', checkedAt: 0 }); // 有链接的话，这时该问了
     await mount({ link }).enter();
     for (let i = 0; i < 20; i += 1) await flush();
-    assert.ok(calls.includes('tg-link'), '前提：真的走完一轮');
     sec = autoSec(root);
   });
   return { asked: calls.filter((c) => c === 'auto-key').length, hidden: sec.hidden, text: sec.textContent };
@@ -783,7 +702,7 @@ test('有母版链接、被拿出名单：问到以后那一列就收起来', as
 });
 
 test('从设置点进「自动记账」，那一页用的是同一条链接：有才有［一键设定］', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url) => ({ status: 200, json: async () => (String(url).endsWith('/auto-key') ? { state: 'off', can: true } : { linked: false }) }));
+  t.mock.method(globalThis, 'fetch', async (url) => ({ status: 200, json: async () => (String(url).endsWith('/auto-key') ? { state: 'off', can: true } : {}) }));
   const keepRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
   globalThis.requestAnimationFrame = () => 0;
   try {
@@ -807,45 +726,6 @@ test('从设置点进「自动记账」，那一页用的是同一条链接：�
     if (keepRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', keepRaf);
     else delete globalThis.requestAnimationFrame;
   }
-});
-
-// 审核 Minor 5：Telegram 状态变了会重建账号、Telegram、登出三区——连续两次（快取读到一次、enter() 问服务器一次）
-// 都要排对位置、不重复、不留旧区；fetch 换成假的（只认 tg-link，回「未连接」），绝不连网
-test('护栏：Telegram 状态连续重建两次（快取 → 服务器）：个人页区标题不变、不重复、不留旧区；已连接 → 未连接时 Telegram 区的列跟着变少', async (t) => {
-  const calls = [];
-  t.mock.method(globalThis, 'fetch', async (url) => {
-    calls.push(String(url));
-    if (String(url).includes('tg-link')) return { status: 200, json: async () => ({ linked: false }) };
-    if (String(url).includes('auto-key')) return { status: 200, json: async () => ({ state: 'off' }) };
-    throw new Error(`测试没准备这个网址：${url}`);
-  });
-  await withPages(t, {}, async ({ meRoot, api, store }) => {
-    // 第一次重建（挂上后读到快取：已连接 @zed）
-    const first = sections(meRoot);
-    assert.deepEqual(first.map(headerOf), ['账号', 'Telegram', '管理', '', '']);
-    assert.deepEqual(labels(first[1]), ['Telegram', '在 Telegram 记账', '解除 Telegram 连接']);
-    const helpBtn = first[1].querySelectorAll('.inset-row')[1];
-    const syncRows = first[0].querySelectorAll('.sync-row');
-    const signOutBtn = one(first[3], 'button');
-    // 第二次重建：enter() 问服务器 → 未连接
-    await api.enter();
-    await flush();
-    assert.deepEqual(calls.filter((u) => u.includes('tg-link')).length, 1, '前提：真的问了一次 tg-link（假的）');
-    assert.equal(store.meta.get(TG_STATUS_KEY).linked, false, '前提：快取已更新成未连接');
-    const second = sections(meRoot);
-    assert.deepEqual(second.map(headerOf), ['账号', 'Telegram', '管理', '', ''], '区标题清单不变、不重复');
-    assert.equal(meRoot.children.length, 6, '身份卡＋5 区，不多不少');
-    assert.deepEqual(labels(second[1]), ['Telegram', '在 Telegram 记账'], '没有解除连接那列');
-    assert.equal(one(second[1], '.inset-row-detail').textContent, '未连接');
-    // 旧的账号、Telegram、登出区都拿掉了；管理区、删除账号区不重建（同一个元素）
-    for (const i of [0, 1, 3]) assert.equal(first[i].isConnected, false, `旧的第 ${i} 区不留`);
-    assert.equal(second[2], first[2], '管理区是同一个');
-    assert.equal(second[4], first[4], '删除账号区是同一个');
-    // 列元素重复用（焦点、忙碌状态才留得住）
-    assert.equal(second[1].querySelectorAll('.inset-row')[1], helpBtn, '「在 Telegram 记账」是同一颗');
-    assert.deepEqual(second[0].querySelectorAll('.sync-row'), syncRows, '同步列是同两个');
-    assert.equal(one(second[3], 'button'), signOutBtn, '登出钮是同一颗');
-  });
 });
 
 // 审核 Important 1：登出、删除账号入口只在个人页；内容区找不到时要大声出错，不能静静画出空的个人页
@@ -877,8 +757,8 @@ test('app.js：mountSettings 传 meRoot＝个人页的 .screen-content', () => {
 
 test('邀请码页关页的 restoreFocus 找个人页的大标题（不是设置页）', () => {
   const src = stripJs(read('../js/ui/settings.js'));
-  const at = src.indexOf("case 'invites':");
-  const end = src.indexOf('default:', at);
+  const at = src.indexOf("buttonRow('邀请朋友', () => openInvitesPage(store, {");
+  const end = src.indexOf('}), {', at);
   assert.ok(at >= 0 && end > at, '找得到 invites 那一段');
   const body = src.slice(at, end);
   assert.match(body, /restoreFocus: \(\) => \{/);

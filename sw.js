@@ -1,5 +1,5 @@
 // 每次发布都要同时改 js/version.js 的 APP_VERSION 与 sw.js 的 VERSION（测试会检查两者相同、资产清单完整）
-const VERSION = 'v5.7-2026-12-29';
+const VERSION = 'v5.8-2026-12-30';
 const CACHE = `jizhang-${VERSION}`;
 
 const ASSETS = [
@@ -53,11 +53,6 @@ const ASSETS = [
   './js/splash-c.js',
   './js/store.js',
   './js/sync.js',
-  './js/telegram.js',
-  './js/tg-chrome.js',
-  './js/tg-api.js',
-  './js/tg-boot.js',
-  './js/tg-status.js',
   './js/timefmt.js',
   './js/ui/announce.js',
   './js/ui/categories-page.js',
@@ -77,7 +72,6 @@ const ASSETS = [
   './js/ui/keywords-page.js',
   './js/ui/info-page.js',
   './js/ui/appearance-page.js',
-  './js/ui/tg-bot-page.js',
   './js/ui/page-bar.js',
   './js/ui/pay-sheet.js',
   './js/ui/pay-bar.js',
@@ -89,9 +83,6 @@ const ASSETS = [
   './js/ui/components.js',
   './js/ui/delete-account.js',
   './js/ui/sign-out.js',
-  './js/ui/tg-gone.js',
-  './js/ui/tg-unlink.js',
-  './js/ui/tg-admin-actions.js',
   './js/ui/fatal.js',
   './js/ui/dialogs.js',
   './js/ui/dom.js',

@@ -1,15 +1,10 @@
-// 第 6 件 Task 12b：登录页（js/ui/login.js）的邮箱、验证码两步在 Telegram 里只留 Telegram 自己的返回键，不画 App 的「‹」（.login-back）。
-// 用户 12-12 停点 2：「Telegram 里的画面统一只用 Telegram 的返回键」；规则同 Task 7 的 pageBar（tgBackAvailable() 为真才拿掉）。
-// 简报 .superpowers/sdd/2026-12-11-nav-theme/task-12b-brief.md。
-// - 「Telegram 的返回键能不能用」用真的 tg-chrome.js（同 tests/tg-no-back.test.js）：装上假的 Telegram（6.1 → 能用；6.0 → 不能用），
-//   每条测试结束 _resetTgChrome()。
-// - 真的挂 mountLogin，跑在最小的假 DOM 上（照 tests/tg-no-back.test.js 的假 DOM 删到 mountLogin 用得到的；选择器只认单一复合选择器）。
-// - 验证码步骤：meta 的 loginPending 放一组还没过期的码（Telegram 带同一个 tgId），start() 直接进验证码页。
+// 登录页（js/ui/login.js）的邮箱、验证码两步：App 的「‹」（.login-back）都在、按了照样 flow.back()。
+// - 真的挂 mountLogin，跑在最小的假 DOM 上（选择器只认单一复合选择器）。
+// - 验证码步骤：meta 的 loginPending 放一组还没过期的码，start() 直接进验证码页。
 // - 绝不连网：fetchFn 是会丢错的假函数；全域 fetch 也换成会丢错的假函数，最后检查一次都没被叫。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { depth, popLayer, canPop, onDepthChange } from '../js/ui/nav.js';
-import { installTgChrome, _resetTgChrome } from '../js/tg-chrome.js';
+import { depth, popLayer } from '../js/ui/nav.js';
 import { mountLogin } from '../js/ui/login.js';
 
 // ---------------- 假 DOM ----------------
@@ -151,38 +146,6 @@ function fakeWindow() {
   };
 }
 
-// 假的 Telegram（照 tests/tg-no-back.test.js 的 fakeTelegram）：记下 BackButton 的显示／隐藏，接住按返回的处理函数
-function cmp(a, b) {
-  const x = String(a).split('.').map(Number);
-  const y = String(b).split('.').map(Number);
-  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
-    const d = (x[i] || 0) - (y[i] || 0);
-    if (d) return d;
-  }
-  return 0;
-}
-function fakeTelegram(version) {
-  const state = { shown: null, onClick: null };
-  const wa = {
-    version, colorScheme: 'light',
-    isVersionAtLeast: (v) => cmp(version, v) >= 0,
-    setHeaderColor() {}, setBackgroundColor() {}, disableVerticalSwipes() {},
-    onEvent() {},
-    BackButton: {
-      show() { state.shown = true; },
-      hide() { state.shown = false; },
-      onClick(fn) { state.onClick = fn; },
-    },
-    HapticFeedback: { impactOccurred() {}, selectionChanged() {}, notificationOccurred() {} },
-  };
-  return {
-    wa,
-    shown: () => state.shown,
-    // 按 Telegram 的「返回」
-    back() { assert.equal(typeof state.onClick, 'function', 'tg-chrome 有接 BackButton.onClick'); state.onClick(); },
-  };
-}
-
 const flush = () => new Promise((r) => setImmediate(r));
 async function until(cond, what) {
   for (let i = 0; i < 50 && !cond(); i += 1) await flush();
@@ -191,9 +154,7 @@ async function until(cond, what) {
 
 // ---------------- 假资料 ----------------
 const NOW = Date.parse('2026-12-18T12:30:00Z');
-const TG_ID = 'tg-777';
 const EMAIL = 'me@example.com';
-const NAV = { depth, canPop, popLayer, onDepthChange };
 
 function fakeStore(meta = {}) {
   const m = new Map(Object.entries(meta));
@@ -204,24 +165,14 @@ function fakeStore(meta = {}) {
     setMetas: async (o) => { for (const [k, v] of Object.entries(o)) m.set(k, v); },
   };
 }
-// 还没过期的验证码（刚寄出）；Telegram 要带同一个 tgId，start() 才会直接进验证码页
-const pending = (tg) => ({ loginPending: { email: EMAIL, sentAt: NOW, ...(tg ? { tgId: TG_ID } : {}) } });
-
-// mountLogin 的 telegram 参数（Telegram 模式才给；跟 app.js bootTelegram 传的栏位一样，连线函数都不会被叫到）
-const tgParam = () => ({
-  tgId: TG_ID, label: 'Demo', authDate: Math.floor(NOW / 1000), bindDeadline: NOW + 3600_000,
-  link: async () => { throw new Error('测试不该走到连接'); },
-  status: async () => { throw new Error('测试不该走到连接'); },
-  onInitStale: () => { throw new Error('测试不该过期'); },
-  onCancelUncertain: () => {},
-});
+// 还没过期的验证码（刚寄出）
+const PENDING = { loginPending: { email: EMAIL, sentAt: NOW } };
 
 /**
- * 换上假 DOM、假 window，装上（或不装）假 Telegram，挂 mountLogin，跑 fn；结束 destroy、拆掉 tg-chrome、还原全域。
- * tg：null＝不在 Telegram（主屏幕 App）；'6.1'／'6.0'＝Telegram 的版本（都是 Telegram 模式：mountLogin 有 telegram 参数）。
+ * 换上假 DOM、假 window，挂 mountLogin，跑 fn；结束 destroy、还原全域。
  * code：true＝meta 里有还没过期的验证码（一开页就是验证码步骤）。
  */
-async function withLogin(t, { tg = null, code = false } = {}, fn) {
+async function withLogin(t, { code = false } = {}, fn) {
   const keys = ['document', 'Node', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'];
   const keep = Object.fromEntries(keys.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   const { doc } = fakeDom();
@@ -234,34 +185,27 @@ async function withLogin(t, { tg = null, code = false } = {}, fn) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const stray = [];
   const fetchSpy = t.mock.method(globalThis, 'fetch', (url) => { stray.push(String(url)); throw new Error(`测试不准连网：${url}`); });
-  _resetTgChrome();
   let view = null;
   try {
     assert.equal(depth(), 0, '前提：没有浮层');
-    let tele = null;
-    if (tg) {
-      tele = fakeTelegram(tg);
-      assert.equal(installTgChrome(tele.wa, { root: doc.documentElement, win, nav: NAV, defer: (f) => f() }), true, '装上假 Telegram');
-    }
     const root = doc.createElement('div');
     doc.body.append(root);
-    const store = fakeStore(code ? pending(!!tg) : {});
+    const store = fakeStore(code ? PENDING : {});
     const fetchFn = (url) => Promise.reject(new Error(`测试不准连网：${url}`));
-    view = mountLogin(root, { store, fetchFn, onSignedIn: () => {}, now: () => NOW, telegram: tg ? tgParam() : null });
+    view = mountLogin(root, { store, fetchFn, onSignedIn: () => {}, now: () => NOW });
     const step = (name) => {
       const found = root.querySelectorAll(`section[data-step="${name}"]`);
       assert.equal(found.length, 1, `${name} 步骤要刚好一个`);
       return found[0];
     };
-    const shownStep = () => ['welcome', 'email', 'code', 'link'].filter((n) => !step(n).hidden);
+    const shownStep = () => ['welcome', 'email', 'code'].filter((n) => !step(n).hidden);
     const first = code ? 'code' : 'welcome';
     await until(() => shownStep().join() === first, `一开页是 ${first} 步骤`);
-    await fn({ doc, root, flow: view.flow, tg: tele, step, shownStep });
+    await fn({ doc, root, flow: view.flow, step, shownStep });
     assert.deepEqual(stray, [], '没有用全域 fetch 连网');
   } finally {
     if (view) view.destroy();
     for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
-    _resetTgChrome();
     fetchSpy.mock.restore();
     t.mock.timers.reset();
     for (const k of keys) {
@@ -281,46 +225,6 @@ async function go(ctx, action, want) {
 const backs = (node) => node.querySelectorAll('.login-back');
 const focusedId = (doc) => doc.activeElement.getAttribute('id');
 
-// ---------------- Telegram 6.1：返回键能用 → 不画 App 的「‹」 ----------------
-test('Telegram 6.1（返回键能用）：邮箱步骤没有 App 的「‹」（.login-back），第一个元素就是标题；Telegram 的返回键显示中', async (t) => {
-  await withLogin(t, { tg: '6.1' }, async (ctx) => {
-    await go(ctx, () => ctx.flow.goEmail(), 'email');
-    const email = ctx.step('email');
-    assert.equal(backs(email).length, 0, '邮箱步骤不画 App 的「‹」');
-    assert.equal(email.querySelectorAll('button[aria-label="返回"]').length, 0, '也没有别的「返回」按钮');
-    const body = email.querySelectorAll('.login-body');
-    assert.equal(body.length, 1);
-    assert.equal(body[0].firstElementChild.getAttribute('id'), 'login-title-email', '少了「‹」，最上面就是标题（Telegram 没有 Safari 提示）');
-    assert.equal(ctx.tg.shown(), true, 'Telegram 的返回键显示中');
-  });
-});
-
-test('Telegram 6.1（返回键能用）：验证码步骤也没有「‹」，整个登录页一个都没有；Telegram 的返回键显示中', async (t) => {
-  await withLogin(t, { tg: '6.1', code: true }, async (ctx) => {
-    const code = ctx.step('code');
-    assert.equal(backs(code).length, 0, '验证码步骤不画 App 的「‹」');
-    assert.equal(code.querySelectorAll('button[aria-label="返回，换一个邮箱"]').length, 0, '也没有别的「返回，换一个邮箱」按钮');
-    assert.equal(backs(ctx.root).length, 0, '整个登录页（四步一次建好）一个「‹」都没有');
-    assert.equal(ctx.tg.shown(), true, 'Telegram 的返回键显示中');
-  });
-});
-
-test('护栏：Telegram 6.1 按 Telegram 的「返回」照样 flow.back()——验证码 → 邮箱 → 欢迎，返回键跟着收起；焦点照旧落在栏位或标题、不落空', async (t) => {
-  await withLogin(t, { tg: '6.1', code: true }, async (ctx) => {
-    assert.equal(focusedId(ctx.doc), 'login-code', '一开页在验证码栏');
-    await go(ctx, () => ctx.tg.back(), 'email');
-    assert.equal(focusedId(ctx.doc), 'login-title-email', '回到邮箱步骤：焦点在标题');
-    assert.equal(ctx.tg.shown(), true, '邮箱步骤照样有 Telegram 的返回键');
-    await go(ctx, () => ctx.tg.back(), 'welcome');
-    assert.equal(focusedId(ctx.doc), 'login-title-welcome', '回到欢迎页：焦点在标题');
-    assert.equal(ctx.tg.shown(), false, '欢迎页没有返回：Telegram 的返回键收起');
-    await go(ctx, () => ctx.flow.goEmail(), 'email');
-    assert.equal(focusedId(ctx.doc), 'login-email', '从欢迎页进邮箱步骤：焦点在邮箱栏');
-    assert.equal(ctx.tg.shown(), true);
-  });
-});
-
-// ---------------- 保底：旧版 Telegram、主屏幕 App 照样有「‹」 ----------------
 async function appBackStillWorks(ctx) {
   const code = ctx.step('code');
   const b1 = backs(code);
@@ -328,20 +232,18 @@ async function appBackStillWorks(ctx) {
   assert.equal(b1[0].getAttribute('aria-label'), '返回，换一个邮箱');
   await go(ctx, () => fire(b1[0], 'click'), 'email');
   const b2 = backs(ctx.step('email'));
+  assert.equal(focusedId(ctx.doc), 'login-title-email', '回到邮箱步骤：焦点在标题');
   assert.equal(b2.length, 1, '邮箱步骤有 App 的「‹」');
   assert.equal(b2[0].getAttribute('aria-label'), '返回');
   await go(ctx, () => fire(b2[0], 'click'), 'welcome');
 }
 
-test('护栏：旧版 Telegram 6.0（返回键不能用）：邮箱、验证码两步照样有 App 的「‹」，按了照样 flow.back()；不碰 Telegram 的返回键', async (t) => {
-  await withLogin(t, { tg: '6.0', code: true }, async (ctx) => {
-    await appBackStillWorks(ctx);
-    assert.equal(ctx.tg.shown(), null, '6.0 没有 BackButton：tg-chrome 一次都没叫 show／hide');
-  });
-});
-
-test('护栏：主屏幕 App／浏览器（不在 Telegram）：邮箱、验证码两步照样有 App 的「‹」，按了照样 flow.back()', async (t) => {
+test('邮箱、验证码两步都有 App 的「‹」，按了照样 flow.back()；焦点落在栏位或标题、不落空', async (t) => {
   await withLogin(t, { code: true }, async (ctx) => {
+    assert.equal(focusedId(ctx.doc), 'login-code', '一开页在验证码栏');
     await appBackStillWorks(ctx);
+    assert.equal(focusedId(ctx.doc), 'login-title-welcome', '回到欢迎页：焦点在标题');
+    await go(ctx, () => ctx.flow.goEmail(), 'email');
+    assert.equal(focusedId(ctx.doc), 'login-email', '从欢迎页进邮箱步骤：焦点在邮箱栏');
   });
 });

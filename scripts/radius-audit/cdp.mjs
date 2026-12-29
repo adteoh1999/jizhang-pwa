@@ -1,6 +1,5 @@
 // 嵌套圆角量测（Task 5b）用的无头 Chrome 小工具（从停点 1 的截图工具改写）。
-// - 只放行 127.0.0.1:<允许的埠>；后端请求（任何网域，只看路径 /rest/v1/、/functions/v1/、/auth/v1/）在本机用假回应；
-//   Telegram SDK（路径 /js/telegram-web-app.js）用本机假 SDK；其他一律拦下并记录。
+// - 只放行 127.0.0.1:<允许的埠>；后端请求（任何网域，只看路径 /rest/v1/、/functions/v1/、/auth/v1/）在本机用假回应；其他一律拦下并记录。
 // - 网域名称一律解析失败（--host-resolver-rules），多一道保险。
 // - 关快取（Network.setCacheDisabled）。Chrome 设定档放暂存资料夹，关掉时删掉。
 // - serve(dir, port)：python3 http.server 只绑 127.0.0.1；开之前确认埠没人在听、开之后确认回 200。
@@ -15,7 +14,6 @@ const tmpArg = process.argv.find((a) => a.startsWith('--tmp='));
 export const TMP = tmpArg ? tmpArg.slice(6).replace(/\/?$/, '/') : join(REPO, '.superpowers/sdd/2026-12-11-nav-theme/tmp/nested-radius/');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BACKEND = /^https:\/\/[^/]+\/(rest|functions|auth)\/v1\//;
-const TG_SDK = /^https:\/\/[^/]+\/js\/telegram-web-app\.js/;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CORS = [
   { name: 'Access-Control-Allow-Origin', value: '*' },
@@ -102,11 +100,6 @@ export async function launch({ port, allowPorts, label = 'x' }) {
       }
       if (allowRe.test(u)) { all.continued.push(u); send('Fetch.continueRequest', { requestId }).catch(() => {}); return; }
       if (/^(data|blob):/.test(u)) { send('Fetch.continueRequest', { requestId }).catch(() => {}); return; }
-      if (TG_SDK.test(u) && api.tgSdk) {
-        push('mocked', 'GET telegram-web-app.js（假 SDK）');
-        send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }], body: Buffer.from(api.tgSdk).toString('base64') }).catch(() => {});
-        return;
-      }
       if (BACKEND.test(u)) {
         if (request.method === 'OPTIONS') { send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: CORS }).catch(() => {}); return; }
         let body = null;
@@ -146,7 +139,7 @@ export async function launch({ port, allowPorts, label = 'x' }) {
   await send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Kuala_Lumpur' });
 
   const api = {
-    send, page, all, mocks, sleep, browserVersion: version.Browser, tgSdk: null, overrides: {},
+    send, page, all, mocks, sleep, browserVersion: version.Browser, overrides: {},
     on(l) { listeners.push(l); return () => listeners.splice(listeners.indexOf(l), 1); },
     resetPage() { for (const k of Object.keys(page)) page[k] = []; },
     async viewport(width, height, { dpr = 3, mobile = true } = {}) {

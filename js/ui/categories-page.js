@@ -217,7 +217,7 @@ export function openCategoriesPage(store, {
   const uid = `catpage-${++seq}`;
   let curKind = kind === 'income' ? 'income' : 'expense';
 
-  // ---------- 导航列（Telegram 里没有 App 的返回键：pageBar） ----------
+  // ---------- 导航列 ----------
   const top = pageBar({
     backLabel: from === 'entry' ? '返回' : '设置', onBack: () => close(), title: '分类', titleId: `${uid}-title`,
   });

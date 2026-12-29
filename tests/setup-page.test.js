@@ -786,9 +786,9 @@ test('重开 App：站主的那份一样没有「再加一次」', (t) => withAu
   assert.equal(env.say(), DONE.replace('|再加一次', ''));
 }));
 
-test('app.js 接线：画面都挂好了才看要不要自己打开；Telegram 里不做；阻挡画面出现过不开', () => {
+test('app.js 接线：画面都挂好了才看要不要自己打开；阻挡画面出现过不开', () => {
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\s+/g, ' ');
-  const call = 'if (!telegram) reopenSetup(store, session, { fetchFn, stopped: () => blockingShown })';
+  const call = 'reopenSetup(store, session, { fetchFn, stopped: () => blockingShown })';
   assert.equal(app.split(call).length, 2);
   assert.ok(app.indexOf(call) > app.indexOf('watchPayLinks({ stopped'), '点通知进来的先开');
 });

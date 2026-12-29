@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { measureState } from './core.mjs';
 import { SCENARIOS, PAGE_HELPERS } from './screens.mjs';
-import { FAKE_NOW, ENV_INIT, TG_INIT, FAKE_TG_SDK, backendMocks, seed } from './env.mjs';
+import { FAKE_NOW, ENV_INIT, backendMocks, seed } from './env.mjs';
 
 export const COMBOS = [
   { id: '390-浅', w: 390, h: 844, dark: false },
@@ -71,7 +71,6 @@ export async function runApp(ctx, { combos = COMBOS, only = null, log = () => {}
   const { b } = ctx;
   const css = readFileSync(join(ctx.repo, 'css/app.css'), 'utf8');
   const actives = activeTargets(css);
-  b.tgSdk = FAKE_TG_SDK;
   b.mocks.length = 0;
   b.mocks.push(...backendMocks());
   // 同一个浏览器跑第二轮（--check 结尾的变异自检）时不重复加
@@ -98,7 +97,6 @@ export async function runApp(ctx, { combos = COMBOS, only = null, log = () => {}
       if (only && !only.includes(sc.id)) continue;
       const base = ctx.origins[sc.origin || 'data'];
       const inits = [];
-      if (sc.tg) inits.push(await b.addInit(TG_INIT(combo.dark ? 'dark' : 'light')));
       if (sc.browserTab) {
         inits.push(await b.addInit(ENV_INIT(false)));
         await b.send('Emulation.setUserAgentOverride', { userAgent: IPHONE_UA });
@@ -151,7 +149,7 @@ export async function runApp(ctx, { combos = COMBOS, only = null, log = () => {}
       } finally {
         for (const id of inits) await b.removeInit(id);
         if (sc.browserTab) await b.send('Emulation.setUserAgentOverride', { userAgent: ua });
-        try { await b.run(`(() => { localStorage.removeItem('jz_appearance'); localStorage.removeItem('jz_appearance_tg'); sessionStorage.removeItem('jz_tg'); return 1; })()`); } catch { /* 页面坏了就算了 */ }
+        try { await b.run(`(() => { localStorage.removeItem('jz_appearance'); return 1; })()`); } catch { /* 页面坏了就算了 */ }
       }
     }
   }

@@ -1,5 +1,5 @@
 // 付款通知的小面板「自动记账」（v5.1）：点通知、点首页「1 笔等你决定」打开。记好的可以改分类、撤销；要先问的按「要记」「不用」「撤销」；油站先扣 RM 200 的填实际金额，填好了可以再改（v5.5）。
-// 问句在 js/auto-asks.js，油站那几笔在 js/fuel.js。这里不写新的账：服务器记好、同步拿回来才有，所以跟 Telegram 两边都按也只有一笔。
+// 问句在 js/auto-asks.js，油站那几笔在 js/fuel.js。这里不写新的账：服务器记好、同步拿回来才有，所以两台手机都按也只有一笔。
 import { h } from './dom.js';
 import { openSheet } from './sheet.js';
 import { createBot } from './bot.js';

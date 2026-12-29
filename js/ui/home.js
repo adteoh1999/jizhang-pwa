@@ -9,7 +9,6 @@
 import { h } from './dom.js';
 import { icon, rowIconAttr } from './icons.js';
 import { openEntrySheet } from './entry-sheet.js';
-import { haptic } from '../tg-chrome.js';
 import { openCategoriesPage } from './categories-page.js';
 import { showToast, deletedToastText } from './toast.js';
 import { messageDialog } from './dialogs.js';
@@ -515,12 +514,12 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
   let entryDate = null;
   const addBtn = h('button', {
     type: 'button', class: 'home-add pressable',
-    on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory, date: entryDate }); haptic('light'); } }, // 同步呼叫；震动放在打开之后（Telegram）
+    on: { click: () => { closeOpenRow(); openEntrySheet(store, { onAddCategory, date: entryDate }); } }, // 同步呼叫
   }, icon('plus', 20), '记一笔');
   // AI 记账的圆扣（v5.0）。面板开着时它「搬过去」：hide() 让出来（还占位、还点得到），show() 放回来
   const aiBtn = openAi && h('button', {
     type: 'button', class: 'bot home-ai', 'aria-label': 'AI 记账',
-    on: { click: () => { closeOpenRow(); openAi({ day: entryDate, homeBot }); haptic('light'); } },
+    on: { click: () => { closeOpenRow(); openAi({ day: entryDate, homeBot }); } },
   });
   const bot = aiBtn && createBot(aiBtn);
   let botAway = false;
@@ -581,7 +580,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
   // 付款通知要他按的那几笔（v5.1）
   const payBar = asks && bot && mountPayBar({
     asks, below: drawer, big: aiBtn,
-    onOpen() { closeOpenRow(); openPay({ homeBot }); haptic('light'); },
+    onOpen() { closeOpenRow(); openPay({ homeBot }); },
     onToggle(on) { gaze = on ? 16 : 0; if (!botAway) bot.look(0, gaze); },
     onLand() { bot.smile(); bot.tap(); },
   });
@@ -608,7 +607,6 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     // 开着过了午夜、还没重画过：写着「今天」的那格其实已经是昨天，点它是要看今天
     const day = picked === today ? todayLocal() : picked;
     if (day === viewMonth.getDay()) return;
-    haptic('selection');
     viewMonth.setDay(day, 'home');
     const all = store.transactions();
     view = viewMonth.resolve(all);
