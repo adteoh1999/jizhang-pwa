@@ -67,7 +67,8 @@ export const AUTO_TEXT = Object.freeze({
   putBack: '放回来',
   notSaved: '没存成功，再试一次',
   missedCards: Object.freeze([
-    Object.freeze(['iPhone 偶尔不会触发，那一笔就没送出来，我们也看不到。', '平常几秒就记好。过了大约一分钟还没记好，账单里也没多一笔，就是漏了。']),
+    Object.freeze(['iPhone 偶尔不会触发，那一笔就没送出来，我们也看不到。', '平常几秒就记好。过了大约一分钟还没记好，账单里也没多一笔，就是漏了。',
+      '用 Apple Watch 付款的话，手机可能不会跳通知，没记到的话自己记一下。']), // 他 12-14 定稿，从旧的 Apple Pay 页搬来
     Object.freeze([b('补一笔'), '到首页按机器人写一句，例如「昨天 停车 3」。通知晚到的话，同一天、一样金额会先问你。']),
   ]),
   write: '用机器人写一句',
