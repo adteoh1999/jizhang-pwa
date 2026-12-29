@@ -112,9 +112,9 @@ test('setupLeft：按了大按钮离开、30 分钟内回来才算', () => {
   ]) assert.equal(setupLeft(r, 'u', now), want, what);
 });
 
-test('快捷指令的网址；没有母版链接的时候是空的', () => {
+test('快捷指令的网址；母版链接一定要有（空的不能上线：站主按了停用会接不回来）', () => {
   assert.equal(AUTO_SHORTCUT_NAME, '自动记账');
   assert.equal(shortcutLink('open'), 'shortcuts://open-shortcut?name=%E8%87%AA%E5%8A%A8%E8%AE%B0%E8%B4%A6');
   assert.equal(shortcutLink('run'), 'shortcuts://run-shortcut?name=%E8%87%AA%E5%8A%A8%E8%AE%B0%E8%B4%A6');
-  assert.ok(AUTO_SHORTCUT_URL === '' || /^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}$/.test(AUTO_SHORTCUT_URL));
+  assert.match(AUTO_SHORTCUT_URL, /^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}$/);
 });
