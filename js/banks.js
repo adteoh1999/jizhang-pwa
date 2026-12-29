@@ -79,7 +79,8 @@ const WRITTEN = BANKS.flatMap((b) => {
   const zh = b.search.match(/[\u4e00-\u9fff]+/g) ?? [];
   // 后面接两个以上数字的 3 个字母是车牌（「PBB 8888 车贷」「PBB-8888」）
   return [...latin.map((w) => `(?:^|[^a-z0-9])${w.replace(/[.]/g, '\\.')}(?![a-z0-9]${w.length === 3 ? '|[ -]*[0-9]{2}' : ''})`),
-    ...zh.map((w) => (w.endsWith('行') ? w : `${w}(?:回教|伊斯兰)?银行`))].map((re) => [new RegExp(re), b]);
+    // 「回教银行」「农业银行」前面还有字的是别家（联昌国际回教银行、中国农业银行），只有「马来西亚」可以
+    ...zh.map((w) => (w.endsWith('行') ? w : `${b.code === 'BI' || b.code === 'AGRO' ? '(?:^|[^\u4e00-\u9fff])(?:马来西亚)?' : ''}${w}(?:回教|伊斯兰)?银行`))].map((re) => [new RegExp(re), b]);
 });
 
 /** 自己打的名字里写着哪一家（「Public Bank 车贷」「Maybank Visa」）；写了好几家，先写的那家算，一样前面就长的算。没写回 null。 */

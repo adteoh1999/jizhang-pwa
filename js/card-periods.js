@@ -1,6 +1,6 @@
 // 卡片的期与到期（第 4 件「卡包」的核心算法）。全部用马来西亚日期（固定 UTC+8、没有夏令时），跟手机时区无关。
 // 纯函数、不读时钟（只有 todayMY 收一个 Date）、不 import 任何档：服务器提醒用的复本 supabase/functions/_shared/card-periods.ts 照抄这档
-// （那边还多一个 heroPick，App 这边 v5.7 起不用了），tests/card-periods-parity.test.js 用矩阵比对两边结果，所以日数差自己用 Date.UTC 纯算术算，只用 UTC 系列与字串算术，绝不用本地时间的 getter。
+// （sortCards 没搬），tests/card-periods-parity.test.js 用矩阵比对两边结果，所以日数差自己用 Date.UTC 纯算术算，只用 UTC 系列与字串算术，绝不用本地时间的 getter。
 //
 // 规则 rule＝卡片的 { due_kind, due_month, due_day }；期代号：每月 'YYYY-MM'、每年 'YYYY'。
 // 日期字串一律 'YYYY-MM-DD'，同格式可以直接用字串比大小；期代号也一样（同一种规则内）。

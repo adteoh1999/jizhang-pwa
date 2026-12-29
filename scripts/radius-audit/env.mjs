@@ -142,7 +142,7 @@ export async function seed(b, base, { withData = true } = {}) {
   if (!withData) return 'no data';
   return b.run(`(async () => { const s = window.__store; if (s.transactions().length) return 'already ' + s.transactions().length;
     const p = s.previewImport(${JSON.stringify(CSV)}); await s.applyImport(p.plan);
-    await s.saveCard({ name: 'CIMB 示例卡', type: '信用卡', dueKind: 'monthly', dueDay: 20, amountMinor: 128000 });
+    await s.saveCard({ name: '示例信用卡', type: '信用卡', dueKind: 'monthly', dueDay: 20, amountMinor: 128000 });
     await s.saveCard({ name: 'RHB 示例车子', type: '车贷', dueKind: 'monthly', dueDay: 5, amountMinor: 89000 });
     await s.saveCard({ name: '示例保险', type: '保险', dueKind: 'yearly', dueMonth: 3, dueDay: 1, amountMinor: 240000 });
     const cats = s.categories('expense').slice(0, 4);

@@ -127,6 +127,7 @@ test('bankIn：名字里写着银行全名、大家真的会写的简称都认�
     ['大众银行车贷', 'PBB'], ['丰隆银行 房贷', 'HLB'], ['中国银行房贷', 'BOC'], ['中国建设银行房贷', 'CCB'], ['回教银行房贷', 'BI'],
     ['大众回教银行房贷', 'PBB'], ['丰隆回教银行车贷', 'HLB'], ['联昌伊斯兰银行房贷', 'CIMB'], ['CIMB Bank Islam 车贷', 'CIMB'], ['RHB Bank Islam 房贷', 'RHB'],
     ['RHB 2', 'RHB'], ['RHB 转 Maybank 房贷', 'RHB'],
+    ['马来西亚回教银行房贷', 'BI'], ['房贷（伊斯兰银行）', 'BI'], ['农业银行房贷', 'AGRO'], ['马来西亚农业银行 房贷', 'AGRO'],
   ]) assert.equal(at(name), code, name);
   for (const b of BANKS) if (b.code !== 'KNG') assert.equal(bankIn(`${b.name} 车贷`), b, b.name);
 });
@@ -134,7 +135,9 @@ test('bankIn：名字里写着银行全名、大家真的会写的简称都认�
 test('bankIn：不猜。车的牌子、地名、车牌、只是字里面有几个一样的字母、App 自己取的代号都不算', () => {
   for (const name of ['Myvi 车贷', '新家房贷', '大众车贷', '三菱车贷', 'BM 房贷', 'PD 房贷', 'Bangkok 房贷', 'Boosted 车贷', 'Honda City 车贷', 'SCOOTER', 'Republic 房贷', 'Islam 房贷', 'Affinity 房贷', 'Publicity 车贷',
     'Rakyat 房贷', 'Perumahan Rakyat 房贷', 'Amanah Rakyat 车贷', 'PBB-8888 车贷', 'PBB  8888 车贷', 'PBB - 8888 车贷',
-    'BNP 1234 车贷', 'KAF 88 车贷', 'BBL 520 车贷', 'PBB 8888 车贷', 'BSN1234', 'BST 车贷', 'Kenanga 房贷', 'Taman Kenanga', 'AEON 车贷', '', '  ', 'constructor', null, undefined, 5]) assert.equal(bankIn(name), null, String(name));
+    'BNP 1234 车贷', 'KAF 88 车贷', 'BBL 520 车贷', 'PBB 8888 车贷', 'BSN1234', 'BST 车贷', 'Kenanga 房贷', 'Taman Kenanga', 'AEON 车贷',
+    '联昌国际回教银行房贷', '国贸伊斯兰银行房贷', '中国农业银行房贷', // 前面还有字的是别家
+    '', '  ', 'constructor', null, undefined, 5]) assert.equal(bankIn(name), null, String(name));
 });
 
 test('bankOfCard：Credit、Debit、车贷、房贷都看名字里有没有写；保险、自己打的类型一律没有', () => {
