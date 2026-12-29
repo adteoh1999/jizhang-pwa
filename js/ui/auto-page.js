@@ -188,13 +188,16 @@ export function openAutoPage(store, session, { telegram = false, fetchFn = (url,
     show();
     toast(await ctl.ai(on));
   });
+  const aiFoot = footer(T.aiFoot);
+  aiFoot.id = 'auto-ai-foot';
+  ai.el.setAttribute('aria-describedby', aiFoot.id); // 读屏念开关时连说明一起念
   const autoFoot = footer('');
   const chan = h('span');
   const goneBox = h('div');
   const againRow = row(T.again, () => toSetup());
   const main = h('div', { class: 'ap-main', hidden: true }, goneBox,
     group([auto.el], autoFoot),
-    group([row(T.pay, () => toNotify(), chan), ai.el], footer(T.aiFoot)),
+    group([row(T.pay, () => toNotify(), chan), ai.el], aiFoot),
     group([row(T.missed, () => toMissed()), againRow]),
     group([h('button', { type: 'button', class: 'inset-row is-destructive', on: { click: () => onStop() } }, h('span', { class: 'inset-row-label' }, glue(T.stop)))]));
   const top = h('div', { class: 'ap-top' });

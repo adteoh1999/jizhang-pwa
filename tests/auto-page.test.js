@@ -304,6 +304,8 @@ test('认不出的交给 AI：打开前先问（字照定稿），不同意就�
   await open(env, srv);
   const sw = () => env.find('认不出的交给 AI').getAttribute('aria-checked');
   assert.equal(sw(), 'false');
+  const note = env.doc.body.querySelectorAll('.settings-footer').find((p) => p.id && p.id === env.find('认不出的交给 AI').getAttribute('aria-describedby'));
+  assert.equal(note && plain(note.textContent), 'TNG 认不出的那句才会交给 AI，一天最多 10 次。', '读屏念开关时，连下面那句一起念');
   await env.tap('认不出的交给 AI');
   assert.match(env.say(env.doc.body), /认不出的交给 AI？\|有的 TNG 通知认不出来，就会把那整句通知交给 AI 服务商帮忙看，服务商一般最多存 30 天。24 小时内最多 10 次，也算进你 24 小时 30 次的 AI 次数里（bot、AI 记账合起来算）。/);
   await env.tap('取消');

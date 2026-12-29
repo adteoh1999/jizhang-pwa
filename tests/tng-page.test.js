@@ -322,6 +322,17 @@ test('auto-control.js／auto-api.js：不碰 localStorage、sessionStorage、Ind
   }
 });
 
+test('自动记账这几个档：console 那几行都不提到密钥', () => {
+  let seen = 0;
+  for (const p of ['auto-api.js', 'auto-control.js', 'auto-setup.js', 'owner-check.js', 'ui/setup-page.js', 'ui/auto-page.js']) {
+    for (const l of code(read(`../js/${p}`)).split('\n').filter((x) => /console\.\w+\(/.test(x))) {
+      seen += 1;
+      assert.doesNotMatch(l.slice(l.indexOf('console.')).replaceAll('auto-key', ''), /key\b|密钥/i, `${p}：${l}`); // auto-key 是函数的名字
+    }
+  }
+  assert.ok(seen >= 5, `有找到那几行（${seen}）`);
+});
+
 test('sw.js ASSETS 有 auto-api.js 与 auto-control.js', () => {
   const sw = read('../sw.js');
   const start = sw.indexOf('const ASSETS = [');

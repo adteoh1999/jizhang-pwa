@@ -796,7 +796,7 @@ test('从设置点进「自动记账」，那一页用的是同一条链接：�
           for (const l of [...row.listeners]) if (l.type === 'click') l.fn({ type: 'click', target: row, preventDefault() {} });
           for (let i = 0; i < 40; i += 1) await flush();
           const page = dom.doc.body.querySelectorAll('.nav-page').at(-1);
-          assert.match(page.textContent, /还没开|没连上|自动记账/, '前提：那一页打开了');
+          assert.match(plain(page.textContent), /付完钱，账自己记好/, '前提：那一页打开了，也问过服务器了');
           assert.equal(page.querySelectorAll('button').some((b) => !b.hidden && b.textContent === '一键设定'), link !== '', link || '没有链接');
         } finally {
           for (let i = 0; i < 5 && depth() > 0; i += 1) popLayer();
