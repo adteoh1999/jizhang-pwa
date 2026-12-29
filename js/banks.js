@@ -6,11 +6,12 @@ import { kindOfType } from './cards.js';
 
 /** 关掉（false）就全部换成 App 自己的卡图示，颜色照旧。 */
 export const BANK_LOGOS = true;
-/** 没有银行的卡（保险、其他、没写银行的车贷房贷、名单里没有的银行）。 */
+/** 没有银行的卡（保险、其他、名字里没写银行的、名单里没有的银行）。 */
 export const BLACK_CARD = Object.freeze(['#55564F', '#33342E', '#1E1F1A', '#F4F6EA', '#CBCDC1']);
 // card：[亮, 主色, 深, 字, 小字]，主色取自官方 logo 占最多的颜色；白字不够清楚的才压深一点（最多一成），差很多的用深色字
+// wave：卡面那层深的光，没写就用「深」。只有 Maybank 有：官方黄压深会偏暗黄，深和光改用样稿的暖橘色（用户 2026-12-29）
 export const BANKS = Object.freeze([
-  { code: 'MBB', name: 'Maybank', search: 'mbb maybank maybank islamic malayan banking 马来亚', credit: true, debit: true, card: ['#FEDB67', '#FDC301', '#E4B001', '#281F00', '#685000'] },
+  { code: 'MBB', name: 'Maybank', search: 'mbb maybank maybank islamic malayan banking 马来亚', credit: true, debit: true, card: ['#FEDB67', '#FDC301', '#F3AF10', '#281F00', '#685000'], wave: '#EE9A00' },
   { code: 'CIMB', name: 'CIMB Bank', search: 'cimb cimb bank cimb islamic 联昌', credit: true, debit: true, card: ['#E03A35', '#DC241F', '#A51B17', '#FFFFFF', '#FDF4F4'] },
   { code: 'PBB', name: 'Public Bank', search: 'pbb public bank public islamic 大众', credit: true, debit: true, card: ['#EF1A1A', '#ED0000', '#B20000', '#FFFFFF', '#FFFFFF'] },
   { code: 'RHB', name: 'RHB Bank', search: 'rhb rhb bank rhb islamic 兴业', credit: true, debit: true, card: ['#1A76BA', '#0167B2', '#014D86', '#FFFFFF', '#D6E7F3'] },
@@ -67,7 +68,7 @@ export function bankOf(name) {
   return BY_NAME.get(plain(name)) ?? null;
 }
 
-// 车贷、房贷的名字里怎样写才算那一家：全名、这里明写的简称、中文「○○银行」「○○回教银行」。没写的就不认（宁可用黑卡，也不放错银行）：
+// 自己打的名字（Credit、Debit、车贷、房贷）里怎样写才算那一家：全名、这里明写的简称、中文「○○银行」「○○回教银行」。没写的就不认（宁可用黑卡，也不放错银行）：
 // 其他代号是 App 自己取的；「大众车贷」「三菱车贷」是车；「AEON 车贷」多半是 AEON Credit；「Rakyat 房贷」多半是政府的房屋计划；Kenanga 连全名也不认，那是很常见的花园名、路名
 const SHORT = {
   MBB: ['mbb'], CIMB: ['cimb'], PBB: ['pbb', 'public'], RHB: ['rhb'], HLB: ['hlb', 'hong leong'], ALB: ['alliance'], AFB: ['affin'],
@@ -81,7 +82,7 @@ const WRITTEN = BANKS.flatMap((b) => {
     ...zh.map((w) => (w.endsWith('行') ? w : `${w}(?:回教|伊斯兰)?银行`))].map((re) => [new RegExp(re), b]);
 });
 
-/** 车贷、房贷的名字里写着哪一家（「Public Bank 车贷」）；写了好几家，先写的那家算，一样前面就长的算。没写回 null。 */
+/** 自己打的名字里写着哪一家（「Public Bank 车贷」「Maybank Visa」）；写了好几家，先写的那家算，一样前面就长的算。没写回 null。 */
 export function bankIn(name) {
   const s = plain(name);
   let best = null;
@@ -95,7 +96,7 @@ export function bankIn(name) {
 /** 一张卡配哪一家的 logo 和颜色；没有回 null（黑卡）。 */
 export function bankOfCard(card) {
   if (card.type === '车贷' || card.type === '房贷') return bankIn(card.name);
-  return kindOfType(card.type) === 'other' ? null : bankOf(card.name);
+  return kindOfType(card.type) === 'other' ? null : bankOf(card.name) ?? bankIn(card.name);
 }
 
 /** 找银行：英文、中文、缩写都可以。kind：'credit'｜'debit'。回 { main：有这种卡的, other：其他 }，顺序照名单。 */

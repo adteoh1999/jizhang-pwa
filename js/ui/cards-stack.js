@@ -67,6 +67,7 @@ function makeBankCard({ onTap, onPay }) {
       el.style.setProperty('--deep', deep);
       el.style.setProperty('--cink', ink);
       el.style.setProperty('--csub', sub);
+      el.style.setProperty('--wave', bank?.wave ?? deep);
       for (const t of tiles) {
         t.classList.toggle('is-dark', !bank);
         t.replaceChildren(bank ? bankLogo(bank) : icon(glyph, 24));

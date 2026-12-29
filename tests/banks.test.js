@@ -53,6 +53,13 @@ test('卡的颜色跟着银行走：CIMB 是红的、Maybank 是黄的、RHB 是
   assert.ok(rhb[2] > 150 && rhb[0] < 60, 'RHB');
 });
 
+test('Maybank 深的那头、卡面的光照样稿的暖橘色（压深官方黄会偏暗黄），主色照官方的；别家的光就用自己的深色，不另外写', () => {
+  const may = BANKS.find((b) => b.code === 'MBB');
+  assert.deepEqual([may.card[1], may.card[2], may.wave], ['#FDC301', '#F3AF10', '#EE9A00']);
+  assert.ok(contrast(rgb(may.card[3]), rgb(may.wave)) >= 4.5, '字压在光上');
+  assert.deepEqual(BANKS.filter((b) => 'wave' in b), [may]);
+});
+
 // ---------- 官方 logo ----------
 const file = (p) => new URL(`../${p}`, import.meta.url);
 
@@ -109,7 +116,7 @@ test('findBanks：英文、中文、缩写都找得到；大小写、全形、�
   assert.deepEqual(all('xyz'), []);
 });
 
-// ---------- 车贷、房贷：看名字里写了哪一家 ----------
+// ---------- 自己打的名字（Credit、Debit、车贷、房贷）：看里面写了哪一家 ----------
 test('bankIn：名字里写着银行全名、大家真的会写的简称都认得；中文要写「○○银行」「○○回教银行」；写了两家，先写的那家算', () => {
   const at = (name) => bankIn(name)?.code ?? null;
   for (const [name, code] of [
@@ -130,10 +137,14 @@ test('bankIn：不猜。车的牌子、地名、车牌、只是字里面有几�
     'BNP 1234 车贷', 'KAF 88 车贷', 'BBL 520 车贷', 'PBB 8888 车贷', 'BSN1234', 'BST 车贷', 'Kenanga 房贷', 'Taman Kenanga', 'AEON 车贷', '', '  ', 'constructor', null, undefined, 5]) assert.equal(bankIn(name), null, String(name));
 });
 
-test('bankOfCard：Credit、Debit 要整个名称一样；车贷、房贷看名字里有没有写；保险、自己打的类型一律没有', () => {
+test('bankOfCard：Credit、Debit、车贷、房贷都看名字里有没有写；保险、自己打的类型一律没有', () => {
   const at = (name, type) => bankOfCard({ name, type })?.code ?? null;
   assert.deepEqual([at('Maybank', '信用卡'), at('GXBank', '借记卡')], ['MBB', 'GX']);
-  assert.deepEqual([at('我的 Maybank', '信用卡'), at('CIMB', '借记卡')], [null, null]);
+  for (const type of ['信用卡', '借记卡']) {
+    for (const b of BANKS) assert.equal(bankOfCard({ name: b.name, type }), b, `从名单选的照旧：${b.name}`);
+    for (const [name, code] of [['Maybank Visa', 'MBB'], ['我的 Maybank', 'MBB'], ['CIMB', 'CIMB'], ['PBB Visa', 'PBB'], ['大众银行', 'PBB'], ['RHB 转 Maybank', 'RHB']]) assert.equal(at(name, type), code, name);
+    for (const name of ['TNG Visa', 'AEON 卡', 'SC 卡', '大众', 'Kenanga Visa', 'PBB 8888', '备用卡']) assert.equal(at(name, type), null, `认不出的照旧黑卡：${name}`);
+  }
   assert.deepEqual([at('Public Bank 车贷', '车贷'), at('RHB 房贷', '房贷'), at('Myvi 车贷', '车贷')], ['PBB', 'RHB', null]);
   assert.deepEqual([at('Maybank', '保险'), at('Maybank', '手机分期'), at('Maybank 车贷', '其他')], [null, null, null]);
 });

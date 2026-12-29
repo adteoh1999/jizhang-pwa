@@ -3130,7 +3130,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .pk-stack > .is-front { scroll-margin: calc(var(--safe-top) + 16px) 0 calc(var(--tabbar-total) + var(--safe-bottom) + 16px); }   /* 换到前面时捲过去看得到：上不进状态栏、下不被导航岛挡住 */
 
 /* 银行卡（卡包的「卡片」，v5.7，js/ui/cards-stack.js）：位置、两个样子、点按层都吃上面 Pocket 那套 .pkc／.pk-stack，这里只写自己的颜色、字、内距。
-   数值照设计档 2026-12-29 的 sizes.json。--lit 亮、--main 主色、--deep 深、--cink 字、--csub 小字：js 照银行设（js/banks.js），浅深色模式都一样；
+   数值照设计档 2026-12-29 的 sizes.json。--lit 亮、--main 主色、--deep 深、--cink 字、--csub 小字、--wave 卡面深的光：js 照银行设（js/banks.js），浅深色模式都一样；
    --k、--sk 跟 Pocket 一样是「大约几个字宽」，字放不下才缩 */
 .cards-stack { position: relative; margin: 16px 0 0; }
 .bkc {
@@ -3154,7 +3154,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
   box-shadow: inset 0 1px 0 var(--edge), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 .bkc-bg > svg { display: block; width: 100%; height: 100%; }
-.bkc-wave { fill: var(--deep); fill-opacity: var(--waveo); }
+.bkc-wave { fill: var(--wave); fill-opacity: var(--waveo); }
 .pk-stack > .bkc:has(> .bkc-pay:active) { filter: none; }   /* 按「我还了」：只有按钮自己缩 */
 .bkc > .pkc-hit:focus-visible, .bkc-pay:focus-visible { outline-color: var(--cink); }
 

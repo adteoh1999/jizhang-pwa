@@ -166,27 +166,37 @@ test('一条和摊开的字：logo、名字、类型、右边那句；最前面�
   });
 });
 
-test('logo 和颜色：Credit、Debit 照名单，车贷、房贷看名字里有没有写银行；没有银行的是黑卡，放自己的图示', async (t) => {
+test('logo 和颜色：看名字里有没有写银行（自己打的名字也算）；没有银行的是黑卡，放自己的图示', async (t) => {
   await page(t, { cards: [...SIX, card('c-ins', 'Great Eastern', '保险', 9, '2026-12')] }, async (p) => {
     const look = (name) => {
       const li = p.row(name);
       const imgs = li.querySelectorAll('img');
       assert.equal(li.querySelectorAll('.bkc-tile').length, 2, '一条和摊开各一块');
       return [imgs.map((i) => i.getAttribute('src')), li.querySelectorAll('.bkc-tile').every((x) => x.classList.contains('is-dark')),
-        ['--lit', '--main', '--deep', '--cink', '--csub'].map((k) => li.style.getPropertyValue(k))];
+        ['--lit', '--main', '--deep', '--cink', '--csub', '--wave'].map((k) => li.style.getPropertyValue(k))];
     };
+    const inks = (card, wave = card[2]) => [...card, wave]; // 卡面的光平常就是深色，只有 Maybank 另外写
     const src = (code) => [`./icons/banks/${code}.webp`, `./icons/banks/${code}.webp`];
-    assert.deepEqual(look('CIMB Bank'), [src('cimb'), false, [...bankOf('CIMB Bank').card]]);
-    assert.deepEqual(look('Public Bank 车贷'), [src('pbb'), false, [...bankOf('Public Bank').card]]);
-    assert.deepEqual(look('新家'), [[], true, [...BLACK_CARD]]);
-    assert.deepEqual(look('Great Eastern'), [[], true, [...BLACK_CARD]]);
+    assert.deepEqual(look('CIMB Bank'), [src('cimb'), false, inks(bankOf('CIMB Bank').card)]);
+    assert.deepEqual(look('Public Bank 车贷'), [src('pbb'), false, inks(bankOf('Public Bank').card)]);
+    assert.deepEqual(look('新家'), [[], true, inks(BLACK_CARD)]);
+    assert.deepEqual(look('Great Eastern'), [[], true, inks(BLACK_CARD)]);
+    assert.deepEqual(look('Maybank'), [src('mbb'), false, inks(bankOf('Maybank').card, '#EE9A00')]);
+    assert.deepEqual(rulesOf('.bkc-wave').map((b) => b.trim()), ['fill: var(--wave); fill-opacity: var(--waveo);']);
     // 字是深色的卡（Maybank 黄）另外标出来：光、小牌、「我还了」的颜色不一样
     assert.deepEqual(['Maybank', 'CIMB Bank', '新家'].map((n) => p.row(n).classList.contains('is-light')), [true, false, false]);
     // 改了名字（银行变了）马上换
     p.store.update('c-hl', { name: 'RHB 房贷' });
-    assert.deepEqual(look('RHB 房贷'), [src('rhb'), false, [...bankOf('RHB Bank').card]]);
+    assert.deepEqual(look('RHB 房贷'), [src('rhb'), false, inks(bankOf('RHB Bank').card)]);
     p.store.update('c-hl', { name: '新家' });
-    assert.deepEqual(look('新家'), [[], true, [...BLACK_CARD]]);
+    assert.deepEqual(look('新家'), [[], true, inks(BLACK_CARD)]);
+    // Credit 自己打的名字也认；换成别家，Maybank 的光不会留着
+    p.store.update('c-may', { name: 'Maybank Visa' });
+    assert.deepEqual(look('Maybank Visa'), [src('mbb'), false, inks(bankOf('Maybank').card, '#EE9A00')]);
+    p.store.update('c-may', { name: 'CIMB 副卡' });
+    assert.deepEqual(look('CIMB 副卡'), [src('cimb'), false, inks(bankOf('CIMB Bank').card)]);
+    p.store.update('c-may', { name: '备用卡' });
+    assert.deepEqual(look('备用卡'), [[], true, inks(BLACK_CARD)]);
     // 光的渐层编号每张不同（同一页重复的编号，拿掉一张别张就没有光）
     const ids = p.list.querySelectorAll('linearGradient').map((g) => g.getAttribute('id'));
     assert.equal(ids.length, p.rows().length);
