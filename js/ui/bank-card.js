@@ -94,13 +94,13 @@ export function makeBankCard({ onTap }) {
     big.className = `bkc-big is-${v.big.kind}`;
     big.replaceChildren(...(v.big.kind === 'days' ? [h('small', null, v.big.pre), h('b', null, v.big.main), h('i', null, v.big.post)] : [h('b', null, v.big.main)]));
     amount.replaceChildren(h('b', null, v.amount[0]), h('small', null, v.amount[1]));
-    // 规则、金额各自不拆开（放不下时整个换行）
-    const parts = v.line[0].split(' · ').map((x, i, all) => (i < all.length - 1 ? `${x} · ` : x)); // 换行时点留在上一行
+    // 规则、金额各自不拆开（放不下时整个换行）；中间的「·」由 css 画，换行就不出现
+    const parts = v.line[0].split(' · ');
     line.replaceChildren(h('span', null, parts.map((x) => h('span', null, x))), h('b', null, v.line[1]));
     if (v.paid) month.textContent = v.stamp; // 撤销时月份留着，跟印章一起淡掉
     // 几个字宽，css 用它决定要缩多小才放得下：大字那行（前后的「还有」「天」算 1.5）；最长的那段规则；一条＝右边那句＋名字至少 4 个字
     el.style.setProperty('--k', wide(v.big.main) + (v.big.kind === 'days' ? 1.5 : 0));
-    el.style.setProperty('--lk', Math.max(...parts.map(wide)));
+    el.style.setProperty('--lk', Math.max(...parts.map((x, i) => wide(parts[i + 1] ? `${x} · ` : x))));
     el.style.setProperty('--sk', wide(v.tail.text) + Math.min(4, wide(v.name)) + (v.tail.kind === 'paid' ? 1.2 : 0));
     return true;
   }

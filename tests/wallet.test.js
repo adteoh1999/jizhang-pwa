@@ -233,7 +233,7 @@ test('还了的卡：有印章（写哪个月）、小牌前面有勾、金额�
     assert.equal(p.row('Maybank').querySelector('.bkc-stamp').textContent, '已还');
     const ticks = (name) => ['.bkc-tag', '.bkc-tail'].map((s) => p.row(name).querySelectorAll(`${s} > svg`).length);
     assert.deepEqual([ticks('新家'), ticks('Maybank')], [[1, 1], [0, 0]]);
-    assert.match(p.face('新家'), /下次 2 月 1 号RM 2,380\.00 \/ 月每月 1 号 · RM 2,380\.00/);
+    assert.match(p.face('新家'), /下次 2 月 1 号RM 2,380\.00 \/ 月每月 1 号RM 2,380\.00/); // 中间的「·」是 css 画的
   });
 });
 
@@ -1662,7 +1662,17 @@ test('样式：还了的卡，字再大也留在印章左边——「下次 … 
   await page(t, { cards: [CIMB, card('c-paid', 'UOB', '信用卡', 28, '2026-12', { amount_minor: 9999999999 })] }, async (p) => {
     assert.ok(p.stamped('UOB'));
     assert.equal(p.row('UOB').style.getPropertyValue('--lk'), String(wide('RM 99,999,999.99')), '最长的那一段几个字宽');
-    assert.deepEqual([...p.row('UOB').querySelector('.bkc-line').children[0].children].map((x) => x.textContent), ['每月 28 号 · ', 'RM 99,999,999.99'], '换行时点留在上一行，下一行从头对齐');
+    assert.deepEqual([...p.row('UOB').querySelector('.bkc-line').children[0].children].map((x) => x.textContent), ['每月 28 号', 'RM 99,999,999.99'], '一段一个，中间的点由 css 画');
+  });
+});
+test('样式：「每月 1 号 · RM …」一行放得下就有「·」，换行就没有：前一段后面留一格看不见的，点挂在后一段左边，换行时落在框外裁掉', async (t) => {
+  const seg = '.bkc-line > span > span';
+  assert.match(rulesOf(seg, mine).join(), /display: inline-block; position: relative; white-space: pre/);
+  assert.equal(rulesOf(`${seg}:not(:last-child)::after`, mine).join().trim(), 'content: " · "; visibility: hidden;');
+  assert.equal(rulesOf(`${seg} + span::before`, mine).join().trim(), 'content: " · "; position: absolute; right: 100%;');
+  assert.match(rulesOf('.bkc-line > span', mine).join(), /clip-path: inset\(-1em -1em -1em -0\.1em\)/, '左边只多留一点点（点在 0.2em 外），上下右不裁');
+  await page(t, { cards: [card('c-small', 'UOB', '信用卡', 28, '2026-12', { amount_minor: 500 })] }, async (p) => {
+    assert.equal(p.row('UOB').style.getPropertyValue('--lk'), String(wide('每月 28 号 · ')), '看不见的那一格也算宽度，字不会跟以前不一样大');
   });
 });
 // 固定的颜色（跟着银行走的在 banks.test.js）

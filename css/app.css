@@ -3270,8 +3270,11 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 /* 最下面两行：抽出来才看得到 */
 .bkc-line { margin: auto 4px 0 2px; font: 400 var(--ft)/1.4286 var(--font-family); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 220ms ease; }
 .is-out .bkc-line { opacity: 1; }
-.bkc-line > span { color: var(--csub); }
-.bkc-line > span > span { display: inline-block; white-space: pre; }
+.bkc-line > span { color: var(--csub); clip-path: inset(-1em -1em -1em -0.1em); }
+.bkc-line > span > span { display: inline-block; position: relative; white-space: pre; }
+/* 中间的「·」：前一段后面留一格看不见的，点挂在后一段左边，刚好叠在那一格上；换行时后一段从最左边开始，点就落在框外裁掉 */
+.bkc-line > span > span:not(:last-child)::after { content: " · "; visibility: hidden; }
+.bkc-line > span > span + span::before { content: " · "; position: absolute; right: 100%; }
 .bkc-line > b { font-size: min(1.2143em, calc((100vw - 80px) / 7.8)); font-weight: 600; line-height: 1.4118; letter-spacing: 0.02em; white-space: nowrap; }
 
 /* 还了：字再大也留在印章左边（页边 32、左 24、印章右边 30、中间 6） */
