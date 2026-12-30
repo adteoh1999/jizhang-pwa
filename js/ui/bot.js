@@ -103,7 +103,7 @@ export function createBot(el) {
     },
     ask(yes) { el.classList.toggle('is-ask', yes); look(0, yes ? 11 : 0); },
     wink(times) { idle(); if (reducedMotion()) return; blink(); if (times > 1) later(blink, 260); },
-    smile() { idle(); mood('smile'); later(idle, 1900); },
+    smile({ stay = false } = {}) { idle(); mood('smile'); if (!stay) later(idle, 1900); }, // stay：一直笑到叫 idle()
     tap() { el.classList.add('is-press'); later(() => el.classList.remove('is-press'), 130); },
     think() { idle(); mood('think'); },
     huh() { idle(); mood('huh'); later(idle, 1900); },

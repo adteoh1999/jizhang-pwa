@@ -1,5 +1,5 @@
 // 卡包画面的字（纯函数，不碰 DOM）：卡包页那一叠、编辑面板、「我还了」流程都照用。
-// 字照设计附录 A（含「A1 开工前补的字」）与 Task 10 简报的例子；叠起来的卡（stackView）照 2026-12-29 设计档。
+// 字照设计附录 A（含「A1 开工前补的字」）与 Task 10 简报的例子；钱包里的卡（stackView）照 2026-12-30 设计档。
 // 金额格式用 money.js 的 formatRM；隐藏用的点点用首页同一个 MASK。
 import { formatRM } from '../money.js';
 import { kindOfType, cardLabel, typeText } from '../cards.js';
@@ -77,8 +77,16 @@ export function twinIds(cards) {
   return new Set(cards.filter((c) => n.get(key(c)) > 1).map((c) => c.id));
 }
 
+// 印章写哪个月的那一期：「1 月」；一年一次的「2027 年」（只记得还到哪一期，不记得哪天按的）
+function stampText(period) {
+  if (typeof period !== 'string') return '';
+  const [year, month] = period.split('-');
+  return month ? `${Number(month)} 月` : `${year} 年`;
+}
+
 /**
- * 叠起来的卡上写什么（v5.7，设计 README「每一种情况」）：tail＝叠在后面时右边那句，line／big／amount／tag＝摊开时的。
+ * 钱包里的卡上写什么（v5.9，设计 README「一、长什么样」「五、每一种情况」）：tail＝一条时右边那句，big／amount／tag＝摊开时的，
+ * line＝抽出来才看得到的最下面两行，stamp＝印章第二行。
  * first＝最急的那张；twin＝在 twinIds 里；done＝刚按了「我还了」（过期才按的，状态已经是下一期的，那一下也先写这期还了）。
  */
 export function stackView(card, st, { hidden = false, first = false, twin = false, done = false } = {}) {
@@ -88,19 +96,20 @@ export function stackView(card, st, { hidden = false, first = false, twin = fals
   const near = !paid && st.urgent;
   const state = paid ? '这期还了' : statusText(st);
   const num = numberText(card, hidden);
-  const when = paid && st.nextUnpaid ? `下次 ${dayText(st.nextUnpaid.due)}` : dueRuleText(card); // 刚按完、别台把到期日改成不设：没有下次
+  const rule = dueRuleText(card);
+  const next = paid && st.nextUnpaid ? `下次 ${dayText(st.nextUnpaid.due)}` : ''; // 刚按完、别台把到期日改成不设：没有下次
   const typeWord = has(card.name, typeText(card.type)) ? '' : typeText(card.type);
   const type = (last) => [typeWord, twin && last].filter(Boolean).join(' ');
   const last4 = card.last4 || '';
   const amount = amountText(card, hidden);
   const [rm, per] = amount.split(' / ');
-  const tag = over ? { over, text: '过期了' } : near && first ? { over, text: '最先要还' } : null;
+  const tag = paid ? { kind: 'paid', text: state } : over ? { kind: 'over', text: '过期了' } : near && first ? { kind: 'near', text: '最先要还' } : null;
   const days = !paid && !none && (over || st.days > 1);
   // 读屏：卡号、金额隐藏时合起来念一次「已隐藏」；同名的两张要分得出来，所以类型（和没设到期日那张的卡号）也念
   const say = (...parts) => parts.filter(Boolean).join('，');
   const secret = (...parts) => (hidden && parts.some(Boolean) ? srHiddenText : say(...parts));
   const srType = type(hidden ? '' : last4);
-  const front = nameWith(card.name, '放到最前面');
+  const out = nameWith(card.name, '抽出来');
   return {
     name: card.name,
     type: type(last4 && (hidden ? MASK : last4)),
@@ -109,12 +118,14 @@ export function stackView(card, st, { hidden = false, first = false, twin = fals
       text: !none ? state : num === '' ? '' : hidden ? `**** ${MASK}` : last4 ? `**** ${last4}` : `${card.first4} ****`,
     },
     tag,
-    line: none ? [num && '卡号', ''] : [when, num],
+    paid,
+    stamp: paid ? stampText(card.paid_through) : '',
+    line: none ? [num && state, ''] : [[rule, paid && rm].filter(Boolean).join(' · '), num],
     big: days ? { kind: 'days', pre: over ? '已过' : '还有', main: String(st.days), post: '天' }
-      : { kind: paid ? 'paid' : 'word', pre: '', main: (none && num) || state, post: '' },
+      : { kind: 'word', pre: '', main: next || (none && num) || state, post: '' },
     amount: [rm, per ? ` / ${per}` : ''],
-    tapBack: say(`把${/^[A-Za-z0-9]/.test(card.name.normalize('NFKC')) ? ' ' : ''}${front}`, state, srType, none && secret(num)),
-    tapFront: say(nameWith('打开', card.name), srType, tag && !over && tag.text, state, when, secret(num, amount)),
+    tapBack: say(`把${/^[A-Za-z0-9]/.test(card.name.normalize('NFKC')) ? ' ' : ''}${out}`, state, srType, none && secret(num)),
+    tapFront: say(nameWith('打开', card.name), srType, tag?.kind === 'near' && tag.text, state, next || rule, secret(num, amount)),
   };
 }
 

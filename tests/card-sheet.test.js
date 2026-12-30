@@ -1804,16 +1804,16 @@ test('改回还没还（有改动）→ 先问放弃修改：取消就留在面�
 // =====================================================================
 // 读原始码
 // =====================================================================
-test('读原始码：卡包页的「＋」、最前面那张都在 click 里同步呼叫 onOpenCard（中间没有 await）', () => {
+test('读原始码：卡包页的「＋」、抽出来的那张都在 click 里同步呼叫 onOpenCard（中间没有 await）', () => {
   const page = noComments(read('js/ui/cards-page.js'));
   assert.match(page, /on: \{ click: \(\) => addCard\(\) \},/);
-  assert.match(page, /mountCardsStack\(list, \{ onTap: tapCard, /);
-  assert.match(noComments(read('js/ui/cards-stack.js')), /onTap: \(\) => onTap\(cards\.get\(id\), id === order\[order\.length - 1\]\)/);
+  assert.match(page, /mountWallet\(\{ onTap: tapCard, /);
+  assert.match(noComments(read('js/ui/wallet.js')), /onTap: \(\) => \{ finish\(\); const c = cards\.get\(id\); if \(c\) onTap\(c, id === out\); \}/);
   for (const name of ['tapCard', 'addCard']) {
     const a = page.indexOf(`\n  function ${name}(`);
     const b = page.indexOf('\n  }\n', a);
     assert.ok(a >= 0 && b > a, name);
-    assert.match(page.slice(a, b), /onOpenCard\((card|null)\)/);
+    assert.match(page.slice(a, b), /onOpenCard\((store\.cardById\(card\.id\) \?\? card|null)\)/);
     assert.doesNotMatch(page.slice(a, b), /await|async|\.then\(/, `${name} 是同步的`);
   }
 });

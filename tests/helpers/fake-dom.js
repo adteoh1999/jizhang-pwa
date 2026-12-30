@@ -212,7 +212,7 @@ export function fakeDom() {
   const body = mk('body');
   Object.assign(doc, {
     body, activeElement: body,
-    createElement: (t) => mk(t),
+    createElement: (t) => Object.defineProperty(mk(t), 'ownerDocument', { value: doc, writable: true, configurable: true }),
     createElementNS: (ns, t) => mk(t),
     visibilityState: 'visible', hidden: false,
     addEventListener(type, fn) { docListeners.push({ type, fn }); },

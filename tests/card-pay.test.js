@@ -1,7 +1,7 @@
 // 「我还了」流程（第 4 件 A1 Task 16；设计 §6.3、§8、附录 A「提示条」；简报 .superpowers/sdd/2026-12-05-cards-loans/task-16-brief.md）：
 // js/ui/card-pay.js 的 payFlow(store, card, { today, openEntry, toast, onStale, onAddCategory })——只标已还／记成支出（有金额一键、
 // 没金额开记一笔面板）、提示条与「撤销」、画面过时（期对不上、卡被删）、错误；unpayFlow(store, card, { toast, onStale })——改回还没还。
-// 还有接上真的卡包页（cards-page.js 那一叠）从头走一遍：按、撤销、改回还没还、改规则、焦点。
+// 还有接上真的卡包页（cards-page.js 的钱包）从头走一遍：按、撤销、改回还没还、改规则、焦点。
 // 用真的 store（记忆体资料库）、真的 dialogs.js／nav.js／entry-sheet.js（面板路径的整段测试），提示条换成假的（记下字与按钮）。
 // DOM 是最小的假 DOM（照 tests/entry-sheet-prefill.test.js）；计时器用 node:test 的假 setTimeout（卡包页的测试连 Date 一起）。
 import { test } from 'node:test';
@@ -255,7 +255,7 @@ function fakeDom() {
   const body = mk('body');
   Object.assign(doc, {
     body, activeElement: body,
-    createElement: (t) => mk(t),
+    createElement: (t) => Object.defineProperty(mk(t), 'ownerDocument', { value: doc, writable: true, configurable: true }), // 数字滚动（rollTo）要用
     createElementNS: (ns, t) => mk(t),
     addEventListener() {}, removeEventListener() {},
     contains: (n) => body.contains(n),
@@ -1339,29 +1339,35 @@ test('M2：amountsHidden 回的不是布尔——真值（1、"1"、{}）→ 遮
 });
 
 // =====================================================================
-// 真的卡包页（那一叠卡）＋真的 payFlow＋真的 store
+// 真的卡包页（钱包）＋真的 payFlow＋真的 store
 // =====================================================================
 function memStorage() {
   const map = new Map();
   return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(k, String(v)); }, removeItem: (k) => { map.delete(k); } };
 }
 
-/** 那一叠里的某张卡。只有最前面那张有「我还了」，所以都先点到最前面；pay()＝按得到的「我还了」，没有就 null。 */
+/** 钱包里的某张卡。抽出来的那张才有「我还了」，所以都先抽出来（有别张抽着就先放回去）；pay()＝按得到的「我还了」，没有就 null。 */
 function onStack(screen, dom) {
   const bring = (name) => {
     const found = screen.querySelectorAll('.bkc').filter((li) => dom.textOf(li.querySelector('.bkc-name')) === name);
     assert.equal(found.length, 1, `「${name}」要刚好一张`);
-    if (!found[0].classList.contains('is-front')) fire(found[0].querySelector('.pkc-hit'), 'click');
+    if (!found[0].classList.contains('is-out')) {
+      if (screen.querySelector('.bkc.is-out')) fire(screen.querySelector('.wallet-tap'), 'click');
+      fire(found[0].querySelector('.bkc-hit'), 'click');
+      assert.ok(found[0].classList.contains('is-out'), `「${name}」抽出来了`);
+    }
     return found[0];
   };
   return {
-    pay: (name) => { const btn = bring(name).querySelector('.bkc-pay'); return btn.hidden ? null : btn; },
-    hit: (name) => bring(name).querySelector('.pkc-hit'),
-    face: (name) => dom.textOf(bring(name).querySelector('.pkc-face')),
+    pay: (name) => { bring(name); const btn = screen.querySelector('.wallet-pay'); return btn.classList.contains('is-on') ? btn : null; },
+    hit: (name) => bring(name).querySelector('.bkc-hit'),
+    face: (name) => dom.textOf(bring(name).querySelector('.bkc-face')),
   };
 }
-/** 等够久：还完停 1 秒重排、连按闸 800 都过了。一格一格走，中间才设的计时器才赶得上。 */
-const rest = async (t) => { for (let i = 0; i < 20; i += 1) { t.mock.timers.tick(100); await flush(); } };
+/** 切进卡包，等钱包打开。 */
+const walkIn = (t, page) => { page.enter(); t.mock.timers.tick(200); };
+/** 等够久：盖章、插回去、连按闸 800 都过了。一格一格走，中间才设的计时器才赶得上。 */
+const rest = async (t) => { for (let i = 0; i < 25; i += 1) { t.mock.timers.tick(100); await flush(); } };
 
 /**
  * 挂真的卡包页（真的 store、payFlow、记一笔面板），提示条用假的；有浮层时卡包页 inert（同 app.js 的 onDepthChange）。
@@ -1391,6 +1397,7 @@ async function withPage(t, cards, fn, { storage = memStorage() } = {}) {
           today: todayMY(new Date()), toast, onStale: () => page.rerender(), amountsHidden, onUndone,
         }),
       });
+      walkIn(t, page);
       return await fn({ ...env, ...onStack(screen, dom), store, calls, screen, shown, active: () => dom.doc.activeElement });
     } finally {
       off();
@@ -1407,7 +1414,7 @@ test('焦点：资料从别处变了（同步拉回来、别台按了）：焦�
   });
 });
 
-test('焦点：面板路径——按「我还了」→ 记一笔 → 存好、面板关掉之后焦点在最前面那张（原本的按钮已经藏起来，面板还不回去）', async (t) => {
+test('焦点：面板路径——按「我还了」→ 记一笔 → 存好、面板关掉之后焦点在那张卡（原本的按钮已经藏起来，面板还不回去）', async (t) => {
   await withPage(t, [MAY_OVER, FEE], async ({ pay, hit, active, store, dom, shown }) => {
     const btn = pay('ABC 学校');
     btn.focus();
@@ -1422,6 +1429,8 @@ test('焦点：面板路径——按「我还了」→ 记一笔 → 存好、�
     assert.equal(store.cardById(FEE.id).paid_through, '2026-12', '前提：标了');
     assert.equal(depth(), 0, '前提：面板关了');
     assert.equal(shown[0].text, '记好了：账单 RM 45.00（ABC 学校 学费）');
+    t.mock.timers.tick(400);   // 面板收完才盖章：按钮收起来，焦点移到那张卡
+    await settle();
     assert.equal(active(), hit('ABC 学校'));
   });
 });
@@ -1629,6 +1638,7 @@ async function withSheetPage(t, cards, fn, { okErrors = [] } = {}) {
           today: todayMY(new Date()), toast, onStale: () => page.rerender(), amountsHidden, onUndone,
         }),
       });
+      walkIn(t, page);
       // 开那张的编辑面板 → 按「改回还没还」（关面板、交给 unpayFlow）→ 等做完
       const unpayVia = async (mainEl) => {
         fire(mainEl, 'click');
@@ -1818,8 +1828,8 @@ test('M5：onUnpaid 丢错 → 改回照样存好、提示条照出（可以撤�
   });
 });
 
-// 点最前面那张打开编辑一定拿到回呼；「＋」新增照旧只传 null（新增的卡面板里没有改回）
-test('M5：点最前面那张 → onOpenCard(那张, { onUnpaid, onUndone })；「＋」→ 只传 null；卡不在集合时直接呼叫两个回呼不丢错、按钮照旧', async (t) => {
+// 点抽出来的那张打开编辑一定拿到回呼；「＋」新增照旧只传 null（新增的卡面板里没有改回）
+test('M5：点抽出来的那张 → onOpenCard(那张, { onUnpaid, onUndone })；「＋」→ 只传 null；卡不在集合时直接呼叫两个回呼不丢错、按钮照旧', async (t) => {
   const got = [];
   await withDom(t, async ({ dom, errors }) => {
     const { store } = await makeStore([PB_OVER, MAY_OVER]);
@@ -1831,7 +1841,7 @@ test('M5：点最前面那张 → onOpenCard(那张, { onUnpaid, onUndone })；�
     content.className = 'screen-content';
     screen.append(title, content);
     dom.doc.body.append(screen);
-    mountCards(screen, store, { storage: memStorage(), onOpenCard: (...a) => { got.push(a); } });
+    walkIn(t, mountCards(screen, store, { storage: memStorage(), onOpenCard: (...a) => { got.push(a); } }));
     fire(screen.querySelector('.cards-add'), 'click');
     assert.deepEqual(got, [[null]], '「＋」只传 null');
     const { hit, pay } = onStack(screen, dom);
@@ -1858,7 +1868,7 @@ test('M5：点最前面那张 → onOpenCard(那张, { onUnpaid, onUndone })；�
 // 照 cardState 马上出现（下一次重画）；这台改（store.saveCard，同编辑面板）、别台改了同步进来（store.applyRemote）都一样。
 // 规则没变（只改名称、金额）照旧不显示；规则改了又改回原样，按钮照样在（已经拿掉了）。真的卡包页＋真的 payFlow＋真的 store。
 // 已有测试锁着、这里不重复写：
-// - 别台改回还没还（规则不变、paid_through 退回）→ 照旧不显示；离开再进卡包照旧清空：都在 tests/cards-stack.test.js「过期才按」那几条。
+// - 别台改回还没还（规则不变、paid_through 退回）→ 照旧不显示；离开再进卡包照旧清空：都在 tests/wallet.test.js「过期才按」那几条。
 // =====================================================================
 // 编辑面板会送进 saveCard 的栏位（照 card-sheet.js 的 save()）：从 store 里那张带入，o 覆盖要改的
 const editInput = (c, o = {}) => ({

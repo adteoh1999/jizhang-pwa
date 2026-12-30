@@ -138,7 +138,8 @@ test('数字滚轮用 EASE_OUT（弹簧会让 0→9 冲过头露出下一格）'
   const { readFileSync } = await import('node:fs');
   const js = readFileSync(new URL('../js/ui/motion.js', import.meta.url), 'utf8');
   const roll = js.slice(js.indexOf('export function rollTo('), js.indexOf('// ---------- FLIP'));
-  assert.match(roll, /duration: DUR\.roll, delay: r\.rank \* DUR\.digitStagger, easing: EASE_OUT/);
+  assert.match(roll, /duration = DUR\.roll, easing = EASE_OUT/);
+  assert.match(roll, /\{ duration, delay: r\.rank \* DUR\.digitStagger, easing \}/);
   assert.ok(!/SPRING_SHEET/.test(js), 'SPRING_SHEET 已删除');
 });
 
@@ -214,6 +215,19 @@ test('rollTo：重复 rollTo（同字串、动画中再 rollTo、隐藏 ••�
   assert.equal(host.children.length, 1);
   rollTo(host, '2,215'); check('2,215');                        // 再显示
   rollTo(host, '1,117,171', { animate: true }); check('1,117,171');
+});
+
+test('rollTo：时间、曲线可以给（钱包上面的数字，v5.9）；不给就照旧', async () => {
+  const { rollTo, EASE_OUT } = await import('../js/ui/motion.js');
+  for (const [more, want] of [[{}, [DUR.roll, EASE_OUT]], [{ duration: 560, easing: 'ease-in' }, [560, 'ease-in']]]) {
+    const host = fakeRollHost();
+    const seen = [];
+    const { createElement } = host.ownerDocument;
+    host.ownerDocument.createElement = (tag) => Object.assign(createElement(tag), { animate: (_, o) => { seen.push([o.duration, o.easing]); return {}; } });
+    rollTo(host, '1');
+    rollTo(host, '2', { animate: true, ...more });
+    assert.deepEqual(seen, [want]);
+  }
 });
 
 test('CSS：滚轮格宽＝目标数字自己的宽度（直条里其他数字宽 0、置中溢出）；rollTo 不量宽度、不做宽度动画', async () => {

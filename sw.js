@@ -1,5 +1,5 @@
 // 每次发布都要同时改 js/version.js 的 APP_VERSION 与 sw.js 的 VERSION（测试会检查两者相同、资产清单完整）
-const VERSION = 'v5.8-2026-12-30';
+const VERSION = 'v5.9-2026-12-30';
 const CACHE = `jizhang-${VERSION}`;
 
 const ASSETS = [
@@ -58,7 +58,8 @@ const ASSETS = [
   './js/ui/categories-page.js',
   './js/ui/cards-view.js',
   './js/ui/cards-page.js',
-  './js/ui/cards-stack.js',
+  './js/ui/wallet.js',
+  './js/ui/bank-card.js',
   './js/ui/card-sheet.js',
   './js/ui/pocket-card.js',
   './js/ui/pocket-flight.js',
@@ -161,6 +162,11 @@ const ASSETS = [
   './icons/banks/miz.webp',
   './icons/banks/mufg.webp',
   './icons/banks/smbc.webp',
+  './icons/wallet/wallet-back.webp',
+  './icons/wallet/wallet-front.webp',
+  './icons/wallet/wallet-lit.webp',
+  './icons/wallet/wallet-strap.webp',
+  './icons/wallet/stamp-ink.webp',
 ];
 
 self.addEventListener('install', (event) => {

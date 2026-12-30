@@ -52,7 +52,7 @@ export function pickEasing(easing, linearSupported) {
 
 // 与 CSS 的 @supports 用同一个判断来源
 let linearOK = null;
-function linearSupported() {
+export function linearSupported() {
   if (linearOK === null) {
     linearOK = typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
       && CSS.supports('transition-timing-function', 'linear(0, 1)');
@@ -153,7 +153,7 @@ export function rollRuns(plan) {
  * 容器要已经 aria-hidden（读屏读 .sr-only）。动画中又呼叫：旧节点整批换掉（旧动画随之消失），
  * 从上一次的「目标值」接着滚（不是画面上滚到一半的位置；只有滚动期间（约 0.3 秒）内连续变动才看得出差别）。
  */
-export function rollTo(el, str, { animate: anim = false } = {}) {
+export function rollTo(el, str, { animate: anim = false, duration = DUR.roll, easing = EASE_OUT } = {}) {
   const old = rolled.get(el) ?? '';
   if (old === str && el.childElementCount) return;
   cancelAnims(el, { id: 'roll-fade' });
@@ -193,7 +193,7 @@ export function rollTo(el, str, { animate: anim = false } = {}) {
   }
   for (const [col, r] of moving) {
     animate(col, [{ transform: `translateY(${-r.from * 10}%)` }, { transform: `translateY(${-r.to * 10}%)` }],
-      { duration: DUR.roll, delay: r.rank * DUR.digitStagger, easing: EASE_OUT });
+      { duration, delay: r.rank * DUR.digitStagger, easing });
   }
 }
 

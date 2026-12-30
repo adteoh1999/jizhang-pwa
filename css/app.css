@@ -107,6 +107,10 @@
   /* 改版 C 选中色（设计 §4.2）：选中的分类圆、首页「记一笔」的「＋」、TNG 开关打开时（Task 16）；浅＝深底柠檬字、深＝柠檬底深字 */
   --sel-bg: #282828;
   --sel-ink: #E7FE54;
+  /* 卡包的钱包（v5.9）：数字的「/ 5」、钱包外面的影子、「我还了」的影子 */
+  --wallet-of: #7C7E70;
+  --wallet-shade: 0 24px 34px -12px rgba(50, 56, 16, 0.5), 0 6px 12px -4px rgba(30, 34, 8, 0.42);
+  --wallet-pay-shadow: 0 12px 20px -10px rgba(40, 40, 20, 0.6);
   /* 改版 C 投影（照样品 v3，浅深同值）：首页「记一笔」深色胶囊（.add）、选中的分类圆（.e-cat）与欢迎页小标志（--sel-shadow） */
   --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6);
   --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
@@ -186,6 +190,7 @@
     --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
     --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
+    --wallet-of: #8F9086; --wallet-shade: 0 24px 34px -10px rgba(0, 0, 0, 0.8); --wallet-pay-shadow: 0 12px 20px -10px rgba(0, 0, 0, 0.7);
     --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6); --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
     --switch-knob: #FFFFFF; --switch-knob-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
     --tab-island: rgba(34, 35, 31, 0.86); --tab-pill: #E7FE54; --tab-on: #282828; --tab-off: rgba(241, 243, 230, 0.72);
@@ -234,6 +239,7 @@
   --icon-ink: #F1F3E6; --icon-line: rgba(255, 255, 255, 0.12); --icon-bg: #26271F;
   --seg-thumb: #4D4F46; --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --accent-text: #E7FE54; --sel-bg: #E7FE54; --sel-ink: #282828;
+  --wallet-of: #8F9086; --wallet-shade: 0 24px 34px -10px rgba(0, 0, 0, 0.8); --wallet-pay-shadow: 0 12px 20px -10px rgba(0, 0, 0, 0.7);
   --add-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 26px -14px rgba(40, 40, 30, 0.6); --sel-shadow: 0 8px 14px -8px rgba(40, 40, 30, 0.6);
   --switch-knob: #FFFFFF; --switch-knob-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --tab-island: rgba(34, 35, 31, 0.86); --tab-pill: #E7FE54; --tab-on: #282828; --tab-off: rgba(241, 243, 230, 0.72);
@@ -2782,7 +2788,7 @@ button.ai-card-head { width: 100%; text-align: left; color: inherit; }
 /* =====================================================================
    15b. 卡包 Cards 页 — js/ui/cards-page.js（第 4 件，设计 §6.4、§8；外观照预览 tp_cp.css 方向 3）
    - 页首：大标题＋右边两个 44×44 圆形按钮（眼睛＝淡底 --fill、墨色图示；「＋」＝主按钮色 --btn-bg、--add-shadow，同「记一笔」）。
-   - 空白提示：两行置中（字与留白同首页空月份提示，不放图示）。那一叠卡的样式在第 15c 节 Pocket 的叠法后面（.bkc）。
+   - 空白提示：两行置中（字与留白同首页空月份提示，不放图示）。钱包和卡的样式在第 15c 节 Pocket 的叠法后面（.wallet、.bkc）。
    - 没有模糊、没有持续动画；按下照 .pressable（减少动态时第 12 节已拿掉缩放）。
    ===================================================================== */
 /* Pocket 那叠下面露出的两条边要用：卡包分页自成层叠上下文（照首页） */
@@ -3128,22 +3134,82 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 
 .pk-stack > .is-front { scroll-margin: calc(var(--safe-top) + 16px) 0 calc(var(--tabbar-total) + var(--safe-bottom) + 16px); }   /* 换到前面时捲过去看得到：上不进状态栏、下不被导航岛挡住 */
 
-/* 银行卡（卡包的「卡片」，v5.7，js/ui/cards-stack.js）：位置、两个样子、点按层都吃上面 Pocket 那套 .pkc／.pk-stack，这里只写自己的颜色、字、内距。
-   数值照设计档 2026-12-29 的 sizes.json。--lit 亮、--main 主色、--deep 深、--cink 字、--csub 小字、--wave 卡面深的光：js 照银行设（js/banks.js），浅深色模式都一样；
-   --k、--sk 跟 Pocket 一样是「大约几个字宽」，字放不下才缩 */
-.cards-stack { position: relative; margin: 16px 0 0; }
+/* 钱包（v5.9，js/ui/wallet.js）：卡包「卡片」分段。数值照设计 2026-12-30 的 sizes.json 与 play（.superpowers/sdd/2026-12-30-wallet）。
+   --zoom＝这台手机的宽 ÷ 408（钱包、圆扣、扣带都照它缩；卡只有宽度跟着变）；--room＝放卡的地方多高；--reach＝数字下面到「我还了」（抽卡时捲到看得到）；位置、影子以外的动作都由 js 写。
+   不能卡：会动的只有 transform、opacity，影子都是不会动的那层自己带着；没有模糊、没有毛玻璃、停着时什么都不跑 */
+.wallet { --room: 314px; --zoom: 1; --reach: 301px; position: relative; margin: 16px 0 0; }
+.wallet-count { position: relative; scroll-margin: calc(var(--safe-top) + 16px) 0 calc(var(--reach) + var(--tabbar-total) + var(--safe-bottom) + 16px); text-align: center; }
+.wallet-count.is-none { opacity: 0; }   /* 一张到期日都没设：数字不出现，卡的位置不变 */
+.wallet-big { display: flex; justify-content: center; font: 700 min(calc(40rem / 17), 72px)/1.1 var(--font-family); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.wallet-num { --roll-h: 1.1em; }
+.wallet-of { margin-left: 9px; font-weight: 600; color: var(--wallet-of); }
+.wallet-label { display: block; font: 400 min(calc(14rem / 17), 30px)/1.4286 var(--font-family); color: var(--ink-2); }
+
+.wallet-body { position: relative; height: calc(244px * var(--zoom)); margin-top: calc(19px + var(--room)); }
+.wallet-shade, .wallet-edge, .wallet-strap-shade { position: absolute; pointer-events: none; }
+.wallet-shade { inset: calc(60px * var(--zoom)) calc(16px * var(--zoom)) 0; border-radius: calc(52px * var(--zoom)); box-shadow: var(--wallet-shade); }
+.wallet-back-pic, .wallet-front-pic, .wallet-lit-pic, .wallet-strap-pic { position: absolute; display: block; max-width: none; pointer-events: none; }
+.wallet-back-pic { left: calc(-4px * var(--zoom)); top: calc(-4px * var(--zoom)); width: calc(416px * var(--zoom)); height: calc(112px * var(--zoom)); z-index: 1; }
+.wallet-cards { list-style: none; margin: 0; padding: 0; }
+.wallet-front { position: absolute; inset: 0; z-index: 40; transform-origin: 50% 100%; pointer-events: none; }
+.wallet-front-pic, .wallet-glow { left: calc(-24px * var(--zoom)); top: calc(-24px * var(--zoom)); height: calc(292px * var(--zoom)); }
+.wallet-front-pic, .wallet-lit-pic { width: calc(456px * var(--zoom)); }
+/* 皮上的流光：一扇斜的窗扫过去，窗里那张「亮的皮」反方向走，看起来就是光在动 */
+.wallet-glow { position: absolute; width: calc(200px * var(--zoom)); overflow: hidden; opacity: 0; transform-origin: 0 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 42%, #000 58%, transparent); mask-image: linear-gradient(90deg, transparent, #000 42%, #000 58%, transparent); }
+.wallet-lit-pic { left: 0; top: 0; height: 100%; transform-origin: 0 0; }
+.wallet-edge { inset: 0; z-index: 41; border-radius: calc(56px * var(--zoom)); }
+.wallet-tap { position: absolute; left: 0; top: calc(34px * var(--zoom)); z-index: 41; width: 100%; height: calc(210px * var(--zoom)); border-radius: 0 0 calc(56px * var(--zoom)) calc(56px * var(--zoom)); }
+.wallet-tap:focus-visible { outline-offset: 4px; }
+.wallet-rest { position: absolute; left: -16px; right: -16px; top: calc(-86px - var(--room)); bottom: 0; z-index: 1; cursor: default; }   /* 有卡抽着时，按旁边空的地方也是放回去 */
+/* 扣带：打开时从左边翻过去（翻到背面就淡掉），合上时翻回来扣好 */
+.wallet-strap-pic { left: calc(262px * var(--zoom)); top: calc(90px * var(--zoom)); width: calc(170px * var(--zoom)); height: calc(84px * var(--zoom)); z-index: 43; transform-origin: calc(149px * var(--zoom)) calc(42px * var(--zoom)); transform: perspective(620px) rotateY(172deg); opacity: 0; transition: transform 360ms cubic-bezier(0.42, -0.06, 0.3, 1), opacity 100ms ease 260ms; }
+.wallet-strap-shade { left: calc(276px * var(--zoom)); top: calc(108px * var(--zoom)); width: calc(126px * var(--zoom)); height: calc(54px * var(--zoom)); z-index: 42; border-radius: calc(27px * var(--zoom)); box-shadow: 0 5px 9px rgba(6, 6, 2, 0.62); opacity: 0; transition: opacity 160ms ease; }
+.is-shut .wallet-strap-pic { transform: perspective(620px) rotateY(0deg); opacity: 1; transition: transform 340ms cubic-bezier(0.6, 0, 0.6, 1.12) 220ms, opacity 60ms ease 200ms; }
+.is-shut .wallet-strap-shade { opacity: 1; transition: opacity 160ms ease 460ms; }
+/* 圆扣：照 120 画、缩成 48，跳到印章那边放大也不会糊 */
+.wallet-bot { position: absolute; left: calc(300px * var(--zoom) - 60px); top: calc(132px * var(--zoom) - 60px); z-index: 45; width: 120px; height: 120px; transform: scale(calc(0.4 * var(--zoom))); pointer-events: none; }
+.wallet-bot > .bot { --s: 120px; }
+.wallet-bot .bot-edge { stroke: rgba(231, 254, 84, 0.5); }
+.wallet-bot .bot-shadow { left: 6%; right: 6%; bottom: -13%; height: 26%; background: radial-gradient(closest-side, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)); }
+.wallet-bot .bot-open { transition: transform 160ms ease-out, opacity 120ms ease; }
+.is-shut .bot-open { transform: scaleY(0.09); opacity: 0.62; }
+.is-waking .bot-open { transition-delay: 260ms, 200ms; }
+/* 「我还了」：平常就在、看不见，抽着没还的卡才滑出来；上缘由 js 照那张卡的高写 */
+.wallet-pay {
+  position: absolute; left: 0; right: 0; z-index: 44; display: flex; align-items: center; justify-content: center; gap: 7px;
+  width: max-content; min-width: 136px; min-height: max(48px, 1.6em); margin: 0 auto; padding: 0 22px; border-radius: 999px;
+  background: var(--btn-bg); color: var(--btn-fg); box-shadow: var(--wallet-pay-shadow); font: 600 min(calc(16rem / 17), 34px)/1.3 var(--font-family); white-space: nowrap;
+  opacity: 0; visibility: hidden; transform: translateY(-14px) scale(0.82);
+  transition: transform 180ms cubic-bezier(0.4, 0, 0.8, 0.6), opacity 130ms ease, visibility 0s 180ms;
+}
+.wallet-pay.is-on { opacity: 1; visibility: visible; transform: none; transition: transform 500ms var(--rise) 220ms, opacity 160ms ease 220ms; }
+.wallet-pay.is-on:active { transform: scale(0.95); transition: transform 100ms ease; }
+.wallet-pay[aria-disabled="true"]:active { transform: none; }   /* 连按闸停用中：点了不做事，不给按下的感觉 */
+.wallet-pay > svg { flex: none; width: 1.125em; height: 1.125em; stroke-width: 2.8; color: var(--sel-ink); }
+/* 图还没载好（或载不到）：钱包先用深色块顶着，不空一块、换上时不跳 */
+.is-bare .wallet-front::before { content: ""; position: absolute; inset: calc(20px * var(--zoom)) 0 0; border-radius: calc(24px * var(--zoom)) calc(24px * var(--zoom)) calc(56px * var(--zoom)) calc(56px * var(--zoom)); background: #262624; }
+.is-bare .wallet-shade { inset: 0; border-radius: calc(56px * var(--zoom)); background: #1E1F1A; }
+.is-bare .wallet-back-pic, .is-bare .wallet-front-pic, .is-bare .wallet-lit-pic, .is-bare .wallet-strap-pic { visibility: hidden; }
+/* 一张卡都没有：钱包合着放中间，那两行字收到它下面 */
+.wallet + .cards-empty { position: relative; margin-top: -205px; padding-top: 0; }
+.wallet.is-raised + .cards-empty { margin-top: -305px; }   /* 矮的手机：连钱包一起往上 100（js/ui/wallet.js），字才不会被导航盖住 */
+
+/* 一张银行卡（js/ui/bank-card.js）。--lit 亮、--main 主色、--deep 深、--cink 字、--csub 小字、--wave 卡面深的光：js 照银行设（js/banks.js），浅深色模式都一样；
+   --k、--sk、--lk＝「大约几个字宽」，字放不下才缩；--d＝印章多大 */
 .bkc {
   --glow: rgba(255, 255, 255, 0.15); --shade: rgba(0, 0, 0, 0.16); --edge: rgba(255, 255, 255, 0.34); --chip: rgba(255, 255, 255, 0.18);
-  --waveo: 0.55; --pay: #FFFFFF; --pay-ink: #282828;
-  color: var(--cink); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --waveo: 0.55; --stamp: #E7FE54; --d: min(108px, calc(100vw - 240px));
+  position: absolute; left: 0; top: 0; width: 100%; transform-origin: 50% 0; color: var(--cink); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 .bkc.is-light {   /* 字是深色的卡（Maybank 黄） */
   --glow: rgba(255, 255, 255, 0.55); --shade: rgba(0, 0, 0, 0.05); --edge: rgba(255, 255, 255, 0.7); --chip: rgba(43, 34, 4, 0.1);
-  --waveo: 0.42; --pay: var(--cink); --pay-ink: #FFFFFF;
+  --waveo: 0.42; --stamp: var(--cink);
   text-shadow: none;
 }
-.bkc.is-front { box-shadow: 0 -10px 20px -14px rgba(20, 20, 10, 0.5), 0 26px 34px -24px var(--deep), 0 4px 10px -4px rgba(20, 20, 10, 0.22); }
-.bkc.is-strip { box-shadow: 0 -10px 20px -14px rgba(20, 20, 10, 0.5); }
+:where(.bkc span, .bkc b, .bkc i) { display: block; }
+.bkc-in { position: relative; border-radius: 30px; box-shadow: 0 -10px 20px -14px rgba(20, 20, 10, 0.5); isolation: isolate; }
+.bkc-in::before { content: ""; position: absolute; inset: 0; border-radius: 30px; box-shadow: 0 26px 34px -22px var(--deep), 0 12px 22px -12px rgba(20, 20, 10, 0.34); opacity: 0; transition: opacity 300ms ease; }   /* 抽出来才有的影子 */
+.is-out .bkc-in::before { opacity: 1; }
 .bkc-bg {
   position: absolute; inset: 0; border-radius: 30px; overflow: hidden;
   background:
@@ -3154,8 +3220,8 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 }
 .bkc-bg > svg { display: block; width: 100%; height: 100%; }
 .bkc-wave { fill: var(--wave); fill-opacity: var(--waveo); }
-.pk-stack > .bkc:has(> .bkc-pay:active) { filter: none; }   /* 按「我还了」：只有按钮自己缩 */
-.bkc > .pkc-hit:focus-visible, .bkc-pay:focus-visible { outline-color: var(--cink); }
+.bkc-hit { position: absolute; inset: 0; z-index: 3; width: 100%; border-radius: 30px; }
+.bkc-hit:focus-visible { outline-color: var(--cink); outline-offset: -5px; }
 
 /* logo 方块：官方的图自己有底色（js/ui/bank-pick.js 的 .bank-logo）；没有银行的是黑卡，放自己的图示 */
 .bkc-tile { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; box-shadow: 0 4px 10px -5px rgba(0, 0, 0, 0.45); text-shadow: none; }
@@ -3163,52 +3229,71 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 .bkc-tile > .bank-logo { width: 100%; height: 100%; border-radius: inherit; box-shadow: none; }
 .bkc-tile > .bank-logo.is-off { background: var(--chip); color: var(--cink); }   /* 图载不到：白方块里只放官方 logo，所以不留白底 */
 .bkc-tile > svg { width: 21px; height: 21px; }
-.pkc-face .bkc-tile { width: 48px; height: 48px; border-radius: 15px; }
-.pkc-face .bkc-tile > svg { width: 26px; height: 26px; }
+.bkc-top > .bkc-tile { width: 48px; height: 48px; border-radius: 15px; }
+.bkc-top > .bkc-tile > svg { width: 26px; height: 26px; }
 .bkc-type { font-weight: 400; color: var(--csub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* 一条。158＝页边、内距、logo、小牌的左右 */
-.bkc > .pkc-strip { gap: 0; padding: 1px 20px 0 16px; font-size: min(1rem, 34px, calc((100vw - 158px) / var(--sk))); }
+/* 插在后面的一条。158＝页边、内距、logo、小牌的左右 */
+.bkc-strip { position: absolute; left: 0; right: 0; top: 1px; height: calc(32px + min(calc(22rem / 17), 44px, 9.4vw)); display: flex; align-items: center; padding: 0 20px 0 16px; font: 600 min(calc(18rem / 17), 34px, calc((100vw - 158px) / var(--sk)))/1.2222 var(--font-family); opacity: 0; transition: opacity 90ms ease; }
+.is-strip .bkc-strip { opacity: 1; transition: opacity 200ms ease 160ms; }
 /* 名字＋类型：放不下时类型整个掉到第二行，这里只有一行高，就看不到了 */
-.bkc-row { flex: 1; min-width: 0; height: 1.2941em; margin-left: 12px; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; overflow: hidden; }
+.bkc-row { flex: 1; min-width: 0; height: 1.2222em; margin-left: 12px; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; overflow: hidden; }
 .bkc-row > b { max-width: 100%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bkc-row > .bkc-type { font-size: 0.8235em; line-height: 1.4286; }
-.pkc-strip > .bkc-tail { display: flex; align-items: center; gap: 4px; margin-left: 12px; font-size: 0.8824em; line-height: 1.3333; }
-.bkc-tail > svg { width: 1.0667em; height: 1.0667em; stroke-width: 2.6; }
-.pkc-strip > .bkc-tail.is-near, .pkc-strip > .bkc-tail.is-over { min-height: 28px; padding: 0 11px; border-radius: 999px; background: #FFFFFF; color: #282828; box-shadow: 0 2px 6px -3px rgba(0, 0, 0, 0.35); text-shadow: none; }
-.pkc-strip > .bkc-tail.is-over, .bkc-tag.is-over { color: #C42B41; }
+.bkc-row > .bkc-type { font-size: 0.8333em; line-height: 1.3333; }
+.bkc-tail { flex: none; display: flex; align-items: center; gap: 4px; margin-left: 12px; font-size: 0.8889em; font-style: normal; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bkc-tail > svg { flex: none; width: 1.0625em; height: 1.0625em; stroke-width: 2.6; }
+.bkc-tail.is-near, .bkc-tail.is-over { min-height: 29px; padding: 0 12px; border-radius: 999px; background: #FFFFFF; color: #282828; box-shadow: 0 2px 6px -3px rgba(0, 0, 0, 0.35); text-shadow: none; }
+.bkc-tail.is-over, .bkc-tag.is-over { color: #C42B41; }
 
-/* 摊开的那张：平常 218 高，字大了跟着长高 */
-.bkc > .pkc-face { --fn: min(calc(20rem / 17), 34px); --ft: min(calc(14rem / 17), 30px, calc((100vw - 80px) / 8.8)); padding: 21px 20px 16px 22px; }
-.bkc.is-front > .pkc-face { position: relative; }
+/* 摊开的样子：平常 218 高，字大了跟着长高 */
+.bkc-face { --fn: min(calc(20rem / 17), 34px); --ft: min(calc(14rem / 17), 30px, calc((100vw - 80px) / 8.8)); position: relative; display: flex; flex-direction: column; min-height: 218px; padding: 20px 20px 16px 22px; opacity: 0; transition: opacity 120ms ease; }
+.is-face .bkc-face { opacity: 1; transition: opacity 200ms ease 80ms; }
 /* 第一排只有一排高：右上角的小牌放不下就整个掉到第二排，看不到。左 8、下 12 是给 logo 的影子 */
-.bkc-top { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 13px 12px; height: calc(max(48px, var(--fn) * 1.25 + var(--ft) * 1.3571) + 12px); margin: 0 0 -12px -8px; padding: 0 0 12px 8px; overflow: hidden; }
+.bkc-top { flex: none; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 13px min(12px, calc(10vw - 24px)); height: calc(max(48px, var(--fn) * 1.25 + var(--ft) * 1.3571) + 12px); margin: 0 0 -12px -8px; padding: 0 0 12px 8px; overflow: hidden; }
 .bkc-id { flex: 1 1 calc(var(--fn) * 4); min-width: 0; font: 400 var(--ft)/1.3571 var(--font-family); }
-.bkc-id > * { display: block; }
 .bkc-id > b { font: 650 var(--fn)/1.25 var(--font-family); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bkc-tag { flex: none; display: inline-flex; align-items: center; min-height: 28px; padding: 0 11px; border-radius: 999px; background: var(--chip); font: 600 min(calc(13rem / 17), 28px)/1.3 var(--font-family); white-space: nowrap; text-shadow: none; }
+.bkc-tag { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 min(11px, calc(5vw - 7px)); border-radius: 999px; background: var(--chip); font: 600 min(calc(13rem / 17), 28px)/1.3 var(--font-family); white-space: nowrap; text-shadow: none; }
+.bkc-tag > svg { flex: none; width: 1.1538em; height: 1.1538em; stroke-width: 2.8; }
 .bkc-tag.is-over { background: #FFFFFF; }
-.bkc-line { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; min-height: calc(var(--ft) * 1.4286); margin: 19px 4px 0 2px; font: 400 var(--ft)/1.4286 var(--font-family); color: var(--csub); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bkc-line > * + * { margin-left: auto; }
-.bkc-big { display: flex; align-items: baseline; margin: -5px 0 0 2px; font: 650 min(calc(46rem / 17), 64px, calc((100vw - 80px) / var(--k)))/1 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 大字和金额同一条底线；放不下时金额掉到下一行、照样靠右 */
+.bkc-mid { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; min-height: 54px; margin: 4px 4px 0 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bkc-big { display: flex; align-items: baseline; font: 650 min(calc(46rem / 17), 64px, calc((100vw - 80px) / var(--k)))/1 var(--font-family); }
 .bkc-big > b { font-weight: inherit; line-height: max(54px, 1.1739em); letter-spacing: -0.045em; }
 .bkc-big > small { margin-right: 8px; font-size: 0.3478em; font-weight: 600; }
 .bkc-big > i { margin-left: 7px; font-size: 0.4348em; font-style: normal; font-weight: 600; }
-.bkc-big.is-word, .bkc-big.is-paid { font-size: min(calc(32rem / 17), 64px, calc((100vw - 80px) / var(--k))); font-weight: 600; }
-.bkc-big.is-word > b { letter-spacing: 0; }
-.bkc-big.is-paid { align-items: center; gap: 0.28em; }
-.bkc-big.is-paid > b { letter-spacing: -0.01em; }
-.bkc-big > svg { flex: none; width: 0.9375em; height: 0.9375em; stroke-width: 3; }
-.bkc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; margin: 1px 0 0 2px; }
-.bkc-amt { padding-top: 2px; font: 600 min(1rem, calc((100vw - 80px) / 11.4))/1.4118 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bkc-big.is-word { font-size: min(calc(30rem / 17), 64px, calc((100vw - 80px) / var(--k))); font-weight: 600; }
+.bkc-big.is-word > b { letter-spacing: -0.01em; }
+.bkc-amt { display: flex; align-items: baseline; justify-content: flex-end; margin-left: auto; font: 600 min(calc(18rem / 17), calc((100vw - 80px) / 11.4))/1.4118 var(--font-family); white-space: pre; transition: opacity 300ms ease; }
 .bkc-amt > b { font-weight: inherit; }
-.bkc-amt > small { font-size: 0.8235em; font-weight: 400; color: var(--csub); }
-/* 「我还了」：按钮叠在同样大小、看不见的占位（.bkc-gap）上面；金额太长、字太大时占位换到下一排，按钮照样对准 */
-.bkc-pay, .bkc-gap { display: inline-flex; align-items: center; justify-content: center; min-width: 104px; min-height: max(44px, 1.6em); padding: 0 16px; border-radius: 999px; font: 600 min(calc(16rem / 17), 34px)/1 var(--font-family); white-space: nowrap; }
-.bkc-gap { visibility: hidden; margin-left: auto; }
-.bkc-gap::before { content: "我还了"; }
-.bkc-pay { position: absolute; right: 20px; bottom: 16px; background: var(--pay); color: var(--pay-ink); box-shadow: 0 10px 18px -10px rgba(0, 0, 0, 0.55); text-shadow: none; }
-.bkc-pay[aria-disabled="true"]:active { transform: none; opacity: 1; }   /* 连按闸停用中：点了不做事，不给按下的感觉 */
+.bkc-amt > small { font-size: 0.7778em; font-weight: 400; color: var(--csub); }
+.bkc.is-paid .bkc-amt { width: 0; opacity: 0; }   /* 印章盖在这里：淡掉，不占位置（字往左长，不会跳） */
+/* 最下面两行：抽出来才看得到 */
+.bkc-line { margin: auto 4px 0 2px; font: 400 var(--ft)/1.4286 var(--font-family); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 220ms ease; }
+.is-out .bkc-line { opacity: 1; }
+.bkc-line > span { color: var(--csub); }
+.bkc-line > span > span { display: inline-block; white-space: pre; }
+.bkc-line > b { font-size: min(1.2143em, calc((100vw - 80px) / 7.8)); font-weight: 600; line-height: 1.4118; letter-spacing: 0.02em; white-space: nowrap; }
+
+/* 还了：字再大也留在印章左边（页边 32、左 24、印章右边 30、中间 6） */
+.bkc.is-paid .bkc-big.is-word { font-size: min(calc(30rem / 17), 64px, calc((100vw - 64px - var(--d)) / var(--k))); }   /* 印章是圆的，上面那行可以靠近一点 */
+.bkc.is-paid .bkc-line { padding-right: calc(var(--d) + 12px); }
+.bkc.is-paid .bkc-line > span { font-size: min(1em, calc((100vw - 92px - var(--d)) / var(--lk))); }
+.bkc.is-paid .bkc-line > b { font-size: min(1.2143em, calc((100vw - 92px - var(--d)) / 7.8)); }
+
+/* 印章：平常就在、淡着；还了直接出现（盖下去的动作由 js 播），撤销时往上淡掉 */
+.bkc-stamp { position: absolute; right: 30px; bottom: 12px; width: var(--d); height: var(--d); border-radius: 50%; color: var(--stamp); text-shadow: none; opacity: 0; transform: rotate(-13deg) translateY(-14px) scale(1.3); transition: opacity 220ms ease, transform 260ms ease; pointer-events: none; }
+.is-paid .bkc-stamp { opacity: 1; transform: rotate(-13deg); transition: none; }
+.bkc-ink { display: block; width: 100%; height: 100%; overflow: visible; font-family: var(--font-family); text-anchor: middle; fill: currentColor; -webkit-mask-image: url("../icons/wallet/stamp-ink.webp"); mask-image: url("../icons/wallet/stamp-ink.webp"); -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
+.is-bare .bkc-ink { -webkit-mask-image: none; mask-image: none; }   /* 遮罩载不到时整颗印章会不见 */
+.bkc-ring { position: absolute; inset: 0; border: 3px solid currentColor; border-radius: 50%; opacity: 0; }
+.bkc-dot { position: absolute; left: 50%; top: 50%; margin: -3px; border-radius: 50%; background: currentColor; opacity: 0; }
+/* 卡面扫过去的那道光 */
+.bkc-clip { position: absolute; inset: 0; border-radius: 30px; overflow: hidden; isolation: isolate; pointer-events: none; }
+.bkc-gl { position: absolute; left: 0; top: -40%; width: 150px; height: 180%; opacity: 0; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.42) 48%, rgba(255, 255, 255, 0.12) 62%, rgba(255, 255, 255, 0)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .wallet, .wallet * { transition: none !important; }   /* 不要只把时间改很短：没写 transition 的元素会连字级、高度也慢一拍，js 量到旧的 */
+}
 
 /* 每一段的标题；右边放「看全部」「邀请」「21 笔」（比标题高的用负的 margin 收回来，标题的位置才不会变） */
 .pk-recent, .pk-sec { margin-top: 28.5px; }
@@ -4256,11 +4341,16 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .pk-tone { background: linear-gradient(170deg, var(--tone-1), var(--tone-2) 46%, var(--tone-3)); box-shadow: 0 0 0 1px var(--tone-ink-2); }
   .pkc.is-front, .pkc.is-strip { box-shadow: 0 0 0 1px var(--tone-ink-2); }
   /* 银行卡：一样换成一圈实线，光和白光都拿掉 */
-  .bkc.is-front, .bkc.is-strip { box-shadow: 0 0 0 1px var(--ink-2); }
+  .bkc-in { box-shadow: 0 0 0 1px var(--ink-2); }
+  .wallet-edge, .wallet-pay { box-shadow: 0 0 0 1px var(--ink-2); }
+  .wallet-edge { clip-path: inset(calc(64px * var(--zoom)) -1px -1px); }   /* 上面那段会横过插着的卡 */
   .bkc-bg { background: linear-gradient(166deg, var(--lit), var(--main) 48%, var(--deep)); box-shadow: none; }
   .bkc-bg > svg { display: none; }
-  .bkc-tile, .bkc-tile.is-dark, .bkc-pay, .bkc-tag, .pkc-strip > .bkc-tail.is-near, .pkc-strip > .bkc-tail.is-over { box-shadow: 0 0 0 1px var(--cink); }
+  .bkc-tile, .bkc-tile.is-dark, .bkc-tag, .bkc-tail.is-near, .bkc-tail.is-over { box-shadow: 0 0 0 1px var(--cink); }
   .bkc-top { margin: -1px -1px -11px -8px; padding: 1px 1px 11px 8px; }   /* 这排会裁切：四边各留得下那 1px 的线，里面的东西不动 */
+  .bkc-ink { -webkit-mask-image: none; mask-image: none; }   /* 印章：不要斑驳，整圈实的 */
+  .bkc-stamp { box-shadow: 0 0 0 1px currentColor; }
+  .wallet-bot .bot-edge { stroke: #E7FE54; }
   .pk-av, .pk-ic, .pk-inv, .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
   .has-photo::after { display: none; }   /* 下面、.me-avatar 那条已经有一圈实线 */
   .pk-av.has-photo, .pk-av.is-me.has-photo { box-shadow: 0 0 0 1px var(--ink-2); }

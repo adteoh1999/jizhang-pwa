@@ -79,12 +79,13 @@ const NODUE = Object.freeze({ id: 'c-none', name: '学费', type: '学费', due_
  * 每条测试只检查自己这一页，不数全部订阅者。
  */
 function withPage({ cards = [], storage = memStorage(), onOpenCard = () => {}, onPay = () => {} } = {}, fn) {
-  const keys = ['document', 'Node', 'window'];
+  const keys = ['document', 'Node', 'window', 'setTimeout'];
   const keep = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
   const dom = fakeDom();
   globalThis.document = dom.doc;
   globalThis.Node = FakeNode;
-  globalThis.window = { innerHeight: 844 };   // Task 14：enter() 的清单错开进场量视窗高
+  globalThis.window = { innerHeight: 844 };
+  globalThis.setTimeout = () => 0;   // 这里的测试都是同步的：画面收掉以后不能还有计时器在跑（钱包打开、盖章在 wallet.test.js 测）
   const logs = [];
   const keepError = console.error;
   console.error = (...a) => { logs.push(a.join(' ')); };
@@ -321,7 +322,7 @@ test('眼睛：onHiddenChange 在 mountCards 里只订一次（不在 render／e
 });
 
 // ---------------- 空白提示与容器 ----------------
-test('没有卡：空白提示两行原句（附录 A），那一叠藏起来；有卡就反过来；卡全删了又出现', () => {
+test('没有卡：空白提示两行原句（附录 A），钱包是空的；有卡就反过来；卡全删了又出现', () => {
   withPage({ cards: [] }, ({ q, store }) => {
     const empty = q('.cards-empty');
     const lines = empty.children.filter((c) => c instanceof FakeNode);
@@ -336,22 +337,22 @@ test('没有卡：空白提示两行原句（附录 A），那一叠藏起来；
       ['SPAN', 'nowrap', '快到期一眼就看到'],
     ]);
     assert.equal(empty.hidden, false);
-    assert.equal(q('.cards-stack').hidden, true);
+    assert.ok(!q('.wallet').hidden && q('.wallet').classList.contains('is-empty'), '空的钱包也在（按它就是新增）');
 
     store.list = [PAID];
     store.notify();
     assert.equal(empty.hidden, true);
-    assert.equal(q('.cards-stack').hidden, false);
+    assert.ok(!q('.wallet').hidden && !q('.wallet').classList.contains('is-empty'));
 
     store.list = [];
     store.notify();
     assert.equal(empty.hidden, false);
-    assert.equal(q('.cards-stack').hidden, true);
+    assert.ok(!q('.wallet').hidden && q('.wallet').classList.contains('is-empty'), '空的钱包也在（按它就是新增）');
   });
   withPage({ cards: [NODUE] }, ({ q, content }) => {
     assert.equal(q('.cards-empty').hidden, true);
-    // 两个都放在 .screen-content 里：空白提示、那一叠
-    assert.deepEqual(content.children.map((c) => c.className), ['cards-empty', 'pk-stack cards-stack']);
+    // 两个都放在 .screen-content 里：钱包、下面的空白提示
+    assert.deepEqual(content.children.map((c) => c.className.split(' ')[0]), ['wallet', 'cards-empty']);
   });
 });
 
@@ -390,12 +391,12 @@ test('app.js：mountCards 挂一次、在 mountTabBar 之后（onBadge 一挂上
   assert.match(shell, /onBadge: \(n\) => tabbar\.setBadge\('cards', n, badgeLabel\(n\)\)/);
 });
 
-test('app.js：切进卡包叫 cards.enter()；一开始就在卡包（深链）也叫一次', () => {
+test('app.js：切进卡包叫 cards.enter()；一开始就在卡包（深链）也叫一次，开场还盖着就等它退完（不然看不到钱包打开）', () => {
   const onSelect = between(app, 'onSelect(id) {', 'onDepthChange((d) =>');
   assert.match(onSelect, /if \(id === 'cards'\) cards\.enter\(\);/);
   const shell = between(app, 'function mountShell(', '\n}\n');
   const afterMount = shell.slice(shell.indexOf('mountCards('));
-  assert.match(afterMount, /if \(active === 'cards'\) cards\.enter\(\);/);
+  assert.match(afterMount, /const openCards = \(\) => \{ if \(active === 'cards'\) cards\.enter\(\); \};\s*if \(gone\) gone\.then\(openCards\); else openCards\(\);/);
 });
 
 test('app.js：enterApp 的焦点移到目前分页的标题（深链进来时首页藏着，审核 S15）', () => {

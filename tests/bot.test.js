@@ -306,6 +306,15 @@ test('只笑一下（打开已经记好的）：不跳、不掉硬币，1.9 秒�
   assert.deepEqual([mood(), clock.live()], [null, 0]);
 }));
 
+test('一直笑（钱包全部还完，v5.9）：不会自己回平常，叫 idle 才回', () => stage(({ bot, clock, mood }) => {
+  bot.start();
+  bot.smile({ stay: true });
+  clock.tick(60_000);
+  assert.equal(mood(), 'smile');
+  bot.idle();
+  assert.equal(mood(), null);
+}));
+
 test('歪头的样式：转 5 度、眼睛长 1.1 倍；写在按下、眨眼、微笑前面，那些才盖得过；减少动态不歪', () => {
   assert.match(blockAfter(css, '\n.bot.is-ask .bot-body {'), /^\s*transform: rotate\(5deg\);\s*$/);
   assert.match(blockAfter(css, '\n.bot.is-ask .bot-open {'), /^\s*transform: scaleY\(1\.1\);\s*$/);

@@ -263,7 +263,9 @@ function mountShell(root, store, session) {
       today: todayMY(new Date()), onStale: cards.rerender, onAddCategory, amountsHidden, onUndone,
     }),
   });
-  if (active === 'cards') cards.enter(); // 深链：一开始就在卡包
+  // 深链：一开始就在卡包。开场还盖着就等它退完，才看得到钱包打开
+  const openCards = () => { if (active === 'cards') cards.enter(); };
+  if (gone) gone.then(openCards); else openCards();
   // 卡包页里的「Pocket」分段（第三批）：眼睛的状态问卡片那边，所以挂在它后面
   const pocketPage = mountPocketPage(screens.get('cards'), store, {
     api: pockets, sync, cards, onStartSync: () => runClaim(true), onAddCategory,

@@ -50,6 +50,7 @@ export const NOT_SCREEN = {
   'js/ui/card-sheet.js#showError': '卡片面板的错误状态（.has-error）：在 card-new 的 error 状态量',
   'js/ui/settings.js#renderSync': '设置页同步列：在 me 量',
   'js/ui/cards-page.js#openCardArgs': '纯函数（组参数），不是画面',
+  'js/ui/wallet.js#openUp': '钱包打开的动作，不是画面：打开的样子在 cards 量',
   'js/ui/ring.js#mountRing': '圆环：在 home、stats 量',
   'js/ui/pocket-sheets.js#openForm': '新增、加入共用的小表单：在 pocket-new 量',
   'js/ui/pocket-sheets.js#openPocketJoin': '跟 pocket-new 同一个小表单，只是两格',
@@ -160,7 +161,11 @@ export const SCENARIOS = [
       { id: 'income', apply: async (S) => { await S.click('#screen-stats .segment', '收入'); } },
       { id: 'month', apply: async (S) => { await S.click('#screen-stats .segment', '每月', 1200); } },
     ] },
-  { id: 'cards', covers: ['js/ui/cards-page.js#mountCards', 'js/ui/cards-stack.js#mountCardsStack'], open: tab('cards') },
+  { id: 'cards', covers: ['js/ui/cards-page.js#mountCards', 'js/ui/wallet.js#mountWallet'], open: async (S) => { await S.click('#tab-cards', undefined, 2200); },
+    states: [ // 钱包打开的样子；抽出一张；合上
+      { id: 'out', apply: async (S) => { await S.click('.bkc.is-face .bkc-hit', undefined, 1500); } },
+      { id: 'shut', apply: async (S) => { await S.click('.wallet-tap', undefined, 1500); await S.click('.wallet-tap', undefined, 1500); } },
+    ] },
   { id: 'pocket', covers: ['js/ui/pocket-page.js#mountPocketPage'], open: openPocketTab,
     states: [
       { id: 'empty', apply: async (S) => { await S.run("(async () => { const s = window.__store; await s.savePockets({ list: [] }, { owner: await s.getMeta('owner_user_id') }); return 1; })()"); await S.sleep(400); } },
@@ -204,8 +209,8 @@ export const SCENARIOS = [
       { id: 'own', apply: async (S) => { await S.click('.bank-own', undefined, 1000); } },
       { id: 'picked', apply: async (S) => { await S.click('.card-from-list', undefined, 1200); await S.click('.bank-cell', undefined, 1000); } },
     ] },
-  { id: 'card-edit', covers: [], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-stack > .is-front .pkc-hit', undefined, 1000); } },
-  { id: 'card-delete', covers: [], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-stack > .is-front .pkc-hit', undefined, 1000); await S.click('.modal-sheet .card-delete', undefined, 900); } },
+  { id: 'card-edit', covers: [], open: async (S) => { await S.click('#tab-cards', undefined, 2200); await S.click('.bkc.is-face .bkc-hit', undefined, 1500); await S.click('.bkc.is-out .bkc-hit', undefined, 1000); } },
+  { id: 'card-delete', covers: [], open: async (S) => { await S.click('#tab-cards', undefined, 2200); await S.click('.bkc.is-face .bkc-hit', undefined, 1500); await S.click('.bkc.is-out .bkc-hit', undefined, 1000); await S.click('.modal-sheet .card-delete', undefined, 900); } },
   { id: 'categories', covers: ['js/ui/categories-page.js#openCategoriesPage', 'js/ui/categories-page.js#openCategoriesPage（dialog）'], open: settingsRow('管理分类') },
   { id: 'category-editor', covers: ['js/ui/categories-page.js#openCategoryEditor'], open: async (S) => { await settingsRow('管理分类')(S); await S.click('.nav-page .cat-row:not(.cat-row-add) .cat-row-main', undefined, 1000); },
     states: [
@@ -286,7 +291,7 @@ export const SCENARIOS = [
       { id: 'over', apply: async (S) => { await S.run(`(() => { const i = document.querySelector('.pay-amt input'); i.value = '15333'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.pay-save', undefined, 700); } },
     ] },
   // pay-toast 会改资料（把一张卡标成这期还了，卡包分页的红点跟着消失）：放最后，同一组合里它后面没有别的画面；下个组合会重新放假资料
-  { id: 'pay-toast', covers: ['js/ui/toast.js#showToast'], open: async (S) => { await S.click('#tab-cards'); await S.click('.cards-stack > .is-front .bkc-pay', undefined, 1200); } },
+  { id: 'pay-toast', covers: ['js/ui/toast.js#showToast'], open: async (S) => { await S.click('#tab-cards', undefined, 2200); await S.click('.bkc.is-face .bkc-hit', undefined, 1500); await S.click('.wallet-pay', undefined, 1200); } },
 ];
 
 // 页面内的找元件、点按小工具（每个页面一载入就有）

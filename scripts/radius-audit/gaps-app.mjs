@@ -13,8 +13,8 @@ const box = (s) => ({ s, box: true });
 const ink = (s, at = 0) => ({ s, at, ink: true }); // 只看它里面的字（自己有底色的：钮、要传的那段字）
 const text = (s) => ({ s, text: true }); // 字的左边：有些字（「1」「卡」「设」）自己左边就空 1.5–3，照看得见的边量会差，所以量字的框
 const BAR = { s: '.nav-page-bar', box: true };
-const FRONT = '.cards-stack > .is-front'; // 卡包：最前面那张
-const STRIP = '.cards-stack > .is-strip';
+const OUT = '.bkc.is-out'; // 卡包：抽出来的那张（不缩，数字跟设计一样）
+const SECOND = '.bkc.is-strip:nth-last-child(2)'; // 摊着的第二张：整张缩成 0.909，里面的数字跟着缩
 
 // 平常很难走到的样子：登录的提示和红字，直接把字放进画面
 const SAY = (step, what, say) => `(() => { document.querySelector('[data-step="${step}"] .login-${what}').textContent = '${say}'; return 1; })()`;
@@ -62,13 +62,15 @@ export const APP_SCENES = [
     ['大金额 → 柱子', 16, '.sc-amt', '.sc-bar'], ['柱子 → 月份', 12, '.sc-trk', '.sc-bar-m'], ['月份 → 金额', 8, '.sc-bar-m', '.sc-bar-v'], ['图的卡里：下（金额）', 24, '.sc-card', '.sc-bar-v', 'bottom'],
   ] },
   { at: '卡包', id: 'cards', gaps: [
-    ['页边：「＋」', 16, P, '.cards-add', 'right'], ['页边：卡（左）', 16, P, FRONT, 'left'], ['页边：卡（右）', 16, P, FRONT, 'right'],
-    ['眼睛 → 「＋」', 12, '.cards-eye', '.cards-add', 'x'], ['标题 → 分段', 12, '.large-title', '.pk-seg'], ['「＋」→ 分段', 12, '.cards-add', '.pk-seg'], ['分段 → 第一条', 16, '.pk-seg', STRIP],
-    ['一条里：左（logo）', 16, STRIP, `${STRIP} .pkc-strip .bkc-tile`, 'left'], ['一条里：右（还有几天）', 20, STRIP, `${STRIP} .bkc-tail`, 'right'],
-    ['logo → 名字', 12, `${STRIP} .pkc-strip .bkc-tile`, `${STRIP} .bkc-name`, 'x'], ['名字 → 类型', 8, box(`${STRIP}:nth-child(2) .bkc-name`), box(`${STRIP} .bkc-type`), 'x'],
-    ['最前面：左（logo）', 22, FRONT, `${FRONT} .pkc-face .bkc-tile`, 'left'], ['最前面：上（logo）', 21, FRONT, `${FRONT} .pkc-face .bkc-tile`, 'top'], ['最前面：右（小牌）', 20, FRONT, `${FRONT} .bkc-tag`, 'right'],
-    ['logo → 名字（最前面）', 12, `${FRONT} .pkc-face .bkc-tile`, `${FRONT} .bkc-id > b`, 'x'],
-    ['最前面：右（我还了）', 20, FRONT, `${FRONT} .bkc-pay`, 'right'], ['最前面：下（我还了）', 16, FRONT, `${FRONT} .bkc-pay`, 'bottom'],
+    ['页边：「＋」', 16, P, '.cards-add', 'right'], ['页边：钱包（左）', 16, P, box('.wallet-body'), 'left'], ['页边：钱包（右）', 16, P, box('.wallet-body'), 'right'],
+    ['眼睛 → 「＋」', 12, '.cards-eye', '.cards-add', 'x'], ['标题 → 分段', 12, '.large-title', '.pk-seg'], ['「＋」→ 分段', 12, '.cards-add', '.pk-seg'], ['分段 → 数字', 16, '.pk-seg', box('.wallet-count')],
+    ['一条里：左（logo）', 14.5, SECOND, `${SECOND} .bkc-strip .bkc-tile`, 'left'], ['一条里：右（还有几天）', 18.2, SECOND, `${SECOND} .bkc-tail`, 'right'], ['logo → 名字', 10.9, `${SECOND} .bkc-strip .bkc-tile`, `${SECOND} .bkc-name`, 'x'],
+  ] },
+  { at: '卡包（抽出一张）', id: 'cards', state: 'out', gaps: [
+    ['页边：卡（左）', 16, P, box(OUT), 'left'], ['页边：卡（右）', 16, P, box(OUT), 'right'], ['数字那块 → 卡', 19, box('.wallet-count'), box(OUT)],
+    ['左（logo）', 22, box(OUT), `${OUT} .bkc-top .bkc-tile`, 'left'], ['上（logo）', 20, box(OUT), `${OUT} .bkc-top .bkc-tile`, 'top'], ['右（小牌）', 20, box(OUT), `${OUT} .bkc-tag`, 'right'],
+    ['logo → 名字', 12, `${OUT} .bkc-top .bkc-tile`, box(`${OUT} .bkc-id > b`), 'x'], ['左（规则、卡号）', 24, box(OUT), box(`${OUT} .bkc-line`), 'left'], ['下（卡号）', 16, box(OUT), box(`${OUT} .bkc-line`), 'bottom'],
+    ['卡 → 我还了', 16, box(OUT), '.wallet-pay'], ['我还了 → 钱包', 32, '.wallet-pay', box('.wallet-body')],
   ] },
   { at: '设置', id: 'settings', gaps: [
     ['页边：卡', 16, P, '.inset-group', 'left'], ['页边：区标题', 20, P, text('.settings-header'), 'left'], ['页边：说明', 20, P, '.settings-footer', 'left'],

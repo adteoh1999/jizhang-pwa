@@ -1,5 +1,5 @@
 // 卡包段（css 15b）的外观：页首、编辑面板的颜色只走 token、减少动态只淡、不加模糊与 will-change。
-// 那一叠卡（.bkc）的颜色跟着银行走、不跟深浅色，数值在 banks.js；它的样式在 cards-stack.test.js「样式」。
+// 银行卡（.bkc）的颜色跟着银行走、不跟深浅色，数值在 banks.js；钱包和卡的样式在 wallet.test.js「样式」。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

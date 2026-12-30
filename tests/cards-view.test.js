@@ -97,11 +97,11 @@ test('dayText：「12 月 15 号」，月日不补 0、不写年', () => {
   assert.equal(V.dayText('2027-01-05'), '1 月 5 号');
 });
 
-// ---------------- 叠起来的卡上写什么（v5.7，设计 README「每一种情况」）；今天一律写在每条里 ----------------
+// ---------------- 钱包里的卡上写什么（v5.9，设计 README「卡面跟 v5.7 不同的」「每一种情况」）；今天一律写在每条里 ----------------
 const at = (card, today, opts) => V.stackView(card, cardState(card, today), opts);
 const NUM = { first4: '5412', last4: '3348' };
 
-test('stackView 还很久：后面「还有 17 天」；摊开「每月 15 号」＋卡号、大字「还有 17 天」、左下金额；没有小牌', () => {
+test('stackView 还很久：后面「还有 12 天」；摊开大字「还有 12 天」＋右边金额；抽出来才看到「每月 15 号」＋卡号；没有小牌、没有印章', () => {
   const c = mk({ ...NUM, amountMinor: 124060 });
   const v = at(c, '2026-12-03', { first: true });
   assert.deepEqual([v.name, v.type], ['Maybank', 'Credit']);
@@ -110,6 +110,7 @@ test('stackView 还很久：后面「还有 17 天」；摊开「每月 15 号�
   assert.deepEqual(v.big, { kind: 'days', pre: '还有', main: '12', post: '天' });
   assert.deepEqual(v.amount, ['RM 1,240.60', ' / 月']);
   assert.equal(v.tag, null, '不急的，就算排第一也没有「最先要还」');
+  assert.deepEqual([v.paid, v.stamp], [false, '']);
   assert.deepEqual(at(mk({ type: '保险', dueKind: 'yearly', dueMonth: 3, dueDay: 8, amountMinor: 240000 }), '2026-12-03').amount, ['RM 2,400.00', ' / 年']);
   assert.deepEqual(at(mk({}), '2026-12-03').amount, ['', '']);
   assert.deepEqual(at(mk({}), '2026-12-03').line, ['每月 15 号', '']);
@@ -120,7 +121,7 @@ test('stackView 3 天内、明天、今天：后面是小白牌；最急的那�
   const soon = at(c, '2026-12-12', { first: true });
   assert.deepEqual(soon.tail, { kind: 'near', text: '还有 3 天' });
   assert.deepEqual(soon.big, { kind: 'days', pre: '还有', main: '3', post: '天' });
-  assert.deepEqual(soon.tag, { over: false, text: '最先要还' });
+  assert.deepEqual(soon.tag, { kind: 'near', text: '最先要还' });
   assert.equal(at(c, '2026-12-12').tag, null);
   const tomorrow = at(c, '2026-12-14');
   assert.deepEqual(tomorrow.tail, { kind: 'near', text: '明天到期' });
@@ -128,7 +129,7 @@ test('stackView 3 天内、明天、今天：后面是小白牌；最急的那�
   const today = at(c, '2026-12-15', { first: true });
   assert.deepEqual(today.tail, { kind: 'near', text: '今天到期' });
   assert.deepEqual(today.big, { kind: 'word', pre: '', main: '今天到期', post: '' });
-  assert.deepEqual(today.tag, { over: false, text: '最先要还' });
+  assert.deepEqual(today.tag, { kind: 'near', text: '最先要还' });
 });
 
 test('stackView 过期：红字小白牌「已过 2 天」、摊开「过期了」（不是最急的那张也有）；过了 1 天也是数字', () => {
@@ -136,40 +137,48 @@ test('stackView 过期：红字小白牌「已过 2 天」、摊开「过期了�
   const v = at(c, '2026-12-17');
   assert.deepEqual(v.tail, { kind: 'over', text: '已过 2 天' });
   assert.deepEqual(v.big, { kind: 'days', pre: '已过', main: '2', post: '天' });
-  assert.deepEqual(v.tag, { over: true, text: '过期了' });
+  assert.deepEqual(v.tag, { kind: 'over', text: '过期了' });
   assert.deepEqual(v.line, ['每月 15 号', '']);
   assert.deepEqual(at(c, '2026-12-16', { first: true }).big, { kind: 'days', pre: '已过', main: '1', post: '天' });
-  assert.deepEqual(at(c, '2026-12-16', { first: true }).tag, { over: true, text: '过期了' });
+  assert.deepEqual(at(c, '2026-12-16', { first: true }).tag, { kind: 'over', text: '过期了' });
 });
 
-test('stackView 还了：「✓ 这期还了」（勾由画面画）、「下次 1 月 15 号」、没有小牌；过期才按的（状态已经是下一期）在那一下也这样写', () => {
+test('stackView 还了：大字「下次 1 月 15 号」、小牌「这期还了」（勾由画面画）、金额搬到最下面那行、印章写哪个月；过期才按的（状态已经是下一期）在那一下也这样写', () => {
   const paid = { ...mk({ ...NUM, amountMinor: 124060 }), paid_through: '2026-12' };
   const v = at(paid, '2026-12-14', { first: true });
   assert.deepEqual(v.tail, { kind: 'paid', text: '这期还了' });
-  assert.deepEqual(v.line, ['下次 1 月 15 号', '5412 **** 3348']);
-  assert.deepEqual(v.big, { kind: 'paid', pre: '', main: '这期还了', post: '' });
-  assert.deepEqual(v.amount, ['RM 1,240.60', ' / 月']);
-  assert.equal(v.tag, null);
+  assert.deepEqual(v.tag, { kind: 'paid', text: '这期还了' });
+  assert.deepEqual(v.line, ['每月 15 号 · RM 1,240.60', '5412 **** 3348']);
+  assert.deepEqual(v.big, { kind: 'word', pre: '', main: '下次 1 月 15 号', post: '' });
+  assert.deepEqual([v.paid, v.stamp], [true, '12 月']);
+  assert.deepEqual(v.amount, ['RM 1,240.60', ' / 月'], '字照样给：画面要让它淡掉，不是突然不见');
   // 11 月 15 号那期过期 → 12 月 12 号才按：状态是「还有 3 天」，那一下照样先写「这期还了」
   const late = { ...mk({}), start_on: '2026-10-01', paid_through: '2026-11' };
   assert.equal(cardState(late, '2026-12-12').status, 'soon');
   const w = at(late, '2026-12-12', { first: true, done: true });
   assert.deepEqual(w.tail, { kind: 'paid', text: '这期还了' });
-  assert.deepEqual(w.line, ['下次 12 月 15 号', '']);
-  assert.equal(w.big.kind, 'paid');
-  assert.equal(w.tag, null);
+  assert.deepEqual(w.line, ['每月 15 号', '']);
+  assert.equal(w.big.main, '下次 12 月 15 号');
+  assert.deepEqual([w.tag.text, w.stamp], ['这期还了', '11 月']);
   assert.equal(w.tapFront, '打开 Maybank，Credit，这期还了，下次 12 月 15 号');
 });
 
 test('stackView 刚按了「我还了」、别台却把到期日改成不设：照样写「这期还了」，不丢错（丢错整叠会空掉）', () => {
   const v = at({ due_kind: 'none', due_month: null, due_day: null, name: 'CIMB Bank', type: '信用卡', first4: '4364', last4: '0921', amount_minor: null, start_on: '2026-01-01', paid_through: '2026-12' }, '2026-12-29', { done: true });
-  assert.deepEqual([v.tail.text, v.line, v.big], ['这期还了', ['', '4364 **** 0921'], { kind: 'paid', pre: '', main: '这期还了', post: '' }]);
+  assert.deepEqual([v.tail.text, v.line, v.big, v.stamp], ['这期还了', ['', '4364 **** 0921'], { kind: 'word', pre: '', main: '这期还了', post: '' }, '12 月']);
 });
 
-test('stackView 没设到期日：后面写「**** 0417」、摊开「卡号」＋大字卡号；没有卡号就空着、写「没设到期日」；只填前 4 位的写前 4 位', () => {
+test('stackView 印章：每月的写那一期的月份、一年一次的写「2027 年」；还没还的没有', () => {
+  const yearly = { ...mk({ type: '保险', dueKind: 'yearly', dueMonth: 3, dueDay: 8 }), paid_through: '2027' };
+  assert.equal(at(yearly, '2026-12-03').stamp, '2027 年');
+  assert.equal(at({ ...mk({}), paid_through: '2027-01' }, '2026-12-29').stamp, '1 月');
+  assert.equal(at({ ...mk({}), paid_through: '2026-12' }, '2027-01-10').stamp, '', '下一期开始了就没有');
+});
+
+test('stackView 没设到期日：后面写「**** 0417」、摊开大字卡号、最下面「没设到期日」；没有卡号就大字写「没设到期日」、最下面空着；只填前 4 位的写前 4 位', () => {
   const v = at(none({ name: 'GXBank', type: '借记卡', first4: '4895', last4: '0417' }), '2026-12-05');
   assert.deepEqual(v.tail, { kind: '', text: '**** 0417' });
-  assert.deepEqual(v.line, ['卡号', '']);
+  assert.deepEqual(v.line, ['没设到期日', '']);
   assert.deepEqual(v.big, { kind: 'word', pre: '', main: '4895 **** 0417', post: '' });
   const bare = at(none(), '2026-12-05', { first: true });
   assert.deepEqual(bare.tail, { kind: '', text: '' });
@@ -190,8 +199,10 @@ test('stackView 眼睛关着：卡号、金额全部换成点点，天数照样�
   const g = at(none({ name: 'GXBank', type: '借记卡', first4: '4895', last4: '0417', amountMinor: 5000 }), '2026-12-05', { hidden: true, twin: true });
   assert.equal(g.tail.text, `**** ${MASK}`);
   assert.equal(g.big.main, HID);
+  const done = at({ ...c, paid_through: '2026-12' }, '2026-12-03', { hidden: true });
+  assert.equal(done.line[0], `每月 15 号 · RM ${MASK}`);
   assert.equal(g.type, `Debit ${MASK}`);
-  for (const x of [v, g]) assert.doesNotMatch(JSON.stringify(x), /5412|3348|4895|0417|1,240|50\.00/);
+  for (const x of [v, g, done]) assert.doesNotMatch(JSON.stringify(x), /5412|3348|4895|0417|1,240|50\.00/);
   // 只填一边、只有前 4 位：都看不出填了哪一边
   assert.equal(at(none({ first4: '4895' }), '2026-12-05', { hidden: true }).tail.text, `**** ${MASK}`);
 });
@@ -209,18 +220,18 @@ test('stackView 类型：名字里已经有就不写（不分大小写）；两�
   assert.equal(type({}, { twin: true }), 'Credit');
 });
 
-test('stackView 读屏：后面「把 CIMB Bank 放到最前面，还有 10 天，…」；最前面「打开 Maybank，…」；中文名字不空格；logo 不念', () => {
+test('stackView 读屏：没抽出来的「把 CIMB Bank 抽出来，还有 10 天，…」；抽出来的「打开 Maybank，…」；中文名字不空格；logo 不念', () => {
   const c = mk({ name: 'CIMB Bank', ...NUM, amountMinor: 68530 });
   const v = at(c, '2026-12-05', { first: true });
-  assert.equal(v.tapBack, '把 CIMB Bank 放到最前面，还有 10 天，Credit');
+  assert.equal(v.tapBack, '把 CIMB Bank 抽出来，还有 10 天，Credit');
   assert.equal(v.tapFront, '打开 CIMB Bank，Credit，还有 10 天，每月 15 号，5412 **** 3348，RM 685.30 / 月');
   const house = at(mk({ name: '房贷', type: '房贷' }), '2026-12-13', { first: true });
-  assert.equal(house.tapBack, '把房贷放到最前面，还有 2 天');
+  assert.equal(house.tapBack, '把房贷抽出来，还有 2 天');
   assert.equal(house.tapFront, '打开房贷，最先要还，还有 2 天，每月 15 号');
   assert.equal(at(none(), '2026-12-05').tapFront, '打开 Maybank，Credit，没设到期日');
-  assert.equal(at(none(), '2026-12-05').tapBack, '把 Maybank 放到最前面，没设到期日，Credit');
-  assert.equal(at(none({ ...NUM }), '2026-12-05').tapBack, '把 Maybank 放到最前面，没设到期日，Credit，5412 **** 3348');
-  assert.equal(at(none({ ...NUM }), '2026-12-05', { hidden: true }).tapBack, '把 Maybank 放到最前面，没设到期日，Credit，已隐藏');
+  assert.equal(at(none(), '2026-12-05').tapBack, '把 Maybank 抽出来，没设到期日，Credit');
+  assert.equal(at(none({ ...NUM }), '2026-12-05').tapBack, '把 Maybank 抽出来，没设到期日，Credit，5412 **** 3348');
+  assert.equal(at(none({ ...NUM }), '2026-12-05', { hidden: true }).tapBack, '把 Maybank 抽出来，没设到期日，Credit，已隐藏');
 });
 
 test('twinIds：另一张名字（不分大小写）和类型都一样的；同到期提醒的规则（supabase/sql/16）', () => {
