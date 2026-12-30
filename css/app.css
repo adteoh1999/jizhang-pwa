@@ -3765,7 +3765,7 @@ button.inset-row:active { background: var(--press-bg); }
 .kw-cat.is-gone { color: var(--red-text); white-space: nowrap; flex: none; max-width: none; } /* 不缩、不受 45% 限制（审核 M-16） */
 .kw-empty { padding: 28px 24px 8px; text-align: center; color: var(--secondary-label); }
 .kw-empty-title { margin: 0 0 8px; font: var(--font-headline); color: var(--label); }
-.kw-empty-text { margin: 0; font: var(--font-subhead); line-height: 1.5; }
+.kw-empty-text { margin: 0; font: var(--font-subhead); line-height: 1.5; text-wrap: balance; }
 .kw-input { width: 100%; padding-inline: 0; font-weight: 600; }
 .kw-notice { margin: 0 0 8px; }
 

@@ -77,7 +77,8 @@ const TX = {
   enable: '开启这台手机的通知',
   enabling: '正在开启…',
   disabling: '正在关闭…',
-  on: '这台手机：通知已开',
+  onLabel: '通知',
+  on: '已开',
   test: '发一则测试通知',
   off: '关掉这台手机的通知',
   note: '只有从主屏幕打开的记账 App 收得到。换手机、删掉图标重加，要再开一次。',
@@ -583,7 +584,7 @@ const msg = (pg) => {
   assert.ok(m.length <= 1, '状态字最多一行');
   return m.length ? m[0].textContent : null;
 };
-const ON_LINES = [TX.on, TX.test, TX.off];
+const ON_LINES = [TX.onLabel, TX.test, TX.off];
 
 // ---------------- 开页 ----------------
 test('开页（主屏幕 App、已开）：标题、返回「设置」、焦点在返回键；只有「这台手机」一区：通知已开、测试、关掉，下面两句小字；两个 status 都带本机订阅网址', async (t) => {
@@ -611,6 +612,10 @@ test('开页（主屏幕 App、已开）：标题、返回「设置」、焦点�
     assert.equal(sec(pg).getAttribute('aria-labelledby'), head.getAttribute('id'));
     assert.equal(pg.querySelectorAll('[role="radio"]').length, 0, '没有「发到哪里」');
     assert.deepEqual([lines(pg), acts(pg)], [ON_LINES, ['test', 'off']]);
+    // 第一列：左「通知」、右「已开」，不是按钮（跟「个人」的「同步　已同步」同一个写法）；别的列右边没有字
+    const row = one(sec(pg), '.inset-group').children[0];
+    assert.deepEqual([row.tagName, row.children.map((c) => [c.className, c.textContent])], ['DIV', [['inset-row-label', TX.onLabel], ['inset-row-detail', TX.on]]]);
+    assert.equal(sec(pg).querySelectorAll('.inset-row-detail').length, 1);
     for (const a of ['test', 'off']) {
       const b = act(pg, a);
       assert.deepEqual([b.tagName, b.getAttribute('type'), b.classList.contains('inset-row'), b.getAttribute('aria-disabled')], ['BUTTON', 'button', true, null]);

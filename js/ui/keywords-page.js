@@ -1,7 +1,7 @@
 // 关键词管理子画面（3e）：设置 › 关键词。AI 记账（v5.0）时，写的字含关键词，就一定记成那个分类。
 // 版面沿用分类管理页（nav-page、inset-group 列）；编辑 sheet 沿用记一笔的分类格（只用 CSS 类，DOM 自己建）。
 // 用户 2026-11-27 决定：清单 L1（一张清单、按关键词排序）；收支相同才套用；英文／数字要整个词。
-import { h } from './dom.js';
+import { h, glue } from './dom.js';
 import { icon, iconKey } from './icons.js';
 import { pushLayer } from './nav.js';
 import { openSheet } from './sheet.js';
@@ -286,7 +286,7 @@ export function openKeywordsPage(store) {
   const list = h('ul', { class: 'inset-group cat-list kw-list', role: 'list', 'aria-label': '关键词' });
   const empty = h('div', { class: 'kw-empty', hidden: true },
     h('p', { class: 'kw-empty-title' }, '还没有关键词'),
-    h('p', { class: 'kw-empty-text' }, '例如加「grab → 交通」，之后写「Grab 12.50」，就一定记成交通。'));
+    h('p', { class: 'kw-empty-text' }, glue('例如加「grab → 交通」，之后写「Grab 12.50」，就一定记成交通。')));
   const footer = h('p', { class: 'settings-footer' },
     '备注或店名含关键词（不分大小写），就一定记成那个分类，不管 AI 怎么认。两个都对上时，用比较长的那个。');
   const rows = new Map(); // keyword → { li, main, sig }

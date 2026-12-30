@@ -18,6 +18,11 @@ const CATS = {
 const byId = (id) => CATS[id];
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
+test('还没有关键词那句：词不拆开、两行差不多长', () => {
+  assert.ok(src('js/ui/keywords-page.js').includes("h('p', { class: 'kw-empty-text' }, glue('例如加「grab → 交通」，之后写「Grab 12.50」，就一定记成交通。'))"));
+  assert.match(blockAfter(css, '.kw-empty-text {'), /text-wrap: balance;/);
+});
+
 test('keywordRows：分类名与图示；分类已删除或不存在 → gone；读屏念「grab，分类 交通」', () => {
   const rows = keywordRows([
     { keyword: 'grab', category_id: 'transport' },

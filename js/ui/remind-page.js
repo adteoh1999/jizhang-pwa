@@ -37,7 +37,8 @@ export const REMIND_TEXT = Object.freeze({
   enable: '开启这台手机的通知',
   enabling: '正在开启…',
   disabling: '正在关闭…',
-  on: '这台手机：通知已开',
+  onLabel: '通知', // 已开时第一列：左「通知」、右「已开」
+  on: '已开',
   test: '发一则测试通知',
   off: '关掉这台手机的通知',
   note: '只有从主屏幕打开的记账 App 收得到。换手机、删掉图标重加，要再开一次。',
@@ -213,7 +214,7 @@ export function openRemindPage(store, session, { topic = REMIND_TOPIC, from = RE
 
   const view = () => remindView({ env, permission: pushPermission(win), status, local: !!sub, regReady });
   const footer = (text, extra = '') => h('p', { class: `settings-footer${extra}` }, text);
-  const textRow = (text) => h('div', { class: 'inset-row' }, h('span', { class: 'inset-row-label' }, text));
+  const textRow = (text, detail) => h('div', { class: 'inset-row' }, h('span', { class: 'inset-row-label' }, text), detail && h('span', { class: 'inset-row-detail' }, detail));
   const actRow = (name, text, onClick) => h('button', {
     type: 'button', class: 'inset-row is-action', 'data-act': name, 'aria-disabled': busy ? 'true' : null, on: { click: onClick },
   }, h('span', { class: 'inset-row-label' }, text));
@@ -244,7 +245,7 @@ export function openRemindPage(store, session, { topic = REMIND_TOPIC, from = RE
       lines = [actRow('enable', busy === 'enable' ? T.enabling : T.enable, onEnable)];
       notes = [T.note];
     } else if (device === 'on') {
-      lines = [textRow(T.on), actRow('test', T.test, onTest), actRow('off', busy === 'disable' ? T.disabling : T.off, onDisable)];
+      lines = [textRow(T.onLabel, T.on), actRow('test', T.test, onTest), actRow('off', busy === 'disable' ? T.disabling : T.off, onDisable)];
       notes = [...(pay || hasPay ? [T.offBoth] : []), T.onNote, T.note];
     } else {
       lines = [textRow(device === 'fail' ? failText : T[device])]; // loading、needHome、unsupported、denied：字的键同名
