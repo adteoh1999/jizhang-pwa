@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { openSheet } from './sheet.js';
 import { createBot } from './bot.js';
 import { endFly } from './note-card.js';
-import { answerCard, dayShort, noWeekday, NOT_SAVED, rm, warn } from './ai-answer.js';
+import { answerCard, bits, dayShort, noWeekday, NOT_SAVED, rm, warn } from './ai-answer.js';
 import { defaultStorage, readHidden } from './home.js';
 import { announce } from './announce.js';
 import { showToastLater } from './toast.js';
@@ -38,6 +38,8 @@ let draft = ''; // 关掉时还没送出的字（重新开 App 就没了）
 let seq = 0;
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+/** 好几行接成一行。下一行是数字开头就空一格，不然「2，150」会当成一笔。 */
+const oneLine = (text) => text.trim().replace(/[\s，,、；;]*\n\s*(?=[\d０-９])/g, '， ').replace(/[\s，,、；;]*\n\s*/g, '，');
 
 /** ai：js/ai-note.js。day：首页亮着的那天（今天＝null）。homeBot：首页那颗圆扣（home.js），整页盖着时停下来。 */
 export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultStorage() }) {
@@ -78,7 +80,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
     on: {
       input: () => {
         stopTyping();
-        if (input.value.includes('\n')) input.value = input.value.trim().replace(/[\s，,、；;]*\n\s*/g, '，'); // 贴上好几行
+        if (input.value.includes('\n')) input.value = oneLine(input.value); // 贴上好几行
         typed();
       },
       keydown: (e) => {
@@ -269,7 +271,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
       await ready;
       waiting -= 1;
       if (closed) {
-        draft = rest && draft.startsWith(rest) ? text + draft.slice(rest.length) : [text, draft].filter(Boolean).join('，');
+        draft = rest && draft.startsWith(rest) ? text + draft.slice(rest.length) : oneLine([text, draft].filter(Boolean).join('\n'));
         if (line === NOT_SAVED) showToastLater('刚才那句没存成功，打开 AI 记账再送一次');
         return;
       }
@@ -294,7 +296,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
       items = r.items.map((n) => {
         const known = n.categoryId ?? localCategory(n, { keywords, cats, txs }) ?? wordCategory(n, cats);
         return {
-          id: uuid(), unsure: known === null && n.note !== '', miss: null,
+          id: uuid(), joined: n.joined, unsure: known === null && n.note !== '', miss: null,
           input: { kind: n.kind, amountMinor: n.amountMinor, categoryId: known ?? fallbackCategory(cats, n.kind), occurredOn: n.occurredOn, note: [...n.note].slice(0, NOTE_TEXT_MAX).join(''), byAi: true },
           // 跟存之前的账比：同一句里两笔一样的不算
           twin: sameDayTwin({ kind: n.kind, amount_minor: n.amountMinor, occurred_on: n.occurredOn }, txs) ? `${dayShort(n.occurredOn, today)}已经有一笔 ${rm(n.amountMinor)}` : '',
@@ -347,10 +349,11 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
     if (n > asking.n) {
       asking.card?.wait();
       Object.assign(asking, { n, card });
-      asking.title.textContent = many ? '有的我认不出，想问 AI。' : '这句我认不出，想问 AI。';
+      const title = many ? '有的我认不出，想问 AI。' : '这句我认不出，想问 AI。';
+      asking.title.replaceChildren(...bits(title));
       card.ask(asking.el);
       reveal(turn);
-      if (fresh) announce(asking.title.textContent + ASK);
+      if (fresh) announce(title + ASK);
     }
     const ok = await asking.answer;
     waiting += 1;
@@ -359,7 +362,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
   }
   function makeAsk() {
     const title = h('p', { class: 'aip-ask-title' });
-    const el = h('div', { class: 'aip-ask' }, title, h('p', { class: 'aip-ask-text' }, ASK));
+    const el = h('div', { class: 'aip-ask' }, title, h('p', { class: 'aip-ask-text' }, bits(ASK)));
     const it = { el, title, n: -1, card: null };
     it.answer = new Promise((done) => {
       const answer = (ok) => {

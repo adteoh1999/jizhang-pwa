@@ -1,6 +1,7 @@
 // 「AI 记账」整页（v6.0）的测试共用：真的开在假 DOM 上、用真的 store；AI 是假的。
 import { withDom, makeStore, flush, said } from './pocket-ui.js';
 import { fire } from './fake-dom.js';
+import { plain } from './plain.js';
 import { openAiSheet } from '../../js/ui/ai-sheet.js';
 import { takeSavedForList } from '../../js/ui/motion.js';
 
@@ -77,7 +78,7 @@ export const page = (t, fn, { day = null, txs = [], ai = fakeAi(false), before, 
     bot: () => q('.aip .bot')[0],
     mood: () => s.bot().getAttribute('data-mood'),
     mine: () => store.transactions().filter((r) => r.source === 'bot'),
-    text: (sel) => q(sel).map(x.dom.textOf),
+    text: (sel) => q(sel).map((e) => plain(x.dom.textOf(e))),
     /** 答案卡上的每一列：[分类, 名字 · 哪天, 金额]。 */
     rows: () => q('.aip-item').map((e) => ['.aip-name', '.aip-sub', '.aip-amt'].map((c) => e.querySelectorAll(c).map(x.dom.textOf).join(''))),
     tips: () => s.text('.aip-tip'),

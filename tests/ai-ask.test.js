@@ -26,7 +26,9 @@ test('自己认得出的、只写了金额的：不问 AI，也不出现说明',
 test('第一次认不出：账先存在「其他」、一个字都没送出；说明在答案卡里、读屏念；按［可以］才记住同意、才问，下次直接问', (t) => page(t, async (s) => {
   await s.send('wira 6.9');
   assert.deepEqual([s.mine().map((r) => r.category_id), s.ai.asked, s.q('.aip-item').length], [['other'], [], 0]);
+  assert.deepEqual(['.aip-ask-title .aip-bit', '.aip-ask-text .aip-bit'].map(s.text), [['这句我认不出，', '想问 AI。'], ['你写的字和分类名称会交给 AI 服务商，', '一般最多留 30 天。']], '放不下时一小句一小句换行');
   assert.deepEqual([s.text('.aip-ask-title'), s.text('.aip-ask-text'), s.text(BTN)], [['这句我认不出，想问 AI。'], ['你写的字和分类名称会交给 AI 服务商，一般最多留 30 天。'], ['可以', NO]]);
+  assert.ok(s.dom.textOf(s.q('.aip-ask-text')[0]).includes(`30${String.fromCharCode(0xa0)}天。`), '「30 天」不拆成两行');
   assert.ok(s.q('.aip-card')[0].contains(s.q('.aip-ask')[0]));
   assert.equal(said(), '这句我认不出，想问 AI。你写的字和分类名称会交给 AI 服务商，一般最多留 30 天。');
   assert.equal(s.mood(), null, '在等他，不是在想');
@@ -188,13 +190,15 @@ test('一个分类都没有了：照样出卡，写「其他」', (t) => page(t,
   assert.deepEqual([s.tips(), s.logs], [['AI 也认不出，先放「其他」'], []]);
 }, { ai: fakeAi(true), before: async (store) => { for (const c of store.categories('expense')) await store.deleteCategory(c.id); } }));
 
-test('底下一次只写一句：最多 10 笔 → 同样金额（只有一笔） → 先放「其他」 → 平常那句', async (t) => {
+test('底下一次只写一句：逗号当成一笔 → 最多 10 笔 → 同样金额（只有一笔） → 先放「其他」 → 平常那句', async (t) => {
   const txs = [old(1, { occurred_on: TODAY })];
   const many = Array.from({ length: 10 }, (_, i) => `zus ${i + 1}`).join(', ');
   for (const [text, line] of [
     [`wira 40, ${many}`, '一次最多 10 笔，剩下的按一下就记'],
     ['wira 10', '今天已经有一笔 RM 10.00，同一笔就按撤销'],
     ['wira 10, zus 3', '有 1 笔 AI 也认不出，先放「其他」'],
+    ['wira 1，100', '当成一笔了。要分两笔，逗号后面空一格'],
+    [`打油 80，120, ${many}`, '当成一笔了。要分两笔，逗号后面空一格'],
     ['wira 11', 'AI 也认不出，先放「其他」'],
     ['zus 11', SOLO],
   ]) await page(t, async (s) => { await s.send(text); assert.deepEqual(s.tips(), [line], text); }, { ai: fakeAi(true), txs });

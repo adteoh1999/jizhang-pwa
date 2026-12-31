@@ -228,7 +228,36 @@ test('贴上好几行：换行变成逗号，一次记好；本来就有逗号�
   s.enter();
   await s.wait();
   assert.deepEqual(s.rows().map((r) => r[1]), ['Zus · 今天', 'Toll · 今天', 'Lunch · 今天']);
+  s.type(s.input(), 'kopi 2\n150 阿明'); // 他分成两行写的：数字接数字也不能并成 2,150
+  assert.equal(s.input().value, 'kopi 2， 150 阿明');
+  s.enter();
+  await s.wait();
+  assert.deepEqual(s.rows().slice(3).map((r) => r[2]), ['−RM 2.00', '−RM 150.00']);
 }));
+
+const JOINED = '当成一笔了。要分两笔，逗号后面空一格';
+test('全形逗号当成一笔的：底下那行说怎样分成两笔、读屏也念；英文逗号、分成两笔的不说', async (t) => {
+  for (const [text, tip] of [['打油 80，120', JOINED], ['工资 12，345 到手', JOINED], ['打油 80,120', SOLO], ['打油 80，100 阿明', EACH], ['打油 80， 120 停车', EACH], ['打油 80， 120', EACH]]) {
+    await page(t, async (s) => {
+      await s.send(text);
+      assert.deepEqual([s.tips(), said().endsWith(JOINED)], [[tip], tip === JOINED], text);
+    });
+  }
+});
+
+test('全形逗号当成一笔：好几笔里有一笔也说；不要那一笔以后就不说；今天已经有一样金额的写在那列下面，两样都看得到', (t) => page(t, async (s) => {
+  await s.send('房租 1，200，午餐 12, toll 3');
+  assert.deepEqual([s.tips(), s.text('.aip-twin')], [[JOINED], ['今天已经有一笔 RM 1,200.00']]);
+  assert.deepEqual(s.text('.aip-tip .aip-bit').slice(0, 3), ['当成一笔了。', '要分两笔，', '逗号后面空一格'], '放不下时一小句一小句换行');
+  s.row('房租');
+  s.click('.aip-drop');
+  await flush();
+  assert.deepEqual(s.tips(), [EACH]);
+  said();
+  await s.send('房租 1，200');
+  assert.deepEqual([s.tips()[1], s.text('.aip-twin')], [JOINED, ['今天已经有一笔 RM 1,200.00']]);
+  assert.equal(said(), `记好了，账单，房租，RM 1,200.00，今天，房租，今天已经有一笔 RM 1,200.00，${JOINED}`);
+}, { txs: [old(1, { occurred_on: TODAY, amount_minor: 120000 })] }));
 
 test('打长了输入条自己长高（最多几行交给样式），送出就变回一行', (t) => page(t, async (s) => {
   s.geo.text = (v) => (v.length > 20 ? 44 : 22);
@@ -453,7 +482,7 @@ test('没存成功而剩下的已经放在输入条：换回整句；关了才�
 
 test('关了才知道没存成、输入条里又有新写的：两句都留着；剩下的那段不会变两份', async (t) => {
   const many = Array.from({ length: 11 }, (_, i) => `zus ${i + 1}`).join(', ');
-  for (const [text, more, want] of [['zus 6.9', 'grab 1', 'zus 6.9，grab 1'], [many, null, many], [many, 'zus 11, grab 1', `${many}, grab 1`]]) {
+  for (const [text, more, want] of [['zus 6.9', 'grab 1', 'zus 6.9，grab 1'], [many, null, many], [many, 'zus 11, grab 1', `${many}, grab 1`], ['kopi 2', '150 阿明', 'kopi 2， 150 阿明'], ['kopi 2', '１５０ 阿明', 'kopi 2， １５０ 阿明']]) {
     await page(t, async (s) => {
       s.store.saveTransactions = async () => { throw new Error('x'); };
       s.type(s.input(), text);

@@ -64,6 +64,11 @@ test('前后：圆扣在卡后面、手搭在卡前面；等答案的卡最矮 6
   assert.match(rule('.aip-card'), /min-height:\s*60px;/);
 });
 
+test('「想问 AI」那张卡和答案卡底下那行：放不下一行时各行差不多长，最后一行不会只剩一两个字', () => {
+  for (const sel of ['.aip-ask-title', '.aip-ask-text', '.aip-tip']) assert.match(rule(sel), /text-wrap:\s*balance;/, sel);
+  assert.match(rule('.aip-bit'), /display:\s*inline-block;/, '一小句是一整块');
+});
+
 test('正在等他选要不要问 AI：前面几张「在记」的点停着，不会一直动', () => {
   assert.match(rule('.aip-log:has(.aip-ask) .aip-dots > i'), /animation-play-state:\s*paused;/);
 });

@@ -9,11 +9,11 @@ import { WORDS, LAST_CHAR } from './note-words.js';
 export const NOTE_TEXT_MAX = 200;
 export const NOTES_MAX = 10; // 一句最多记几笔
 
-const AMOUNT = /^([1-9]\d{0,2}(,\d{3})+|\d+)(\.\d{1,2})?$/; // 千分位开头要 1–9（同 money.js）
+const AMOUNT = /^([1-9]\d{0,2}([,，]\d{3})+|\d+)(\.\d{1,2})?$/; // 千分位开头要 1–9（同 money.js）
 // 后面跟着这些、又没有小数点 → 是数量，不是钱。「2 块 12」的 2 是两块蛋糕
 const UNIT = /^ ?(?:杯|个|個|份|人|件|盒|包|瓶|碗|张|張|次|天|点|點|分|岁|歲|周|月|年|号|號|日|楼|樓|层|層|位|条|條|只|支|片|粒|罐|桶|袋|本|台|双|雙|串|颗|顆|小时|小時|晚|夜|趟|箱|套|顿|頓|回|场|場|间|間|票|打|把|朵|头|頭|倍|折|盘|盤|块(?= ?\d)|塊(?= ?\d))/;
 // 用量词的字开头、其实是别的词
-const NOT_UNIT = /^ ?(?:打[油车車包]|回[家程]|晚[上餐饭飯安]|日[用本]|天[猫貓]|周末|头[发髮盔]|頭[髮盔]|串[烧燒])/;
+const NOT_UNIT = /^ ?(?:打[油车車包]|回[家程]|晚[上餐饭飯安]|日[用本]|天[猫貓]|周末|头[发髮盔期款]|頭[髮盔期款]|串[烧燒])/;
 // 旁边还有别的金额才当数量、月份（电话 6 月费 50、3 包子 6），单独写就是钱（25 月票、8 包子）
 const MAYBE_UNIT = /^ ?(?:月[费費票饼餅底尾]|年[费費糕货貨]|包[子饭飯]|点心|點心)/;
 const LATIN_UNIT = /^ ?(?:pcs?|pieces?|packs?|packets?|cups?|pax|ppl|x|am|pm|nights?|days?|weeks?|mths?|months?|yrs?|years?|tix|tickets?|persons?|people|bottles?|cans?|slices?|box|boxes|sets?|pairs?|plates?|bungkus|paket|keping|cawan|gelas|mangkuk|pinggan|biji|ketul|batang|helai|tin|botol|kotak|orang|kali|(?:hari|malam|minggu|bulan|tahun)(?! ?(?:ini|tadi|lepas|lalu)(?![a-z]))|ekor)(?![a-z])/i;
@@ -50,25 +50,37 @@ const DAY_WORDS = new RegExp([
 ].join('|'), 'gi');
 const BACK = { 今: 0, t: 0, 昨: 1, y: 1, s: 1, 前: 2 }; // 说法的第一个字 → 几天前
 
-const halfWidth = (s) => s.replace(/[０-９．，]/g, (c) => (c === '．' ? '.' : c === '，' ? ',' : String.fromCharCode(c.charCodeAt(0) - 0xff10 + 48)));
+const halfWidth = (s) => s.replace(/[０-９．]/g, (c) => (c === '．' ? '.' : String.fromCharCode(c.charCodeAt(0) - 0xff10 + 48)));
 const PAUSE = /[，,、;；。]/;
 const hasName = (s) => /\p{L}|7-11/u.test(s);
 /**
- * 全形逗号夹在两个数字中间：像千分位（12，345）就当千分位；左边有名字、右边有内建认得的字而且只有这个金额（打油 80，120 grab），才是两笔。
- * 右边的字不认得就不拆（工资 12，345 到手）：并成一笔大的一眼看得出，拆成两笔小的会漏看。
+ * 全形逗号换成英文的，只留下两种：当千分位用的（12，345），和后面空一格又接着金额的（80， 120）——一定分两笔，答案卡的小字这样教他。
+ * 像千分位、又能拆成两笔的（两边都有自己的名字）：右边是 0 开头 → 一笔（买车 85，000 头期）；右边有内建认得的字 → 两笔；不认得 → 当一笔会到一万、又不是收入才拆（他 2026-12-31 定的）。
  */
-const splitComma = (s, today) => s.replace(/(\d)，(?=\d)/g, (m, d, at) => {
-  const before = s.slice(0, at + 1).split(PAUSE).pop();
-  const right = s.slice(at + 2).split(PAUSE)[0];
-  const one = AMOUNT.test(`${before.match(/[\d.]+$/)[0]},${right.match(/^\d+/)[0]}`);
-  const two = look(before, today).name && look(right, today).amounts.length === 1 && BUILT_IN.some((w) => keywordHits(right, w.word));
-  return one && !two ? m : `${d}, `;
+const splitComma = (s, today) => s.replace(/，/g, (m, at) => {
+  if (!/\d/.test(s[at - 1]) || !/[\d ]/.test(s[at + 1])) return ',';
+  const before = s.slice(0, at).split(PAUSE).pop();
+  const after = s.slice(at + 1).split(PAUSE)[0];
+  if (after[0] === ' ') return look(`${before}，${after}`, today).amounts.some((x) => x.start === before.length + 2) ? m : ',';
+  const num = s.slice(0, at).match(/(?:[1-9]\d{0,2}(?:，\d{3})+|[\d.]+)$/)[0];
+  if (!AMOUNT.test(`${num},${after.match(/^\d+/)[0]}`)) return ', ';
+  if (num.includes('，')) return m; // 1，000，000 的第二个
+  const near = look(before, today).amounts.pop();
+  if (!near || near.end < before.length) return ', '; // 7-11、ron95、12/8：前面的数字不是钱
+  if (after[0] === '0') return m;
+  const left = parseAll(before, { today }).items?.pop();
+  const right = parseFirst(after, { today });
+  if (!left || right.fail || left.amountMinor !== Number(num) * 100) return m;
+  const r = look(right.text, today);
+  if (!look(left.text, today).name || !r.name || r.amounts.length > 1) return m;
+  const big = num.length > 1 && left.kind !== 'income' && right.kind !== 'income'; // 左边两位数起，并起来就到一万
+  return big || BUILT_IN.some((w) => keywordHits(right.text, w.word)) ? ', ' : m;
 });
 /** 第 i 个字是不是一笔的结束。数字中间的（1,200、12/8）、w/o、mr. 不算。 */
 function isStop(s, i) {
   if ('、;；。'.includes(s[i])) return true;
   const num = (c) => c !== undefined && /\d/.test(c);
-  if (s[i] === ',') return !(num(s[i - 1]) && num(s[i + 1]));
+  if (s[i] === ',' || s[i] === '，') return !(num(s[i - 1]) && num(s[i + 1]));
   if (s[i] === '.') return num(s[i - 1]) && s[i + 1] === ' ';
   return s[i] === '/' && (num(s[i - 1]) || s[i - 1] === ' ') && !num(s[i + 1]);
 }
@@ -116,14 +128,14 @@ function gluedMoney(word, num, after) {
   return word.length > 2 && !MODEL.test(word) && !/ (?:rm ?)?\d/i.test(after.slice(0, end));
 }
 
-/** 句子里像钱的数字：[{ start, end, minor, marked }]。marked＝有小数点，或旁边写着 RM、块。days 里的数字不算。 */
+/** 句子里像钱的数字：[{ start, end, minor, marked, joined }]。marked＝有小数点，或旁边写着 RM、块；joined＝全形逗号当成千分位。days 里的数字不算。 */
 function findAmounts(s, days) {
   const out = [];
-  for (const m of s.matchAll(/[0-9.,]+/g)) {
+  for (const m of s.matchAll(/[0-9.,，]+/g)) {
     let start = m.index;
     let end = start + m[0].length;
     while (start < end && /[.,]/.test(s[start])) start += 1;
-    while (end > start && /[.,]/.test(s[end - 1])) end -= 1;
+    while (end > start && /[.,，]/.test(s[end - 1])) end -= 1;
     if (days.some((d) => start < d.end && end > d.start)) continue;
     const num = s.slice(start, end);
     if (!AMOUNT.test(num)) continue;
@@ -145,13 +157,14 @@ function findAmounts(s, days) {
       if (/^[a-z]/i.test(after)) continue; // 7eleven
     }
     if (num === '99' && /99 ?speed ?mart|speed ?mart ?99/i.test(s.slice(Math.max(0, start - 11), end + 11))) continue; // 店名
-    const [int, frac = ''] = num.replace(/,/g, '').split('.');
+    const [int, frac = ''] = num.replace(/[,，]/g, '').split('.');
     const minor = int.length > 10 ? Infinity : Number(int) * 100 + Number(frac.padEnd(2, '0'));
     if (minor === 0) continue;
     out.push({
       start: rm ? start - rm[1].length : start,
       end: money ? end + money[0].length : end,
       minor,
+      joined: num.includes('，'),
       marked: !!rm || !!money || !whole || minor === Infinity, // 大到不合理：说太大，不改记旁边那个
       // 卡号后 4 位、年份、ron 95、100 plus：旁边还有别的金额时才不算
       weak: !rm && !money && (maybe || (/^\d{4}$/.test(num) && /(?:卡|尾号|尾號|card) ?$/i.test(before)) || /^20[2-3]\d$/.test(num)
@@ -194,7 +207,7 @@ function look(s, today) {
 }
 const strip = (s) => s.replace(SEPARATORS, '');
 
-/** 第一笔写到第几个字为止；整句是一笔 → 句子的长度。两边都要有名字、有金额才算两笔。 */
+/** 第一笔写到第几个字为止；整句是一笔 → 句子的长度。两边都要有名字、有金额才算两笔（留着的「， 」不用名字）。 */
 function firstEnd(s, today) {
   const all = look(s, today).amounts;
   if (all.length < 2) return s.length;
@@ -202,7 +215,7 @@ function firstEnd(s, today) {
   const both = (at, to = s.length) => whole(s.slice(0, at)) && whole(strip(s.slice(at, to)));
   // 先看逗号那些
   let end = all[0].end;
-  while (end < s.length && !(isStop(s, end) && both(end))) end += 1;
+  while (end < s.length && !(isStop(s, end) && (s[end] === '，' || both(end)))) end += 1;
   // 这一段里还能不能再拆
   const { amounts } = look(s.slice(0, end), today);
   if (amounts.length < 2) return end;
@@ -220,14 +233,18 @@ function firstEnd(s, today) {
   return cut < end && both(cut, end) ? cut : end;
 }
 
+/** 整理好再认：全形换半形、空白、「6 块 9」、全形逗号。 */
+const clean = (text, today) => splitComma(halfWidth(String(text)).replace(/\s/g, ' ').replace(/[\p{Cc}\p{Cs}]/gu, '').replace(/ +/g, ' ').trim()
+  .replace(/(\d+) ?[块塊] ?(\d)(?![\d.])/g, '$1.$2'), today);
+
 /**
  * 认一句话里的第一笔。today＝今天；day＝首页亮着的那天（没有就 null）。
- * 回 { kind, amountMinor, occurredOn, note, text, rest }：text＝被记的那一段（问 AI、比关键词用），rest＝剩下的；
+ * 回 { kind, amountMinor, joined, occurredOn, note, text, rest }：joined＝金额里的全形逗号当成千分位；text＝被记的那一段（问 AI、比关键词用），rest＝剩下的；
  * 或 { fail: 'amount' | 'foreign' | 'big' }。
  */
-export function parseNote(text, { today, day = null }) {
-  const s = halfWidth(splitComma(String(text), today)).replace(/\s/g, ' ').replace(/[\p{Cc}\p{Cs}]/gu, '').replace(/ +/g, ' ').trim()
-    .replace(/(\d+) ?[块塊] ?(\d)(?![\d.])/g, '$1.$2'); // 6 块 9
+export const parseNote = (text, opts) => parseFirst(clean(text, opts.today), opts);
+
+function parseFirst(s, { today, day = null }) {
   if (!look(s, today).amounts.length) return { fail: 'amount' };
   if (FOREIGN.test(s)) return { fail: 'foreign' };
 
@@ -249,6 +266,7 @@ export function parseNote(text, { today, day = null }) {
   return {
     kind: INCOME.test(part) ? 'income' : 'expense',
     amountMinor: pick.minor,
+    joined: pick.joined,
     occurredOn: days.length ? days[0].day : (day ?? today),
     note: tidyNote(without(part, [pick, ...days.slice(0, 1)]), !look(part.slice(0, pick.start), today).name),
     text: part,
@@ -260,11 +278,13 @@ export function parseNote(text, { today, day = null }) {
  * 一句好几笔（v6.0）：连着认，最多 NOTES_MAX 笔。
  * 回 { items, rest }：items 每一笔同 parseNote，rest＝超过的那一段（留在输入条）；有一段记不成 → { fail }，整句都不记。
  */
-export function parseNotes(text, opts) {
+export const parseNotes = (text, opts) => parseAll(clean(text, opts.today), opts);
+
+function parseAll(s, opts) {
   const items = [];
-  let rest = text;
+  let rest = s;
   do {
-    const one = parseNote(rest, opts);
+    const one = parseFirst(rest, opts);
     if (one.fail) return one;
     items.push(one);
     rest = one.rest;

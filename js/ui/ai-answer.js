@@ -1,6 +1,6 @@
 // 「AI 记账」的答案卡（v6.0）：一句一张。在记 → 记好了几笔（改分类、不要这一笔、全部撤销、放回去），或没记成、问能不能给 AI 看。
 // 整页在 ai-sheet.js，样式在 css/app.css 的 .aip-。
-import { h } from './dom.js';
+import { h, glue } from './dom.js';
 import { icon } from './icons.js';
 import { rowParts, rowAmountView } from './home.js';
 import { catCells } from './note-card.js';
@@ -11,7 +11,11 @@ import { formatRM } from '../money.js';
 import { formatDayHeader, todayLocal } from '../dates.js';
 
 export const NOT_SAVED = '没存成功，再试一次';
+const JOINED = '当成一笔了。要分两笔，逗号后面空一格';
 const NO_ANSWER = { none: 'AI 也认不出', limit: 'AI 次数用完了', offline: '现在没网络', net: '这次没认出来', slow: '还在问 AI' };
+
+/** 一小句一块：放不下时整句换到下一行（.aip-bit），最后一行不会只剩一两个字。 */
+export const bits = (text) => text.match(/[^，。]+[，。]?/g).map((t) => h('span', { class: 'aip-bit' }, glue(t)));
 
 export const rm = (minor) => formatRM(minor, { sign: 'none' });
 export const warn = (e) => console.warn(`[ai-sheet] 没存成：${e?.name || 'Error'}`); // 只记种类，不记写了什么
@@ -22,7 +26,7 @@ const focus = (el) => el.focus({ preventScroll: true });
 /**
  * page：整页给的 { bar, closePick, toast, isClosed(), reveal(el), happy(几笔), idle() }。
  * 回 { el, wait(), ask(元素), fail(一句话), done(items, 有没有剩下的), late(哪笔, 为什么没认出来) }。
- * items 每笔 { id, tx, first（一开始放的分类）, twin（同一天已经有一样金额的那句）, miss（NO_ANSWER 的键） }；照写的先后，卡上永远照这个排。
+ * items 每笔 { id, tx, first（一开始放的分类）, joined（金额里的全形逗号当成千分位）, twin（同一天已经有一样金额的那句）, miss（NO_ANSWER 的键） }；照写的先后，卡上永远照这个排。
  */
 export function answerCard(store, page) {
   let items = [];
@@ -30,6 +34,7 @@ export function answerCard(store, page) {
   let off = false; // 现在是撤销了的样子
   let more = false;
   let view = null;
+  let hint = ''; // 底下那行
   let queue = Promise.resolve();
 
   const oops = h('p', { class: 'aip-oops' }, NOT_SAVED);
@@ -72,7 +77,7 @@ export function answerCard(store, page) {
     let next = null;
     for (const i of [...items].reverse()) {
       if (!i.live) { i.el?.remove(); continue; }
-      drawRow(i, many);
+      drawRow(i);
       if (!list.contains(i.el)) { i.el.style.animationDelay = '0s'; list.insertBefore(i.el, next); }
       next = i.el;
     }
@@ -80,14 +85,16 @@ export function answerCard(store, page) {
     if (view !== GOOD) on.forEach((i, n) => { i.el.style.animationDelay = first ? `${(0.08 + n * 0.09).toFixed(2)}s` : '0s'; });
     sum.replaceChildren(h('span', { class: 'aip-head' }, many ? `记好了 ${on.length} 笔` : '记好了'));
     if (many && !hasIncome()) sum.append(h('span', { class: 'aip-total' }, rm(total())));
-    tip.textContent = special() || (many ? '按一笔就能改分类' : '分类不对，按一下就能改');
+    hint = special() || (many ? '按一笔就能改分类' : '分类不对，按一下就能改');
+    tip.replaceChildren(...bits(hint));
     undoBtn.textContent = many ? '全部撤销' : '撤销';
     put(GOOD);
   }
   const hasIncome = () => live().some((i) => i.tx.kind === 'income');
   const total = () => live().reduce((a, i) => a + i.tx.amount_minor, 0);
 
-  function drawRow(i, many) {
+  const twinOf = (i) => (live().length > 1 || i.joined) && i.twin; // 只有一笔时写在底下；底下要说逗号，就写在那列
+  function drawRow(i) {
     if (!i.el) {
       i.row = h('button', { type: 'button', class: 'aip-row', 'aria-expanded': 'false', on: { click: () => toggle(i) } });
       i.el = h('div', { class: 'aip-item' }, i.row);
@@ -95,7 +102,7 @@ export function answerCard(store, page) {
     const { tx } = i;
     const cat = rowParts({ ...tx, via: null, source: null }, store.categoryById(tx.category_id)); // 自己刚写的：图示上不用再标「AI」
     const when = dayShort(tx.occurred_on, todayLocal());
-    const twin = many && i.twin;
+    const twin = twinOf(i);
     i.name = tx.note || cat.name;
     i.say = [cat.name, tx.note, rm(tx.amount_minor), when].filter(Boolean).join('，');
     i.row.setAttribute('aria-label', [i.say, twin, '改分类'].filter(Boolean).join('，'));
@@ -114,6 +121,7 @@ export function answerCard(store, page) {
   /** 底下那句要特别说的，一次只说一样；没有就回空的（写平常那句）。 */
   function special() {
     const on = live();
+    if (on.some((i) => i.joined)) return JOINED; // 最要紧：金额可能差很多
     if (more) return '一次最多 10 笔，剩下的按一下就记';
     if (on.length === 1 && on[0].twin) return `${on[0].twin}，同一笔就按撤销`;
     const left = on.filter((i) => i.miss && !i.picked && i.tx.category_id === i.first);
@@ -232,16 +240,16 @@ export function answerCard(store, page) {
       draw();
       if (off) { page.idle(); announce(undoneText.textContent); return; } // 等 AI 的时候在别的手机删了
       page.happy(live().length);
-      const twins = live().length > 1 ? live().filter((i) => i.twin).map((i) => `${i.name}，${i.twin}`) : [];
+      const twins = live().filter(twinOf).map((i) => `${i.name}，${i.twin}`);
       announce([line(), ...twins, special()].filter(Boolean).join('，')); // 小字只念一次
     },
     /** 先出了卡，AI 后来才回。miss：没认出来的原因；认出来了（账已经换好）、不用说的给 null。 */
     late(i, miss) {
-      const was = [i.tx.category_id, tip.textContent];
+      const was = [i.tx.category_id, hint];
       i.miss = miss;
       draw();
       if (i.tx.category_id !== was[0]) { announce(i.say); page.happy(1); }
-      else if (miss && tip.textContent !== was[1]) announce(tip.textContent);
+      else if (miss && hint !== was[1]) announce(hint);
     },
   };
 }

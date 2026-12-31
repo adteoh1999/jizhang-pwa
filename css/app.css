@@ -2063,16 +2063,17 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .aip-pick .ai-cat:not([aria-pressed="true"]) { background: var(--aip-cat); }
 .aip-drop { width: 100%; min-height: var(--hit); margin-top: 6px; border-radius: 10px; font: 600 0.8824rem/1.333 var(--font-family); color: var(--aip-red); }
 .aip-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-height: 44px; margin-top: 10px; padding-left: 6px; font: 400 0.7941rem/1.333 var(--font-family); font-variant-numeric: tabular-nums; color: var(--aip-ink); }
-.aip-tip { flex: 1 1 8rem; min-width: 0; }
+.aip-tip { flex: 1 1 8rem; min-width: 0; text-wrap: balance; }
 .aip-undo { flex: none; min-height: var(--hit); margin-left: auto; padding: 0 18px; border-radius: 22px; background: var(--aip-btn); font: 600 0.8824rem/1.333 var(--font-family); color: var(--ink); }
 .aip-undone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 52px; padding-left: 6px; font: 400 0.8824rem/1.333 var(--font-family); font-variant-numeric: tabular-nums; color: var(--aip-ink); }
 .aip-undone-text { min-width: 0; }
 .aip-back { flex: none; min-height: var(--hit); margin-left: auto; padding: 0 14px; border-radius: 14px; font: 600 0.8824rem/1.333 var(--font-family); color: var(--ink); }
 .aip-fail { padding: 2px 6px; font: 400 0.9412rem/1.4375 var(--font-family); }
 .aip-oops { padding: 10px 6px 2px; font: 600 0.8824rem/1.333 var(--font-family); color: var(--aip-red); }
+.aip-bit { display: inline-block; }   /* 一小句一块：放不下时整句换行（ai-answer.js 的 bits） */
 .aip-ask { padding: 2px 0 0; }
-.aip-ask-title { padding: 0 6px; font: 650 1rem/1.353 var(--font-family); }
-.aip-ask-text { margin-top: 5px; padding: 0 6px; font: 400 0.8824rem/1.467 var(--font-family); color: var(--aip-ink); }
+.aip-ask-title { padding: 0 6px; font: 650 1rem/1.353 var(--font-family); text-wrap: balance; }
+.aip-ask-text { margin-top: 5px; padding: 0 6px; font: 400 0.8824rem/1.467 var(--font-family); color: var(--aip-ink); text-wrap: balance; }
 .aip-ask-two { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .aip-ask-two button { flex: 1 1 5.6rem; min-height: 46px; padding: 4px 8px; border-radius: 14px; background: var(--aip-btn); font: 600 0.8824rem/1.333 var(--font-family); color: var(--ink); }
 .aip-ask-two button + button { flex: 1.5 1 8.4rem; }
