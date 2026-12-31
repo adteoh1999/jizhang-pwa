@@ -57,6 +57,43 @@ test('随机 1000 题：给过的先后不一样，算出来一样（每台手�
   }
 });
 
+test('不在名单里、也没花过，却给过钱（退出了的人以前补过）：给的算他自己的，不分给别人', () => {
+  const r = split({ paid: { 1: 10000, 2: 0 }, w: { 1: 1, 2: 1 }, given: [[3, 2, 1000]], owner: 1 });
+  assert.deepEqual([r.due, r.owes], [{ 1: 4500, 2: 4500, 3: 1000 }, [[2, 1, 5500]]]);
+});
+
+test('以前没给的：互相抵完刚好 5 仙要列，4 仙不列', () => {
+  const left = (v) => past([{ key: 'a', owes: [[1, 2, 100]] }, { key: 'b', owes: [[2, 1, 100 - v]] }]);
+  assert.deepEqual(left(5), [{ from: 1, to: 2, v: 5, keys: ['a', 'b'] }]);
+  assert.deepEqual(left(4), []);
+});
+
+test('用哪一列：从那一期最后一天才开始的那一列也算', () => {
+  const rows = [{ from: null, mode: 'even', w: { 1: 1, 2: 1 } }, { from: '2026-12-31', mode: 'own', w: { 1: 70, 2: 30 } }];
+  assert.equal(rowAt(rows, '2026-12-31'), rows[1]);
+  assert.equal(rowAt(rows, '2026-12-30'), rows[0]);
+});
+
+test('坏资料（金额不是数字）：停得下来、不出卡，不会整页卡死', () => {
+  assert.deepEqual(owes({ 1: NaN, 2: -500, 3: 500 }), []);
+});
+
+test('随机 3000 题：有人不在名单里、几成加起来不是 100、全部 0%：该付加起来一样是一共花的，补完就平，剩的一人不超过 4 仙 ×（人数 − 1）', () => {
+  for (let i = 0; i < 3000; i += 1) {
+    const q = quiz();
+    const nos = Object.keys(q.w).map(Number);
+    if (nos.length > 2) delete q.w[nos[rnd(nos.length)]];
+    if (rnd(3) === 0) for (const no of Object.keys(q.w)) q.w[no] = rnd(3) ? rnd(60) : 0;
+    const say = JSON.stringify(q);
+    const r = split(q);
+    assert.equal(sum(r.due), sum(q.paid), say);
+    for (const no of nos) if (q.w[no] === undefined) assert.equal(r.net[no], 0, say);
+    const done = split({ ...q, given: [...q.given, ...r.owes] });
+    assert.deepEqual([done.due, done.owes], [r.due, []], say);
+    assert.ok(Object.values(done.net).every((v) => Math.abs(v) <= 4 * (nos.length - 1)), say);
+  }
+});
+
 test('没有人：不出错', () => {
   assert.deepEqual(owes({}), []);
   assert.deepEqual(split({ paid: {}, w: {}, owner: 1 }), { due: {}, net: {}, owes: [] });

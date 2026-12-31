@@ -80,6 +80,7 @@ export async function page(t, { stage, rows = [got()], acts = [], lists = [], ca
         alert: () => ui.live('.alert').map((e) => dom.textOf(e)).join('|'),
         say: said,
       });
+      assert.deepEqual(ui.logs.filter((x) => /画明细失败|分摊没做完/.test(x)), [], '画面自己丢错了'); // 有「丢错就静静收起来」的退路，不看这里会以为没事
     }, clock.t);
   } finally {
     if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator;

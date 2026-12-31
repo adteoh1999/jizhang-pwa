@@ -64,7 +64,7 @@ test('20：pocket_json 只多 splits、given，其他跟 17 一字不差', () =>
 
 test('20：三个动作都先锁住 Pocket 那一列，才看是不是成员、对不对得上，最后才写', () => {
   for (const f of SVC) assert.match(fn(s20, f.split('(')[0]), /set lock_timeout = '3s' as \$\$ declare [^$]*? begin perform 1 from private\.pockets k where k\.id = p_pocket( and k\.owner = p_user)? for update;/, f);
-  inOrder(fn(s20, 'svc.svc_pocket_split'), ['k.owner = p_user for update;', "return 'false'::jsonb", "return 'true'::jsonb; end if;", 'r is distinct from nullif(p_was', 'delete from private.pocket_splits', 'insert into private.pocket_splits', '> 400 then', 'perform private.pocket_fit(p_pocket);']);
+  inOrder(fn(s20, 'svc.svc_pocket_split'), ['k.owner = p_user for update;', "return 'false'::jsonb", "return 'true'::jsonb; end if;", 'r is distinct from nullif(p_was', "raise exception '比例不对'", 'delete from private.pocket_splits', 'insert into private.pocket_splits', '> 400 then', 'perform private.pocket_fit(p_pocket);']);
   inOrder(fn(s20, 'svc.svc_pocket_give'), ['for update;', 'm.left_at is null;', "return 'false'::jsonb", "return 'true'::jsonb; end if;", "return '\"changed\"'::jsonb", '> 2000 then', 'insert into private.pocket_given']);
   inOrder(fn(s20, 'svc.svc_pocket_ungive'), ['for update;', 'm.left_at is null;', "return 'false'::jsonb", "return '\"changed\"'::jsonb", 'delete from private.pocket_given']);
 });

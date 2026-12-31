@@ -11,9 +11,9 @@ export const NOTES_MAX = 10; // 一句最多记几笔
 
 const AMOUNT = /^([1-9]\d{0,2}([,，]\d{3})+|\d+)(\.\d{1,2})?$/; // 千分位开头要 1–9（同 money.js）
 // 后面跟着这些、又没有小数点 → 是数量，不是钱。「2 块 12」的 2 是两块蛋糕
-const UNIT = /^ ?(?:杯|个|個|份|人|件|盒|包|瓶|碗|张|張|次|天|点|點|分|岁|歲|周|月|年|号|號|日|楼|樓|层|層|位|条|條|只|支|片|粒|罐|桶|袋|本|台|双|雙|串|颗|顆|小时|小時|晚|夜|趟|箱|套|顿|頓|回|场|場|间|間|票|打|把|朵|头|頭|倍|折|盘|盤|块(?= ?\d)|塊(?= ?\d))/;
+const UNIT = /^ ?(?:杯|个|個|份|人|件|盒|包|瓶|碗|张|張|次|天|点|點|分|岁|歲|周|月|年|号|號|日|楼|樓|层|層|位|条|條|只|支|片|粒|罐|桶|袋|本|台|双|雙|串|颗|顆|小时|小時|晚|夜|趟|箱|套|顿|頓|回|场|場|间|間|票|打|把|朵|头|頭|倍|折|盘|盤|块(?= ?\d)|塊(?= ?\d)|期(?![末中间間货貨刊权權待]))/;
 // 用量词的字开头、其实是别的词
-const NOT_UNIT = /^ ?(?:打[油车車包]|回[家程]|晚[上餐饭飯安]|日[用本]|天[猫貓]|周末|头[发髮盔期款]|頭[髮盔期款]|串[烧燒]|分期)/;
+const NOT_UNIT = /^ ?(?:打[油车車包]|回[家程]|晚[上餐饭飯安]|日[用本]|天[猫貓]|周末|头[发髮盔期款]|頭[髮盔期款]|串[烧燒]|分(?: ?\d+ ?)?期(?![末中]))/;
 // 旁边还有别的金额才当数量、月份（电话 6 月费 50、3 包子 6），单独写就是钱（25 月票、8 包子）
 const MAYBE_UNIT = /^ ?(?:月[费費票饼餅底尾]|年[费費糕货貨]|包[子饭飯]|点心|點心)/;
 const LATIN_UNIT = /^ ?(?:pcs?|pieces?|packs?|packets?|cups?|pax|ppl|x|am|pm|nights?|days?|weeks?|mths?|months?|yrs?|years?|tix|tickets?|persons?|people|bottles?|cans?|slices?|box|boxes|sets?|pairs?|plates?|bungkus|paket|keping|cawan|gelas|mangkuk|pinggan|biji|ketul|batang|helai|tin|botol|kotak|orang|kali|(?:hari|malam|minggu|bulan|tahun)(?! ?(?:ini|tadi|lepas|lalu)(?![a-z]))|ekor)(?![a-z])/i;
@@ -24,7 +24,7 @@ const FOREIGN = /(?:^|[^a-z])(?:usd|sgd|rmb|cny|eur|gbp|jpy|thb|idr|twd|hkd|aud)
 const INCOME = /工资|薪水|薪资|花红|奖金|佣金|退款|退钱|收入|股息|分红|(?:^|[^a-z])(?:salary|gaji|bonus|refund|commission|cashback|dividend)(?![a-z])/i;
 const SEPARATORS = /^(?:[\s、，,;；。.+＋&/]|和(?![牛平谐諧服]))+/;
 const TIME_OF_DAY = /^(?:早上|上午|中午|下午|晚上|傍晚|半夜)/;
-const LUMP = /^\d+(?: ?(?:块钱|块|塊|元))? ?(?:分期|首付|[头頭][期款]|定金|[订訂]金)/; // 逗号右边是这些：一定是一笔大的
+const LUMP = /^\d+(?: ?(?:块钱|块|塊|元))? ?(?:分(?: ?\d+ ?)?期|首付|[头頭][期款]|定金|[订訂]金)/; // 逗号右边是这些：一定是一笔大的
 const AND = /(?:^| )(?:and|then)(?= )|还有|還有|然后|然後/gi;
 // 名字前后的虚字（v6.0）。拿不准就留着：「去、过、在」后面要是空格或英文（过路费、在家吃饭不动），「我」后面还要接虚字
 const LEAD = [
@@ -129,10 +129,12 @@ function gluedMoney(word, num, after) {
   return word.length > 2 && !MODEL.test(word) && !/ (?:rm ?)?\d/i.test(after.slice(0, end));
 }
 
-/** 中间都没空格（打油80toll6.5）：两位数以上、后面黏着内建认得的字、字后面又黏着数字 → 是钱。小米14ultra3999、买2kopi4.4 不算。 */
-function runsOn(num, after) {
-  const word = num.length > 1 && after.match(/^([a-z]+)\d/i);
-  return !!word && BUILT_IN.some((x) => x.word === word[1].toLowerCase());
+/** 中间都没空格（打油80toll6.5）：两位数以上、前后都黏着内建认得的字、后面那个字又黏着数字 → 是钱。小米14ultra3999、双11shopee200、买2kopi4.4 不算。写到仙的，前面是什么字都算。 */
+function runsOn(before, num, after) {
+  const next = num.length > 1 && after.match(/^([a-z]+)\d/i);
+  if (!next || !BUILT_IN.some((x) => x.word === next[1].toLowerCase())) return false;
+  const own = before.match(/[a-z]*$/i)[0].toLowerCase();
+  return num.includes('.') || BUILT_IN.some((x) => (own ? x.word === own : before.endsWith(x.word)));
 }
 
 /** 句子里像钱的数字：[{ start, end, minor, marked, joined }]。marked＝有小数点，或旁边写着 RM、块；joined＝全形逗号当成千分位。days 里的数字不算。 */
@@ -156,12 +158,12 @@ function findAmounts(s, days) {
     if (NOT_MONEY.test(after)) continue;
     const money = after.match(MONEY_AFTER);
     const whole = !num.includes('.'); // 有小数点的不当数量（6.9 点心、6.9 x 2）
-    const maybe = whole && (MAYBE_UNIT.test(after) || (num.length < 3 && /^ ?分期/.test(after))); // 2400 12 分期：12 是期数
+    const maybe = whole && (MAYBE_UNIT.test(after) || (num.length < 3 && /^ ?分期(?![末中])/.test(after))); // 2400 12 分期：12 是期数
     if (!rm && !(money && !UNIT.test(after))) {
       if (MEASURE.test(after)) continue;
       if (whole && (LATIN_UNIT.test(after) || /\.\d+ x $/i.test(before))) continue;
       if (whole && !maybe && UNIT.test(after) && !NOT_UNIT.test(after)) continue;
-      if (/^[a-z]/i.test(after) && !runsOn(num, after)) continue; // 7eleven
+      if (/^[a-z]/i.test(after) && !runsOn(before, num, after)) continue; // 7eleven
     }
     if (num === '99' && /99 ?speed ?mart|speed ?mart ?99/i.test(s.slice(Math.max(0, start - 11), end + 11))) continue; // 店名
     const [int, frac = ''] = num.replace(/[,，]/g, '').split('.');

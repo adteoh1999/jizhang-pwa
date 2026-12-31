@@ -37,7 +37,7 @@ function sumTable({ p, rules, key, today }, s, people, hidden) {
       h('thead', null, h('tr', null, h('th', null, key === 'all' ? '' : periodShort(rules, key, today)), h('th', null, '付了'), h('th', null, '该付'))),
       h('tbody', null,
         people.map((m) => h('tr', null, h('td', null, nameOf(m)), h('td', null, rm(s.paid[m.no] ?? 0)), due.get(m.no))),
-        [...pairs.values()].map(([a, b, v]) => h('tr', null, h('td', { colspan: 2 }, v < 0 ? pairName(p, b, a, true) : pairName(p, a, b, true)), h('td', null, rm(Math.abs(v))))))),
+        [...pairs.values()].filter(([, , v]) => v !== 0).map(([a, b, v]) => h('tr', null, h('td', { colspan: 2 }, v < 0 ? pairName(p, b, a, true) : pairName(p, a, b, true)), h('td', null, rm(Math.abs(v))))))),
     ends);
   let most = 0; // 位置只会变多：连着按加减时，按钮才不会从手指下面跑掉
   function paint(w) {
@@ -61,7 +61,7 @@ function duo([a, b], me, v, changed) {
   const pays = (m) => `${nameOf(m)}${gap([...nameOf(m)].pop())}付几成`;
   let back = 0;    // 点进去的时候是多少：清空没打就放回来
   let drag = null; // 手指按着：{ id, from（0% 在画面哪里）, span（0 到 100% 多宽） }
-  let look = 0;
+  let gaze = 0;
 
   const inputs = [a, b].map((m, i) => {
     const mine = (n) => (i === 0 ? n : 100 - n);
@@ -69,9 +69,10 @@ function duo([a, b], me, v, changed) {
     el.addEventListener('focus', () => { back = mine(v); el.select(); });
     el.addEventListener('blur', () => draw());
     el.addEventListener('input', () => {
-      const typed = el.value.replace(/\D/g, '').slice(0, 3);
-      el.value = typed && String(Math.min(100, Number(typed)));
-      set(mine(typed ? Number(el.value) : back), el);
+      const digits = /\d+/.exec(el.value.normalize('NFKC'))?.[0]; // 全形数字也认得；70.5 是 70
+      const typed = digits ? String(Math.min(100, Number(digits))) : '';
+      if (el.value !== typed) el.value = typed; // 一样就不写：光标会跳到最后面
+      set(mine(typed ? Number(typed) : back), el);
     });
     el.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229 || e.key !== 'Enter') return;
@@ -107,7 +108,7 @@ function duo([a, b], me, v, changed) {
         try { slide.setPointerCapture(e.pointerId); } catch { /* 部分浏览器不支援 */ }
         if (!held) set(at(e));
       },
-      pointermove: (e) => { if (e.pointerId === drag?.id) set(at(e)); },
+      pointermove: (e) => { if (e.pointerId === drag?.id && at(e) !== v) set(at(e)); },
       pointerup: drop,
       pointercancel: drop,
       keydown: (e) => {
@@ -137,8 +138,8 @@ function duo([a, b], me, v, changed) {
   function set(next, typing) {
     if (next !== v) { // 往哪边拉，眼睛就看哪边
       eyes.style.transform = `translateX(${next > v ? 3 : -3}px)`;
-      clearTimeout(look);
-      look = setTimeout(() => { eyes.style.transform = ''; }, LOOK_MS);
+      clearTimeout(gaze);
+      gaze = setTimeout(() => { eyes.style.transform = ''; }, LOOK_MS);
     }
     v = next;
     draw(typing);
@@ -179,7 +180,7 @@ function many(people, me, { mode, w }, changed) {
     label: '怎么分', value: mode, options: [{ id: 'even', label: '平分' }, { id: 'own', label: '自己填' }],
     onChange: (id) => {
       mode = id;
-      if (id === 'own') w = evenStart(nos, owner);
+      w = evenStart(nos, owner);
       draw();
       changed();
     },
@@ -204,11 +205,11 @@ function many(people, me, { mode, w }, changed) {
 /** 只能看：两个人两个数字和一条颜色，三个人以上一人一列。 */
 function readOnly(people, me, { mode, w }, owner) {
   const pct = pcts(w, owner);
-  if (people.length === 2 && Object.keys(w).length === 2) {
+  if (people.length === 2 && people.every((m) => w[m.no] !== undefined)) {
     const [a, b] = people;
     const num = (m) => h('span', { class: 'pks-num is-still' }, h('span', null, String(pct[m.no])), h('i', null, '%'));
     const part = (m) => { const el = h('i', { class: m === a ? 'is-first' : null }); el.style.flexGrow = String(pct[m.no]); return el; };
-    return [h('div', { class: 'pks-nums' }, h('div', null, avatar(a, me), num(a)), h('div', null, num(b), avatar(b, me))),
+    return [h('div', { class: 'pks-nums', role: 'img', 'aria-label': people.map((m) => `${nameOf(m)} ${pct[m.no]}%`).join('，') }, h('div', null, avatar(a, me), num(a)), h('div', null, num(b), avatar(b, me))),
       h('div', { class: 'pks-two', 'aria-hidden': 'true' }, people.filter((m) => pct[m.no] > 0).map(part))];
   }
   return [h('ul', { class: 'pks-list', role: 'list' }, people.map((m) => personRow(m, me, h('span', { class: 'pks-step' },

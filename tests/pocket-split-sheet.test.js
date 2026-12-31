@@ -102,10 +102,19 @@ test('拉杆：手指跟着走、一格 5%，拉的时候没有动画；捏在�
     place(p);
     ptr(p, 'pointerdown', X(50) + 12); // 捏在圆扣中间偏右 12
     assert.deepEqual([nums(p), slide(p).classList.contains('is-drag')], [['50', '50'], true]);
+    ptr(p, 'pointermove', X(50) + 13);
+    assert.deepEqual(nums(p), ['50', '50'], '从捏的地方算起：只动了 1');
     ptr(p, 'pointermove', X(63) + 12);
     assert.deepEqual([nums(p), at(p)], [['65', '35'], ['translateX(65%)', 'translateX(65%)']]);
+    let wrote = 0;
+    const { setAttribute } = slide(p);
+    slide(p).setAttribute = (...a) => { wrote += 1; setAttribute.apply(slide(p), a); };
+    ptr(p, 'pointermove', X(64) + 12);
+    assert.equal(wrote, 0, '还在同一格：不重算');
     ptr(p, 'pointermove', X(20), { pointerId: 2 });
-    assert.deepEqual(nums(p), ['65', '35']);
+    ptr(p, 'pointerdown', X(20), { pointerId: 2 });
+    ptr(p, 'pointerup', X(20), { pointerId: 2 });
+    assert.deepEqual([nums(p), slide(p).classList.contains('is-drag')], [['65', '35'], true]);
     ptr(p, 'pointermove', 2000);
     assert.deepEqual(nums(p), ['100', '0']);
     ptr(p, 'pointermove', -2000);
@@ -119,6 +128,16 @@ test('拉杆：手指跟着走、一格 5%，拉的时候没有动画；捏在�
     assert.deepEqual([nums(p), slide(p).classList.contains('is-drag')], [['80', '20'], false]);
     ptr(p, 'pointerdown', X(10), { button: 2 });
     assert.deepEqual(nums(p), ['80', '20'], '右键不算');
+  });
+});
+
+test('捏在圆扣上还没拉：不是 5 的倍数的（53）不会自己跳到 55', async (t) => {
+  await page(t, show(pair({ splits: [row({ 1: 53, 2: 47 })] })), async (p) => {
+    await open(p);
+    place(p);
+    ptr(p, 'pointerdown', X(53));
+    ptr(p, 'pointerup', X(53));
+    assert.deepEqual(nums(p), ['53', '47']);
   });
 });
 
@@ -152,6 +171,13 @@ test('往哪边拉眼睛就看哪边，0.42 秒后回来', async (t) => {
     assert.equal(eyes(), 'translateX(-3px)');
     await p.wait(420);
     assert.equal(eyes(), '');
+    p.click('.pks-chips button', '60 / 40');
+    assert.equal(eyes(), '', '没变就不用看');
+    p.click('.pks-chips button', '70 / 30');
+    await p.wait(300);
+    p.click('.pks-chips button', '50 / 50');
+    await p.wait(300);
+    assert.equal(eyes(), 'translateX(-3px)', '连着拉：从最后一次算 0.42 秒，不会提早回来');
   });
 });
 
@@ -161,7 +187,10 @@ test('自己打数字：马上跟着算，另一边补到 100；超过 100 当 1
     await open(p);
     const [a, b] = see(p, '.pks-num input');
     assert.deepEqual([a, b].map((e) => ['inputmode', 'aria-label'].map((k) => e.getAttribute(k))), [['numeric', '我付几成'], ['numeric', '小明付几成']]);
+    let picked = 0;
+    a.select = () => { picked += 1; };
     a.focus(); fire(a, 'focus');
+    assert.equal(picked, 1, '点进去整个选起来，直接打就换掉');
     p.type(a, '7');
     assert.deepEqual([nums(p), at(p)[0]], [['7', '93'], 'translateX(7%)']);
     p.type(a, '73');
@@ -170,6 +199,17 @@ test('自己打数字：马上跟着算，另一边补到 100；超过 100 当 1
     assert.deepEqual(nums(p), ['100', '0']);
     p.type(a, 'a4.');
     assert.deepEqual(nums(p), ['4', '96']);
+    p.type(a, '70.5');
+    assert.deepEqual(nums(p), ['70', '30'], '小数点后面不要，不会变成 705');
+    p.type(a, '３５');
+    assert.deepEqual(nums(p), ['35', '65'], '全形数字也认得');
+    let wrote = 0;
+    const kept = a.value;
+    Object.defineProperty(a, 'value', { configurable: true, get: () => kept, set: () => { wrote += 1; } });
+    fire(a, 'input');
+    assert.equal(wrote, 0, '字没变就不重写：重写会把光标推到最后面');
+    delete a.value;
+    a.value = kept;
     fire(a, 'blur');
     b.focus(); fire(b, 'focus');
     p.type(b, '73');
@@ -199,8 +239,9 @@ test('清空没打：放回原本的；写到一半的 0 开头收成平常的�
     assert.deepEqual(nums(p), ['5', '95']);
     a.focus();
     fire(a, 'keydown', { key: 'Enter', isComposing: true });
+    fire(a, 'keydown', { key: 'Enter', keyCode: 229 });
     assert.equal(p.dom.doc.activeElement, a, '输入法组字中的 Enter 不管');
-    fire(a, 'keydown', { key: 'Enter' });
+    assert.ok(fire(a, 'keydown', { key: 'Enter' }).defaultPrevented);
     assert.notEqual(p.dom.doc.activeElement, a);
     assert.deepEqual([depth(), splits(p)], [2, []]);
   });
@@ -253,11 +294,26 @@ test('给过的：小表多一行（同一对人合起来），差多少连它�
   });
 });
 
+test('小表：不重新算的 Pocket 上面不写哪一期；来回给到刚好抵掉的不列；该付不会写成负的', async (t) => {
+  const first = two({ splits: [row(E(1, 2))], given: [given(1, 1, 2, 500), given(2, 2, 1, 500)], members: [member(1, { me: true, spent: null, name: '甲' }), member(2, { name: '小明', spent: 35000 })] });
+  await page(t, show(first), async (p) => {
+    await open(p);
+    assert.deepEqual(table(p), ['|付了|该付', '我|850.00|600.00', '小明|350.00|600.00']);
+  });
+  // May 补过小明 900 就退出了，账又删到剩 1.00
+  const odd = pair({ splits: [row(E(1, 2))], given: [given(1, 3, 2, 90000)], members: [member(1, { me: true, spent: null, name: '甲' }), they(2, '小明', 100), they(3, 'May', 0, { left: true })] });
+  await page(t, show(odd, { txs: [] }), async (p) => {
+    await open(p);
+    assert.deepEqual(table(p).slice(1), ['我|0.00|0.00', '小明|1.00|0.00', 'May 补给小明了|900.00']);
+  });
+});
+
 test('眼睛关着：钱写 ••••，不列给过的，也不写谁要补给谁；一样可以改', async (t) => {
   await page(t, show(pair({ splits: [row(E(1, 2))], given: [given(1, 2, 1, 20000)] }), { hidden: true }), async (p) => {
     await open(p);
     assert.deepEqual(table(p), ['12 月|付了|该付', '我|••••|••••', '小明|••••|••••']);
     assert.deepEqual([ends(p), see(p, '.pks-ends').length], [[], 0]);
+    assert.equal(p.dom.textOf(sheet(p).querySelector('.pks-ends')), '', '藏着的那块里面也没有真的金额');
     p.click('.pks-chips button', '70 / 30');
     assert.deepEqual([nums(p), table(p)[1], see(p, '.pks-ends').length], [['70', '30'], '我|••••|••••', 0]);
   });
@@ -293,11 +349,29 @@ test('没收到回应、其实存进去了：当成改好了', async (t) => {
   });
 });
 
+test('没收到回应、同时别台刚关掉分摊：「储存」说没改成；自己按「不分摊」的就是成了', async (t) => {
+  const was = row({ 1: 70, 2: 30 });
+  const first = pair({ splits: [was] });
+  const gone = after(first, [was, row({}, { from: '2026-12-01', mode: 'off' })]);
+  await page(t, show(first, { acts: ['net'], rows: [got({ pocket: first, rows: [] }), gone] }), async (p) => {
+    await open(p);
+    p.click('.pks-chips button', '60 / 40');
+    await save(p);
+    assert.deepEqual([p.alert(), depth() > 1], ['没改成连不上，等一下再试好', true]);
+  });
+  await page(t, show(first, { acts: ['net'], rows: [got({ pocket: first, rows: [] }), gone] }), async (p) => {
+    await open(p);
+    p.click('.pks-off', '不分摊');
+    await flush();
+    assert.deepEqual([p.alert(), depth(), p.text('.toast-message')], ['', 1, '不分摊了']);
+  });
+});
+
 test('Pocket 已经不在了：只关面板，明细页自己说', async (t) => {
   await page(t, show(pair(), { acts: ['gone'], rows: [got({ pocket: pair(), rows: [] }), 'gone'], lists: [[]] }), async (p) => {
     await open(p);
     await save(p);
-    assert.match(p.alert(), /已经不在了/);
+    assert.equal(p.alert(), '这个 Pocket 已经不在了你自己记的账都还在。好', '不会再多一个「没改成」');
   });
 });
 
@@ -440,7 +514,10 @@ test('不是建的人：两个人看到两个数字（我的在左）和一条�
     assert.deepEqual(see(p, '.pks-num').map((e) => p.dom.textOf(e)), ['30%', '70%']);
     assert.deepEqual(see(p, '.pks-nums .pk-av').map((e) => p.dom.textOf(e)), ['我', '明']);
     assert.deepEqual(sheet(p).querySelectorAll('.pks-two i').map((e) => e.style.flexGrow), ['30', '70']);
-    assert.deepEqual([p.text('.pks-only'), see(p, '.pks-only').map((e) => p.dom.textOf(e))], ['', ['只有小明能改']]);
+    assert.deepEqual(see(p, '.pks-only').map((e) => p.dom.textOf(e)), ['只有小明能改']);
+    assert.deepEqual(['role', 'aria-label'].map((k) => see(p, '.pks-nums')[0].getAttribute(k)), ['img', '我 30%，小明 70%'], '读屏听得出谁几成');
+    assert.ok(sheet(p).classList.contains('is-fit'), '面板高照内容');
+    assert.equal(p.dom.textOf(p.dom.doc.activeElement), '完成');
     assert.deepEqual([see(p, 'input').length, see(p, '.pks-slide').length, see(p, '.pks-off').length], [0, 0, 0]);
     assert.deepEqual([table(p).slice(1), ends(p)], [['我|350.00|360.00', '小明|850.00|840.00'], ['你要补给小明|RM 10.00']]);
     assert.deepEqual(see(p, '.modal-sheet-action').map((e) => p.dom.textOf(e)), ['完成']);
@@ -465,6 +542,33 @@ test('不是建的人、三个人：一人一列；平分写 1/3，自己填写 
   await page(t, show(who({ splits: [row({ 1: 60, 2: 40 })] }), { txs }), async (p) => {
     await open(p);
     assert.deepEqual([people(p), table(p)[3]], [['我|40%', '小明|60%', 'May|还没算进来'], 'May|344.00|–']);
+  });
+});
+
+test('不是建的人：100 / 0 的颜色条只有一段；两个人、我不在名单里 → 一人一列，写「还没算进来」；没设的不开面板', async (t) => {
+  const members = [member(1, { name: '小明', spent: 85000 }), member(2, { me: true, owner: false, spent: null, name: '甲' })];
+  await page(t, show(guest({ splits: [row({ 1: 100, 2: 0 })], given: [], members })), async (p) => {
+    await open(p);
+    assert.deepEqual([see(p, '.pks-num').map((e) => p.dom.textOf(e)), sheet(p).querySelectorAll('.pks-two i').map((e) => e.style.flexGrow)], [['0%', '100%'], ['100']]);
+  });
+  await page(t, show(guest({ splits: [row({ 1: 40, 2: 35 })], given: [], members })), async (p) => { // 第三个人退出以后，加起来不是 100
+    await open(p);
+    assert.equal(see(p, '.pks-nums')[0].getAttribute('aria-label'), '我 47%，小明 53%');
+  });
+  await page(t, show(guest({ splits: [row({ 1: 70 })], given: [], members })), async (p) => {
+    await open(p);
+    assert.deepEqual([people(p), see(p, '.pks-nums').length], [['我|还没算进来', '小明|100%'], 0]);
+  });
+  // 退出的人还在比例里（2 号），我（4 号）还没算进来：键刚好两个，也不能当成两个人都有
+  const left = [member(1, { name: '小明', spent: 85000 }), member(2, { name: 'May', spent: 0, left: true }), member(4, { me: true, owner: false, spent: null, name: '甲' })];
+  await page(t, show(guest({ splits: [row({ 1: 70, 2: 30 })], given: [], members: left })), async (p) => {
+    await open(p);
+    assert.deepEqual([people(p), see(p, '.pks-nums').length], [['我|还没算进来', '小明|70%'], 0]);
+  });
+  await page(t, show(guest({ splits: [], given: [], members })), async (p) => {
+    await flush();
+    fire(p.el().querySelector('.pk-split'), 'click');
+    assert.equal(depth(), 1);
   });
 });
 

@@ -67,6 +67,14 @@ test('删了账号的人：名单里还有他的编号，算的时候当没有�
   assert.equal(rawRow(pocket(), DEC), null);
 });
 
+test('periodSplit：退出了的人，花过的算他自己的；名单里还有他（以前的期）就照样一起分', () => {
+  const p = pocket({ n: 3, left: [3], by: { 2: { [DEC]: 35000 }, 3: { [DEC]: 700 } }, splits: [even(null, 1, 2)] });
+  const s = periodSplit(p, { [DEC]: 85000 }, DEC);
+  assert.deepEqual([s.paid, s.all, s.due, s.owes], [{ 1: 85000, 2: 35000, 3: 700 }, 120700, { 1: 60000, 2: 60000, 3: 700 }, [[2, 1, 25000]]]);
+  const was = periodSplit({ ...p, splits: [even(null, 1, 2, 3)] }, { [DEC]: 85000 }, DEC);
+  assert.deepEqual([was.due, was.owes], [{ 1: 40234, 2: 40233, 3: 40233 }, [[3, 1, 39533], [2, 1, 5233]]]);
+});
+
 test('periodSplit：面板试算可以带另一份名单；看的是那一期最后一天用的那一列', () => {
   const p = pocket({ by: { 2: { [DEC]: 35000, [JAN]: 100 } }, splits: [even('2026-12-01', 1, 2), own('2027-01-01', { 1: 70, 2: 30 })] });
   assert.equal(periodSplit(p, { [DEC]: 85000 }, DEC).row.mode, 'even');
@@ -125,6 +133,11 @@ test('dueLine：该付、付清了、还没算进来；没设、没有账、退�
   assert.deepEqual(who(pocket({ ...three, by: { ...base.by, 3: { [DEC]: 900 } } }), mine, 3, DEC, JAN), { kind: 'out' });
   assert.equal(who(pocket({ ...three, left: [3], by: { ...base.by, 3: { [DEC]: 900 } } }), mine, 3), null);
   assert.equal(who(pocket({ ...base, left: [2], splits: [even(null, 1)] }), mine, 1), null, '名单只剩自己一个：该付就是付了，不写');
+  // 给过，后来又花钱：又差了，不能还写付清了
+  assert.deepEqual(who(pocket({ ...base, given: [given(1, 2, 1, 25000, '2026-12-31')] }), { [DEC]: 95000 }, 2), { kind: 'due', v: 65000, x: 0.5 });
+  // 补多了的人，该付会比一共花的还多：那一格停在最右边
+  const over = pocket({ n: 3, by: {}, left: [3], splits: [own(null, { 1: 100, 2: 0 })], given: [given(1, 1, 3, 1000, '2026-12-31')] });
+  assert.deepEqual(who(over, { [DEC]: 10000 }, 1), { kind: 'clear', v: 11000, x: 1 });
   // 给过、后来账删掉：该付不会是负的，那一格也不会跑出去
   const odd = pocket({ n: 3, by: { 2: { [DEC]: 100 } }, splits: [even(null, 1, 2)], given: [given(1, 3, 2, 90000, '2026-12-31')] });
   for (const no of [1, 2]) { const d = who(odd, {}, no); assert.ok(d.v >= 0 && d.x >= 0 && d.x <= 1); }
@@ -200,7 +213,10 @@ test('splitCards：别人之间的另外放，没有我的事；给了的写「�
   assert.deepEqual(a.cards.map((c) => [c.text, c.v]), [['你要补给小美', 10000]]);
   assert.deepEqual(a.between, [{ id: 'n3-2', done: false, from: 3, to: 2, v: 16000, text: '阿伟要补给小美' }]);
   const b = at({ ...p, given: [given(1, 3, 2, 16000, '2026-12-31')] }, { [DEC]: 10000 });
-  assert.deepEqual(b.between, [{ id: `d${G(1)}`, done: true, from: 3, to: 2, v: 16000, text: '阿伟补给小美了' }]);
+  assert.deepEqual(b.between, [{ id: `d${G(1)}`, done: true, from: 3, to: 2, v: 16000, text: '阿伟补给小美了', ids: [G(1)] }]);
+  const twice = { ...p, given: [given(1, 3, 2, 10000, '2026-12-30'), given(2, 3, 2, 6000, '2026-12-31')] };
+  assert.deepEqual(at(twice, { [DEC]: 10000 }).between.map((c) => c.v), [6000], '一对人平常只列最近那次，跟印章一样');
+  assert.deepEqual(at(twice, { [DEC]: 10000 }, { shown: new Set([G(1)]) }).between.map((c) => c.v), [10000, 6000], '这次打开看过的留着');
   assert.deepEqual(b.cards.map((c) => c.id), ['n1-2']);
 });
 
@@ -228,6 +244,29 @@ test('splitCards：这一期关掉分摊，以前没给的还是在', () => {
   assert.deepEqual(at(p, mine, { key: JAN, cur: JAN, periods: [DEC, JAN], today: TODAY }).cards.map((c) => c.text), ['12 月，小美要补给你']);
 });
 
+test('splitCards：关掉分摊以后，那一期给过的也不写（没有「谁补给谁」了）；再打开又在', () => {
+  const g = [given(1, 2, 1, 25000, '2026-12-31')];
+  assert.deepEqual(at(pocket({ ...base, given: g, splits: [even(null, 1, 2), { from: '2026-12-01', mode: 'off', w: {} }] }), mine), { cards: [], between: [] });
+  assert.equal(at(pocket({ ...base, given: g }), mine).cards.length, 1);
+});
+
+test('splitCards：三个人，各跟我一对：两张印章都看得到、不会写成第 2 次；送出去的只带同一对的', () => {
+  const p = pocket({
+    n: 3, by: { 2: { [DEC]: 0 }, 3: { [DEC]: 0 } }, splits: [even(null, 1, 2, 3)],
+    given: [given(1, 2, 1, 3000, '2026-12-30'), given(2, 3, 1, 3000, '2026-12-31')],
+  });
+  const done = at(p, { [DEC]: 9000 });
+  assert.deepEqual([done.cards.map((c) => c.text), done.between], [['阿伟补给你了 · 12 月 31 日', '小美补给你了 · 12 月 30 日'], []]);
+  const again = at(p, { [DEC]: 18000 }).cards.filter((c) => !c.done);
+  assert.deepEqual(again.map((c) => [c.from, c.v, giveItems(p, c.parts, () => 'x')[0].seen]), [[2, 3000, [G(1)]], [3, 3000, [G(2)]]]);
+});
+
+test('splitCards：以前那张盖了章，两期方向相反、后面那期比较多：写合起来是谁补给谁', () => {
+  const p = pocket({ splits: [even(null, 1, 2)], given: [given(1, 1, 2, 5000, '2026-11-30', '2027-01-05T01:00:00+00:00'), given(2, 2, 1, 20000, '2026-12-31', '2027-01-05T01:00:00+00:00')] });
+  const { cards } = at(p, {}, { key: JAN, cur: JAN, periods: ['2026-11', DEC, JAN], today: TODAY, olds: [[G(1), G(2)]] });
+  assert.deepEqual(cards.filter((c) => c.id[0] === 'o').map((c) => [c.from, c.to, c.v, c.text]), [[2, 1, 15000, '11–12 月，小美补给你了 · 1 月 5 日']]);
+});
+
 test('splitCards：以前那张盖了章：这次打开留着（合成一张），下次进来没有，翻到那一期看得到', () => {
   const p = pocket({
     by: { 2: { '2026-11': 0, [DEC]: 30000 } }, splits: [even(null, 1, 2)],
@@ -241,6 +280,28 @@ test('splitCards：以前那张盖了章：这次打开留着（合成一张）�
   ]);
   assert.deepEqual(at({ ...p, given: [] }, by, { ...o, olds: [[G(1), G(2)]] }).cards.map((c) => c.id), ['p2-1'], '改回了：印章没有，卡回来');
   assert.deepEqual(at(p, by, { ...o, key: DEC }).cards.map((c) => c.text), ['你补给小美了 · 1 月 5 日']);
+});
+
+test('随机 400 题：以前没给的，照卡上每一期各记一笔以后，跟我有关的每一期都平了、那张卡不见；全部改回就跟原来一模一样', () => {
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+  const old = ['2026-10', '2026-11', DEC];
+  const last = { '2026-10': '2026-10-31', '2026-11': '2026-11-30', [DEC]: '2026-12-31' };
+  for (let i = 0; i < 400; i += 1) {
+    const n = 2 + rnd(3);
+    const spend = () => Object.fromEntries([...old, JAN].map((k) => [k, rnd(3) ? rnd(90000) : 0]));
+    const p = pocket({ n, by: Object.fromEntries(Array.from({ length: n - 1 }, (_, k) => [k + 2, spend()])), splits: [even(null, ...Array.from({ length: n }, (_, k) => k + 1))] });
+    const my = spend();
+    const o = { key: JAN, cur: JAN, periods: [...old, JAN], today: TODAY };
+    const see = (q) => at(q, my, o).cards.filter((c) => c.id[0] === 'p');
+    const before = see(p);
+    let id = 0;
+    const paid = { ...p, given: before.flatMap((c) => giveItems(p, c.parts, () => G(id += 1)).map((g) => ({ ...given(1, g.from, g.to, g.v, last[g.key]), id: g.id }))) };
+    // 另一对人之间还没给的，可能换人（每次都从最多的配起）：只看刚才按过的都清掉，总数没变
+    const sumOf = (q, key) => periodSplit(q, my, key).owes.filter((x) => x[0] === 1 || x[1] === 1).reduce((s, [from, , v]) => s + (from === 1 ? v : -v), 0);
+    for (const k of old) assert.ok(Math.abs(sumOf(paid, k)) <= 4 * n, JSON.stringify([i, k, p.members.map((m) => m.by), my]));
+    assert.deepEqual(see({ ...paid, given: [] }), before);
+  }
 });
 
 // ---------- 面板 ----------

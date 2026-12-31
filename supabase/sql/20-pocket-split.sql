@@ -143,7 +143,7 @@ begin
     delete from private.pocket_splits x where x.pocket_id = old.pocket_id and x.from_on = old.from_on;
   end if;
   select * into has from private.pocket_splits x where x.pocket_id = old.pocket_id and x.from_on <= n.ends_on order by x.from_on desc limit 1;
-  if coalesce(has.w, '{}') <> coalesce(had.w, '{}') then
+  if (coalesce(has.mode, 'off'), coalesce(has.w, '{}')) <> (coalesce(had.mode, 'off'), coalesce(had.w, '{}')) then
     delete from private.pocket_splits x where x.pocket_id = old.pocket_id and x.from_on between n.from_on and n.ends_on;
     insert into private.pocket_splits (pocket_id, from_on, mode, w) values (old.pocket_id, n.from_on, coalesce(had.mode, 'off'), coalesce(had.w, '{}'));
   end if;
@@ -220,6 +220,12 @@ begin
        or exists (select 1 from jsonb_object_keys(p_w) q(no)
                    where not exists (select 1 from private.pocket_members m where m.pocket_id = p_pocket and m.no::text = q.no and (m.left_at is null or c.l < now_l))) then
       return '"changed"'::jsonb;
+    end if;
+    -- 最后一道（函数已经挡过）：乱的比例存进去，大家的钱会照着算错、没有人会发现
+    if p_w = '{}'
+       or p_mode = 'even' and exists (select 1 from jsonb_each(p_w) e where e.value <> '1')
+       or p_mode = 'own' and (select sum(case when e.value::text ~ '^\d{1,3}$' then e.value::text::int else 1000 end) from jsonb_each(p_w) e) is distinct from 100 then
+      raise exception '比例不对';
     end if;
   end if;
   delete from private.pocket_splits x where x.pocket_id = p_pocket and x.from_on between c.s and c.l;

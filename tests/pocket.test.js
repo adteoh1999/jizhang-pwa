@@ -227,6 +227,11 @@ test('pocketPeople：眼睛关着 → 其他人只照加入先后（看顺序也
   assert.deepEqual(pocketPeople(p, [], 'all', false).map((m) => m.no), [2, 3, 1, 5, 4]);
 });
 
+test('pocketPeople：分摊的名单里有他，退出了、那一期没花过也列（看得到他该付多少）', () => {
+  const p = pocket(P1, { rules: MONTH, members: [member(1, { me: true, spent: null }), member(2, { left: true, spent: 0, by: {} }), member(3, { left: true, spent: 0, by: {} })] });
+  assert.deepEqual(pocketPeople(p, [], '2026-12', false, { 1: 1, 2: 0 }).map((m) => m.no), [1, 2]);
+});
+
 test('pocketPeople：只看那一期——我的照日期、别人的照服务器加好的；那一期没花过的退出者不列', () => {
   const p = pocket(P1, { rules: MONTH, members: [member(1, { me: true, spent: null }), member(2, { spent: 900, by: { '2026-11': 900 } }), member(3, { left: true, spent: 7, by: { '2026-12': 7 } })] });
   const txs = [on(1, '2026-11-02'), on(2, '2026-12-05', { amount_minor: 30 })];

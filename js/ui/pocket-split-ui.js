@@ -58,7 +58,8 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
   const items = new Map(); // 卡的编号 → { li, sig }；内容变了只换里面，不会重新出来一次
   const shown = new Set(); // 这次打开看过的印章：不会自己不见
   const olds = [];         // 这次打开以后才给的「以前没给的」：一次按的留成一张
-  let last = null;         // 上次画的 { key, cards, ids（给过的编号）, hidden }
+  let last = null;         // 上次画的 { key, cards, hidden }
+  let seen = null;         // 上次看现在这一期时的 { cards, ids（给过的编号） }：翻去别期时才给的，翻回来也留得成一张
   let busy = null;         // 正在给、正在改回：{ id, key, hold（硬币还没到，先不换卡）, all（全部都先不能按） }
 
   function card(c, p) {
@@ -68,7 +69,7 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
     return h('div', { class: `pk-give${c.done ? ' is-done' : ''}` }, !c.done && flow(),
       h('p', null, h('span', null, c.text), h('b', null, formatRM(c.v))),
       c.done
-        ? h('button', { type: 'button', class: 'pk-stamp', 'aria-label': '结清了，按一下改回还没给', on: { click: () => { undo(c); } } }, stamp())
+        ? h('button', { type: 'button', class: 'pk-stamp', 'aria-label': `结清了，${c.text}，按一下改回还没给`, on: { click: () => { undo(c); } } }, stamp())
         : h('button', { type: 'button', class: 'pk-give-btn pressable', 'aria-label': `给了，${c.text} ${formatRM(c.v)}`, on: { click: () => { give(c); } } }, '给了'));
   }
   /** 别人之间的：一张小的，没有按钮。 */
@@ -92,15 +93,18 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
   /** 那一期的卡。刚给的「以前没给的」也留成一张（见 olds）。 */
   function cardsOf(s, mineBy) {
     const given = s.p.given ?? [];
-    if (last?.key === s.key) {
-      const fresh = given.filter((g) => !last.ids.includes(g.id) && periodKey(s.rules, g.day) !== s.key && last.cards.some((c) => c.id[0] === 'p' && pairOf(c) === pairOf(g)));
-      const at = (g) => `${g.at} ${pairOf(g)}`;
-      for (const one of new Set(fresh.map(at))) olds.push(fresh.filter((g) => at(g) === one).map((g) => g.id));
+    const now = s.key === s.cur;
+    if (now && seen) {
+      const fresh = given.filter((g) => !seen.ids.includes(g.id) && periodKey(s.rules, g.day) !== s.key && seen.cards.some((c) => c.id[0] === 'p' && pairOf(c) === pairOf(g)));
+      for (const pair of new Set(fresh.map(pairOf))) olds.push(fresh.filter((g) => pairOf(g) === pair).map((g) => g.id));
     }
     const view = splitCards(s.p, mineBy, { ...s, shown, olds });
-    for (const c of view.cards) if (c.done) for (const g of c.ids) shown.add(g);
-    return { ...view, ids: given.map((g) => g.id) };
+    for (const c of [...view.cards, ...view.between]) if (c.done) for (const g of c.ids) shown.add(g);
+    if (now) seen = { cards: view.cards, ids: given.map((g) => g.id) };
+    return view;
   }
+  /** 同一张盖章前、盖章后：p…＝以前没给的（盖了章是 o…），n…＝这一期的（盖了章是 d…）。 */
+  const twin = (a, b) => pairOf(a) === pairOf(b) && a.done !== b.done && 'po'.includes(a.id[0]) === 'po'.includes(b.id[0]);
 
   function draw({ cards, between }, p) {
     const faces = p.members.map(({ no, name, slot, left, av }) => [no, name, slot, left, av]);
@@ -118,10 +122,10 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
     });
     el.hidden = want.length === 0;
     mark();
-    if (at !== undefined && !el.contains(document.activeElement)) { // 焦点跟着同一对人的那张
+    if (at !== undefined && !el.contains(document.activeElement)) { // 焦点跟着那一张；不见了就到 ⇄ 那颗，绝不到别张：再按就记错人
       const was = last.cards.find((c) => c.id === at);
-      const to = was && cards.find((c) => pairOf(c) === pairOf(was) && c.done !== was.done);
-      (to ? items.get(to.id).li : el).querySelector('button')?.focus({ preventScroll: true });
+      const to = cards.find((c) => c.id === at) ?? (was && cards.find((c) => twin(c, was)));
+      (to ? items.get(to.id).li.querySelector('button') : pill).focus({ preventScroll: true });
     }
   }
 
@@ -145,16 +149,15 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
     if (busy?.hold || covered) return;
     const view = cardsOf(s, mineBy);
     const was = last;
-    const move = reason === 'data' && was?.key === key && !was.hidden && !hidden && !reducedMotion();
-    // 新的印章从「给了」那张的位置过来；cards 里 p…＝以前没给的（盖了章是 o…），n…＝这一期的（盖了章是 d…）
-    const from = (c) => c.done && was.cards.find((o) => !o.done && pairOf(o) === pairOf(c) && (o.id[0] === 'p') === (c.id[0] === 'o'));
+    const move = was?.key === key && !was.hidden && !hidden && !reducedMotion();
+    const from = (c) => c.done && was.cards.find((o) => twin(o, c)); // 新的印章从「给了」那张的位置过来
     const top = (n) => n.getBoundingClientRect().top;
     const before = move ? new Map([low, ...[...items.values()].map((x) => x.li)].map((n) => [n, top(n)])) : null;
     const old = new Map(items);
 
     drawWho(sp);
     draw(hidden ? { cards: [], between: [] } : view, p);
-    last = { key, cards: view.cards, ids: view.ids, hidden };
+    last = { key, cards: view.cards, hidden };
     if (!move) return;
 
     const news = view.cards.filter((c) => !old.has(c.id));
@@ -203,7 +206,7 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
     const there = (now) => news.every((n) => (now?.given ?? []).some((g) => g.id === n.id
       || (!n.seen.includes(g.id) && g.from === n.from && g.to === n.to && g.v === n.v && periodKey(rulesOf(now), g.day) === n.key))); // 对方刚好同时按了，也算给了
     const job = { id: c.id, key: last.key, hold: true, all: false };
-    const coin = new Promise((done) => { setTimeout(done, reducedMotion() ? 0 : COIN_MS); }).then(() => { job.all = true; if (busy === job) mark(); });
+    const coin = new Promise((done) => { setTimeout(done, reducedMotion() ? 0 : COIN_MS); }).then(() => { job.all = true; mark(); });
     const r = await run(job, async () => {
       await unsent(); // 有还没传的账先传，两边才算得一样；传不上去也照送，对不上服务器会说
       const got = await act('give', { pocket: id, items: news }, there);

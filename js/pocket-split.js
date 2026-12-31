@@ -15,7 +15,7 @@ export function owes(net) {
     const to = nos.reduce((a, b) => (left[b] > left[a] ? b : a));
     const from = nos.reduce((a, b) => (left[b] < left[a] ? b : a));
     const v = Math.min(left[to], -left[from]);
-    if (v < 5) return out;
+    if (!(v >= 5)) return out; // 坏资料算出 NaN 也停得下来
     left[to] -= v;
     left[from] += v;
     out.push([from, to, v]);
@@ -91,9 +91,8 @@ export const rawRow = (pocket, key) => rowAt(pocket.splits ?? [], periodSpan(rul
 export function periodSplit(pocket, mineBy, key, raw = rawRow(pocket, key)) {
   // 删了账号的人整个不见了，名单里还有他的编号：当没有
   const row = raw && { ...raw, w: Object.fromEntries(Object.entries(raw.w).filter(([no]) => pocket.members.some((m) => m.no === Number(no)))) };
-  const spent = pocket.members.map((m) => [m.no, m.me ? mineBy[key] ?? 0 : memberSpent(m, key), m.left]);
-  const paid = Object.fromEntries(spent.filter(([, v, left]) => !left || v > 0));
-  const all = spent.reduce((n, [, v]) => n + v, 0);
+  const paid = Object.fromEntries(pocket.members.map((m) => [m.no, m.me ? mineBy[key] ?? 0 : memberSpent(m, key)]));
+  const all = Object.values(paid).reduce((n, v) => n + v, 0);
   const given = (pocket.given ?? []).filter((g) => periodKey(rulesOf(pocket), g.day) === key);
   const sums = row ? split({ paid, w: row.w, given: given.map((g) => [g.from, g.to, g.v]), owner: pocket.members.find((m) => m.owner).no }) : { due: {}, net: {}, owes: [] };
   return { row, paid, all, given, ...sums };
@@ -199,7 +198,7 @@ export function splitCards(pocket, mineBy, { key, cur, periods, today, shown, ol
   cards.push(...open.filter(isMine).map((c) => ({ ...c, parts: [{ key, from: c.from, to: c.to, v: c.v }] })));
   cards.push(...done.filter(({ g, keep }) => keep && isMine(g)).map((d) => d.card).reverse());
   const between = open.filter((c) => !isMine(c))
-    .concat(done.filter(({ g }) => !isMine(g)).map(({ g, card: { ids, ...c } }) => ({ ...c, text: pairName(pocket, g.from, g.to, true) })));
+    .concat(done.filter(({ g, keep }) => keep && !isMine(g)).map(({ g, card }) => ({ ...card, text: pairName(pocket, g.from, g.to, true) })));
   return { cards, between };
 }
 

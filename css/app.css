@@ -4657,6 +4657,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .wallet-bot .bot-edge { stroke: #E7FE54; }
   .pk-av, .pk-ic, .pk-inv, .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-split, .pk-give, .pk-between, .pks-sum { box-shadow: 0 0 0 1px var(--ink-2); }
+  .pk-give-btn, label.pks-num, .pks-chips > button, .pks-step > button { box-shadow: inset 0 0 0 1px var(--ink-2); }
   .has-photo::after { display: none; }   /* 下面、.me-avatar 那条已经有一圈实线 */
   .pk-av.has-photo, .pk-av.is-me.has-photo { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-av.is-md, .pk-av.is-md.is-me.has-photo { box-shadow: 0 0 0 1px var(--tone-ink-2); }
