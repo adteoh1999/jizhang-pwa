@@ -246,3 +246,26 @@ test('db.js 可在 Node 载入', async () => {
   const m = await import('../js/db.js');
   assert.equal(typeof m.openDatabase, 'function');
 });
+
+// ---------- 一次存好几笔（圆扣一句好几笔，v6.0） ----------
+test('saveTransactions：一次写进资料库、只通知一次；照写的先后排，后面的比较新', async () => {
+  const { db, store } = await setup();
+  let hits = 0;
+  let local = 0;
+  store.subscribe(() => hits++);
+  store.onLocalWrite(() => local++);
+  const writes = db.calls.length;
+  const out = await store.saveTransactions([input({ note: '打油', byAi: true }), input({ note: 'Toll' }), input({ note: 'Mamak' })]);
+  assert.deepEqual([db.calls.length - writes, hits, local], [1, 1, 1]);
+  assert.deepEqual(out.map((r) => r.note), ['打油', 'Toll', 'Mamak']);
+  assert.deepEqual([out[0].source, 'source' in out[1]], ['bot', false]);
+  assert.deepEqual(store.transactions().map((r) => r.note), ['Mamak', 'Toll', '打油'], '同一天：最后写的在最上面');
+});
+
+test('saveTransactions：有一笔不合格，一笔都不存', async () => {
+  const { db, store } = await setup();
+  const writes = db.calls.length;
+  await assert.rejects(store.saveTransactions([input({ note: '好的' }), input({ amountMinor: 0 })]), ValidationError);
+  await assert.rejects(store.saveTransactions([input({ note: '好的' }), input({ categoryId: 'salary' })]), ValidationError);
+  assert.deepEqual([store.transactions().length, db.calls.length - writes], [0, 0]);
+});

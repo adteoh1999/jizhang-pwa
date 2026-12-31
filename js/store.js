@@ -272,8 +272,17 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
       return c ? copy(c) : undefined;
     },
 
-    saveTransaction(input) {
+    async saveTransaction(input) { return (await api.saveTransactions([input]))[0]; },
+    /** 一次存好几笔（圆扣一句好几笔，v6.0）：要就全部存好，有一笔不合格就一笔都不存。 */
+    saveTransactions(inputs) {
       return enqueue(async () => {
+        const at = now().getTime();
+        const recs = inputs.map((input, i) => built(input, new Date(at + i))); // 差 1 毫秒：同一天照写的先后排
+        for (const r of recs) if (r.pocket_id && r.pocket_id !== txs.get(r.id)?.pocket_id) touchPocket(r.pocket_id); // 通知画面之前就排好
+        await commit({ transactions: recs }, { local: true });
+        return recs.map(copy);
+      });
+      function built(input, when) {
         const cat = cats.get(input.categoryId);
         if (!cat || cat.kind !== input.kind) throw new ValidationError('category');
         const existing = typeof input.id === 'string' ? txs.get(input.id) || null : null;
@@ -281,11 +290,8 @@ export function createStore({ db, now = () => new Date(), uuid = defaultUuid }) 
         if (!existing && typeof input.id === 'string' && !(isUuid(input.id) && input.id === input.id.toLowerCase())) {
           input = { ...input, id: undefined };
         }
-        const rec = buildTransaction(input, existing, ctx());
-        if (rec.pocket_id && rec.pocket_id !== existing?.pocket_id) touchPocket(rec.pocket_id); // 通知画面之前就排好
-        await commit({ transactions: [rec] }, { local: true });
-        return copy(rec);
-      });
+        return buildTransaction(input, existing, { ...ctx(), now: when });
+      }
     },
     /**
      * AI 记账（v5.0）：账先存好，AI 后来才回分类。那笔的 updated_at 还是 ifUpdatedAt（没被改过、没删）、分类合用才换；

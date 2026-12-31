@@ -1,0 +1,232 @@
+// 圆扣一句好几笔（v6.0）：一句话拆成几笔、虚字拿掉、内建的字找分类、常记的几列。全部是纯函数。
+// 前 37 句抄自设计档 句子.json（今天＝2026-12-31）；一句一笔的旧例子在 note-parse.test.js，一条都没改。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { NOTES_MAX, parseNotes, wordCategory, oftenNoted } from '../js/note-parse.js';
+import { DEFAULT_CATEGORIES } from '../js/model.js';
+import { paymentTxId } from '../js/cards.js';
+
+const TODAY = '2026-12-31';
+const CATS = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+const rm = (minor) => `${Math.trunc(minor / 100)}.${String(minor % 100).padStart(2, '0')}`;
+/** 「名字 金额 分类 日期 收支」一行一笔，好比也好看。 */
+const show = (text, opts = {}) => {
+  const r = parseNotes(text, { today: TODAY, ...opts });
+  if (r.fail) return r.fail;
+  return r.items.map((x) => [x.note, rm(x.amountMinor), wordCategory(x, CATS), x.occurredOn === TODAY ? '' : x.occurredOn.slice(5), x.kind === 'income' ? '收入' : ''].join('|').replace(/\|+$/, ''))
+    .concat(r.rest ? [`剩：${r.rest}`] : []);
+};
+
+const SENTENCES = [
+  ['刚刚打油 RM80，过 Toll RM6.50，去 Mamak 吃了 RM18', '打油|80.00|transport', 'Toll|6.50|transport', 'Mamak|18.00|food'],
+  ['打油 80，Toll 6.5，Mamak 18', '打油|80.00|transport', 'Toll|6.50|transport', 'Mamak|18.00|food'],
+  ['打油80，toll6.5，mamak18', '打油|80.00|transport', 'Toll|6.50|transport', 'Mamak|18.00|food'],
+  ['打油80过toll6.5', '打油|80.00|transport', 'Toll|6.50|transport'],
+  ['RM80 打油 RM6.50 toll RM18 mamak', '打油|80.00|transport', 'Toll|6.50|transport', 'Mamak|18.00|food'],
+  ['petrol RM80\ntoll RM6.50\nmamak RM18', 'Petrol|80.00|transport', 'Toll|6.50|transport', 'Mamak|18.00|food'],
+  ['lunch 12, parking RM3, grab 9.5', 'Lunch|12.00|food', 'Parking|3.00|transport', 'Grab|9.50|transport'],
+  ['zus 6.9 grab 12 shopee 45', 'Zus|6.90|food', 'Grab|12.00|transport', 'Shopee|45.00|shopping'],
+  ['lunch 12 parking 3 toll 2.4 kopi 2.2 grab 9 zus 6.9', 'Lunch|12.00|food', 'Parking|3.00|transport', 'Toll|2.40|transport', 'Kopi|2.20|food', 'Grab|9.00|transport', 'Zus|6.90|food'],
+  ['paid rm50 for petrol and rm6.5 toll', 'Petrol|50.00|transport', 'Toll|6.50|transport'],
+  ['spent 25 on lunch then 9 for parking', 'Lunch|25.00|food', 'Parking|9.00|transport'],
+  ['then i paid 12.50 for grab', 'Grab|12.50|transport'],
+  ['bought shirt 45 and shoes 120', 'Shirt|45.00|shopping', 'Shoes|120.00|shopping'],
+  ['ate at mcd 15.9', 'Mcd|15.90|food'],
+  ['dinner with family 120, movie tickets 36', 'Dinner with family|120.00|food', 'Movie tickets|36.00|fun'],
+  ['grab 12/mcd 18', 'Grab|12.00|transport', 'Mcd|18.00|food'],
+  ['今天早餐 8.5 午餐 15 晚餐 22', '早餐|8.50|food', '午餐|15.00|food', '晚餐|22.00|food'],
+  ['今天 早上 kopi 2.2 中午 mixed rice 9 晚上 steamboat 58', 'Kopi|2.20|food', 'Mixed rice|9.00|food', 'Steamboat|58.00|food'],
+  ['早餐吃了 8 块，打车 15', '早餐|8.00|food', '打车|15.00|transport'],
+  ['吃饭 80 块 停车 5 块', '吃饭|80.00|food', '停车|5.00|transport'],
+  ['吃了 nasi lemak 5.5，喝了 kopi 2', 'Nasi lemak|5.50|food', 'Kopi|2.00|food'],
+  ['买了一杯 kopi 2.20 还有 roti canai 3', 'Kopi|2.20|food', 'Roti canai|3.00|food'],
+  ['2 kopi 4.4, 3 roti 6', '2 kopi|4.40|food', '3 roti|6.00|food'],
+  ['今天花了 50 打油', '打油|50.00|transport'],
+  ['我刚刚在 7-11 买了水 2.5', '7-11 买水|2.50'],
+  ['刚才在 Aeon 买了菜 45.60', 'Aeon 买菜|45.60|shopping'],
+  ['昨天 aeon 88.6，今天 停车 3', 'Aeon|88.60|shopping|12-30', '停车|3.00|transport'],
+  ['昨天 aeon 88.6，停车 3', 'Aeon|88.60|shopping|12-30', '停车|3.00|transport|12-30'],
+  ['12 月 28 日 保险 350，昨天 药 26', '保险|350.00|bills|12-28', '药|26.00||12-30'],
+  ['工资 3000，午餐 12', '工资|3000.00|salary||收入', '午餐|12.00|food'],
+  ['水电 180 网费 99', '水电|180.00|bills', '网费|99.00|bills'],
+  ['停车费 3 过路费 6.5 打油 80', '停车费|3.00|transport', '过路费|6.50|transport', '打油|80.00|transport'],
+  ['买菜 35', '买菜|35.00|shopping'],
+  ['跟朋友吃饭 45.6，我请咖啡 18', '跟朋友吃饭|45.60|food', '我请咖啡|18.00|food'],
+  ['grab 去 airport 65，早餐 12', 'Grab 去 airport|65.00|transport', '早餐|12.00|food'],
+  ['给妈妈 500', '给妈妈|500.00'],
+  ['ron95 50, toll 3', 'Ron95|50.00|transport', 'Toll|3.00|transport'],
+];
+
+test('句子.json 的 37 句：几笔、名字、金额、分类、日期、收支都对', () => {
+  assert.equal(SENTENCES.length, 37);
+  assert.deepEqual(SENTENCES.map(([t]) => [t, ...[show(t)].flat()]), SENTENCES);
+});
+
+// 只看名字和金额
+const names = (text, opts) => { const r = parseNotes(text, { today: TODAY, ...opts }); return r.fail ?? r.items.map((x) => `${x.note}|${rm(x.amountMinor)}`); };
+const same = (rows) => assert.deepEqual(rows.map(([t]) => [t, ...[names(t)].flat()]), rows);
+
+test('虚字：拿不准就留着——词的一部分、中间的、后面没东西的都不动', () => same([
+  ['过路费 5', '过路费|5.00'],
+  ['过年 红包 50', '过年 红包|50.00'],
+  ['在家吃饭 20', '在家吃饭|20.00'],
+  ['去年保险 200', '去年保险|200.00'],
+  ['刚刚好 cafe 12', '刚刚好 cafe|12.00'],
+  ['我的 kopi 3', '我的 kopi|3.00'],
+  ['我前晚宵夜 20', '我 宵夜|20.00'],
+  ['晚上 宵夜 20', '晚上 宵夜|20.00'],
+  ['fish and chips 20', 'Fish and chips|20.00'],
+  ['20 fish and chips', 'Fish and chips|20.00'],
+  ['on cloud shoes 500', 'On cloud shoes|500.00'],
+  ['on 500', 'On|500.00'],
+  ['for mum 500', 'For mum|500.00'],
+  ['andy 20', 'Andy|20.00'],
+  ['i city parking 5', 'I city parking|5.00'],
+  ['zus 6.9 和牛 50', 'Zus|6.90', '和牛|50.00'],
+  ['zus 6.9 和 grab 12', 'Zus|6.90', 'Grab|12.00'],
+]));
+
+test('虚字：该拿的都拿掉；后面直接接中文的「买了、吃了、喝了」只拿掉「了」；全是虚字就没有名字', () => same([
+  ['去 Mamak 18', 'Mamak|18.00'],
+  ['过toll 6.5', 'Toll|6.50'],
+  ['然后 grab 12', 'Grab|12.00'],
+  ['吃了鸡饭 8', '吃鸡饭|8.00'],
+  ['买了一杯咖啡 5', '买一杯咖啡|5.00'],
+  ['买了 2 杯 kopi 8', '2 杯 kopi|8.00'],
+  ['付了房租 800', '房租|800.00'],
+  ['zus 花了 6.9', 'Zus|6.90'],
+  ['petrol paid 50', 'Petrol|50.00'],
+  ['dinner for 120', 'Dinner|120.00'],
+  ['25 on lunch', 'Lunch|25.00'],
+  ['i bought milk 7', 'Milk|7.00'],
+  ['昨天我去 Mamak 吃了 18', 'Mamak|18.00'],
+  ['花了 50', '|50.00'],
+  ['paid 50', '|50.00'],
+]));
+
+test('没空格的英文加数字：有小数、或前后没有别的隔开的金额才算；型号不算', () => same([
+  ['toll6.5', 'Toll|6.50'],
+  ['mamak18', 'Mamak|18.00'],
+  ['ron95', 'amount'],
+  ['mamak18 toll6.5', 'Mamak|18.00', 'Toll|6.50'],
+  ['打油80 mamak18 toll6.5', '打油|80.00', 'Mamak|18.00', 'Toll|6.50'],
+  ['toll 6.5 mamak18', 'Toll|6.50', 'Mamak|18.00'],
+  ['iphone16 壳 20', 'Iphone16 壳|20.00'],
+  ['iphone16', 'amount'],
+  ['ps5 2000', 'Ps5|2000.00'],
+  ['usb3 cable 15', 'Usb3 cable|15.00'],
+  ['covid19 test 50', 'Covid19 test|50.00'],
+  ['mamak18，grab 12', 'Mamak|18.00', 'Grab|12.00'],
+]));
+
+test('前面的数字是几份：开头和最后都是数字才算；「50 打油 10 停车」照旧是两笔', () => same([
+  ['2 kopi 4.4 3 roti 6', '2 kopi|4.40', '3 roti|6.00'],
+  ['2 kopi 4.4 toll 3', '2 kopi|4.40', 'Toll|3.00'],
+  ['2 fish and chips 40', '2 fish and chips|40.00'],
+  ['100 plus 2.5 grab 12', '100 plus|2.50', 'Grab|12.00'],
+  ['50 打油 10 停车', '打油|50.00', '停车|10.00'],
+  ['5 parking 12 lunch', 'Parking|5.00', 'Lunch|12.00'],
+  ['6.9 zus 12 grab', 'Zus|6.90', 'Grab|12.00'],
+]));
+
+test('逗号、顿号、分号、句号都是一笔的结束，那笔后面的字还是它的；油号、型号不会变成金额', () => same([
+  ['lunch 12 with ali, parking 3', 'Lunch with ali|12.00', 'Parking|3.00'],
+  ['打油 80；停车 3。zus 6.9、grab 12', '打油|80.00', '停车|3.00', 'Zus|6.90', 'Grab|12.00'],
+  ['toll 6.5. mamak 18', 'Toll|6.50', 'Mamak|18.00'],
+  ['ron 95 50, toll 3', 'Ron 95|50.00', 'Toll|3.00'],
+  ['ron 95 50 toll 3', 'Ron 95|50.00', 'Toll|3.00'],
+  ['iphone 16 4500, grab 12', 'Iphone 16|4500.00', 'Grab|12.00'],
+  ['2 杯 zus 13.8，停车 2 小时 6', '2 杯 zus|13.80', '停车 2 小时|6.00'],
+  ['paid 50 for petrol and toll 6.5', 'Petrol|50.00', 'Toll|6.50'],
+  ['rm80 打油 还有 toll 6.5', '打油|80.00', 'Toll|6.50'],
+  ['80 打油和 6.5 toll', '打油|80.00', 'Toll|6.50'],
+]));
+
+test('7-11 没有字母也是名字；名字后面的冒号、等号、横线、句点不留', () => same([
+  ['7-11 5.5, 99 speedmart 20', '7-11|5.50', '99 speedmart|20.00'],
+  ['grab 12 7-11 5.5', 'Grab|12.00', '7-11|5.50'],
+  ['kopi: 2.2, roti - 3, teh = 2', 'Kopi|2.20', 'Roti|3.00', 'Teh|2.00'],
+  ['zus 6.9.', 'Zus|6.90'],
+  ['mr. diy 20', 'Mr. diy|20.00'],
+]));
+
+test('全形逗号夹在两个数字中间：像千分位才是千分位', () => same([
+  ['打油 80，120 grab', '打油|80.00', 'Grab|120.00'],
+  ['mamak 18，6.5 toll', 'Mamak|18.00', 'Toll|6.50'],
+  ['房租 1，200', '房租|1200.00'],
+  ['工资 12，000', '工资|12000.00'],
+]));
+
+test('日期带到后面没写日期的那几笔，碰到新的日期才换；时段只跟着写了日期的句子拿掉', () => {
+  assert.deepEqual(show('昨天 aeon 88.6，停车 3，今天 zus 5'), ['Aeon|88.60|shopping|12-30', '停车|3.00|transport|12-30', 'Zus|5.00|food']);
+  assert.deepEqual(show('昨天晚上 宵夜 20 早上 kopi 3'), ['宵夜|20.00|food|12-30', 'Kopi|3.00|food|12-30']);
+  assert.deepEqual(show('zus 5，昨天 grab 12', { day: '2026-12-08' }), ['Zus|5.00|food|12-08', 'Grab|12.00|transport|12-30']);
+  assert.deepEqual(names('昨天中午饭 12 早餐 5'), ['中午饭|12.00', '早餐|5.00']);
+});
+
+test('一次最多 10 笔，再多的整段留着（日期也带着）；刚好 10 笔不留', () => {
+  assert.equal(NOTES_MAX, 10);
+  const ten = Array.from({ length: 10 }, (_, i) => `zus ${i + 1}`).join('，');
+  assert.deepEqual([parseNotes(ten, { today: TODAY }).items.length, parseNotes(ten, { today: TODAY }).rest], [10, '']);
+  const r = parseNotes(`昨天 ${ten}，grab 12，kfc 8`, { today: TODAY });
+  assert.deepEqual([r.items.length, r.items[9].amountMinor, r.rest], [10, 1000, '昨天 grab 12,kfc 8']);
+  assert.deepEqual(show(r.rest), ['Grab|12.00|transport|12-30', 'Kfc|8.00|food|12-30']);
+});
+
+test('有一段记不成，整句都不记：外币、太大、没有金额', () => {
+  for (const [t, why] of [['打油 80，lunch usd 5', 'foreign'], ['zus 6.9，grab 99999999999', 'big'], ['打油，停车', 'amount'], ['', 'amount']]) assert.deepEqual(parseNotes(t, { today: TODAY }), { fail: why }, t);
+});
+
+test('text：每一笔只有自己那一段（问 AI 用），不会把整句送出去', () => {
+  assert.deepEqual(parseNotes('刚刚打油 RM80，过 Toll RM6.50', { today: TODAY }).items.map((x) => x.text), ['刚刚打油 RM80', '过 Toll RM6.50']);
+});
+
+// ---------- 内建的字 ----------
+const word = (note, kind = 'expense', cats = CATS) => wordCategory({ note, kind }, cats);
+
+test('wordCategory：英文要整个词、长的赢、不分大小写；都没中才看名字最后一个字', () => {
+  const rows = [
+    ['KFC', 'food'], ['business class', null], ['bus 750', 'transport'], ['ShopeeFood', 'food'], ['shopee', 'shopping'],
+    ['Mr DIY', 'shopping'], ['Air Selangor', 'bills'], ['H&M', 'shopping'], ['Yes 5G', 'bills'], ['停车费', 'transport'],
+    ['鸡饭', 'food'], ['拉面', 'food'], ['肉骨茶', 'food'], ['所得税', 'bills'], ['面试', null], ['茶几', null], ['理发', null], ['', null],
+  ];
+  assert.deepEqual(rows.map(([n]) => [n, word(n)]), rows);
+});
+
+test('wordCategory：收入、支出各看各的；那个分类不在了就跳过，换下一个中的', () => {
+  assert.deepEqual([word('工资', 'income'), word('花红', 'income'), word('Bonus', 'income'), word('refund', 'income')], ['salary', 'bonus', 'bonus', null]);
+  assert.equal(word('午餐', 'income'), null);
+  assert.equal(word('salary', 'expense'), null);
+  const without = (id) => CATS.filter((c) => c.id !== id);
+  assert.equal(word('zus', 'expense', without('food')), null);
+  assert.equal(word('鸡饭', 'expense', without('food')), null);
+  assert.equal(word('shopeefood grab', 'expense'), 'food');
+  assert.equal(word('shopeefood grab', 'expense', without('food')), 'transport');
+});
+
+// ---------- 常记的 ----------
+let seq = 0;
+const tx = (note, amount, on, o = {}) => ({ id: `t${seq += 1}`, kind: 'expense', amount_minor: amount, category_id: 'food', occurred_on: on, note, created_at: `${on}T01:00:00.000Z`, deleted: false, ...o });
+const often = (txs, cats = CATS) => oftenNoted(txs, { today: TODAY, cats }).map((r) => [r.note, r.amountMinor, r.categoryId, r.kind]);
+const times = (n, note, amount, o) => Array.from({ length: n }, (_, i) => tx(note, amount, `2026-12-${String(10 + i)}`, o));
+
+test('oftenNoted：名字、金额都一样 3 次以上才算，次数多的在前，最多 3 列；写法、分类照最近那次', () => {
+  assert.deepEqual(often([...times(2, 'Kopi', 220)]), []);
+  assert.deepEqual(often([...times(3, 'Kopi', 220)]), [['Kopi', 220, 'food', 'expense']]);
+  assert.deepEqual(often([...times(2, 'Kopi', 220), tx('Kopi', 230, '2026-12-20')]), [], '金额不一样');
+  assert.deepEqual(often([...times(3, 'a', 100), ...times(5, 'b', 100), ...times(4, 'c', 100), ...times(3, 'd', 100, { created_at: '2026-12-29T01:00:00.000Z' })]).map((r) => r[0]), ['b', 'c', 'd'], '次数一样，最近的在前');
+  assert.deepEqual(often([tx('KOPI  o', 220, '2026-12-20', { category_id: 'other' }), tx('kopi O', 220, '2026-12-22', { category_id: 'fun' }), tx('kopi o', 220, '2026-12-01')]), [['kopi O', 220, 'fun', 'expense']]);
+});
+
+test('oftenNoted：自动记的、删掉的、90 天以前的、没写名字的、还没到的不算；分类不在了就放「其他」', () => {
+  assert.deepEqual(often(times(3, 'TNG 停车', 300, { via: 'tng' })), []);
+  assert.deepEqual(often(times(3, 'x', 300, { category_id: 'auto_tng' })), []);
+  assert.deepEqual(often(times(3, 'x', 300, { deleted: true })), []);
+  assert.deepEqual(often(times(3, '车贷', 80000).map((r, i) => ({ ...r, id: paymentTxId('0f8fad5b-d9cb-469f-a165-70867728950e', `2026-${10 + i}`) }))), [], '卡包「我还了」记的：再记一次不会算还了');
+  assert.deepEqual(often(times(3, '', 300)), []);
+  assert.deepEqual(often([...times(2, 'x', 300), tx('x', 300, '2026-10-01')]), [], '91 天前');
+  assert.equal(often([...times(2, 'x', 300), tx('x', 300, '2026-10-02')]).length, 1, '90 天前算');
+  assert.deepEqual(often([...times(2, 'x', 300), tx('x', 300, '2027-01-05')]), []);
+  assert.deepEqual(often(times(3, 'x', 300, { category_id: 'gone' })), [['x', 300, 'other', 'expense']]);
+  assert.deepEqual(often(times(3, '家教', 20000, { kind: 'income', category_id: 'side' })), [['家教', 20000, 'side', 'income']]);
+});

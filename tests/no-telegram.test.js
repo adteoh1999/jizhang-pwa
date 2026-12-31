@@ -24,6 +24,8 @@ const KEEP = {
   'js/pay-link.js': /Telegram 的 #tgWebAppData=/,
   // 自动记账的状态名：服务器还会回这个字（以前是「还没连 Telegram」），收到要认得，不然整页写连不上
   'js/auto-control.js': /STATES = \['off', 'tg', /,
+  // 一句好几笔认得的字（设计档 字.json）：tgv 是戏院的名字
+  'js/note-words.js': /\btgv\b/,
 };
 
 test('送到手机的档里没有 Telegram（留着的逐句列在 KEEP）', () => {
