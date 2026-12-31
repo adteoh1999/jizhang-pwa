@@ -417,6 +417,7 @@ test('样式：只动 transform、opacity；硬币、印章的数字照设计；
   assert.match(at('.pk-stamp'), /width: 66px;[\s\S]*transform: rotate\(-12deg\);/);
   assert.match(at('.pkw-tick > i'), /width: 4px;\s*height: 16px;\s*border-radius: 2px;/);
   assert.match(at('.pkw-a[data-w]::before'), /content: attr\(data-w\);[\s\S]*visibility: hidden;/);
+  assert.match(at('.pk-owe'), /margin: 12px 0 39px;/, '有卡时到「明细」要比平常宽（照样稿量过：标题在卡下面 40）');
   assert.match(css, /\.pk-coin\.is-go \{ animation: pk-coin 0\.43s cubic-bezier\(0\.45, 0\.05, 0\.4, 1\) both; \}/);
   for (const name of ['pk-coin', 'pk-coin-s']) {
     const k = blockAfter(css, `@keyframes ${name} {`);
@@ -424,4 +425,5 @@ test('样式：只动 transform、opacity；硬币、印章的数字照设计；
     assert.deepEqual([...k.matchAll(/([a-z-]+):/g)].map((m) => m[1]).filter((x) => x !== 'opacity' && x !== 'transform'), [], name);
   }
   assert.match(css, /\n\s*\.pk-split, \.pk-give, \.pk-between, \.pks-sum \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/);
+  for (const sel of ['.pk-give > p > span', '.pk-between p']) assert.match(blockAfter(css, `\n${sel} {`), /text-wrap: balance/, '名字长要换行时，最后不要只剩一个字');
 });

@@ -472,6 +472,9 @@ test('不是建的人、三个人：一人一列；平分写 1/3，自己填写 
 test('样式：面板高照内容、放不下里面自己捲；拉杆不让页面跟着捲、拉的时候没有动画；圆扣自己不接手指', () => {
   assert.match(blockAfter(css, '\n.modal-sheet.is-short, .modal-sheet.is-fit {'), /height: auto;\s*max-height:/);
   assert.match(blockAfter(css, '\n.pks-slide {'), /touch-action: none/);
+  assert.match(css, /\n {2}\.pks \.pks-nums > div \{ gap: 8px; \}\n {2}\.pks \.pks-nums > div > \.pk-av \{ width: 40px; height: 40px; \}/, '窄屏那块写在前面，要多一层 class 才盖得过');
+  assert.match(blockAfter(css, '\n.pks-num {'), /font: 650 var\(--t\)\/max\(52px, 1\.3684em\)/, '字比 38 小时也在框的正中间');
+  assert.match(blockAfter(css, '\n.pks-n {'), /font-size: min\(1rem, 7\.5vw\)/, '字开到最大，名字跟旁边的几 % 一起封顶');
   assert.match(blockAfter(css, '\n.pks-go {'), /transition: transform 0\.34s cubic-bezier\(0\.3, 1\.2, 0\.4, 1\)/);
   assert.match(blockAfter(css, '\n.pks-slide.is-drag .pks-go {'), /transition: none/);
   assert.match(blockAfter(css, '\n.pks-knob {'), /pointer-events: none/);

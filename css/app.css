@@ -1651,8 +1651,8 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   .pk-flow > .pk-coin.is-go { animation-name: pk-coin-s; }
   .pk-owe .pk-give > p > b { font-size: min(calc(18rem / 17), 8.5vw); }
   .pk-give > .pk-give-btn { padding: 0 15px; }
-  .pks-nums > div { gap: 8px; }
-  .pks-nums > div > .pk-av { width: 40px; height: 40px; }
+  .pks .pks-nums > div { gap: 8px; }
+  .pks .pks-nums > div > .pk-av { width: 40px; height: 40px; }
   .pks-nums .pks-num { --t: min(calc(32rem / 17), 12vw); padding: 0 10px; }
   .pks-nums .pks-num > i { font-size: calc(18em / 32); }
   .pks-sum td + td, .pks-sum th + th { min-width: 84px; }
@@ -3585,11 +3585,11 @@ button.pkl-in:active { opacity: 0.5; }
 .pk-split svg { stroke-width: 1.9; }
 .pk-split.is-new { background: #E7FE54; color: #282828; font-weight: 600; }
 /* 谁补给谁：一张一笔；字大到放不下，「给了」换到下一行 */
-.pk-owe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.pk-owe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0 39px; padding: 0; list-style: none; }
 .pk-give { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 13px; min-height: 74px; padding: 12px 13px 12px 14px; border-radius: 26px; background: var(--owe-bg); box-shadow: var(--owe-sh); }
 .pk-give > p { flex: 1 1 0; min-width: min-content; margin: 0; }
 .pk-give.is-done > p { padding-left: 6px; }
-.pk-give > p > span { display: block; font: 400 min(calc(14rem / 17), 7.5vw)/1.2857 var(--font-family); color: var(--owe-ink); font-variant-numeric: tabular-nums; }
+.pk-give > p > span { display: block; font: 400 min(calc(14rem / 17), 7.5vw)/1.2857 var(--font-family); color: var(--owe-ink); font-variant-numeric: tabular-nums; text-wrap: balance; }
 .pk-give > p > b { display: block; margin-top: 2px; font: 650 min(calc(20rem / 17), 8.5vw)/1.25 var(--font-family); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pk-flow { position: relative; flex: none; display: flex; align-items: center; gap: 5px; color: #85877A; }
 .pk-flow > svg { stroke-width: 2.2; }
@@ -3613,7 +3613,7 @@ button.pkl-in:active { opacity: 0.5; }
 /* 别人之间的：合成一张小的，没有按钮 */
 .pk-between { margin: 0; padding: 6px 18px 6px 14px; list-style: none; border-radius: 26px; background: var(--owe-bg); box-shadow: var(--owe-sh); }
 .pk-between > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 44px; font: 400 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); }
-.pk-between p { flex: 1 1 6em; min-width: 0; margin: 0; color: var(--owe-ink); }
+.pk-between p { flex: 1 1 6em; min-width: 0; margin: 0; color: var(--owe-ink); text-wrap: balance; }
 .pk-between b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pk-between > .is-done b { font-weight: 400; color: var(--owe-ink); }
 .pk-between .pk-flow { gap: 3px; }
@@ -3626,11 +3626,11 @@ button.pkl-in:active { opacity: 0.5; }
 .pks-nums > div { display: flex; align-items: center; gap: 10px; }
 .pks-nums > div > .pk-av { width: 46px; height: 46px; font: 650 18px/1 var(--font-family); }
 .pks-nums .pk-av.is-me:not(.has-photo), .pks-p > .pk-av.is-me:not(.has-photo) { box-shadow: inset 0 0 0 2px var(--sel-bg); }
-.pks-num { --t: min(calc(38rem / 17), 12vw); display: flex; align-items: baseline; min-height: 52px; padding: 0 13px; border-radius: 16px; background: var(--owe-box); font: 650 var(--t)/1.3684 var(--font-family); font-variant-numeric: tabular-nums; cursor: text; transition: box-shadow 0.15s; }
+.pks-num { --t: min(calc(38rem / 17), 12vw); display: flex; align-items: baseline; min-height: 52px; padding: 0 13px; border-radius: 16px; background: var(--owe-box); font: 650 var(--t)/max(52px, 1.3684em) var(--font-family); font-variant-numeric: tabular-nums; cursor: text; transition: box-shadow 0.15s; }
 .pks-num:focus-within { box-shadow: inset 0 0 0 2px var(--sel-bg); }
 .pks-num > input { width: calc(var(--n) * 0.58em + 4px); padding: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; letter-spacing: -0.045em; -webkit-user-select: text; user-select: text; }
 .pks-num > span { margin-right: 2px; letter-spacing: -0.045em; }
-.pks-num > i { font-style: normal; font-weight: 600; font-size: calc(21em / 38); }
+.pks-num > i { font-style: normal; font-weight: 600; font-size: calc(21em / 38); line-height: 1; }
 .pks-num.is-still { padding: 0 2px; background: none; cursor: default; }
 /* 拉杆：.pks-go＝满宽减掉圆扣的一层，推几 % 就是几成 */
 .pks-slide { position: relative; height: 58px; margin-top: 20px; border-radius: 29px; touch-action: none; cursor: grab; }
@@ -3656,7 +3656,7 @@ button.pkl-in:active { opacity: 0.5; }
 .pks-p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 62px; }
 .pks-p + .pks-p { border-top: 1px solid var(--owe-line); }
 .pks-p > .pk-av { width: 42px; height: 42px; font: 650 16px/1 var(--font-family); }
-.pks-n { flex: 1 1 2.2em; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pks-n { flex: 1 1 2.2em; min-width: 0; font-size: min(1rem, 7.5vw); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pks-p > small { font: 400 min(calc(14rem / 17), 7.5vw)/1.2857 var(--font-family); color: var(--ink-2); white-space: nowrap; }
 .pks-step { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .pks-step > button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--owe-btn); color: var(--ink); }
