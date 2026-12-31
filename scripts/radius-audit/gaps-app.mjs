@@ -185,16 +185,22 @@ export const APP_SCENES = [
   { at: '选银行（找不到）', id: 'bank-pick', state: 'none', gaps: [['找银行 → 就用这个名字', 16, '.bank-search', '.bank-own']] },
   { at: '选银行（最下面）', id: 'bank-pick', run: "(() => { const s = document.querySelector('.bank-scroll'); s.scrollTop = s.scrollHeight; return 1; })()", gaps: [['最后一排名字 → 没有我的银行', 16, { s: '.bank-cell-name', last: true }, '.bank-own']] },
   { at: '自己写银行（名称像卡号）', id: 'bank-pick', state: 'own', run: "(() => { const i = document.querySelector('.modal-sheet .card-name-input'); i.value = '4111 1111 1111 1111'; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.modal-sheet .modal-sheet-bar button:last-of-type').click(); return 1; })()", gaps: [['从名单里选 → 红字', 8, '.card-from-list', '.card-name .field-error']] },
-  { at: 'AI 记账', id: 'ai', gaps: [['页边：输入框', 16, P, '.ai-bar', 'left']] },
-  { at: 'AI 记账（记好一笔）', id: 'ai', state: 'done', gaps: [
-    ['我写的那句 → 卡', 8, '.ai-me-text', '.ai-card'], ['页边：卡', 16, P, '.ai-card', 'left'], ['卡里：左（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'left'], ['卡里：上（图示）', 16, '.ai-card', '.ai-card .home-row-icon', 'top'], ['卡里：右（金额）', 16, '.ai-card', '.ai-card .home-row-amount', 'right'],
-    ['图示 → 字', 12, '.ai-card .home-row-icon', '.ai-card .home-row-name', 'x'], ['名字 → 小字', 8, '.ai-card .home-row-name', '.ai-card-sub'], ['图示 → 钮', 16, '.ai-card .home-row-icon', '.ai-btn'], ['卡里：左（钮）', 12, '.ai-card', '.ai-btn', 'left'], ['卡里：下（钮）', 12, '.ai-card', '.ai-btn', 'bottom'], ['钮跟钮', 8, '.ai-btn', nth('.ai-btn', 1), 'x'],
+  // AI 记账整页（v6.0）的目标照它自己的设计档（.superpowers/sdd/2026-12-31-bot/design 的 sizes.json）
+  { at: 'AI 记账', id: 'ai', gaps: [
+    ['页边：返回', 16, P, '.is-ai .modal-sheet-action', 'left'], ['页边：大标题', 20, P, text('.aip-h1'), 'left'], ['页边：记在哪天', 20, P, text('.aip-day .nb'), 'left'], ['页边：渐层卡', 16, P, '.aip-hero-card', 'left'],
+    ['渐层卡里：左（大字）', 24, '.aip-hero-card', text('.aip-hero-title'), 'left'], ['渐层卡里：上（大字）', 26, box('.aip-hero-card'), box('.aip-hero-title'), 'top'], ['大字 → 小字', 9, box('.aip-hero-title'), box('.aip-hero-text')], ['渐层卡里：下（小字）', 24, box('.aip-hero-card'), box('.aip-hero-text'), 'bottom'],
+    ['渐层卡 → 「试试看」', 48, box('.aip-hero-card'), box('.aip-tries-head')], ['页边：「试试看」', 20, P, text('.aip-tries-head'), 'left'], ['「试试看」→ 第一列', 16, box('.aip-tries-head'), '.aip-try'], ['一列跟一列', 10, '.aip-try', nth('.aip-try', 1)],
+    ['列里：左（圆圈）', 8, '.aip-try', '.aip-try-ic', 'left'], ['圆圈 → 字', 12, '.aip-try-ic', text('.aip-try-t'), 'x'], ['列里：右（箭头）', 20, box('.aip-try'), box('.aip-try > svg'), 'right'],
+    ['页边：输入条', 16, P, '.aip-in', 'left'], ['输入条 → 送出钮', 10, '.aip-in', '.aip-go', 'x'], ['页边：送出钮', 16, P, '.aip-go', 'right'],
   ] },
-  { at: 'AI 记账（改分类）', id: 'ai', state: 'done+pick', gaps: [
-    ['图示 → 「已经有一笔」', 16, '.ai-card .home-row-icon', '.ai-hint'], ['卡里：左（「已经有一笔」）', 16, '.ai-card', text('.ai-hint'), 'left'], ['「已经有一笔」→ 钮', 8, '.ai-hint', '.ai-btn'], ['钮 → 格子', 8, '.ai-btn', '.ai-cat'], ['格子跟格子', 8, '.ai-cat', nth('.ai-cat', 1), 'x'], ['卡里：下（格子）', 12, '.ai-card', nth('.ai-cat', 4), 'bottom'],
+  { at: 'AI 记账（记好 3 笔）', id: 'ai', state: 'done', gaps: [
+    ['页边：我写的那句', 16, P, '.aip-bubble', 'right'], ['我写的那句 → 卡', 18, '.aip-bubble', '.aip-card'], ['页边：卡', 16, P, '.aip-card', 'left'], ['卡里：左（里面那块）', 16, '.aip-card', '.aip-items', 'left'], ['卡里：左（记好了）', 22, '.aip-card', text('.aip-head'), 'left'], ['卡里：右（合计）', 20, '.aip-card', '.aip-total', 'right'],
+    ['合计 → 里面那块', 12, '.aip-total', '.aip-items'], ['列里：左（图示）', 10, '.aip-items', '.aip-row .home-row-icon', 'left'], ['列里：上（图示）', 10, '.aip-items', '.aip-row .home-row-icon', 'top'], ['图示 → 字', 12, '.aip-row .home-row-icon', box('.aip-text'), 'x'], ['金额 → 箭头', 8, box('.aip-amt'), box('.aip-end > svg'), 'x'], ['列里：右（箭头）', 10, '.aip-items', box('.aip-end > svg'), 'right'],
+    ['里面那块 → 全部撤销', 10, box('.aip-items'), '.aip-undo'], ['卡里：右（全部撤销）', 16, '.aip-card', '.aip-undo', 'right'], ['卡里：下（全部撤销）', 16, '.aip-card', '.aip-undo', 'bottom'],
   ] },
-  { at: 'AI 记账（想问 AI）', id: 'ai', state: 'ask', gaps: [['我写的那句 → 卡', 8, '.ai-me-text', '.ai-ask'], ['卡里：左（字）', 16, '.ai-ask', '.ai-ask-text', 'left'], ['卡里：上（字）', 16, '.ai-ask', '.ai-ask-text', 'top'], ['字 → 钮', 16, '.ai-ask-text', '.ai-btn'], ['卡里：左（钮）', 12, '.ai-ask', '.ai-btn', 'left'], ['卡里：下（钮）', 12, '.ai-ask', '.ai-btn', 'bottom']] },
-  { at: 'AI 记账（撤销了）', id: 'ai', state: 'done+undone', gaps: [['我写的那句 → 那条', 8, '.ai-me-text', '.ai-undone'], ['那条里：左（字）', 16, '.ai-undone', '.ai-undone-text', 'left'], ['那条里：右（放回去）', 16, '.ai-undone', '.ai-back', 'right']] },
+  { at: 'AI 记账（改分类）', id: 'ai', state: 'done+pick', gaps: [['里面那块：左（格子）', 10, '.aip-items', '.aip-pick .ai-cat', 'left'], ['格子跟格子', 8, '.aip-pick .ai-cat', nth('.aip-pick .ai-cat', 1), 'x'], ['格子 → 不要这一笔', 6, nth('.aip-pick .ai-cat', 4), box('.aip-drop')]] },
+  { at: 'AI 记账（想问 AI）', id: 'ai', state: 'ask', gaps: [['我写的那句 → 卡', 18, '.aip-bubble', '.aip-card'], ['卡里：左（字）', 22, '.aip-card', text('.aip-ask-text'), 'left'], ['字 → 钮', 14, box('.aip-ask-text'), '.aip-ask-two button'], ['卡里：左（钮）', 16, '.aip-card', '.aip-ask-two button', 'left'], ['卡里：下（钮）', 16, '.aip-card', '.aip-ask-two button', 'bottom'], ['钮跟钮', 8, '.aip-ask-two button', nth('.aip-ask-two button', 1), 'x']] },
+  { at: 'AI 记账（撤销了）', id: 'ai', state: 'done+undone', gaps: [['我写的那句 → 卡', 18, '.aip-bubble', '.aip-card'], ['卡里：左（字）', 22, '.aip-card', text('.aip-undone-text'), 'left']] },
   { at: '要登出吗', id: 'dialog-signout', gaps: [['上（标题）', 24, '.alert', '.alert-title', 'top'], ['标题 → 说明', 8, '.alert-title', '.alert-message'], ['说明 → 钮那条线', 24, '.alert-message', box('.alert-buttons')]] },
   { at: '删除分类', id: 'category-delete', gaps: [['上（标题）', 16, '.sheet-group', '.sheet-title', 'top'], ['标题 → 说明', 8, '.sheet-title', '.sheet-message'], ['说明 → 删除那条线', 16, '.sheet-message', box('.sheet-group .sheet-button')], ['删除 → 取消', 8, '.sheet-group', '.sheet-cancel']] },
   { at: '建一个 Pocket', id: 'pocket-new', gaps: [
