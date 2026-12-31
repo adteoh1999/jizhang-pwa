@@ -244,11 +244,15 @@ test('splitCards：以前那张盖了章：这次打开留着（合成一张）�
 });
 
 // ---------- 面板 ----------
-test('splitMembers：现在这一期＝现任成员，我第一；以前的期加上那时名单里、后来退出的', () => {
-  const p = pocket({ n: 4, me: 2, left: [3], splits: [even(null, 1, 2, 3)] });
-  assert.deepEqual(splitMembers(p, even(null, 1, 2, 3), DEC, DEC).map((m) => m.no), [2, 1, 4]);
-  assert.deepEqual(splitMembers(p, even(null, 1, 2, 3), DEC, JAN).map((m) => m.no), [2, 1, 4, 3]);
-  assert.deepEqual(splitMembers(p, null, DEC, JAN).map((m) => m.no), [2, 1, 4]);
+test('splitMembers：现在这一期＝现任成员，我第一；以前的期＝那时名单里的、那时花过的（退出了的也列，后来才进来的不列）', () => {
+  const nos = (o, cur) => { const p = pocket({ n: 4, me: 2, left: [3], ...o }); return splitMembers(p, periodSplit(p, {}, DEC), DEC, cur).map((m) => m.no); };
+  const splits = [even(null, 1, 2, 3)];
+  assert.deepEqual(nos({ splits }, DEC), [2, 1, 4]);
+  assert.deepEqual(nos({ splits }, JAN), [2, 1, 3], '4 号后来才进来：列了就要分他没参与的账');
+  assert.deepEqual(nos({ splits, by: { 4: { [DEC]: 500 } } }, JAN), [2, 1, 4, 3], '那一期花过的要列');
+  assert.deepEqual(nos({}, JAN), [2, 1, 4], '以前没设过：看不出谁在，列现任成员');
+  assert.deepEqual(nos({ splits: [even(null, 2, 3)] }, JAN), [2, 3]);
+  assert.deepEqual(nos({ splits: [even(null, 3)] }, JAN), [2, 1, 4, 3], '只剩一个人分不成：列现任成员');
 });
 
 test('evenStart：从平分换到自己填，其他人是一人几成往下取 5 的倍数，剩下的算建的人', () => {

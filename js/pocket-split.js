@@ -208,9 +208,14 @@ export const giveItems = (pocket, parts, newId) => parts.map((p) => {
   return { id: newId(), ...p, seen: periodSplit(pocket, {}, p.key).given.filter((g) => pairOf(g) === pairOf(p)).map((g) => g.id), split: { from, mode, w } };
 });
 
-/** 面板里列谁：现任成员，我第一；以前的期加上那一期名单里、后来退出的。row＝那一期用的那一列。 */
-export const splitMembers = (pocket, row, key, cur) => pocketMembers(pocket)
-  .concat(key === cur || !row ? [] : pocket.members.filter((m) => m.left && row.w[m.no] !== undefined));
+/** 面板里列谁：现任成员，我第一。以前的期只列那时名单里的（退出了的也列）、那时花过的：后来才进来的列了，就要分他没参与的账。s＝那一期的 periodSplit。 */
+export function splitMembers(pocket, s, key, cur) {
+  const now = pocketMembers(pocket);
+  if (key === cur || !s.row) return now;
+  const left = pocket.members.filter((m) => m.left && s.row.w[m.no] !== undefined);
+  const then = now.filter((m) => s.row.w[m.no] !== undefined || s.paid[m.no] > 0);
+  return (then.length + left.length < 2 ? now : then).concat(left);
+}
 
 /** 从「平分」换到「自己填」：其他人先填一人几成、往下取 5 的倍数，剩下的算建的人。 */
 export function evenStart(nos, owner) {

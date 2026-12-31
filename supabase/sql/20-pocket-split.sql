@@ -197,6 +197,7 @@ $$;
 -- 三个都先锁住 Pocket 那一列，同一个 Pocket 的事一件一件做。回 true｜false（不能做，不分是哪一种）｜"changed"（App 看到的已经不是现在的样子，什么都没改）。
 
 -- 设怎么分（只有建的人）。从 p_key 那一期起；后面另外设过的不动，更早的不动。
+-- 名单：现在这一期要刚好是现任成员；以前的期可以有退出了的，也可以没有后来才进来的。
 -- p_was＝App 看到那一期用的那一列（没有＝null）。已经是这样 → true（没收到回应又送一次）。
 -- 名单一定要有全部现任成员；退出了的只准在以前的期（那时他在）
 create or replace function svc.svc_pocket_split(p_user uuid, p_pocket uuid, p_key text, p_mode text, p_w jsonb, p_was jsonb) returns jsonb
@@ -215,7 +216,7 @@ begin
   if r is distinct from nullif(p_was, 'null'::jsonb) then return '"changed"'::jsonb; end if;
   if p_mode <> 'off' then
     select x.l into now_l from private.pocket_span(p_pocket, private.pocket_now(p_pocket)) x;
-    if exists (select 1 from private.pocket_members m where m.pocket_id = p_pocket and m.left_at is null and not p_w ? m.no::text)
+    if exists (select 1 from private.pocket_members m where m.pocket_id = p_pocket and m.left_at is null and c.l >= now_l and not p_w ? m.no::text)
        or exists (select 1 from jsonb_object_keys(p_w) q(no)
                    where not exists (select 1 from private.pocket_members m where m.pocket_id = p_pocket and m.no::text = q.no and (m.left_at is null or c.l < now_l))) then
       return '"changed"'::jsonb;
