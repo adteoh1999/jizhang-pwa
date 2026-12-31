@@ -86,6 +86,35 @@ test('CSS：窄屏缩级写在同优先级的基础规则之后（靠文件顺�
   assert.ok(cap <= 16, `窄屏圆环大字上限 ${cap}px`);
 });
 
+// 字开到最大（iPhone 最大约 53px）、手机最窄时，收入、支出的金额要放得进卡片（整理清单第 34 条）；平常大小一点都不变
+test('CSS：收入 / 支出的字有上限——320 到 440 宽、字 14 到 53 都不凸出卡片；字 28 以内跟以前一样大', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const body = (sel, from = 0) => { const i = css.indexOf(`\n${sel} {`, from); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf('}', i)); };
+  const narrow = body('  .home-flow-v', css.indexOf('\n.home-flow-v.is-small {'));   // 359 以下那块（有缩进）
+  const num = (text, re, why) => { const m = re.exec(text); assert.ok(m, why); return Number(m[1]); };
+  const FIT = /--fit: calc\(\(100vw - 80px\) \/ ([\d.]+)\);/;   // 80＝画面两边各 16＋卡片两边各 24（7 种宽度都量过）
+  const REM = /min\(([\d.]+)rem, var\(--fit\)\)/;
+  // 每一级最长的金额，和它在 1px 字时多宽（无头 Chrome 量的）；第二级到 RM 999,999,999.99 都一样宽
+  const LOOKS = [
+    { cls: '', most: 9999999, wide: 6.58, sel: '.home-flow-v', was: 1, wasNarrow: 0.8824 },
+    { cls: 'is-small', most: 19999999998, wide: 9.37, sel: '.home-flow-v.is-small', was: 0.8824, wasNarrow: 0.8824 },
+  ];
+  for (const { cls, most, wide, sel, was, wasNarrow } of LOOKS) {
+    assert.equal(flowSizeClass(most), cls);
+    const fit = num(body(sel), FIT, `${sel} 要有 --fit`);
+    const rem = num(body(sel), REM, `${sel} 的字级要有上限`);
+    assert.ok(fit - wide < 0.1, `${sel} 缩到刚好放得下就好，不要缩过头`);
+    const remNarrow = cls ? rem : num(narrow, REM, '窄屏那条的字级也要有上限');   // .is-small 比窄屏那条优先
+    for (let w = 320; w <= 440; w += 1) for (let font = 14; font <= 53; font += 1) {
+      const base = w < 360 ? remNarrow : rem;
+      const px = Math.min(base * font, (w - 80) / fit);
+      assert.ok(px * wide <= w - 80, `${sel} ${w} 宽、字 ${font}：${(px * wide).toFixed(1)} 放不进 ${w - 80}`);
+      if (font <= 28) assert.equal(px, (w < 360 ? wasNarrow : was) * font, `${sel} ${w} 宽、字 ${font} 要跟以前一样大`);
+    }
+  }
+});
+
 test('CSS：结余卡不用模糊；旧的彩虹光晕与让开逻辑都拿掉', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');

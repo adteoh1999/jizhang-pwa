@@ -1534,13 +1534,16 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   color: var(--card-ink-2);
 }
 .home-flow-k svg { display: none; }   /* B 改版：拿掉小箭头（读屏本来就读「收入」「支出」） */
+/* --fit：这一行最多能多大——卡片里面的宽（画面 − 两边 80）÷ 这一级最长的金额在 1px 字时多宽（无头 Chrome 量：RM 99,999.99 是 6.58，RM 199,999,999.98 是 9.37）。
+   字 28 以内（平常的大小都在里面）碰不到这个上限 */
 .home-flow-v {
-  font: 600 1rem/1.2 var(--font-family);
+  --fit: calc((100vw - 80px) / 6.6);
+  font: 600 min(1rem, var(--fit))/1.2 var(--font-family);
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;           /* 「RM」与数字不断开 */
 }
-.home-flow-v.is-small { font-size: 0.8824rem; }
+.home-flow-v.is-small { --fit: calc((100vw - 80px) / 9.4); font-size: min(0.8824rem, var(--fit)); }
 .home-flow-v .roll { --roll-h: 1.2em; }   /* 滚轮格高＝行高，卡片高度不变 */
 /* 超支那行：只有超支且没隐藏才显示（home.js 用 hidden 切）；卡上专用红字，读屏由圆环念、这行 aria-hidden */
 .home-over-note { margin-top: 2px; font: 600 0.7647rem/1.2 var(--font-family); color: var(--over-text); }
@@ -1569,7 +1572,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
    这里缩到 44px（右 16、下 24）、金额 14px、收入支出那排右内距 52、gap 8（320 宽还留 4.6px）。圆环线宽（mask）照旧；要改成收起圆环只动这三行。
    欢迎页的基础规则写在文件后面，所以一样靠多一层 class（.wl-layer-card、.wl-card），不靠文件顺序 */
 @media (max-width: 359px) {
-  .home-flow-v { font-size: 0.8824rem; }
+  .home-flow-v { font-size: min(0.8824rem, var(--fit)); }
   .home-card .rg-home { width: 88px; height: 88px; }
   .home-card .rg-home .rg-mid b { font-size: min(0.9412rem, 16px); }
   .wl-layer-card .wl-card::after { width: 44px; height: 44px; right: 16px; bottom: 24px; }
