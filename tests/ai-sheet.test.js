@@ -46,6 +46,7 @@ test('首页亮着 12 月 8 日：写那天、卡上问「这天」、小标题�
   const [small] = s.q('.modal-sheet-title')[0].querySelectorAll('small');
   assert.deepEqual([s.dom.textOf(small), small.getAttribute('aria-hidden')], ['记在 12 月 8 日', 'true']);
   await s.send('zus 6.9');
+  assert.deepEqual(s.rows()[0], ['餐饮', 'Zus · 12 月 8 日', '−RM 6.90'], '卡上不写周几');
   await s.send('昨天 zus 7');
   assert.deepEqual(s.mine().map((r) => [r.amount_minor, r.occurred_on]).sort((a, b) => a[0] - b[0]), [[690, '2026-12-08'], [700, '2026-12-23']]);
 }, { day: '2026-12-08' }));
@@ -337,7 +338,7 @@ test('很长的名字：账上留前 200 个字，存得进去', (t) => page(t, 
 }));
 
 test('同一天已经有一样金额：好几笔写在那列下面，只有一笔写在底下；照样记、读屏念；同一句里两笔一样的不算', async (t) => {
-  const txs = [old(1, { occurred_on: TODAY, amount_minor: 1800 }), old(2, { occurred_on: '2026-12-23', amount_minor: 690 })];
+  const txs = [old(1, { occurred_on: TODAY, amount_minor: 1800 }), old(2, { occurred_on: '2026-12-23', amount_minor: 690 }), old(3, { occurred_on: '2026-12-08', amount_minor: 690 })];
   await page(t, async (s) => {
     await s.send('toll 6.9, mamak 18, zus 5, lunch 5');
     assert.deepEqual([s.q('.aip-item').map((e) => e.querySelectorAll('.aip-twin').map(s.dom.textOf)), s.tips()], [[[], ['今天已经有一笔 RM 18.00'], [], []], [EACH]]);
@@ -345,24 +346,24 @@ test('同一天已经有一样金额：好几笔写在那列下面，只有一�
     await s.send('昨天 zus 6.9');
     assert.deepEqual([s.tips()[1], s.mine().length], ['昨天已经有一笔 RM 6.90，同一笔就按撤销', 5]);
     assert.equal(said(), '记好了，餐饮，Zus，RM 6.90，昨天，昨天已经有一笔 RM 6.90，同一笔就按撤销');
+    await s.send('12月8日 zus 6.9');
+    assert.equal(s.tips()[2], '12 月 8 日已经有一笔 RM 6.90，同一笔就按撤销');
   }, { txs });
 });
 
-test('讯息区跟着捲：新的那句整个看得到；比整个讯息区还高时先看到上面；减少动态直接到', async (t) => {
-  for (const [calm, h, top] of [[false, 100, 368], [false, 900, 286], [true, 100, 368]]) {
+test('讯息区跟着捲：新的那句整个看得到；比整个讯息区还高时先看到上面，但答案卡至少要看到一半高的地方；减少动态直接到', async (t) => {
+  for (const [calm, h, top, card] of [[false, 100, 368, 450], [false, 900, 286, 584], [false, 900, 462, 760], [true, 100, 368, 450]]) {
     await page(t, async (s) => {
       const [log] = s.q('.aip-log');
       const went = [];
       log.scrollTo = (o) => { went.push(o); };
       log.getBoundingClientRect = () => ({ top: 100, bottom: 500 });
       const make = document.createElement;
-      document.createElement = (tag) => { const el = make(tag); el.getBoundingClientRect = () => (has(el, 'aip-turn') ? { top: 400, bottom: 400 + h } : { left: 0, top: 0, width: 0, height: 0 }); return el; };
+      document.createElement = (tag) => { const el = make(tag); el.getBoundingClientRect = () => (has(el, 'aip-turn') ? { top: 400, bottom: 400 + h } : has(el, 'aip-answer') ? { top: card } : { left: 0, top: 0, width: 0, height: 0 }); return el; };
       log.scrollTop = h === 100 ? 348 : 2;
       s.type(s.input(), 'zus 6.9');
       s.enter();
-      const want = h === 100 ? 348 + 20 : 2 + 284;
-      assert.deepEqual(went[0], { top: want, behavior: calm ? 'auto' : 'smooth' });
-      assert.equal(want, top);
+      assert.deepEqual(went[0], { top, behavior: calm ? 'auto' : 'smooth' });
     }, { calm });
   }
 });
@@ -676,10 +677,17 @@ test('键盘出来：试试看淡掉、按不到，收起来就回来；放不�
   assert.deepEqual([s.live(LIST).length, up()], [0, ['0px', false]]);
   vv.keyboard(0);
   assert.deepEqual([s.live(LIST).length, up()], [3, ['0px', false]]);
-  s.geo.room = 557; // 键盘出来剩 247：卡的底边 251，要离输入条 16
+  s.geo.room = 557; // 键盘出来剩 247：卡的底边 251，移到不超出（离输入条 10）
   vv.keyboard(336);
-  assert.deepEqual(up(), ['-10px', true]);
+  assert.deepEqual(up(), ['-4px', true]);
   s.geo.room = 400;
+  vv.keyboard(336);
+  assert.deepEqual(up(), ['-66px', true]);
+  window.innerWidth = 375;
+  s.geo.title = 66; // 很窄的手机、字很大：小标题伸到圆扣那边，圆扣停在它下面
+  vv.keyboard(336);
+  assert.deepEqual(up(), ['-37px', true]);
+  s.geo.title = 65;
   vv.keyboard(336);
   assert.deepEqual(up(), ['-66px', true]);
   vv.keyboard(0);

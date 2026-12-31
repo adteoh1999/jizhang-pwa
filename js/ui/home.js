@@ -253,6 +253,12 @@ export function floatText(tx) {
     : formatRM(-tx.amount_minor);
 }
 
+/** 一次记了好几笔（AI 记账一句好几笔）：飘加起来的。没有、刚好抵掉回 null。 */
+export function floatSum(txs) {
+  const net = txs.reduce((a, tx) => a + (tx.kind === 'income' ? tx.amount_minor : -tx.amount_minor), 0);
+  return net === 0 ? null : { kind: net > 0 ? 'income' : 'expense', amount_minor: Math.abs(net) };
+}
+
 /** 列表重画后，新出现的列要不要从上方滑入：只有资料变动（不是首次、显示更多、从背景回来）。 */
 export function flipEnterable(reason, first) {
   return !first && reason === 'data';
@@ -793,10 +799,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
     // 资料变动就取走飘字标记（隐藏金额时也取走，免得之后显示金额再有变动时飘出旧的一笔）；只有 anim 才真的飘
     const floats = !first && reason === 'data' ? takeFloats() : [];
     if (floats.length) cheer();
-    if (anim) for (const id of floats) {
-      const tx = all.find((t) => t.id === id);
-      if (tx && monthOf(tx.occurred_on) === view.month) floatUp(tx); // 记在别的月份不飘
-    }
+    if (anim) floatUp(floatSum(floats.map((id) => all.find((t) => t.id === id)).filter((tx) => tx && monthOf(tx.occurred_on) === view.month))); // 记在别的月份不飘
     return all;
   }
   function paintCard(anim = false) {
@@ -847,6 +850,7 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
 
   // 飘字：记账后卡片上飘出「+RM x / −RM x」再淡出（aria-hidden，读屏不重复读）
   function floatUp(tx) {
+    if (!tx) return;
     for (const old of summary.querySelectorAll('.home-float')) old.remove(); // 连记两笔：不叠在一起
     // is-income 目前没有样式（柠檬卡上的飘字一律是卡片墨色字 --card-ink，只靠 +／− 区分），留着当语意标记
     const el = h('span', { class: `home-float${tx.kind === 'income' ? ' is-income' : ''}`, 'aria-hidden': 'true' }, floatText(tx));

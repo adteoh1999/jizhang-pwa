@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   balanceSizeClass, balanceParts, meterText, countText, flowSizeClass,
-  HIDE_KEY, MASK, readHidden, writeHidden, cardView, eyeButtonState, floatText, flipEnterable, mergeReason, rowTapAllowed, paintCardEarly, enterTargets, newDayKeys, reconcile, syncChildren, pruneBefore,
+  HIDE_KEY, MASK, readHidden, writeHidden, cardView, eyeButtonState, floatText, floatSum, flipEnterable, mergeReason, rowTapAllowed, paintCardEarly, enterTargets, newDayKeys, reconcile, syncChildren, pruneBefore,
 } from '../js/ui/home.js';
 import { rowIconAttr } from '../js/ui/icons.js';
 
@@ -243,6 +243,14 @@ test('CSS：账单列表的收入金额用 --income', async () => {
 test('eyeButtonState：标签说「按了会怎样」', () => {
   assert.deepEqual(eyeButtonState(false), { label: '隐藏金额', icon: 'eye' });
   assert.deepEqual(eyeButtonState(true), { label: '显示金额', icon: 'eye-off' });
+});
+
+test('一次记了好几笔：飘的是加起来的；一笔照旧，刚好抵掉就不飘', async () => {
+  const out = (n) => ({ kind: 'expense', amount_minor: n }), inc = (n) => ({ kind: 'income', amount_minor: n });
+  const say = (...txs) => { const sum = floatSum(txs); return sum && floatText(sum); };
+  assert.deepEqual([say(out(1800)), say(out(8000), out(650), out(1800)), say(inc(300000), out(1200)), say(out(500), inc(500)), say()],
+    ['\u2212RM 18.00', '\u2212RM 104.50', '+RM 2,988.00', null, null]);
+  assert.match((await import('node:fs')).readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8'), /if \(anim\) floatUp\(floatSum\(floats\.map\(\(id\) => all\.find\(\(t\) => t\.id === id\)\)\.filter\(\(tx\) => tx && monthOf\(tx\.occurred_on\) === view\.month\)\)\);/);
 });
 
 test('floatText：收入 +RM、支出 U+2212 RM', () => {

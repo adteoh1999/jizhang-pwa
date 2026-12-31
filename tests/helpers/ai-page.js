@@ -41,7 +41,7 @@ export const page = (t, fn, { day = null, txs = [], ai = fakeAi(false), before, 
   said();
   const make = document.createElement;
   // 画面上的位置（照 440×956、最上面让开 59）：中间那块高 743；键盘出来就少掉键盘的高度
-  const geo = { room: 743, hero: [112, 139], rows: 341, input: 0, ruler: () => 0, text: () => 22, log: null };
+  const geo = { room: 743, hero: [112, 139], rows: 341, title: 53, input: 0, ruler: () => 0, text: () => 22, log: null };
   const px = (el, k) => parseFloat(el.style.getPropertyValue(k)) || 0;
   document.createElement = (tag) => {
     const el = make(tag);
@@ -57,6 +57,7 @@ export const page = (t, fn, { day = null, txs = [], ai = fakeAi(false), before, 
       return geo.room - Math.max(0, px(p, '--keyboard') - 26, px(p, '--keyboard-guess') - 26); // 平常输入条下面 34，键盘出来是键盘上面 8
     });
     get('clientWidth', () => (is('aip-input') ? geo.input : 0));
+    get('offsetWidth', () => (is('modal-sheet-title') ? geo.title : 0));
     get('scrollWidth', () => (is('aip-ruler') ? geo.ruler(el.textContent) : 0));
     get('scrollHeight', () => (is('aip-input') ? geo.text(el.value) : 0));
     return el;

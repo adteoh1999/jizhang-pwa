@@ -4,14 +4,14 @@ import { icon } from './icons.js';
 import { openSheet } from './sheet.js';
 import { createBot } from './bot.js';
 import { endFly } from './note-card.js';
-import { answerCard, NOT_SAVED, rm, warn } from './ai-answer.js';
+import { answerCard, dayShort, noWeekday, NOT_SAVED, rm, warn } from './ai-answer.js';
 import { defaultStorage, readHidden } from './home.js';
 import { announce } from './announce.js';
 import { showToastLater, HIDDEN_AMOUNT } from './toast.js';
 import { markSaved, unmarkSaved, reducedMotion } from './motion.js';
 import { whenIdle } from './nav.js';
 import { minorToDecimalString } from '../money.js';
-import { formatDay, formatDayHeader, todayLocal } from '../dates.js';
+import { formatDay, todayLocal } from '../dates.js';
 import { parseNotes, localCategory, wordCategory, fallbackCategory, sameDayTwin, oftenNoted, AUTO_CATS, NOT_A_CHOICE, NOTE_TEXT_MAX } from '../note-parse.js';
 import { uuid } from '../uuid.js';
 
@@ -198,7 +198,9 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
       tries.forEach((el, i) => { el.hidden = !fits[i]; });
       triesHead.hidden = !fits.includes(true);
     }
-    const up = Math.max(0, Math.min(hero.offsetTop + hero.offsetHeight + 6 - room, hero.offsetTop - 46)); // 最多移到小标题下面
+    // 最多移到卡在小标题下面；很窄的手机、字很大时小标题会伸到圆扣那边，就停在圆扣顶在它下面
+    const most = hero.offsetTop - (sheet.titleEl.offsetWidth > window.innerWidth - 310 ? 75 : 46);
+    const up = Math.max(0, Math.min(hero.offsetTop + hero.offsetHeight - room, most));
     hello.style.setProperty('--up', `${-up || 0}px`);
     sheet.panel.classList.toggle('has-title', up > 0);
   }
@@ -206,11 +208,14 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
     place();
     if (last) reveal(last);
   }
-  /** 捲到整个看得到；比讯息区还高就先看到上面。上下各 16 会淡掉（app.css），停的地方要让开。 */
+  /** 捲到整个看得到；比讯息区还高就先看到上面（写得很长、字很大：答案卡至少露出下半边）。上下各 16 会淡掉（app.css），停的地方要让开。 */
   function reveal(el) {
     const a = el.getBoundingClientRect();
     const b = log.getBoundingClientRect();
-    const down = a.bottom - a.top > b.bottom - b.top ? a.top - b.top - 16 : a.bottom - b.bottom + 20;
+    const high = b.bottom - b.top;
+    const card = el.querySelector('.aip-answer');
+    const down = a.bottom - a.top <= high ? a.bottom - b.bottom + 20
+      : Math.max(a.top - b.top - 16, card ? card.getBoundingClientRect().top - b.top - high / 2 : 0);
     if (down <= 0) return;
     const top = log.scrollTop + down;
     if (log.scrollTo) log.scrollTo({ top, behavior: reducedMotion() ? 'auto' : 'smooth' }); else log.scrollTop = top;
@@ -296,7 +301,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
       items.forEach((i, n) => {
         i.tx = saved[n];
         i.first = i.tx.category_id;
-        i.twin = sameDayTwin(i.tx, txs) ? `${formatDayHeader(i.tx.occurred_on, today)}已经有一笔 ${rm(i.tx.amount_minor)}` : ''; // 跟存之前的账比：同一句里两笔一样的不算
+        i.twin = sameDayTwin(i.tx, txs) ? `${dayShort(i.tx.occurred_on, today)}已经有一笔 ${rm(i.tx.amount_minor)}` : ''; // 跟存之前的账比：同一句里两笔一样的不算
       });
     } catch (e) {
       warn(e);
@@ -435,5 +440,3 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
 
   return { close: sheet.close };
 }
-
-const noWeekday = (text) => text.replace(/ 周.$/, '');

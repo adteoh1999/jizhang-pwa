@@ -40,6 +40,9 @@ test('讯息区自己捲、上下各 16 慢慢淡掉、内距 14 16 20；输入�
   for (const re of [/overflow-y:\s*auto;/, /overscroll-behavior:\s*contain;/, /padding:\s*14px 16px 20px;/, /scroll-padding:\s*16px 0 20px;/]) assert.match(log, re);
   for (const p of ['-webkit-mask-image', 'mask-image']) assert.match(log, new RegExp(`\\n\\s*${p}: linear-gradient\\(transparent, #000 16px, #000 calc\\(100% - 16px\\), transparent\\);`));
   assert.match(rule('.modal-sheet.is-ai .modal-sheet-body'), /overflow:\s*visible;/);
+  assert.match(rule('.aip-amt'), /font:\s*600 min\(1rem, calc\(\(100vw - 110px\) \/ 9\.6\)\)\/1\.294/, '字最大：最长的金额也不凸出');
+  assert.match(rule('.aip-head'), /font:\s*650 min\(1\.1765rem, 34px\)\/1\.3/);
+  assert.match(rule('.overlay.is-full .modal-sheet-title'), /opacity:\s*0;/, '整页一建好就藏着：跟着后来才加的 is-ai，打开时会先亮再淡掉');
   assert.match(rule('.aip'), /padding-bottom:\s*max\(calc\(max\(var\(--keyboard, 0px\), var\(--keyboard-guess, 0px\)\) \+ 8px\), var\(--safe-bottom\), 16px\);/);
   assert.match(rule('.aip-bar'), /flex:\s*none;/);
 });

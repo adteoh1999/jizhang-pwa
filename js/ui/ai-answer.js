@@ -15,6 +15,8 @@ const NO_ANSWER = { none: 'AI 也认不出', limit: 'AI 次数用完了', offlin
 
 export const rm = (minor) => formatRM(minor, { sign: 'none' });
 export const warn = (e) => console.warn(`[ai-sheet] 没存成：${e?.name || 'Error'}`); // 只记种类，不记写了什么
+export const noWeekday = (text) => text.replace(/ 周.$/, '');
+export const dayShort = (date, today) => noWeekday(formatDayHeader(date, today)); // 今天、昨天、12 月 8 日
 const focus = (el) => el.focus({ preventScroll: true });
 
 /**
@@ -93,7 +95,7 @@ export function answerCard(store, page) {
     }
     const { tx } = i;
     const cat = rowParts({ ...tx, via: null, source: null }, store.categoryById(tx.category_id)); // 自己刚写的：图示上不用再标「AI」
-    const when = formatDayHeader(tx.occurred_on, todayLocal());
+    const when = dayShort(tx.occurred_on, todayLocal());
     const twin = many && i.twin;
     i.name = tx.note || cat.name;
     i.say = [cat.name, tx.note, rm(tx.amount_minor), when].filter(Boolean).join('，');
