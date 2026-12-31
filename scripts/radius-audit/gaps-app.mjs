@@ -213,6 +213,19 @@ export const APP_SCENES = [
     ['那段字：左', 16, M + '.pk-say', text(M + '.pk-say'), 'left'], ['那段字：上', 16, M + '.pk-say', ink(M + '.pk-say'), 'top'], ['那段字：下', 16, M + '.pk-say', ink(M + '.pk-say'), 'bottom'], ['那段字 → 作废', 16, M + '.pk-say', M + '.entry-delete'],
   ] },
   { at: 'Pocket 成员', id: 'pocket-members', gaps: [['标题 → 卡', 20, M + '.modal-sheet-title', M + '.pk-members'], ['列里：左（头像）', 16, M + '.pk-members', M + '.pk-av', 'left'], ['头像 → 名字', 12, M + '.pk-av', text(M + '.pk-member-n'), 'x'], ['列里：右（建的人）', 16, M + '.pk-members', M + '.use-tag', 'right'], ['列里：右（移出）', 16, M + '.pk-members', M + '.use-remove', 'right']] },
+  // 分摊（v6.1）：数字照设计档 sizes.json
+  { at: 'Pocket 里面（分摊）', id: 'pocket-detail', gaps: [
+    ['分摊 → 邀请', 8, '.pk-page .pk-split', '.pk-page .pk-inv', 'x'], ['页边：卡', 16, 'page', '.pk-give', 'left'], ['卡跟卡', 8, '.pk-give', nth('.pk-give', 1)],
+    ['卡里：左（头像）', 14, '.pk-give', '.pk-give .pk-av', 'left'], ['头像 → 箭头', 5, '.pk-give .pk-av', box('.pk-give .pk-flow > svg'), 'x'], ['箭头 → 头像', 5, box('.pk-give .pk-flow > svg'), nth('.pk-give .pk-av', 1), 'x'],
+    ['头像 → 字', 13, nth('.pk-give .pk-av', 1), text('.pk-give p > b'), 'x'], ['卡里：右（给了）', 13, '.pk-give', '.pk-give-btn', 'right'],
+  ] },
+  { at: 'Pocket 里面（别人之间的）', id: 'pocket-crowd', gaps: [['页边：卡', 16, 'page', '.pk-between', 'left'], ['卡里：左（头像）', 14, '.pk-between', '.pk-between .pk-av', 'left'], ['卡里：右（金额）', 18, '.pk-between', text('.pk-between b'), 'right'], ['我的卡 → 别人之间的', 8, { s: '.pk-give', last: true }, '.pk-between']] },
+  { at: '怎么分（两个人）', id: 'pocket-split', gaps: [
+    ['头像 → 数字框', 10, '.pks-nums .pk-av', '.pks-num', 'x'], ['数字框 → 圆扣', 20, '.pks-num', '.pks-knob'], ['圆扣 → 快选', 20, '.pks-knob', '.pks-chips button'], ['快选跟快选', 8, '.pks-chips button', nth('.pks-chips button', 1), 'x'],
+    ['快选 → 小表', 20, '.pks-chips button', '.pks-sum'], ['小表里：左（字）', 18, '.pks-sum', text('.pks-ends span'), 'left'], ['小表里：右（字）', 18, '.pks-sum', text('.pks-ends b'), 'right'],
+  ] },
+  { at: '怎么分（三个人以上）', id: 'pocket-split-many', gaps: [['头像 → 名字', 12, '.pks-p .pk-av', text('.pks-n'), 'x'], ['− → 数字', 12, '.pks-step button', { s: '.pks-step em', at: 1, box: true }, 'x'], ['数字 → ＋', 12, { s: '.pks-step em', at: 1, box: true }, nth('.pks-step button', 1), 'x']] },
+  { at: '怎么分（只能看）', id: 'pocket-split-look', gaps: [['条中间的缝', 4, '.pks-two > i', nth('.pks-two > i', 1), 'x'], ['条 → 小表', 20, '.pks-two', '.pks-sum']] },
   { at: '付款通知', id: 'pay-notify', gaps: [
     ['上面那条线 → 「这台手机」', 24, { s: TOP + '.nav-page-bar', box: true }, TOP + '.settings-header'], ['「这台手机」→ 卡', 8, TOP + '.settings-header', TOP + '.inset-group'], ['列里：左（字）', 16, TOP + '.inset-group', TOP + '.inset-row-label', 'left'],
     ['卡 → 说明', 8, TOP + '.inset-group', TOP + '.settings-footer'], ['说明跟说明', 8, TOP + '.settings-footer', nth(TOP + '.settings-footer', 1)], ['说明跟说明（第 2、3 句）', 8, nth(TOP + '.settings-footer', 1), nth(TOP + '.settings-footer', 2)],

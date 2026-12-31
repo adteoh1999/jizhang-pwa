@@ -75,7 +75,8 @@ export const NOT_SCREEN = {
 // open(S)：打开画面；states：另外要量的状态（选中、错误…）；press／focus：要不要量按住、焦点框（预设要）。
 const tab = (id) => async (S) => { await S.click(`#tab-${id}`); };
 const openPocketTab = async (S) => { await S.click('#tab-cards'); await S.click('.pk-seg .segment', 'Pocket', 1200); };
-const openPocketDetail = async (S) => { await openPocketTab(S); if (!await S.run("document.querySelector('.pk-root .pk-stack > .is-front').textContent.includes('示例旅行')")) await S.click('.pk-root .pk-stack > .is-strip .pkc-hit', undefined, 900); await S.click('.pk-root .pk-stack > .is-front .pkc-hit', undefined, 1200); }; // 要开的是「示例旅行」：App 会记住上次选的，不在前面才换
+const openPocketOf = (name) => async (S) => { await openPocketTab(S); if (!await S.run(`document.querySelector('.pk-root .pk-stack > .is-front').textContent.includes('${name}')`)) await S.click('.pk-root .pk-stack > .is-strip .pkc-hit', undefined, 900); await S.click('.pk-root .pk-stack > .is-front .pkc-hit', undefined, 1200); }; // App 会记住上次选的，不在前面才换
+const openPocketDetail = openPocketOf('示例旅行');
 const pocketMenu = (label) => async (S) => { await openPocketDetail(S); await S.click('.pk-more-btn', undefined, 900); await S.click('.action-sheet .sheet-button', label, 2000); };
 const openPocketNext = async (S) => { await openPocketDetail(S); await S.click('.pk-invite .info-action', '开始新的一期', 1200); };
 const aiSay = (text) => async (S) => { await S.run(`(() => { const i = document.querySelector('.aip-input'); i.value = '${text}'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.aip-go', undefined, 3800); }; // 圆扣笑完、停下来才量
@@ -183,6 +184,17 @@ export const SCENARIOS = [
     states: [{ id: 'error', apply: async (S) => { await S.run("(() => { const e = document.querySelector('.pk-dates input'); e.value = '2026-12-12'; e.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()"); await sheetRight(S); } }] },
   { id: 'pocket-invite', covers: ['js/ui/pocket-sheets.js#openPocketInvite'], open: pocketMenu('邀请朋友'), ready: '.pk-invite-sheet' },
   { id: 'pocket-members', covers: ['js/ui/pocket-sheets.js#openPocketMembers'], open: pocketMenu('成员'), ready: '.pk-member' },
+  // 分摊（v6.1）：两个人的拉杆；8 个人（别人之间的那张白卡、自己填、平分）；不是建的人只能看（直接在页面里开同一个函数）
+  { id: 'pocket-split', covers: ['js/ui/pocket-split-sheet.js#openPocketSplit'], open: async (S) => { await openPocketDetail(S); await S.click('.pk-split', undefined, 1200); }, ready: '.pks-slide' },
+  { id: 'pocket-crowd', covers: [], open: openPocketOf('示例聚餐'), ready: '.pk-between' },
+  { id: 'pocket-split-many', covers: [], open: async (S) => { await openPocketOf('示例聚餐')(S); await S.click('.pk-split', undefined, 1200); }, ready: '.pks-step button',
+    states: [{ id: 'even', apply: async (S) => { await S.click('.pks .segment', '平分'); } }] },
+  { id: 'pocket-split-look', covers: [], open: async (S) => { await openPocketTab(S); await S.run(`(async () => {
+    const { openPocketSplit } = await import('/js/ui/pocket-split-sheet.js');
+    const { rulesOf } = await import('/js/pocket-period.js');
+    const p = window.__store.pockets().find((x) => x.name === '示例旅行');
+    openPocketSplit({ p: { ...p, owner: false, members: p.members.map((m) => ({ ...m, me: !m.owner })) }, rules: rulesOf(p), key: '2026-12-10', cur: '2026-12-10', today: '2026-12-18', mine: [], hidden: false });
+    return 1; })()`); await S.sleep(1000); }, ready: '.pks-two' },
   { id: 'settings', covers: ['js/ui/settings.js#mountSettings'], open: tab('settings') },
   { id: 'me', covers: [], open: tab('me') },
   // 裁头像那页（v5.3）：照片用画布自己画一张；「没传上去」那行字也量
