@@ -4,7 +4,8 @@ import { compareTx, groupByDate } from './stats.js';
 import { periodKey, periodLimit, periodSpan, rulesOf } from './pocket-period.js';
 
 const FULL_WIDTH = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\uff00-\uffef]/u;
-const gap = (ch) => (FULL_WIDTH.test(ch) ? '' : ' ');
+/** 名字和中文中间要不要空一格：中日韩文字、全角标点旁边不空。 */
+export const gap = (ch) => (FULL_WIDTH.test(ch) ? '' : ' ');
 /** 「小明记的」「Daniel 记的」：最后一个字是中日韩文字或全角标点才不空格。自己传「我」。
  *  取最后一个字再比，不写成 /[…]$/：Chrome 的引擎对罕用字（𠮷）会漏。 */
 export const byline = (name) => `${name}${gap([...name].pop())}记的`;
@@ -71,13 +72,13 @@ export function memberColor(member, me) {
   return (member.slot > me.slot ? member.slot - 1 : member.slot) % 7; // 退出的人那一格可能后来给了我，会算到 7
 }
 
-/** 那一期谁花了多少：我第一；其他照花最多的排，一样多照加入先后；退出而且花过的最后。hidden（眼睛关着）只照加入先后，不然看顺序就知道谁花最多。share＝占大家一共花的几成（0–1）。 */
-export function pocketPeople(pocket, myTxs, key, hidden) {
+/** 那一期谁花了多少：我第一；其他照花最多的排，一样多照加入先后；退出而且花过的最后。hidden（眼睛关着）只照加入先后，不然看顺序就知道谁花最多。w＝分摊那一期的名单：里面有的，退出了、没花过也列。share＝占大家一共花的几成（0–1）。 */
+export function pocketPeople(pocket, myTxs, key, hidden, w = {}) {
   const me = pocket.members.find((m) => m.me);
   const { mine, spent: all } = pocketTotals(pocket, myTxs, key);
   return pocket.members
     .map((m) => ({ no: m.no, name: m.me ? '我' : m.name, color: memberColor(m, me), left: m.left, av: m.av, spent: m.me ? mine : memberSpent(m, key) }))
-    .filter((m) => !m.left || m.spent > 0)
+    .filter((m) => !m.left || m.spent > 0 || w[m.no] !== undefined)
     .map((m) => ({ ...m, share: all > 0 ? m.spent / all : 0 }))
     .sort((a, b) => a.left - b.left || (b.no === me.no) - (a.no === me.no) || (hidden ? 0 : b.spent - a.spent) || a.no - b.no);
 }
