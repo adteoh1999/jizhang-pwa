@@ -387,6 +387,23 @@ test('焦点在第二张的「给了」，每 30 秒那次数字变了：焦点�
   });
 });
 
+test('旁边已经有一张印章时，按着的「给了」盖了章：焦点到刚盖的那张；没盖章就不见了：到 ⇄ 那颗，不到旧的印章（再按就把上一次的改回了）', async (t) => {
+  const old = (nov, ...g) => monthly({ members: [member(1, { me: true, spent: null, name: '甲' }), member(2, { name: '小明', spent: 0, by: { '2026-10': 3000, '2026-11': nov } })], given: g });
+  const [g1, g2] = OLD2;
+  const start = [old(0), old(0, g1), old(4000, g1)];
+  const steps = (end) => [...start, end].map((x) => got({ pocket: x, rows: [] }));
+  const on = (p) => p.dom.doc.activeElement;
+  const ready = async (p) => { await flush(); await p.wait(30_000); await p.wait(30_000); const b = p.el().querySelectorAll('.pk-give-btn').find((x) => x.getAttribute('aria-label').startsWith('给了，11 月')); assert.ok(b); b.focus(); await p.wait(30_000); };
+  await page(t, show(start[0], { rows: steps(old(4000, g1, g2)) }), async (p) => {
+    await ready(p);
+    assert.equal(on(p).getAttribute('aria-label'), '结清了，11 月，你补给小明了 · 12 月 22 日，按一下改回还没给');
+  });
+  await page(t, show(start[0], { rows: steps(old(0, g1)) }), async (p) => {
+    await ready(p);
+    assert.deepEqual([cards(p)[0], cards(p).some((x) => x.startsWith('11 月')), on(p) === p.one('.pk-split')], ['10 月，你补给小明了 · 12 月 22 日|RM 15.00✓', false, true]);
+  });
+});
+
 test('以前没给的，先后给了两次：各留一张印章，不会混成一张', async (t) => {
   const old = (by, ...g) => monthly({ members: [member(1, { me: true, spent: null, name: '甲' }), member(2, { name: '小明', spent: 0, by: { '2026-12': 4500, ...by } })], given: g });
   const [g1, g2] = OLD2;
@@ -756,6 +773,7 @@ test('样式：只动 transform、opacity；硬币、印章的数字照设计；
     assert.ok(k.length > 40, name);
     assert.deepEqual([...k.matchAll(/([a-z-]+):/g)].map((m) => m[1]).filter((x) => x !== 'opacity' && x !== 'transform'), [], name);
   }
+  assert.match(css, /\n {2}\.pks \.pks-sum td \+ td, \.pks \.pks-sum th \+ th \{ min-width: 84px; \}/, '最窄的手机小表两栏各 84：基础规则写在后面，要多一层 class 才赢');
   assert.match(css, /\n\s*\.pk-split, \.pk-give, \.pk-between, \.pks-sum \{ box-shadow: 0 0 0 1px var\(--ink-2\); \}/);
   assert.match(css, /\n\s*\.pk-give-btn, label\.pks-num, \.pks-chips > button, \.pks-step > button \{ box-shadow: inset 0 0 0 1px var\(--ink-2\); \}/, '卡里面、面板里面的按钮也要看得出边');
   for (const sel of ['.pk-give > p > span', '.pk-between p']) assert.match(blockAfter(css, `\n${sel} {`), /text-wrap: balance/, '名字长要换行时，最后不要只剩一个字');

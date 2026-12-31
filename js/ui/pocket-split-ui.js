@@ -124,7 +124,7 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
     mark();
     if (at !== undefined && !el.contains(document.activeElement)) { // 焦点跟着那一张；不见了就到 ⇄ 那颗，绝不到别张：再按就记错人
       const was = last.cards.find((c) => c.id === at);
-      const to = cards.find((c) => c.id === at) ?? (was && cards.find((c) => twin(c, was)));
+      const to = cards.find((c) => c.id === at) ?? (was && cards.find((c) => twin(c, was) && !last.cards.some((o) => o.id === c.id))); // 刚出来的那张，不是旧的印章
       (to ? items.get(to.id).li.querySelector('button') : pill).focus({ preventScroll: true });
     }
   }
