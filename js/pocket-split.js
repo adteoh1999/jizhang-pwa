@@ -157,7 +157,8 @@ export function whenText(rules, keys, { periods, cur, today }) {
   return periods[periods.indexOf(cur) - 1] === first ? '上一期' : periodTitle(rules, first, today);
 }
 
-const pairOf = ({ from, to }) => (from < to ? `${from}-${to}` : `${to}-${from}`);
+/** 是哪一对人（不分谁给谁）。 */
+export const pairOf = ({ from, to }) => (from < to ? `${from}-${to}` : `${to}-${from}`);
 
 /**
  * 那一期下面的卡：{ cards（跟我有关的，一笔一张）, between（别人之间的） }，由上到下。

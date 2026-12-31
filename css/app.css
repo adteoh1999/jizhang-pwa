@@ -100,6 +100,9 @@
   --pk-name: #0B6070;            /* 首页那一列的 Pocket 名字（用户 2026-12-22 挑甲：青色的字） */
   /* Pocket：第二层的字（底色的 R、G、B 各减 144，算好的实色，不用半透明，才不会灰）；明细的灰底圆圈、两列中间的细线、「谁花了多少」横条的底 */
   --pk-ink-2: #616356; --pk-ic: #E5E7DA; --pk-line: rgba(40, 40, 40, 0.09); --pk-track: #DDDFD2; --pk-btn: #FAFBF5; --photo-line: rgba(40, 40, 40, 0.1);
+  /* Pocket 分摊（v6.1，设计档 sizes.json）：卡、卡上的小字、「给了」、付清了、印章；面板的数字框、快选、细线、对方那截颜色、圆扣外面那圈 */
+  --owe-bg: #FAFBF5; --owe-sh: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(40, 40, 40, 0.045), 0 10px 20px -14px rgba(60, 66, 20, 0.36); --owe-ink: #676862; --owe-btn: rgba(40, 40, 40, 0.07); --owe-ok: #4A6B00; --owe-stamp: #33352C;
+  --owe-sum: #FAFBF5; --owe-box: rgba(40, 40, 40, 0.055); --owe-chip: rgba(40, 40, 40, 0.065); --owe-line: rgba(40, 40, 40, 0.08); --owe-them: #A9C6FF; --owe-knob: 0 0 0 4px #FAFBF5, 0 10px 18px -4px rgba(30, 34, 16, 0.5);
   /* 增加对比度时圆环底圈加深到 .2（设计 §4.3；规则在档尾增加对比度区，Task 20-2）：首页圆环、欢迎页小圆环在柠檬卡上，三块同值；
      统计小圆环在青色卡上，深色模式用米白 */
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(40, 40, 40, 0.2);
@@ -212,6 +215,8 @@
     --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
     --pk-name: #BFE8EC;
     --pk-ink-2: #A9A9A6; --pk-ic: rgba(255, 255, 255, 0.08); --pk-line: rgba(255, 255, 255, 0.09); --pk-track: rgba(255, 255, 255, 0.12); --pk-btn: #26271F; --photo-line: rgba(255, 255, 255, 0.14);
+    --owe-bg: #1D1E19; --owe-sh: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.055); --owe-ink: #B0B1AC; --owe-btn: rgba(255, 255, 255, 0.1); --owe-ok: #CBE66A; --owe-stamp: #E7FE54;
+    --owe-sum: #24251F; --owe-box: rgba(255, 255, 255, 0.08); --owe-chip: rgba(255, 255, 255, 0.09); --owe-line: rgba(255, 255, 255, 0.1); --owe-them: #7C9BDB; --owe-knob: 0 0 0 4px #1A1B16, 0 0 0 5px rgba(231, 254, 84, 0.55);
     --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
     --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
     --aqua-row: rgba(255, 255, 255, 0.05);
@@ -277,6 +282,8 @@
   --over-from: #F6C3C9; --over-to: #C42B41; --over-text: #A11F33;
   --pk-name: #BFE8EC;
   --pk-ink-2: #A9A9A6; --pk-ic: rgba(255, 255, 255, 0.08); --pk-line: rgba(255, 255, 255, 0.09); --pk-track: rgba(255, 255, 255, 0.12); --pk-btn: #26271F; --photo-line: rgba(255, 255, 255, 0.14);
+  --owe-bg: #1D1E19; --owe-sh: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.055); --owe-ink: #B0B1AC; --owe-btn: rgba(255, 255, 255, 0.1); --owe-ok: #CBE66A; --owe-stamp: #E7FE54;
+  --owe-sum: #24251F; --owe-box: rgba(255, 255, 255, 0.08); --owe-chip: rgba(255, 255, 255, 0.09); --owe-line: rgba(255, 255, 255, 0.1); --owe-them: #7C9BDB; --owe-knob: 0 0 0 4px #1A1B16, 0 0 0 5px rgba(231, 254, 84, 0.55);
   --ring-track-hc: rgba(40, 40, 40, 0.2); --ring-s-track-hc: rgba(241, 243, 230, 0.2);
   --aqua-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -18px 30px -24px rgba(0, 0, 0, 0.6);
   --aqua-row: rgba(255, 255, 255, 0.05);
@@ -1633,6 +1640,23 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   .pkc .pk-av.is-wide { display: none; }
   .pkc .pk-av.is-narrow { display: inline-grid; }
   .pkc.pk-tone { --t: min(calc(12.5rem / 17), 30px); }   /* 「花了」「额度」还排得成一行 */
+  /* 分摊：「邀请」只留图示；卡里的东西小一号，「要补给你」才留得下 */
+  .pk-side > .pk-split:not([hidden]) + .pk-inv { justify-content: center; gap: 0; width: 36px; padding: 0; font-size: 0; }
+  .pk-who .pkw-a[data-w] { min-width: 96px; }
+  .pk-owe .pk-give { gap: 10px; padding: 12px 10px 12px 12px; }
+  .pk-give > .pk-flow { gap: 4px; }
+  .pk-give > .pk-flow > .pk-av { width: 30px; height: 30px; font-size: 13px; }
+  .pk-give > .pk-flow > svg { width: 14px; height: 14px; }
+  .pk-flow > .pk-coin { left: 8px; top: 8px; }
+  .pk-flow > .pk-coin.is-go { animation-name: pk-coin-s; }
+  .pk-owe .pk-give > p > b { font-size: min(calc(18rem / 17), 8.5vw); }
+  .pk-give > .pk-give-btn { padding: 0 15px; }
+  .pks-nums > div { gap: 8px; }
+  .pks-nums > div > .pk-av { width: 40px; height: 40px; }
+  .pks-nums .pks-num { --t: min(calc(32rem / 17), 12vw); padding: 0 10px; }
+  .pks-nums .pks-num > i { font-size: calc(18em / 32); }
+  .pks-sum td + td, .pks-sum th + th { min-width: 84px; }
+  .pks > .pks-sum { padding: 10px 16px 5px; }
 }
 
 /* 增加对比度 / 降低透明度：卡片本来就是不透明柠檬，不用改。首页后叠两张照常显示（用户 2026-12-05 ②：留着，不藏）：
@@ -3053,7 +3077,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 
 /* ---------- 先选类型、选银行（用户 2026-12-24 选定）— js/ui/card-sheet.js、js/ui/bank-pick.js ----------
    新增一张：还没选类型时面板是矮的（.is-short），选了才长高、出来其他栏位（.card-rest 只管藏，不多一层排版）。 */
-.modal-sheet.is-short { height: auto; max-height: calc(100% - var(--safe-top) - 10px); }
+.modal-sheet.is-short, .modal-sheet.is-fit { height: auto; max-height: calc(100% - var(--safe-top) - 10px); }
 .modal-sheet.is-short .modal-sheet-body { padding-bottom: calc(var(--safe-bottom) + 70px); }
 .card-rest { display: contents; }
 /* 银行的 logo（官方的图，js/ui/bank-pick.js）：浅色深色同一个样子；大小写在用的地方。is-off＝关掉了、或图载不到：App 自己的卡图示 */
@@ -3458,7 +3482,7 @@ body:has(> .overlay-modal.is-visible) .cards-actions { opacity: 0; }
 
 /* 每一段的标题；右边放「看全部」「邀请」「21 笔」（比标题高的用负的 margin 收回来，标题的位置才不会变） */
 .pk-recent, .pk-sec { margin-top: 28.5px; }
-.pk-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 4px 4.5px; }
+.pk-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 4px 4.5px; }
 .pk-h > h3 { margin: 0; font: 600 min(calc(20rem / 17), 9.5vw)/1.3 var(--font-family); color: var(--ink); }
 .pk-all { display: inline-flex; align-items: center; gap: 2px; min-height: var(--hit); margin: -9px -4px -9px 0; font: var(--font-subhead); font-size: min(0.8824rem, 7.5vw); color: var(--ink-2); white-space: nowrap; }
 .pk-all:active { opacity: 0.5; }
@@ -3547,6 +3571,120 @@ button.pkl-in:active { opacity: 0.5; }
 .pkw-a { min-width: 108px; margin-left: auto; font: 600 1em/1.2941 var(--font-family); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .pk-who > .is-left { color: var(--ink-2); }
 .pk-who > .is-left .pk-bar { opacity: 0.5; }
+/* 分摊（js/ui/pocket-split-ui.js）：金额下面的「该付」、横条上那一格（满宽的一层用 translateX 推，几 % 就是几 %） */
+.pkw-a[data-w]::before { content: attr(data-w); display: block; height: 0; visibility: hidden; }   /* 每个人的金额栏一样宽，横条才一样长、那一格才对得齐 */
+.pkw-due { display: block; font: 400 calc(13em / 17)/1.3077 var(--font-family); color: var(--ink-2); }
+.pkw-due.is-clear { font-weight: 600; color: var(--owe-ok); }
+.pkw-track { position: relative; display: block; }
+.pkw-tick { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
+.pkw-tick > i { position: absolute; left: -2px; top: -4px; width: 4px; height: 16px; border-radius: 2px; background: var(--sel-bg); box-shadow: 0 0 0 2px var(--sky-mid); }
+.pk-side { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* 看起来 36 高，按得到的有 44 */
+.pk-split { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: -5px 0; padding: 0 14px 0 11px; border-radius: 18px; background: var(--pk-btn); box-shadow: var(--row-shadow); color: var(--ink); font: 500 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-split::after { content: ""; position: absolute; inset: -4px 0; }
+.pk-split svg { stroke-width: 1.9; }
+.pk-split.is-new { background: #E7FE54; color: #282828; font-weight: 600; }
+/* 谁补给谁：一张一笔；字大到放不下，「给了」换到下一行 */
+.pk-owe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.pk-give { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 13px; min-height: 74px; padding: 12px 13px 12px 14px; border-radius: 26px; background: var(--owe-bg); box-shadow: var(--owe-sh); }
+.pk-give > p { flex: 1 1 0; min-width: min-content; margin: 0; }
+.pk-give.is-done > p { padding-left: 6px; }
+.pk-give > p > span { display: block; font: 400 min(calc(14rem / 17), 7.5vw)/1.2857 var(--font-family); color: var(--owe-ink); font-variant-numeric: tabular-nums; }
+.pk-give > p > b { display: block; margin-top: 2px; font: 650 min(calc(20rem / 17), 8.5vw)/1.25 var(--font-family); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-flow { position: relative; flex: none; display: flex; align-items: center; gap: 5px; color: #85877A; }
+.pk-flow > svg { stroke-width: 2.2; }
+.pk-flow > .pk-av { width: 38px; height: 38px; font: 650 15px/1 var(--font-family); }
+.pk-flow > .pk-av.is-me:not(.has-photo) { box-shadow: inset 0 0 0 2px var(--sel-bg); }
+/* 硬币：从付的人飞到收的人，430ms 到（js 的 COIN_MS）才盖章 */
+.pk-coin { position: absolute; left: 12px; top: 12px; width: 14px; height: 14px; border-radius: 50%; background: #E7FE54; box-shadow: inset 0 0 0 1.5px rgba(90, 104, 0, 0.55), 0 1px 4px rgba(40, 44, 10, 0.4); opacity: 0; pointer-events: none; }
+.pk-coin.is-go { animation: pk-coin 0.43s cubic-bezier(0.45, 0.05, 0.4, 1) both; }
+@keyframes pk-coin { 0% { opacity: 0; transform: translate(0, 0) scale(0.5); } 18% { opacity: 1; } 50% { transform: translate(32px, -15px) scale(1.12); } 86% { opacity: 1; } 100% { opacity: 0; transform: translate(65px, 0) scale(0.7); } }
+@keyframes pk-coin-s { 0% { opacity: 0; transform: translate(0, 0) scale(0.5); } 18% { opacity: 1; } 50% { transform: translate(26px, -13px) scale(1.12); } 86% { opacity: 1; } 100% { opacity: 0; transform: translate(52px, 0) scale(0.7); } }
+@media (prefers-reduced-motion: reduce) {
+  .pk-coin.is-go { animation: none; }
+}
+.pk-give-btn { flex: none; min-height: 44px; margin-left: auto; padding: 0 19px; border-radius: 22px; background: var(--owe-btn); color: var(--ink); font: 600 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); }
+.pk-stamp { flex: none; width: 66px; height: 66px; margin: -8px 0 -8px auto; color: var(--owe-stamp); transform: rotate(-12deg); }
+.pk-stamp:active { opacity: 0.6; }
+.pk-stamp > svg { display: block; width: 66px; height: 66px; fill: none; stroke: currentColor; stroke-linecap: round; }
+.pk-stamp text { fill: currentColor; stroke: none; font: 800 14.5px var(--font-family); letter-spacing: 1px; text-anchor: middle; }
+.pk-give-btn, .pk-stamp { transition: transform 0.12s ease, opacity 0.15s ease; }
+.pk-give-btn[aria-disabled], .pk-stamp[aria-disabled] { opacity: 0.45; pointer-events: none; }   /* 正在送：浅着等 */
+/* 别人之间的：合成一张小的，没有按钮 */
+.pk-between { margin: 0; padding: 6px 18px 6px 14px; list-style: none; border-radius: 26px; background: var(--owe-bg); box-shadow: var(--owe-sh); }
+.pk-between > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 44px; font: 400 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); }
+.pk-between p { flex: 1 1 6em; min-width: 0; margin: 0; color: var(--owe-ink); }
+.pk-between b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-between > .is-done b { font-weight: 400; color: var(--owe-ink); }
+.pk-between .pk-flow { gap: 3px; }
+.pk-between .pk-av { width: 26px; height: 26px; font-size: 12px; }
+.pk-between .pk-av.is-me:not(.has-photo) { box-shadow: inset 0 0 0 1.5px var(--sel-bg); }
+/* 「怎么分」那块面板（js/ui/pocket-split-sheet.js）：多高照内容，放不下里面自己捲（.is-fit 的高度写在 .is-short 那条） */
+.modal-sheet.is-fit { --sheet-in-dur: 0.46s; --sheet-in-ease: cubic-bezier(0.32, 0.72, 0, 1); }
+.modal-sheet.is-fit .modal-sheet-body { padding-top: 13px; padding-bottom: calc(max(30px, var(--safe-bottom)) + var(--keyboard, 0px)); }
+.pks-nums { display: flex; justify-content: space-between; align-items: center; }
+.pks-nums > div { display: flex; align-items: center; gap: 10px; }
+.pks-nums > div > .pk-av { width: 46px; height: 46px; font: 650 18px/1 var(--font-family); }
+.pks-nums .pk-av.is-me:not(.has-photo), .pks-p > .pk-av.is-me:not(.has-photo) { box-shadow: inset 0 0 0 2px var(--sel-bg); }
+.pks-num { --t: min(calc(38rem / 17), 12vw); display: flex; align-items: baseline; min-height: 52px; padding: 0 13px; border-radius: 16px; background: var(--owe-box); font: 650 var(--t)/1.3684 var(--font-family); font-variant-numeric: tabular-nums; cursor: text; transition: box-shadow 0.15s; }
+.pks-num:focus-within { box-shadow: inset 0 0 0 2px var(--sel-bg); }
+.pks-num > input { width: calc(var(--n) * 0.58em + 4px); padding: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; letter-spacing: -0.045em; -webkit-user-select: text; user-select: text; }
+.pks-num > span { margin-right: 2px; letter-spacing: -0.045em; }
+.pks-num > i { font-style: normal; font-weight: 600; font-size: calc(21em / 38); }
+.pks-num.is-still { padding: 0 2px; background: none; cursor: default; }
+/* 拉杆：.pks-go＝满宽减掉圆扣的一层，推几 % 就是几成 */
+.pks-slide { position: relative; height: 58px; margin-top: 20px; border-radius: 29px; touch-action: none; cursor: grab; }
+.pks-slide.is-drag { cursor: grabbing; }
+.pks-rail { position: absolute; left: 0; right: 0; top: 12px; height: 34px; border-radius: 17px; overflow: hidden; background: var(--owe-them); }
+.pks-go { position: absolute; top: 0; bottom: 0; left: 0; right: 58px; transition: transform 0.34s cubic-bezier(0.3, 1.2, 0.4, 1); }
+.pks-slide.is-drag .pks-go { transition: none; }
+.pks-go > i { position: absolute; top: 0; bottom: 0; right: calc(100% - 29px); width: calc(100% + 58px); background: var(--sel-bg); }
+.pks-knob { --s: 58px; position: absolute; top: 0; left: 0; border-radius: 50%; box-shadow: var(--owe-knob); pointer-events: none; }
+.pks-knob > .bot-shadow { display: none; }
+.pks-knob .bot-edge { stroke: none; }
+.pks-knob .bot-eyes { transition-duration: 0.22s; }
+@media (prefers-reduced-motion: reduce) {
+  .pks-go { transition: none; }
+}
+.pks-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 52px; gap: 8px; margin-top: 20px; }
+.pks-chips > button { display: grid; place-items: center; min-height: 44px; border-radius: 14px; background: var(--owe-chip); color: var(--ink); font: 600 min(calc(15rem / 17), 5.6vw)/1.3333 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pks-chips > [aria-pressed="true"] { background: var(--sel-bg); color: var(--sel-ink); }
+.pks-chips > button:active, .pks-step > button:active, .pks-off:active { opacity: 0.6; }
+/* 三个人以上：一人一列；字大到放不下，加减换到下一行 */
+.pks-list { margin: 12px 4px 0; padding: 0; list-style: none; }
+.pks-list:first-child { margin-top: 0; }
+.pks-p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 62px; }
+.pks-p + .pks-p { border-top: 1px solid var(--owe-line); }
+.pks-p > .pk-av { width: 42px; height: 42px; font: 650 16px/1 var(--font-family); }
+.pks-n { flex: 1 1 2.2em; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pks-p > small { font: 400 min(calc(14rem / 17), 7.5vw)/1.2857 var(--font-family); color: var(--ink-2); white-space: nowrap; }
+.pks-step { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.pks-step > button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--owe-btn); color: var(--ink); }
+.pks-step > button[aria-disabled] { opacity: 0.35; }
+.pks-step svg { stroke-width: 2.4; }
+.pks-step > em { min-width: 62px; font: 650 min(calc(20rem / 17), 7.5vw)/1.25 var(--font-family); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
+.pks-step > .is-out { min-width: 0; font: 400 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); color: var(--ink-2); }
+/* 只能看的那条颜色：比例用 flex-grow 分 */
+.pks-two { display: flex; gap: 4px; height: 34px; margin-top: 16px; }
+.pks-two > i { flex: 1 1 0; border-radius: 4px; background: var(--owe-them); }
+.pks-two > .is-first { background: var(--sel-bg); }
+.pks-two > :first-child { border-top-left-radius: 17px; border-bottom-left-radius: 17px; }
+.pks-two > :last-child { border-top-right-radius: 17px; border-bottom-right-radius: 17px; }
+/* 小表：两栏数字照最宽的那个，名字放不下就省略 */
+.pks-sum { margin-top: 20px; padding: 10px 18px 5px; border-radius: 24px; background: var(--owe-sum); box-shadow: var(--row-shadow); font: 400 min(calc(16rem / 17), 5.5vw)/1.25 var(--font-family); font-variant-numeric: tabular-nums; }
+.pks-sum table { width: 100%; border-collapse: collapse; }
+.pks-sum th, .pks-sum td { padding: 0; text-align: right; white-space: nowrap; }
+.pks-sum th { height: 22px; font-size: calc(13em / 16); font-weight: 400; color: var(--ink-2); }
+.pks-sum td { height: 36px; }
+.pks-sum td + td, .pks-sum th + th { min-width: 104px; padding-left: 8px; box-sizing: border-box; }
+.pks-sum th:first-child, .pks-sum td:first-child { width: 100%; max-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.pks-sum th:first-child { white-space: normal; }
+.pks-sum td:last-child { font-weight: 600; }
+.pks-ends { min-height: calc(var(--n, 1) * 36em / 17 + 8px); margin-top: 6px; padding: 4px 0; border-top: 1px solid var(--owe-line); font: 650 min(1rem, 7vw)/1.25 var(--font-family); }
+.pks-ends > p { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: calc(36em / 17); margin: 0; }
+.pks-ends b { margin-left: auto; font-weight: inherit; white-space: nowrap; }
+.pks-off { display: block; width: 100%; min-height: 44px; margin-top: 12px; font: 500 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); color: var(--ink-2); }
+.pks-only { margin: 20px 0 0; font: 400 min(calc(14rem / 17), 7.5vw)/1.4286 var(--font-family); color: var(--ink-2); text-align: center; }
 /* 看起来 36 高，按得到的有 44 */
 .pk-inv { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: -5px 0; padding: 0 14px 0 11px; border-radius: 18px; background: var(--pk-btn); box-shadow: var(--row-shadow); color: var(--ink); font: 500 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); }
 .pk-inv::after { content: ""; position: absolute; inset: -4px 0; }
@@ -4518,6 +4656,7 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .bkc-stamp { box-shadow: 0 0 0 1px currentColor; }
   .wallet-bot .bot-edge { stroke: #E7FE54; }
   .pk-av, .pk-ic, .pk-inv, .pk-invite > button { box-shadow: 0 0 0 1px var(--ink-2); }
+  .pk-split, .pk-give, .pk-between, .pks-sum { box-shadow: 0 0 0 1px var(--ink-2); }
   .has-photo::after { display: none; }   /* 下面、.me-avatar 那条已经有一圈实线 */
   .pk-av.has-photo, .pk-av.is-me.has-photo { box-shadow: 0 0 0 1px var(--ink-2); }
   .pk-av.is-md, .pk-av.is-md.is-me.has-photo { box-shadow: 0 0 0 1px var(--tone-ink-2); }

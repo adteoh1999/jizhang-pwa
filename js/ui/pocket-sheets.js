@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { bigCode, copyText, sendButtons, shareOut } from './invites-page.js';
 import { depth, whenIdle } from './nav.js';
 import { formSection, nextField, periodField } from './pocket-period-ui.js';
-import { showToastLater } from './toast.js';
+import { showToast, showToastLater } from './toast.js';
 import { todayMY } from '../card-periods.js';
 import { formatDay, toLocalDateString } from '../dates.js';
 import { expiryTimeLabel, pocketShareText } from '../invite-format.js';
@@ -41,8 +41,8 @@ export const REASON = Object.freeze({
 });
 
 // 面板标题、右上角的字（tests/sheet-bar-cap.test.js 照着量宽度，改字要重量）
-const TITLES = { create: '建一个 Pocket', join: '加入 Pocket', edit: 'Pocket 设置', next: '开始新的一期', me: '改我的名字' };
-const BUTTONS = { create: '建立', join: '加入', edit: '储存', next: '开始', me: '储存' };
+const TITLES = { create: '建一个 Pocket', join: '加入 Pocket', edit: 'Pocket 设置', next: '开始新的一期', me: '改我的名字', split: '怎么分' };
+const BUTTONS = { create: '建立', join: '加入', edit: '储存', next: '开始', me: '储存', split: '储存' };
 
 /** 拿资料没成功的原因：要他重新登录、重新整理的照实说，其他都是「连不上」。 */
 export const failText = (reason) => (reason === 'relogin' || reason === 'switched' ? REASON[reason] : REASON.net);
@@ -93,7 +93,7 @@ export function addEntry(store, pocket, key, { onAddCategory, onSaved, now }) {
   });
 }
 
-const sorry = (title, message) => messageDialog({ title, message })
+export const sorry = (title, message) => messageDialog({ title, message })
   .catch((e) => console.error(`[pocket] 对话框没开出来：${e?.name || 'Error'}`));
 
 /** 挡住画面做一件事；丢错当成没成功。 */
@@ -148,11 +148,12 @@ function textField({ key, label, value, placeholder, hint, prefix, attrs, check 
 }
 
 /**
- * 共用的小表单。kind：标题和按钮的字（TITLES、BUTTONS）。again：再按一次就可能好的（连不上、没成功）改写这一句。fields：每一格（见 textField）。before(values)：送出前先问，回 false 就留在面板。
- * send(values) → { ok: true, spoken（读屏念）或 say（提示条）[, after（面板收完才叫）] }；{ ok: false, reason[, field] }：
+ * 共用的小表单，回 { submit, close }。kind：标题和按钮的字（TITLES、BUTTONS）。fit：面板多高照内容。again：再按一次就可能好的（连不上、没成功）改写这一句。fields：每一格（见 textField）。before(values)：送出前先问，回 false 就留在面板。
+ * submit(over)：over＝这一次盖掉哪几格的值（没成功不会留着）。
+ * send(values) → { ok: true, spoken（读屏念）或 say（提示条；有 host 就放在那一页里、马上出来）[, after（面板收完才叫）] }；{ ok: false, reason[, field] }：
  * 有 field 就写在那一格下面，没有就跳对话框；从明细页打开的（建、加入以外）遇到 gone 只关面板（明细页会说）。
  */
-function openForm({ kind, busyText, failTitle, again, fields: rows, before = () => true, send }) {
+export function openForm({ kind, busyText, failTitle, again, fit = false, fields: rows, before = () => true, send }) {
   let busy = false;
   let confirming = false;
 
@@ -167,7 +168,7 @@ function openForm({ kind, busyText, failTitle, again, fields: rows, before = () 
     }
   }
 
-  async function submit() {
+  async function submit(over) {
     if (busy || confirming) return;
     const values = {};
     for (const r of rows) r.clear();
@@ -176,6 +177,7 @@ function openForm({ kind, busyText, failTitle, again, fields: rows, before = () 
       if (v.error) { r.fail(v.error, v.at); return; }
       values[r.key] = v.value;
     }
+    Object.assign(values, over);
     confirming = true;
     try {
       if (!await before(values)) return;
@@ -187,7 +189,8 @@ function openForm({ kind, busyText, failTitle, again, fields: rows, before = () 
     busy = false;
     if (res.ok) {
       sheet.close();
-      if (res.say) showToastLater(res.say);
+      if (res.say && res.host) showToast(res.say, { host: res.host });
+      else if (res.say) showToastLater(res.say);
       else if (depth()) announce(res.spoken); // 底下是明细页：等不到浮层全关
       else whenIdle(() => announce(res.spoken));
       if (res.after) whenIdle(res.after);
@@ -207,7 +210,9 @@ function openForm({ kind, busyText, failTitle, again, fields: rows, before = () 
     rightAction: { label: BUTTONS[kind], bold: true, onClick: () => { submit(); } },
     onDismissRequest,
   });
+  sheet.panel.classList.toggle('is-fit', fit);
   (rows[0].input || sheet.panel.querySelector('button')).focus({ preventScroll: true }); // 第一格是日期的不抢光标：会一打开就跳出日期选单
+  return { submit, close: sheet.close };
 }
 
 const checkName = (max, noAt) => (raw) => {
@@ -387,8 +392,8 @@ export function openPocketInvite({ pocket, invite, act }) {
   copyBtn.focus({ preventScroll: true });
 }
 
-/** 成员：谁在里面、谁是建的人；建的人可以移出别人。 */
-export function openPocketMembers({ store, id, act }) {
+/** 成员：谁在里面、谁是建的人；建的人可以移出别人。kickSay(编号)＝确认那句后面要加的（分摊还没结清）。 */
+export function openPocketMembers({ store, id, act, kickSay }) {
   const list = h('ul', { class: 'inset-group pk-members', role: 'list' });
 
   function paint() {
@@ -402,7 +407,7 @@ export function openPocketMembers({ store, id, act }) {
   }
 
   async function kick(m) {
-    if (!await confirmRed(`移出「${m.name}」？`, '之前放进来的账会留着，现在的邀请码会作废。', '移出')) return;
+    if (!await confirmRed(`移出「${m.name}」？`, `之前放进来的账会留着，现在的邀请码会作废。${kickSay(m.no)}`, '移出')) return;
     const r = await perform('正在移出…', '没移出', () => act('remove', { pocket: id, no: m.no }, (p) => p.members.some((x) => x.no === m.no && x.left)));
     if (r.reason === 'gone') { sheet.close(); return; }
     if (!r.ok) return;

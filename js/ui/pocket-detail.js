@@ -10,19 +10,23 @@ import { focusPageStart, pageBar } from './page-bar.js';
 import { openEntrySheet } from './entry-sheet.js';
 import { onHiddenChange } from './hidden-sync.js';
 import { keepFocus } from './invites-page.js';
-import { showToastLater } from './toast.js';
-import { cardView, line, makeBar, makeCard, money, txLook } from './pocket-card.js';
+import { HIDDEN_AMOUNT, showToastLater } from './toast.js';
+import { cardView, line, makeCard, money, txLook } from './pocket-card.js';
 import { cardFlight } from './pocket-flight.js';
 import {
   addEntry, confirmRed, face, openPocketEdit, openPocketInvite, openPocketMembers, openPocketNext, openPocketRename, perform, REASON, staleLine,
 } from './pocket-sheets.js';
 import { periodBar } from './pocket-period-ui.js';
+import { openPocketSplit } from './pocket-split-sheet.js';
+import { dueText, makeTrack, splitPart } from './pocket-split-ui.js';
 import { todayMY } from '../card-periods.js';
 import { formatDayHeader, toLocalDateString } from '../dates.js';
+import { formatRM } from '../money.js';
 import {
   byline, myPocketTxs, periodTxs, pocketDays, pocketKeys, pocketMembers, pocketMore, pocketPeople, waitLine,
 } from '../pocket.js';
 import { currentKey, dayMark, periodKey, periodList, periodState, periodTitle, rowsAsk, rulesOf } from '../pocket-period.js';
+import { dueLine, givenKeys, leaveSay, mineByPeriod, periodSplit, removeSay } from '../pocket-split.js';
 import { normalizeTs } from '../timefmt.js';
 
 const PAGE = 30;
@@ -50,6 +54,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   let view = null;      // 翻到哪一期；null＝现在这一期（跨了月会自己换）
   let lastKey = null;   // 上次画的是哪一期
   let loaded = false;   // 画面上这一期，别人的账拿到过没有
+  let late = false;     // 上面有面板时资料变了：谁花了多少、分摊的卡先不换，关掉才换（新的卡才看得到它出来）
   const old = new Map(); // 翻过的别期 → { rows, more, at }
 
   // ---------- 骨架 ----------
@@ -60,7 +65,6 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   const card = makeCard();
   const inv = h('button', { type: 'button', class: 'pk-inv pressable', on: { click: () => { invite(); } } }, icon('invite', 18), '邀请');
   const whoEl = h('ul', { class: 'pk-who', role: 'list', 'aria-label': '谁花了多少' });
-  const who = h('section', { class: 'pk-sec' }, h('div', { class: 'pk-h' }, h('h3', null, '谁花了多少'), inv), whoEl);
   const bars = new Map(); // 几号 → 横条
   const wide = (label, onClick) => h('div', { class: 'pk-invite', hidden: true }, h('button', { type: 'button', class: 'info-action pressable', on: { click: onClick } }, ...label));
   const inviteBox = wide([icon('invite', 22), '邀请朋友'], () => { invite(); });
@@ -68,8 +72,10 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   const count = h('span', { class: 'pk-count', role: 'status' });
   const list = h('div', { class: 'pk-days' });
   const moreBtn = h('button', { type: 'button', class: 'home-more', on: { click: () => { older(); } } });
-  const body = h('div', { class: 'nav-page-body' }, stale.el, bar.el, card.el, nextBox, inviteBox, who,
-    h('section', { class: 'pk-sec' }, h('div', { class: 'pk-h' }, h('h3', null, '明细'), count), list, moreBtn));
+  const low = h('section', { class: 'pk-sec' }, h('div', { class: 'pk-h' }, h('h3', null, '明细'), count), list, moreBtn);
+  const split = splitPart({ id, store, page: () => page, low, act, unsent, redraw: () => { render(); settle(); }, onOpen: () => { const s = scope(); if (s) openPocketSplit({ ...s, hidden, act, page }); } });
+  const who = h('section', { class: 'pk-sec' }, h('div', { class: 'pk-h' }, h('h3', null, '谁花了多少'), h('span', { class: 'pk-side' }, split.pill, inv)), whoEl);
+  const body = h('div', { class: 'nav-page-body' }, stale.el, bar.el, card.el, nextBox, inviteBox, who, split.el, low);
   // 捲上去的在标题那一行下面慢慢淡掉（css 的 --cut-t），最多 16 高；停在最上面时是 0
   let cut = 0;
   body.addEventListener('scroll', () => {
@@ -98,7 +104,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     const rules = rulesOf(p);
     const today = todayMY(now());
     const mine = myPocketTxs(store.transactions(), id);
-    const periods = periodList(rules, pocketKeys(p, mine), today);
+    const periods = periodList(rules, pocketKeys(p, mine).concat(givenKeys(p)), today);
     const cur = currentKey(rules, today);
     if (view === cur || !periods.includes(view)) view = null; // 翻回现在这一期、或那一期被改没了
     const key = view ?? cur;
@@ -131,15 +137,18 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     draw(value);
   }
 
-  /** 谁花了多少。anim 见 makeBar。 */
-  function drawWho(people, anim) {
-    whoEl.replaceChildren(...people.map((m) => {
-      if (!bars.has(m.no)) bars.set(m.no, makeBar('pkw-bar'));
-      const { el, set } = bars.get(m.no);
+  /** 谁花了多少。lines＝每个人「该付」那一行（见 dueLine；没设分摊都是 null）。anim 见 makeBar。 */
+  function drawWho({ people, lines }, anim) {
+    // 有那一格的时候横条要一样长才对得齐：金额那一栏都照最长的那个留位置
+    const wide = !hidden && lines.some(Boolean) ? people.map((m) => formatRM(m.spent)).reduce((a, b) => (b.length > a.length ? b : a)) : null;
+    whoEl.replaceChildren(...people.map((m, i) => {
+      if (!bars.has(m.no)) bars.set(m.no, makeTrack());
+      const { el, set, mark } = bars.get(m.no);
       set(hidden ? 0 : m.share, { anim });
+      mark(hidden ? null : lines[i]?.x ?? null);
       return h('li', { class: m.left ? 'is-left' : null }, face(m, 'is-lg'),
         h('span', { class: 'pkw-text' }, h('span', { class: 'pkw-n' }, h('span', { class: 't' }, m.name), m.left && h('span', { class: 'pkw-q' }, '已退出')), el),
-        h('span', { class: 'pkw-a' }, money(m.spent, hidden)));
+        h('span', { class: 'pkw-a', 'data-w': wide }, money(m.spent, hidden), dueText(lines[i], hidden)));
     }));
   }
 
@@ -191,7 +200,12 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     when('card', cardView(p, s.mine, { key, hidden, today }), (v) => card.paint(v, { dated: false, anim: reason === 'enter' ? 'still' : anim })); // 进来时跟清单那张一样长
     who.hidden = solo;
     inv.hidden = !p.owner || pocketMembers(p).length >= FULL;
-    if (!solo) when('who', { hidden, people: pocketPeople(p, s.mine, key, hidden) }, (v) => drawWho(v.people, anim));
+    late = reason === 'data' && depth() > level;
+    split.paint(s, { hidden, reason, covered: late }, (sp) => {
+      if (solo) return;
+      const people = pocketPeople(p, s.mine, key, hidden, sp.row?.w);
+      when('who', { hidden, people, lines: people.map((m) => dueLine(sp, m, key, s.cur)) }, (v) => drawWho(v, anim));
+    });
     nextBox.hidden = !(p.owner && state.waiting);
     inviteBox.hidden = !solo || !nextBox.hidden;
 
@@ -274,6 +288,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
   function back() { // 上面的面板关掉了
     if (!watching()) return;
     if (!page.contains(document.activeElement)) focusPageStart(top);
+    if (late) render();
     settle();
     if (!gone && !busy && ((!loaded && !fail) || now().getTime() - lastTry >= POLL_MS)) pull(); // 开着面板时跨了月：马上拿
   }
@@ -344,6 +359,8 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
    * 早就在里面、后来改了才传不上去的不算（里面有改之前的）。拿出来、换到别的 Pocket 的只知道动过、不知道原本在哪一个，一律算（宁可多说）。
    */
   function leave(p) {
+    const s = scope();
+    const owe = leaveSay(p, periodSplit(p, mineByPeriod(s.rules, s.mine), s.cur), (v) => (hidden ? HIDDEN_AMOUNT : formatRM(v)));
     const stuck = () => {
       const bad = store.transactions().filter((t) => t.sync_error && t.pocket_set);
       return [myPocketTxs(bad, id).length, bad.filter((t) => t.pocket_id !== id).length];
@@ -356,7 +373,7 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
         : taken ? `有 ${taken} 笔拿出来的${again}，还是不行就会留在里面。` : '';
     quit({
       action: 'leave', title: `退出「${p.name}」？`, label: '退出',
-      message: `你放进来的账会留在里面，自己的账也都还在。${say}`,
+      message: `你放进来的账会留在里面，自己的账也都还在。${owe}${say}`,
       busyText: '正在退出…', failTitle: '没退出', said: `退出了「${p.name}」`,
       before: async () => await unsent(put + taken > 0) || (more() ? 'stuck' : null), // 刚刚那一下才传不上去的，还没跟他说过
     });
@@ -367,12 +384,14 @@ export function openPocketDetail(store, id, { api, refresh, sync, retry, hidden,
     if (!p) return;
     const items = [
       p.owner && ['邀请朋友', invite],
-      ['成员', () => openPocketMembers({ store, id, act })],
+      ['成员', () => openPocketMembers({
+        store, id, act, kickSay: (no) => { const s = scope(); return removeSay(s.p, periodSplit(s.p, mineByPeriod(s.rules, s.mine), s.cur), no); },
+      })],
       p.owner && ['Pocket 设置', () => openPocketEdit({ pocket: p, act, keys: pocketKeys(p, myPocketTxs(store.transactions(), id)), today: todayMY(now()), syncFirst: () => unsent() })],
       ['改我在这里的名字', () => openPocketRename({ pocket: p, act })],
       p.owner
         ? ['删掉这个 Pocket', () => quit({
-          action: 'delete', title: `删掉「${p.name}」？`, message: '大家都会看不到它，不能复原。每个人自己记的账都还在。', label: '删掉',
+          action: 'delete', title: `删掉「${p.name}」？`, message: `大家都会看不到它，不能复原。每个人自己记的账都还在。${p.given?.length ? '补过的记录也会不见。' : ''}`, label: '删掉',
           busyText: '正在删掉…', failTitle: '没删掉', said: `删掉了「${p.name}」`,
         }), 'destructive']
         : ['退出这个 Pocket', () => leave(p), 'destructive'],

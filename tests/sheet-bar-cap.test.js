@@ -13,6 +13,7 @@
 //   12-24 加「AI 记账」（10 处、18 种标题）：3.5 字，320 宽、25px 实量标题 120–200、「完成」钮从 240 开始，都一行、不叠。
 //   12-25 加「选银行」（12 处、20 种标题）：3 字，只有左边「取消」；320 宽、25px 实量一行、不叠。
 //   12-31「AI 记账」变成整页：左边是 44 的返回图示、右边没有钮，标题一样 3.5 字；320 宽、25px 实量一行、不叠。
+//   01-01 加「怎么分」（13 处、22 种标题）：3 字，右边「储存」或「完成」；320 宽、25px 实量一行、不叠。
 //   最后一条测试锁「打开后改标题列字的地方」只有上面那两处例外，多出别的地方就红。
 // 依据写在 CSS 注释：本机 HIG 语料 typography.md「Prioritize important content when responding to text-size changes」。
 import test from 'node:test';
@@ -76,7 +77,7 @@ function texts(src, expr, where) {
   return [v[1]];
 }
 
-test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openSheet 的面板只有量过的 12 处；标题最长 6.5 字（英文字母、空格算半个字）、打开时按钮最长 2 字（量 ${CAP}px 时的最长：「建一个 Pocket」，「取消」「储存」「生成」「完成」）`, () => {
+test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openSheet 的面板只有量过的 13 处；标题最长 6.5 字（英文字母、空格算半个字）、打开时按钮最长 2 字（量 ${CAP}px 时的最长：「建一个 Pocket」，「取消」「储存」「生成」「完成」）`, () => {
   const root = new URL('../js/', import.meta.url);
   const calls = [];
   for (const rel of readdirSync(root, { recursive: true }).filter((p) => p.endsWith('.js')).sort()) {
@@ -100,7 +101,7 @@ test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openS
     }
   }
   assert.deepEqual(calls.map((c) => c.where.replace(/:\d+$/, '')),
-    ['js/ui/ai-sheet.js', 'js/ui/bank-pick.js', 'js/ui/card-sheet.js', 'js/ui/categories-page.js', 'js/ui/entry-sheet.js', 'js/ui/invites-page.js', 'js/ui/invites-page.js', 'js/ui/keywords-page.js', 'js/ui/pay-sheet.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js'],
+    ['js/ui/ai-sheet.js', 'js/ui/bank-pick.js', 'js/ui/card-sheet.js', 'js/ui/categories-page.js', 'js/ui/entry-sheet.js', 'js/ui/invites-page.js', 'js/ui/invites-page.js', 'js/ui/keywords-page.js', 'js/ui/pay-sheet.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-sheets.js', 'js/ui/pocket-split-sheet.js'],
     '用 openSheet 的面板变了（新增或拿掉）→ 重量所有面板、改封顶值与这份清单');
   const len = (s) => [...s].reduce((n, c) => n + (/[ -~]/.test(c) ? 0.5 : 1), 0);
   for (const c of calls) {
@@ -108,7 +109,7 @@ test(`改标题、按钮文字要重量（修正第 1 轮 Minor 4）：用 openS
     for (const l of c.labels) assert.ok(len(l) <= 2, `${c.where}：按钮「${l}」${len(l)} 字，超过量测时最长的 2 字 → 重量`);
   }
   assert.equal(Math.max(...calls.flatMap((c) => c.titles.map(len))), 6.5, '最长标题是量测时的 6.5 字（读到的字跟量测对得上）');
-  assert.equal(calls.flatMap((c) => c.titles).length, 20, '20 种标题（新增、编辑各算一种；v4.9 多「开始新的一期」、v5.0 多「AI 记账」、v5.1 多「自动记账」、v5.2 多「选银行」）');
+  assert.equal(calls.flatMap((c) => c.titles).length, 22, '22 种标题（新增、编辑各算一种；v4.9 多「开始新的一期」、v5.0 多「AI 记账」、v5.1 多「自动记账」、v5.2 多「选银行」、v6.1 多「怎么分」：改的、只能看的各一）');
 });
 
 // 修正第 2 轮（复审 Important、Minor）：面板打开之后才改标题列的字（例如邀请码按「生成」后右钮变「正在生成…」），上面那条读不到。
