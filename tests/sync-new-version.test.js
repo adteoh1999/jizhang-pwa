@@ -150,7 +150,7 @@ test('记下新版本号那一步写不进去 → 下一轮整段重来，照样
   assert.equal(r.source(), 'bot');
 });
 
-test('app.js 接线：画首页的当下问开场还在不在（splashGone），在就等它退完再多等 CALM_AFTER_SPLASH_MS；不在就不等', () => {
+test('app.js 接线：画首页的当下问开场还在不在（splashGone），在就等它退完再多等 CALM_AFTER_SPLASH_MS；按到期提醒进来的，还要等那张卡抽好（drawn）', () => {
   const app = stripComments(readFileSync(new URL('../js/app.js', import.meta.url), 'utf8'));
   assert.match(app, /import \{[^}]*\bsplashGone\b[^}]*\} from '\.\/splash\.js'/);
   const from = app.indexOf('function mountShell(');
@@ -160,5 +160,5 @@ test('app.js 接线：画首页的当下问开场还在不在（splashGone），
   const ask = shell.indexOf('const gone = splashGone();');
   const make = shell.indexOf('createSync({');
   assert.ok(ask >= 0 && make > ask, '先问、再建同步引擎');
-  assert.match(shell.slice(make), /whenCalm: \(\) => gone && gone\.then\(\(\) => new Promise\(\(r\) => setTimeout\(r, CALM_AFTER_SPLASH_MS\)\)\)/);
+  assert.match(shell.slice(make), /whenCalm: \(\) => \(gone \? gone\.then\(\(\) => new Promise\(\(r\) => setTimeout\(r, CALM_AFTER_SPLASH_MS\)\)\)\.then\(\(\) => drawn\) : drawn\)/);
 });

@@ -494,6 +494,176 @@ test('点卡：那张抽出来、其他沉回去，不会改顺序；念一声�
   });
 });
 
+// ---------------- 按到期提醒进来：替他抽那张（v5.9.1） ----------------
+const REST = 150 + 1200; // 合着停 150，再等六张都停好
+test('按到期提醒进来：钱包照平常整个打开，卡都停好了才抽今天到期那张（不是排最前面、过期 6 天的），「我还了」马上按得到', async (t) => {
+  await page(t, { enter: false }, async (p) => {
+    p.cards.remind();
+    assert.equal(p.shut(), true);
+    await p.wait(150);
+    assert.equal(p.shut(), false);
+    assert.match(p.row('CIMB Bank').style.transition, /^transform 720ms .* 400ms$/, '打开的动作跟平常一样');
+    await p.wait(REST - 151);
+    assert.deepEqual([p.out(), said()], [null, '']);
+    await p.wait(1);
+    assert.deepEqual([p.out(), said()], ['Public Bank 车贷', 'Public Bank 车贷抽出来了']);
+    assert.deepEqual([p.opened.length, p.payBtn().length], [0, 1]);
+    p.tapPay();
+    assert.deepEqual(p.paid, ['Public Bank 车贷']);
+  });
+});
+
+test('自己抽的跟用手点的是同一个动作：每张卡去哪里、播了哪些、多久，全部一样', async (t) => {
+  const look = (p) => [p.moves.splice(0).map((m) => [m.who, m.frames, m.ms, m.wait]), [...p.rows()].map((r) => [p.name(r), r.style.transform, r.style.transition, r.className]), p.names(), said()];
+  let hand;
+  await page(t, { enter: false }, async (p) => { p.cards.enter(); await p.wait(REST); look(p); p.tap('Public Bank 车贷'); hand = look(p); });
+  await page(t, { enter: false }, async (p) => { p.cards.remind(); await p.wait(REST - 1); look(p); await p.wait(1); assert.deepEqual(look(p), hand); });
+});
+
+test('一次只抽一张、只抽这一次：盖章插回去以后不抽下一张；切走再回来也不抽', async (t) => {
+  await page(t, { enter: false }, async (p) => {
+    p.cards.remind();
+    await p.wait(REST);
+    p.tapPay();
+    await flush();
+    await p.wait(6000);
+    assert.deepEqual([p.out(), p.stamped('Public Bank 车贷')], [null, true]);
+    said();
+    p.cards.enter();
+    await p.wait(6000);
+    assert.deepEqual([p.out(), said()], [null, '']);
+  });
+});
+
+test('抽以前他先碰了画面、按了键、离开了 App、有面板或阻挡画面、已经不在这一页 → 不抽，钱包照平常开着', async (t) => {
+  const layer = (p) => { const el = p.dom.mk('div'); p.dom.doc.body.append(el); return pushLayer({ element: el }); };
+  const stops = {
+    碰了画面: (p) => p.dom.doc.fire('pointerdown'),
+    '读屏按了（只有 click）': (p) => p.dom.doc.fire('click'),
+    按了键: (p) => p.dom.doc.fire('keydown'),
+    '切到别的 App 又回来': (p) => { for (const off of [true, false]) { p.dom.doc.hidden = off; p.dom.doc.visibilityState = off ? 'hidden' : 'visible'; p.dom.doc.fire('visibilitychange'); } },
+    面板还开着: layer,
+    阻挡画面: (p) => { const el = p.dom.mk('div'); el.setAttribute('data-db-closed', ''); p.dom.doc.body.append(el); },
+    已经在别的分页: (p) => { p.screen.hidden = true; },
+  };
+  for (const [name, stop] of Object.entries(stops)) for (const when of [50, REST - 10]) {
+    await page(t, { enter: false }, async (p) => {
+      let done = false;
+      p.cards.remind().then(() => { done = true; });
+      await p.wait(when);
+      stop(p);
+      await p.wait(REST - when);
+      assert.deepEqual([p.out(), p.shut(), said(), done], [null, false, '', true], `${name}（${when}）`);
+      await p.wait(5000);
+      assert.equal(p.out(), null, name);
+    });
+  }
+});
+
+test('按提醒打开 App 时画面从看不到变成看得到，不算离开：照样抽', async (t) => {
+  await page(t, { enter: false }, async (p) => {
+    p.cards.remind();
+    await p.wait(100);
+    p.dom.doc.fire('visibilitychange');
+    await p.wait(REST - 100);
+    assert.equal(p.out(), 'Public Bank 车贷');
+  });
+});
+
+test('等的时候同步进来：照最新的抽——那张别台还了就抽下一张；都没有要还的就不抽、不出声', async (t) => {
+  await page(t, { enter: false }, async (p) => {
+    p.cards.remind();
+    await p.wait(300);
+    p.store.update('c-pb', { paid_through: '2026-12' });
+    await p.wait(REST - 300);
+    assert.equal(p.out(), 'Maybank');
+  });
+  for (const cards of [[HL, UOB, GX], []]) await page(t, { cards, enter: false }, async (p) => {
+    p.cards.remind();
+    await p.wait(5000);
+    assert.deepEqual([p.out(), said(), p.shut()], [null, '', cards.length === 0]);
+  });
+});
+
+test('二十张：等最后一张也停了才抽', async (t) => {
+  const cards = [PB, ...Array.from({ length: 19 }, (_, i) => card(`c-${i}`, `卡 ${String(i).padStart(2, '0')}`, '信用卡', 5, '2026-12'))];
+  await page(t, { cards, enter: false }, async (p) => {
+    p.cards.remind();
+    await p.wait(150 + 900 + 42 * 20 - 1);
+    assert.equal(p.out(), null);
+    await p.wait(1);
+    assert.equal(p.out(), 'Public Bank 车贷');
+  });
+});
+
+test('减少动态效果：一叫就已经是抽好的样子，没有动作；读屏照样念', async (t) => {
+  await page(t, { reduce: true, enter: false }, async (p) => {
+    let done = false;
+    p.cards.remind().then(() => { done = true; });
+    assert.deepEqual([p.out(), p.shut(), p.payBtn().length, said(), p.moves], ['Public Bank 车贷', false, 1, 'Public Bank 车贷抽出来了', []]);
+    await flush();
+    assert.equal(done, true);
+    await p.wait(3000);
+    assert.equal(p.out(), 'Public Bank 车贷');
+  });
+});
+
+test('完整对账等的那个：卡抽好（动作全部播完）才放行；没有要抽的，钱包停好就放行', async (t) => {
+  for (const [cards, ms] of [[SIX, REST + 1010], [[HL, UOB, GX, card('a', '甲', '信用卡', 5, '2026-12'), card('b', '乙', '信用卡', 5, '2026-12'), card('c', '丙', '信用卡', 5, '2026-12')], REST]]) {
+    await page(t, { cards, enter: false }, async (p) => {
+      let done = false;
+      p.cards.remind().then(() => { done = true; });
+      if (ms > REST) await p.wait(REST);
+      await p.wait((ms > REST ? ms - REST : ms) - 1);
+      assert.equal(done, false);
+      await p.wait(1);
+      assert.equal(done, true);
+      const longest = Math.max(0, ...p.moves.filter((m) => !/dot|ring/.test(m.who)).map((m) => m.ms + (m.wait || 0)));
+      assert.ok(longest <= 1010, `最久的一段 ${longest}`);
+    });
+  }
+});
+
+test('一张卡都没有：完整对账不用等', async (t) => {
+  await page(t, { cards: [], enter: false }, async (p) => {
+    let done = false;
+    p.cards.remind().then(() => { done = true; });
+    await p.wait(1);
+    assert.equal(done, true);
+  });
+});
+
+test('抽的时候出错：只记种类，等它的完整对账照样放行；用完的监听都拿掉', async (t) => {
+  const kinds = ['pointerdown', 'click', 'keydown', 'visibilitychange'];
+  const count = (p) => kinds.map((k) => p.dom.docListeners(k));
+  let plain; // 平常进来的那次有几个（圆扣自己也会挂）
+  await page(t, { enter: false }, async (p) => { p.cards.enter(); await p.wait(REST); plain = count(p); });
+  await page(t, { enter: false }, async (p) => {
+    p.q('.wallet-count').scrollIntoView = () => { throw new TypeError('秘密'); };
+    const before = count(p);
+    let done = false;
+    p.cards.remind().then(() => { done = true; });
+    assert.deepEqual(count(p), before.map((n) => n + 1));
+    await p.wait(REST);
+    assert.deepEqual([p.logs, done, count(p)], [['[cards] 按提醒进来没抽好：TypeError'], true, plain]);
+    p.logs.length = 0;
+  });
+});
+
+test('等的时候画面丢错（钱包收掉了）：不抽、不念「抽出来了」', async (t) => {
+  await page(t, { enter: false }, async (p) => {
+    p.cards.remind();
+    await p.wait(300);
+    const mk = p.dom.doc.createElement;
+    p.dom.doc.createElement = () => { throw new RangeError('秘密'); };
+    p.store.add(card('c-x', '新的', '信用卡', 28, '2026-12'));
+    p.dom.doc.createElement = mk;
+    await p.wait(REST);
+    assert.deepEqual([p.logs, said()], [['[cards] 画不出来：RangeError'], '']);
+    p.logs.length = 0;
+  });
+});
+
 test('抽着的时候：按钱包、按旁边空白都是放回去，回到照到期日的位置；没抽着时没有那块空白', async (t) => {
   await page(t, {}, async (p) => {
     const order = p.names();

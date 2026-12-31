@@ -44,7 +44,8 @@ const MOVES = {
   back: { card: (z) => [680, 'rise', 20 + 40 * z], me: [500, 'sink', 0], body: [660, 'rise', 0] },
 };
 const settled = (n) => Math.max(1200, 900 + 42 * n); // n 张全部动完了（最后一张最晚出发）；这时才搬元素的先后，动到一半搬会闪
-const SHINE = 1010;    // 流光一次多久
+const HOLD = 150;      // 第一次进来合着停多久
+export const SHINE = 1010; // 流光一次多久（抽一张里最久的一段）
 const NEW_Z = 46;      // 新加的那张走在钱包前面（css：前片 40、圆扣 45）
 const PRESS = 365;     // 圆扣盖下去的那一刻
 const BLOTS = [[-66, -34, 6], [-30, -70, 5], [16, -76, 7], [60, -48, 5], [78, 4, 6], [56, 54, 5], [6, 74, 6], [-48, 58, 7], [-80, 14, 5]];
@@ -367,7 +368,7 @@ export function mountWallet({ onTap, onPay, onAdd }) {
     drawPay();
   }
 
-  /** 切进卡包。第一次：合着停一下再打开；之后：已经开着，卡从里面升起来。 */
+  /** 切进卡包。第一次：合着停一下再打开；之后：已经开着，卡从里面升起来。第一次回多久以后卡都停好。 */
   function enter() {
     finish();
     here = true;
@@ -376,14 +377,14 @@ export function mountWallet({ onTap, onPay, onAdd }) {
     fresh = null;
     load();
     dirty = true; // 藏着的时候量不到
-    if (cards.size === 0) { place(null); return; }
+    if (cards.size === 0) { place(null); return 0; }
     open = seen;
     place(null, { low: true });
-    if (!seen) { greet(); return; }
+    if (!seen) { greet(); return HOLD + settled(cards.size); }
     void body.offsetWidth;
     place(MOVES.enter);
   }
-  const greet = () => { play([[reducedMotion() ? 0 : 150, finish]], openUp, 'open'); };
+  const greet = () => { play([[reducedMotion() ? 0 : HOLD, finish]], openUp, 'open'); };
 
   // ---------- 资料 ----------
   /** sorted＝照到期日排好的卡；add＝刚加的那张（从下面上来）；did／total＝这期还了几张、有到期日的几张。 */

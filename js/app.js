@@ -18,7 +18,7 @@ import { usesAuto } from './owner-check.js';
 import { mountStats } from './ui/stats-view.js';
 import { createViewMonth } from './view-month.js';
 import { mountSettings } from './ui/settings.js';
-import { mountCards, initialTab } from './ui/cards-page.js';
+import { mountCards, initialTab, takeRemind } from './ui/cards-page.js';
 import { mountPocketPage } from './ui/pocket-page.js';
 import { endFlight } from './ui/pocket-flight.js';
 import { createPockets } from './pocket-api.js';
@@ -115,7 +115,7 @@ function mountShell(root, store, session) {
   const hintSlot = h('div', { class: 'hint-slot' });
   const screens = new Map();
   const scrollPos = new Map(); // 每个分页各自记住滚动位置（只在记忆体）
-  let active = initialTab(location.search); // 深链 ?tab=cards（卡包提醒的通知）一开始就在卡包；不改网址
+  let active = initialTab(location.search); // 深链 ?tab=cards（卡包提醒的通知）一开始就在卡包
 
   const main = h('main', { class: 'screens' }, TABS.map((t) => {
     const s = h('section', {
@@ -134,9 +134,12 @@ function mountShell(root, store, session) {
   // 同步（2e）：背景上传；账本还没归属时先问一次（用户决定 3）。引擎与认领在 mountShell 最后才开始。
   // 画首页的当下问：开场还在退才要等（重新整理、刚登录时开场已经不在，照旧马上）。一定等得到：splash.js 每条退场路都有计时保险
   const gone = splashGone();
+  // 按到期提醒进来的（网址记过 seen 就不算；还没记就重新载入的也不算：index.html 那时加 no-splash）：替他抽提醒说的那张卡，完整对账等抽好才开始
+  const byRemind = takeRemind(window) && !document.documentElement.classList.contains('no-splash');
+  let drawn = null;
   const sync = createSync({
     store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id, appVersion: APP_VERSION, onPulled: announcePulled,
-    whenCalm: () => gone && gone.then(() => new Promise((r) => setTimeout(r, CALM_AFTER_SPLASH_MS))),
+    whenCalm: () => (gone ? gone.then(() => new Promise((r) => setTimeout(r, CALM_AFTER_SPLASH_MS))).then(() => drawn) : drawn),
   });
   let userStarted = false; // 这次是不是用户自己按了「开始同步」
   const runClaim = createClaimRunner({
@@ -263,9 +266,9 @@ function mountShell(root, store, session) {
       today: todayMY(new Date()), onStale: cards.rerender, onAddCategory, amountsHidden, onUndone,
     }),
   });
-  // 深链：一开始就在卡包。开场还盖着就等它退完，才看得到钱包打开
-  const openCards = () => { if (active === 'cards') cards.enter(); };
-  if (gone) gone.then(openCards); else openCards();
+  // 深链：一开始就在卡包。开场还盖着就等它退完，才看得到钱包打开；减少动态效果没有打开的动作，先摆好
+  const openCards = () => (active !== 'cards' ? null : byRemind ? cards.remind() : cards.enter());
+  drawn = gone && !reducedMotion() ? gone.then(openCards) : openCards();
   // 卡包页里的「Pocket」分段（第三批）：眼睛的状态问卡片那边，所以挂在它后面
   const pocketPage = mountPocketPage(screens.get('cards'), store, {
     api: pockets, sync, cards, onStartSync: () => runClaim(true), onAddCategory,

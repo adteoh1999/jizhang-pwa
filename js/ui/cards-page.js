@@ -8,8 +8,9 @@ import { icon } from './icons.js';
 import { readHidden, eyeButtonState } from './home.js';
 import { onHiddenChange, setHiddenAll } from './hidden-sync.js';
 import { announce } from './announce.js';
-import { depth, whenIdle } from './nav.js';
-import { mountWallet } from './wallet.js';
+import { reducedMotion } from './motion.js';
+import { depth, isIdle, whenIdle } from './nav.js';
+import { mountWallet, SHINE } from './wallet.js';
 import { nameWith, payLabel, stackView, twinIds } from './cards-view.js';
 import { cardState, sortCards, todayMY } from '../card-periods.js';
 import { ruleOf, sameRule } from '../cards.js';
@@ -22,9 +23,26 @@ export function initialTab(search) {
   return new URLSearchParams(search).get('tab') === 'cards' ? 'cards' : 'home';
 }
 
+/** 这次是按到期提醒进来的吗（?tab=cards）。只算一次：马上在网址记 seen，之后 App 重新载入、手机清掉背景再打开都看得到，不靠系统说是哪一种；
+ *  再按一则提醒是没有 seen 的新网址，又算。 */
+export function takeRemind({ location, history }) {
+  const search = new URLSearchParams(location.search);
+  if (initialTab(location.search) !== 'cards' || search.has('seen')) return false;
+  search.set('seen', '1');
+  history.replaceState(history.state, '', `${location.pathname}?${search}${location.hash}`);
+  return true;
+}
+
 /** 快到期（已过、今天、3 天内还没还）的张数＝导航岛小红点；today 是马来西亚日期 'YYYY-MM-DD'。 */
 export function urgentCount(cards, today) {
   return cards.filter((c) => cardState(c, today).urgent).length;
+}
+
+/** 按到期提醒进来抽哪一张（sorted＝钱包里的先后，越急越前面；stateOf(卡)＝cardState）：昨天、今天、3 天内到期又还没还的里面最前面那张；
+ *  没有才是过期更久的；再没有 → null。 */
+export function remindCard(sorted, stateOf) {
+  const due = sorted.filter((c) => stateOf(c).urgent);
+  return due.find((c) => stateOf(c).status !== 'over' || stateOf(c).days <= 1) ?? due[0] ?? null;
 }
 
 /** 打开卡片面板要传的参数（Task 17c-2 修正第 1 轮，审核 Minor 6）：是卡（物件、有 id）→ [卡, hooks(卡)]（编辑面板「改回还没还」的两个回呼）；
@@ -84,7 +102,7 @@ function defaultStorage() {
  *   第二个参数交给编辑面板的「改回还没还」（app.js 转给 unpayFlow）——onUnpaid()＝改回存好了、onUndone()＝那次改回的「撤销」成功（见 unpayHooks）。
  * onPay(card, { onUndone })：「我还了」（payFlow）；要回一个 Promise，写入完成或面板关闭才结束（连按闸从那时算）。
  * onUndone()：交给 payFlow，提示条「撤销」成功时呼叫（印章淡掉、按钮马上回来）。
- * 回传 { enter, rerender, amountsHidden }：amountsHidden() 是卡包画面当下的眼睛（提示条遮不遮照它）。
+ * 回传 { enter, remind, rerender, amountsHidden }：remind()＝按到期提醒进来的那一次，代替 enter()；amountsHidden() 是卡包画面当下的眼睛（提示条遮不遮照它）。
  */
 export function mountCards(screenEl, store, {
   storage = defaultStorage(), onBadge = () => {}, onOpenCard: openCardOuter = () => {}, onPay = () => {},
@@ -137,6 +155,7 @@ export function mountCards(screenEl, store, {
   }
 
   let known = [];              // 上一次画的时候有哪些卡（id）
+  let reminded = null;         // 画面上的卡里，按到期提醒进来要抽的那张
   let adding = null;           // 「＋」的面板开着：开以前就有的 id。新的那张先不画，等面板关好了再从下面上来
   function addCard() {
     wallet.finish();
@@ -322,19 +341,47 @@ export function mountCards(screenEl, store, {
       const due = usable.filter((c) => states.get(c.id).status !== 'none');
       const did = due.filter((c) => states.get(c.id).status === 'paid' || overPaid.has(c.id)).length;
       wallet.paint(sorted, look, { did, total: due.length, add: newest && newest.id });
+      reminded = remindCard(sorted, (c) => states.get(c.id));
     } catch (err) {
       wallet.clear();
+      reminded = null;
       console.error(`[cards] 画不出来：${errName(err)}`);
     }
   }
 
-  // 切进卡包（app.js 呼叫；深链一开始就在卡包也叫一次）：照到期日重新排，「过期才按的」重新算；卡从钱包里升起来
+  // 切进卡包（app.js 呼叫）：照到期日重新排，「过期才按的」重新算；卡从钱包里升起来。第一次回多久以后卡都停好
   function enter() {
     visit += 1;
     held = null;
     overPaid.clear();
     render();
-    wallet.enter();
+    return wallet.enter();
+  }
+
+  /**
+   * 按到期提醒进来（app.js 只在一开始叫一次）：照平常打开，卡都停好了，替他把提醒说的那张抽出来。减少动态效果 → 直接是抽好的样子。
+   * 抽以前他碰了画面、按了键、离开了 App，或有东西盖着、已经不在这一页 → 不抽。
+   * 回的 promise 不 reject：抽好了、或确定不抽才完成（app.js 的完整对账等它，才不会撞到动作）。
+   */
+  async function remind() {
+    const later = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const still = reducedMotion();
+    try {
+      const rest = enter();
+      let mine = true;
+      if (!still) {
+        const drop = (e) => { if (e.type !== 'visibilitychange' || document.hidden) mine = false; };
+        const watch = ['pointerdown', 'click', 'keydown', 'visibilitychange'];
+        for (const k of watch) document.addEventListener(k, drop);
+        await later(rest);
+        for (const k of watch) document.removeEventListener(k, drop);
+      }
+      if (!mine || reminded === null || screenEl.hidden || !isIdle() || document.querySelector('[data-db-closed]')) return;
+      tapCard(reminded, false);
+      if (!still) await later(SHINE);
+    } catch (err) {
+      console.error(`[cards] 按提醒进来没抽好：${errName(err)}`);
+    }
   }
 
   // ---------- 更新时机（整个页面寿命只订一次） ----------
@@ -354,5 +401,5 @@ export function mountCards(screenEl, store, {
   render();
   // amountsHidden()：卡包画面「当下」的眼睛（一开始读 storage，之后跟通知走；storage 写不进去也跟画面一样）——
   // 提示条遮不遮金额照这个（app.js 交给 payFlow／unpayFlow）
-  return { enter, rerender: () => render(), amountsHidden: () => hidden };
+  return { enter, remind, rerender: () => render(), amountsHidden: () => hidden };
 }

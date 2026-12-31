@@ -11,6 +11,7 @@ import * as cardsPage from '../js/ui/cards-page.js';   // openCardArgs 用命名
 import { onHiddenChange, setHiddenAll } from '../js/ui/hidden-sync.js';
 import { HIDE_KEY } from '../js/ui/home.js';
 import { ICON_DATA } from '../js/ui/icons.js';
+import { cardState, sortCards } from '../js/card-periods.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 // 去掉 /* */ 与整行、行尾的 // 注释（网址里的 // 前面是冒号，不算）
@@ -125,6 +126,21 @@ test('initialTab：?tab=cards → cards；没带、别的值、只有 tab 这个
   assert.equal(initialTab('?tab=cardsx'), 'home');
 });
 
+// ---------------- takeRemind（按到期提醒进来，只算一次） ----------------
+test('takeRemind：?tab=cards 第一次看到才算，马上在网址记一笔；同一个网址再载入（不管系统说是不是重新载入）都不算，一样开在卡包', () => {
+  const open = (url) => {
+    const u = new URL(url, 'https://a.test');
+    const win = { location: { pathname: u.pathname, search: u.search, hash: u.hash }, history: { state: { keep: 1 }, calls: [], replaceState(...a) { this.calls.push(a); } } };
+    return { took: cardsPage.takeRemind(win), calls: win.history.calls };
+  };
+  for (const [url, left] of [['/?tab=cards', '/?tab=cards&seen=1'], ['/app.html?sw=1&tab=cards#tx=1', '/app.html?sw=1&tab=cards&seen=1#tx=1']]) {
+    assert.deepEqual(open(url), { took: true, calls: [[{ keep: 1 }, '', left]] }, url);
+    assert.deepEqual(open(left), { took: false, calls: [] }, `${left}（再载入）`);
+    assert.equal(initialTab(new URL(left, 'https://a.test').search), 'cards');
+  }
+  for (const url of ['/', '/?tab=x', '/?sw=1#tx=1']) assert.deepEqual(open(url), { took: false, calls: [] }, url);
+});
+
 // ---------------- 快到期张数 ----------------
 test('urgentCount：已过、今天、3 天内还没还的才算；4 天后、这期还了、没设到期日不算（today 照传进来的，马来西亚日期）', () => {
   const m = (id, day, paid = '2026-11') => ({ id, name: id, type: '信用卡', due_kind: 'monthly', due_month: null, due_day: day, start_on: '2026-01-01', paid_through: paid });
@@ -140,6 +156,25 @@ test('urgentCount：已过、今天、3 天内还没还的才算；4 天后、�
 });
 
 // ---------------- 小红点 ----------------
+test('remindCard（按到期提醒进来抽哪一张）：昨天、今天、3 天内到期又还没还的里面，排最前面的那张；都没有才是过期更久的；再没有就 null', () => {
+  const T = '2026-12-18';
+  const c = (id, day, paid = '2026-11') => ({ id, name: id, type: '信用卡', due_kind: day ? 'monthly' : 'none', due_month: null, due_day: day, start_on: '2026-01-01', paid_through: paid });
+  const pick = (...cards) => {
+    const got = cardsPage.remindCard(sortCards(cards, T), (x) => cardState(x, T));
+    return got && got.id;
+  };
+  const [over5, over2, over1, today, in1, in3, in4] = [[13], [16], [17], [18], [19], [21], [22]].map(([d]) => c(`到期 ${d} 号`, d));
+  assert.equal(pick(over5, today), today.id, '过期 5 天的排在最前面，也不抽它');
+  assert.equal(pick(over5, over2, in3), in3.id);
+  assert.equal(pick(over5, over1, today, in1), over1.id, '昨天到期的算在里面，而且排在今天前面');
+  assert.equal(pick(in3, in1, today), today.id);
+  assert.equal(pick(in3, over2, in4), in3.id, '过期 2 天就算「更久」');
+  assert.equal(pick(over2, over5, in4), over5.id, '只剩过期更久的：排最前面的那张');
+  assert.equal(pick(over5, c('今天那张还了', 18, '2026-12')), over5.id, '还了的不算');
+  assert.equal(pick(in4, c('还了', 18, '2026-12'), c('没设到期日', null)), null);
+  assert.equal(pick(), null);
+});
+
 test('mountCards：挂上就算一次快到期张数、呼叫 onBadge 一次（一张过期卡＋不急的 → 1）', () => {
   withPage({ cards: [OVERDUE, PAID, NODUE] }, ({ badges }) => {
     assert.deepEqual(badges, [1]);
@@ -372,7 +407,7 @@ test('app.js：TABS 5 格（首页、统计、卡包、设置、个人），第�
 });
 
 test('app.js：import 卡包模组；一开始的分页用 initialTab(location.search)', () => {
-  assert.match(app, /import \{ mountCards, initialTab \} from '\.\/ui\/cards-page\.js';/);
+  assert.match(app, /import \{ mountCards, initialTab, takeRemind \} from '\.\/ui\/cards-page\.js';/);
   assert.match(app, /import \{ badgeLabel \} from '\.\/ui\/cards-view\.js';/);
   const shell = between(app, 'function mountShell(', '\n}\n');
   assert.match(shell, /let active = initialTab\(location\.search\);/);
@@ -391,12 +426,20 @@ test('app.js：mountCards 挂一次、在 mountTabBar 之后（onBadge 一挂上
   assert.match(shell, /onBadge: \(n\) => tabbar\.setBadge\('cards', n, badgeLabel\(n\)\)/);
 });
 
-test('app.js：切进卡包叫 cards.enter()；一开始就在卡包（深链）也叫一次，开场还盖着就等它退完（不然看不到钱包打开）', () => {
+test('app.js：切进卡包叫 cards.enter()；一开始就在卡包（深链）等开场退完才叫（不然看不到钱包打开），减少动态效果不用等', () => {
   const onSelect = between(app, 'onSelect(id) {', 'onDepthChange((d) =>');
   assert.match(onSelect, /if \(id === 'cards'\) cards\.enter\(\);/);
   const shell = between(app, 'function mountShell(', '\n}\n');
   const afterMount = shell.slice(shell.indexOf('mountCards('));
-  assert.match(afterMount, /const openCards = \(\) => \{ if \(active === 'cards'\) cards\.enter\(\); \};\s*if \(gone\) gone\.then\(openCards\); else openCards\(\);/);
+  assert.match(afterMount, /const openCards = \(\) => \(active !== 'cards' \? null : byRemind \? cards\.remind\(\) : cards\.enter\(\)\);\s*drawn = gone && !reducedMotion\(\) \? gone\.then\(openCards\) : openCards\(\);/);
+  assert.equal(shell.split('cards.remind(').length, 2, '自己抽卡只有一开始这一处：切走再回来不会再抽');
+});
+
+test('app.js：按到期提醒进来＝takeRemind（先叫，才一定记得到）、而且不是重新载入（index.html 重新载入时加 no-splash）', () => {
+  const shell = between(app, 'function mountShell(', '\n}\n');
+  assert.match(shell, /const byRemind = takeRemind\(window\) && !document\.documentElement\.classList\.contains\('no-splash'\);/);
+  assert.ok(shell.indexOf('const byRemind') < shell.indexOf('onSelect(id)'), '要在分页会变以前就看好');
+  assert.equal(app.split('takeRemind(').length, 2, '只叫一次：第二次叫的一定拿到 false');
 });
 
 test('app.js：enterApp 的焦点移到目前分页的标题（深链进来时首页藏着，审核 S15）', () => {
