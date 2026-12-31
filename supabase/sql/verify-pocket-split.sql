@@ -96,6 +96,13 @@ begin
     if svc.svc_pocket_split(a, p1, this, 'own', own3, null) <> chg then v := v || '画面是旧的也盖掉 '; end if;
     if svc.svc_pocket_split(a, p1, this, 'own', own3, r1) <> yes then v := v || '改不了 '; end if;
     if svc.svc_pocket_rows(b, p1, 1) #> '{pocket,splits}' is distinct from jsonb_build_array(jsonb_build_object('from', m1, 'mode', 'own', 'w', own3)) then v := v || '改了以后不对 '; end if;
+    foreach j in array array['["own",{"1":50,"2":25,"3":20}]', '["even",{"1":1,"2":1,"3":2}]', '["even",{}]']::jsonb[] loop  -- 乱的比例：存之前最后一道要丢错
+      begin
+        perform svc.svc_pocket_split(a, p1, prev, j ->> 0, j -> 1, null);
+        v := v || format('乱的比例也收 %s ', j);
+      exception when raise_exception then null;
+      end;
+    end loop;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PS1 设怎么分:' || v)); end if;
   exception when others then fails := array_append(fails, ('PS1:' || sqlerrm));
   end;
