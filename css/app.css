@@ -2087,7 +2087,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .aip-pick .ai-cat:not([aria-pressed="true"]) { background: var(--aip-cat); }
 .aip-drop { width: 100%; min-height: var(--hit); margin-top: 6px; border-radius: 10px; font: 600 0.8824rem/1.333 var(--font-family); color: var(--aip-red); }
 .aip-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-height: 44px; margin-top: 10px; padding-left: 6px; font: 400 0.7941rem/1.333 var(--font-family); font-variant-numeric: tabular-nums; color: var(--aip-ink); }
-.aip-tip { flex: 1 1 8rem; min-width: 0; text-wrap: balance; }
+.aip-tip { flex: 1 1 8rem; min-width: 0; font-size: min(1em, calc((100vw - 72px) / 7.1)); text-wrap: balance; }   /* 最长那一小句 7 个字，再大也放得进一行 */
 .aip-undo { flex: none; min-height: var(--hit); margin-left: auto; padding: 0 18px; border-radius: 22px; background: var(--aip-btn); font: 600 0.8824rem/1.333 var(--font-family); color: var(--ink); }
 .aip-undone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 52px; padding-left: 6px; font: 400 0.8824rem/1.333 var(--font-family); font-variant-numeric: tabular-nums; color: var(--aip-ink); }
 .aip-undone-text { min-width: 0; }
