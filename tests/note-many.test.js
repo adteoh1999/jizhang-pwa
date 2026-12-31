@@ -98,6 +98,7 @@ test('虚字：该拿的都拿掉；后面直接接中文的「买了、吃了�
   ['petrol paid 50', 'Petrol|50.00'],
   ['dinner for 120', 'Dinner|120.00'],
   ['25 on lunch', 'Lunch|25.00'],
+  ['paid for lunch 12', 'Lunch|12.00'],
   ['i bought milk 7', 'Milk|7.00'],
   ['昨天我去 Mamak 吃了 18', 'Mamak|18.00'],
   ['花了 50', '|50.00'],
@@ -113,6 +114,9 @@ test('没空格的英文加数字：有小数、或前后没有别的隔开的�
   ['toll 6.5 mamak18', 'Toll|6.50', 'Mamak|18.00'],
   ['iphone16 壳 20', 'Iphone16 壳|20.00'],
   ['iphone16', 'amount'],
+  ['ps5', 'amount'], // 一两个字母后面黏着的整数是型号
+  ['x6.9', 'amount'], // 一个字母后面的小数也是
+  ['v2.5 充电器 30', 'V2.5 充电器|30.00'],
   ['ps5 2000', 'Ps5|2000.00'],
   ['usb3 cable 15', 'Usb3 cable|15.00'],
   ['covid19 test 50', 'Covid19 test|50.00'],
@@ -124,6 +128,8 @@ test('前面的数字是几份：开头和最后都是数字才算；「50 打�
   ['2 kopi 4.4 toll 3', '2 kopi|4.40', 'Toll|3.00'],
   ['2 fish and chips 40', '2 fish and chips|40.00'],
   ['100 plus 2.5 grab 12', '100 plus|2.50', 'Grab|12.00'],
+  ['25 lunch and toll 3', 'Lunch|25.00', 'Toll|3.00'], // 超过 20 就是钱
+  ['rm5 lunch and toll 6.5', 'Lunch|5.00', 'Toll|6.50'], // 写了 RM 就是钱
   ['50 打油 10 停车', '打油|50.00', '停车|10.00'],
   ['5 parking 12 lunch', 'Parking|5.00', 'Lunch|12.00'],
   ['6.9 zus 12 grab', 'Zus|6.90', 'Grab|12.00'],
@@ -140,6 +146,12 @@ test('逗号、顿号、分号、句号都是一笔的结束，那笔后面的�
   ['paid 50 for petrol and toll 6.5', 'Petrol|50.00', 'Toll|6.50'],
   ['rm80 打油 还有 toll 6.5', '打油|80.00', 'Toll|6.50'],
   ['80 打油和 6.5 toll', '打油|80.00', 'Toll|6.50'],
+  ['paid 50 for petrol and toll then 6.5', 'Petrol|50.00', 'Toll|6.50'], // 从后面数，两边都有名字的那个「and」才拆
+  ['12 午餐、停车 3', '午餐|12.00', '停车|3.00'],
+  ['12，午餐，停车 3', '午餐|12.00', '停车|3.00'], // 逗号前面还没有名字，不拆
+  ['5 coffee w/o sugar 3 toll', 'Coffee w/o sugar|5.00', 'Toll|3.00'],
+  ['zus 6.9 12/8 grab 5', 'Zus|6.90', '12/8 grab|5.00'], // 12/8 不是两笔
+  ['12 午餐 1,200 房租', '午餐|12.00', '房租|1200.00'],
 ]));
 
 test('7-11 没有字母也是名字；名字后面的冒号、等号、横线、句点不留', () => same([
@@ -155,7 +167,41 @@ test('全形逗号夹在两个数字中间：像千分位才是千分位', () =>
   ['mamak 18，6.5 toll', 'Mamak|18.00', 'Toll|6.50'],
   ['房租 1，200', '房租|1200.00'],
   ['工资 12，000', '工资|12000.00'],
+  ['房租 1，250', '房租|1250.00'],
+  ['咖啡 6.5，300 房租', '咖啡|6.50', '房租|300.00'],
+  // 两边都有名字、右边那个金额有自己的名字，才是两笔
+  ['奖金 12，345', '奖金|12345.00'],
+  ['12，345 奖金', '奖金|12345.00'],
+  ['昨天 RM12，345 奖金', '奖金|12345.00'],
+  ['奖金 25，680 块，午餐 12', '奖金|25680.00', '午餐|12.00'],
+  ['工资 12，345 午餐 8', '工资|12345.00', '午餐|8.00'],
+  ['打油 80，100 grab', '打油|80.00', 'Grab|100.00'],
+  ['kopi 2，150 买菜', 'Kopi|2.00', '买菜|150.00'],
+  ['打油 80，100 zoolii', '打油 zoolii|80100.00'], // 右边没有认得的字：宁可并成一笔大的（一眼看得出），不要拆成两笔小的
+  ['工资 12，345 到手', '工资 到手|12345.00'],
+  ['装修 25，800 第一期', '装修 第一期|25800.00'],
+  ['房租 1200，300 停车', '房租|1200.00', '停车|300.00'],
+  ['奖金 1，234，567', '奖金|1234567.00'],
+  ['zus 6，2 kopi 4.4', 'Zus|6.00', '2 kopi|4.40'], // 右边不是三位
+  ['咖啡 6.5，120 房租 5 分期', '咖啡|6.50', '房租 5 分期|120.00'], // 左边有小数
+  ['午餐 8，12，345 奖金', '午餐|8.00', '奖金|12345.00'], // 只看同一段的名字
+  ['奖金 12，345，很开心', '奖金 ,很开心|12345.00'],
+  // 左边只有一位数：多半是几千块；右边是认得的字（买菜、停车）才拆
+  ['工资 3，500 到手', '工资 到手|3500.00'],
+  ['房租 1，200 一月', '房租 一月|1200.00'],
+  ['车贷 1，250 maybank', '车贷 maybank|1250.00'],
+  ['toll 6，150 买菜，grab 12', 'Toll|6.00', '买菜|150.00', 'Grab|12.00'],
 ]));
+
+test('写到 1000 字、故意凑很难认的，也不会卡住', () => {
+  const nums = (head) => { let s = head; for (let i = 1; s.length < 990; i += 1) s += `, ${i}`; return s; };
+  for (const t of [nums('a'.repeat(500)), nums('abc'), '12，'.repeat(330), 'abcd12 '.repeat(140)]) {
+    const at = process.cpuUsage(); // 看用掉的 CPU，不看钟：全套同时跑、电脑忙的时候，钟会多算排队的时间
+    parseNotes(t, { today: TODAY });
+    const ms = process.cpuUsage(at).user / 1000;
+    assert.ok(ms < 400, `${t.slice(0, 8)}… ${Math.round(ms)} ms`);
+  }
+});
 
 test('日期带到后面没写日期的那几笔，碰到新的日期才换；时段只跟着写了日期的句子拿掉', () => {
   assert.deepEqual(show('昨天 aeon 88.6，停车 3，今天 zus 5'), ['Aeon|88.60|shopping|12-30', '停车|3.00|transport|12-30', 'Zus|5.00|food']);
@@ -188,7 +234,7 @@ test('wordCategory：英文要整个词、长的赢、不分大小写；都没�
   const rows = [
     ['KFC', 'food'], ['business class', null], ['bus 750', 'transport'], ['ShopeeFood', 'food'], ['shopee', 'shopping'],
     ['Mr DIY', 'shopping'], ['Air Selangor', 'bills'], ['H&M', 'shopping'], ['Yes 5G', 'bills'], ['停车费', 'transport'],
-    ['鸡饭', 'food'], ['拉面', 'food'], ['肉骨茶', 'food'], ['所得税', 'bills'], ['面试', null], ['茶几', null], ['理发', null], ['', null],
+    ['鸡饭', 'food'], ['拉面', 'food'], ['肉骨茶', 'food'], ['蒸鱼', 'food'], ['mcd parking', 'transport'], ['parking mcd', 'transport'], ['所得税', 'bills'], ['面试', null], ['茶几', null], ['理发', null], ['', null],
   ];
   assert.deepEqual(rows.map(([n]) => [n, word(n)]), rows);
 });
@@ -215,6 +261,8 @@ test('oftenNoted：名字、金额都一样 3 次以上才算，次数多的在�
   assert.deepEqual(often([...times(3, 'Kopi', 220)]), [['Kopi', 220, 'food', 'expense']]);
   assert.deepEqual(often([...times(2, 'Kopi', 220), tx('Kopi', 230, '2026-12-20')]), [], '金额不一样');
   assert.deepEqual(often([...times(3, 'a', 100), ...times(5, 'b', 100), ...times(4, 'c', 100), ...times(3, 'd', 100, { created_at: '2026-12-29T01:00:00.000Z' })]).map((r) => r[0]), ['b', 'c', 'd'], '次数一样，最近的在前');
+  assert.deepEqual(often([...times(4, 'a', 100), ...times(3, 'b', 100).map((r) => ({ ...r, occurred_on: '2026-12-30' }))]).map((r) => r[0]), ['a', 'b'], '先比次数，不是比日子');
+  assert.deepEqual(often([...times(2, 'x', 100), ...times(2, 'x', 100, { kind: 'income', category_id: 'side' })]), [], '收入、支出分开数');
   assert.deepEqual(often([tx('KOPI  o', 220, '2026-12-20', { category_id: 'other' }), tx('kopi O', 220, '2026-12-22', { category_id: 'fun' }), tx('kopi o', 220, '2026-12-01')]), [['kopi O', 220, 'fun', 'expense']]);
 });
 

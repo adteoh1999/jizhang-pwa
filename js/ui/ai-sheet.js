@@ -7,7 +7,8 @@ import { endFly } from './note-card.js';
 import { answerCard, dayShort, noWeekday, NOT_SAVED, rm, warn } from './ai-answer.js';
 import { defaultStorage, readHidden } from './home.js';
 import { announce } from './announce.js';
-import { showToastLater, HIDDEN_AMOUNT } from './toast.js';
+import { showToastLater } from './toast.js';
+import { money } from './pocket-card.js';
 import { markSaved, unmarkSaved, reducedMotion } from './motion.js';
 import { whenIdle } from './nav.js';
 import { minorToDecimalString } from '../money.js';
@@ -44,6 +45,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
   let waiting = 0;   // 还在想的有几句
   let asking = null; // 正在等他选要不要问 AI
   let typing = 0;    // 「试试看」正在一个字一个字放
+  let whole = null;  // 它放完会是哪一句
   let moving = 0;    // 圆扣正要搬过去
   let guess = 0;     // 键盘还没量到，先垫一个估计的高度
   let last = null;   // 最后那一句
@@ -58,7 +60,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
   const often = noted() >= NOTED_ENOUGH
     ? oftenNoted(store.transactions(), { today: todayLocal(), cats: allCats() }).map((one) => tryRow(
       store.categoryById(one.categoryId)?.icon ?? 'other', one.note,
-      h('span', { class: 'aip-try-a' }, readHidden(storage) ? HIDDEN_AMOUNT : rm(one.amountMinor)),
+      h('span', { class: 'aip-try-a' }, money(one.amountMinor, readHidden(storage))),
       () => record(`${one.note} ${minorToDecimalString(one.amountMinor)}`, one)))
     : null;
   const tries = often ?? TRIES.map(([name, text]) => tryRow(name, text, icon('arrow-right', 20), () => fill(text)));
@@ -125,7 +127,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
   }
 
   // ---------- 圆扣坐哪：一定只有一颗，手和它一起 ----------
-  let seats = []; // 画面上的座位和手，最后三个是现在的
+  const seats = []; // 画面上的座位和手
   function makeSeat(host, size = '') {
     const made = [
       h('div', { class: `aip-seat${size}`, 'aria-hidden': 'true', on: { click: () => { if (waiting === 0) bot.wink(2); } } }),
@@ -143,7 +145,6 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
     const move = () => {
       next[0].append(face);
       for (const el of seats) if (!next.includes(el)) el.remove();
-      seats = next;
       void face.offsetWidth; // 先画在卡后面，才升得上来
       rise(next);
     };
@@ -162,14 +163,15 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
   }
   function setInput(text) { input.value = text; typed(); }
   function send() {
-    const text = input.value.trim();
+    const text = whole ?? input.value.trim(); // 还没放完就送出：记整句
     if (text === '') return;
     setInput('');
     record(text);
   }
-  function stopTyping() { clearInterval(typing); }
+  function stopTyping() { clearInterval(typing); whole = null; }
   function fill(text) {
     stopTyping();
+    whole = text;
     const chars = reducedMotion() ? [text] : [...text];
     let n = 0;
     const step = () => {
@@ -228,7 +230,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
   function padKeyboard() {
     clearTimeout(guess);
     sheet.panel.style.setProperty('--keyboard-guess', `${Math.round(window.innerHeight * 0.42)}px`);
-    guess = setTimeout(() => { endGuess(); if (!closed) settle(); }, KEYS_MS);
+    guess = setTimeout(() => { endGuess(); settle(); }, KEYS_MS);
     settle();
   }
   function onKeyboard() { // 高度是 sheet.js 量的，它的监听先跑
@@ -267,7 +269,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
       await ready;
       waiting -= 1;
       if (closed) {
-        draft = text;
+        draft = rest && draft.startsWith(rest) ? text + draft.slice(rest.length) : [text, draft].filter(Boolean).join('，');
         if (line === NOT_SAVED) showToastLater('刚才那句没存成功，打开 AI 记账再送一次');
         return;
       }
@@ -294,15 +296,13 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
         return {
           id: uuid(), unsure: known === null && n.note !== '', miss: null,
           input: { kind: n.kind, amountMinor: n.amountMinor, categoryId: known ?? fallbackCategory(cats, n.kind), occurredOn: n.occurredOn, note: [...n.note].slice(0, NOTE_TEXT_MAX).join(''), byAi: true },
+          // 跟存之前的账比：同一句里两笔一样的不算
+          twin: sameDayTwin({ kind: n.kind, amount_minor: n.amountMinor, occurred_on: n.occurredOn }, txs) ? `${dayShort(n.occurredOn, today)}已经有一笔 ${rm(n.amountMinor)}` : '',
         };
       });
       for (const i of items) markSaved(i.id, true); // 存之前就标，首页才认得是刚记的（同「记一笔」）
       const saved = await store.saveTransactions(items.map((i) => ({ id: i.id, ...i.input })));
-      items.forEach((i, n) => {
-        i.tx = saved[n];
-        i.first = i.tx.category_id;
-        i.twin = sameDayTwin(i.tx, txs) ? `${dayShort(i.tx.occurred_on, today)}已经有一笔 ${rm(i.tx.amount_minor)}` : ''; // 跟存之前的账比：同一句里两笔一样的不算
-      });
+      items.forEach((i, n) => { i.tx = saved[n]; i.first = i.tx.category_id; }); // 存好以后不再做会出错的事：不然会说没存成、再送就变两份
     } catch (e) {
       warn(e);
       for (const i of items) unmarkSaved(i.id);
@@ -354,7 +354,7 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
     }
     const ok = await asking.answer;
     waiting += 1;
-    if (ok && !closed) bot.think();
+    if (!closed) bot.think();
     return ok;
   }
   function makeAsk() {
@@ -404,10 +404,9 @@ export function openAiSheet(store, { ai, day = null, homeBot, storage = defaultS
     content: root,
     onClosed: () => {
       closed = true;
+      clearTimeout(moving);
       draft = input.value;
       stopTyping();
-      clearTimeout(moving);
-      clearTimeout(guess);
       page.toast?.close();
       bot.stop({ still: true });
       document.removeEventListener('visibilitychange', writeDay);

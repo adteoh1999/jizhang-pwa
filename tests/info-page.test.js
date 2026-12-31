@@ -35,8 +35,8 @@ test('info-page.js：文字一律 textContent（不用 innerHTML）', () => {
   assert.match(src, /pushLayer\(/);
 });
 
-test('浮层的 Tab 循环包含链接（a[href]），说明页的按钮用键盘也按得到', () => {
-  assert.ok(FOCUSABLE.split(',').map((s) => s.trim()).includes('a[href]'), FOCUSABLE);
+test('浮层的 Tab 循环包含链接（a[href]）和多行输入框（AI 记账），说明页的按钮用键盘也按得到', () => {
+  for (const one of ['a[href]', 'textarea:not([disabled])']) assert.ok(FOCUSABLE.split(',').map((s) => s.trim()).includes(one), FOCUSABLE);
 });
 
 test('设置页接线：关于区有「隐私说明」', () => {

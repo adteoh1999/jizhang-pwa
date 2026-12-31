@@ -54,6 +54,20 @@ test('输入条：字不小于 16（iPhone 才不会放大整页）、最多 3 �
   assert.match(rule('.aip-ruler'), /font-size:\s*max\(16px, 1rem\);/);
 });
 
+test('字最大也放得下：大标题、日期、卡上的字、列、合计各自有上限', () => {
+  for (const [sel, size] of [['.aip-h1', 'min(2rem, 12.5vw)/1.206'], ['.aip-day', 'min(0.8824rem, 5.5vw)/1.333'], ['.aip-hero-title', 'min(1.5882rem, 44px)/1.259'], ['.aip-hero-text', 'min(0.8824rem, 28px)/1.533'], ['.aip-try', 'min(0.9412rem, 28px)/1.375'], ['.aip-total', 'min(0.9412rem, 30px)/1.25']]) assert.ok(rule(sel).includes(size), `${sel} ${size}`);
+});
+
+test('前后：圆扣在卡后面、手搭在卡前面；等答案的卡最矮 60', () => {
+  const z = (sel) => Number(rule(sel).match(/z-index:\s*(\d+);/)?.[1]);
+  assert.deepEqual(['.aip-seat', '.aip-card', '.aip-hero-card', '.aip-hand'].map(z), [1, 2, 2, 3]);
+  assert.match(rule('.aip-card'), /min-height:\s*60px;/);
+});
+
+test('正在等他选要不要问 AI：前面几张「在记」的点停着，不会一直动', () => {
+  assert.match(rule('.aip-log:has(.aip-ask) .aip-dots > i'), /animation-play-state:\s*paused;/);
+});
+
 test('按得到的至少 44', () => {
   for (const sel of ['.aip-undo', '.aip-back', '.aip-drop']) assert.match(rule(sel), /min-height:\s*var\(--hit\);/, sel);
   assert.match(rule('.aip-ask-two button'), /min-height:\s*46px;/);
@@ -81,7 +95,9 @@ test('圆扣升起来的时间照 sizes.json：搬过去以后 80／280 毫秒�
 test('减少动态：不滑、不跳、没有硬币，整页最多淡一下；增加对比度：卡、列、输入条、钮都有线', () => {
   const calm = at('prefers-reduced-motion: reduce');
   assert.match(calm, /\.aip, \.aip \*, \.aip \*::before, \.aip \*::after \{ animation: none !important; transition: none !important; \}/);
+  assert.match(calm, /\.overlay\.is-full \.modal-sheet-title \{ transition: none; \}/);
   assert.match(css, /\n {2}\.overlay-modal\.is-full \.modal-sheet(?:, [^{]+)? \{[^}]*transform: none;[^}]*transition: none;/);
   const more = css.slice(css.lastIndexOf('@media (prefers-contrast: more) {'));
-  for (const sel of ['.aip-card', '.aip-in', '.aip-try', '.aip-bubble', '.aip-undo', '.aip-hero-card']) assert.ok(more.includes(sel), sel);
+  const lines = [...more.matchAll(/^ {2}([^{}]+) \{ [^}]*box-shadow: (?:inset )?0 0 0 1px var\(--ink-2\);/gm)].flatMap((x) => x[1].split(', '));
+  for (const sel of ['.aip-card', '.aip-in', '.aip-try', '.aip-bubble', '.aip-items', '.aip-undo', '.aip-ask-two button', '.aip-hero-card']) assert.ok(lines.includes(sel), sel);
 });

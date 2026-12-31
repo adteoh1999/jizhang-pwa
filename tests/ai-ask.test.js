@@ -65,7 +65,9 @@ test('说明还没按就又写一句认不出的：说明只有一个、搬到�
   for (const [label, n] of [['可以', 3], [NO, 0]]) {
     await page(t, async (s) => {
       await s.send('wira 6.9');
+      said();
       await s.send('batu 3, cap 4');
+      assert.equal(said(), '', '同一段说明不念第二次');
       const cards = s.q('.aip-card');
       assert.deepEqual([s.q('.aip-ask').length, cards[1].contains(s.q('.aip-ask')[0]), s.text('.aip-ask-title'), cards[0].querySelectorAll('.aip-wait').length], [1, true, ['有的我认不出，想问 AI。'], 1]);
       s.click(BTN, label);
@@ -74,6 +76,50 @@ test('说明还没按就又写一句认不出的：说明只有一个、搬到�
     }, { ai: fakeAi(null) });
   }
 });
+
+test('后面那句先想好：说明在它那张卡上，前面那句晚到也不搬回去、不再念', (t) => page(t, async (s) => {
+  s.type(s.input(), 'wira 6.9');
+  s.enter();
+  await flush();
+  s.tick(100);
+  s.type(s.input(), 'batu 3');
+  s.enter();
+  const where = () => s.q('.aip-card').map((c) => [c.querySelectorAll('.aip-ask').length, c.querySelectorAll('.aip-wait').length]);
+  await s.wait(620);
+  assert.deepEqual([where(), said().length > 0], [[[0, 1], [1, 0]], true]);
+  await s.wait(100);
+  assert.deepEqual([where(), said()], [[[0, 1], [1, 0]], '']);
+}, { ai: fakeAi(null) }));
+
+test('按了［可以］、还没记住又按［不用］：照［不用］，出了卡不会又变回「在记」', (t) => page(t, async (s) => {
+  let go;
+  s.ai.setConsent = () => new Promise((r) => { go = r; });
+  await s.send('wira 6.9');
+  const [yes, no] = s.q(BTN);
+  fire(yes, 'click');
+  fire(no, 'click');
+  await s.wait();
+  go();
+  await s.wait();
+  assert.deepEqual([s.q('.aip-item').length, s.q('.aip-wait').length, s.ai.asked], [1, 0, []]);
+}, { ai: fakeAi(null) }));
+
+test('没认出来的那笔在别的手机改好了：底下不再说「先放」', (t) => page(t, async (s) => {
+  await s.send('wira 6.9, zus 5');
+  assert.deepEqual(s.tips(), ['有 1 笔这次没认出来，先放「其他」']);
+  const wira = s.mine().find((r) => r.note === 'Wira');
+  await s.store.saveTransaction({ id: wira.id, kind: 'expense', amountMinor: 690, categoryId: 'shopping', occurredOn: TODAY, note: 'Wira' });
+  s.row('Zus');
+  await s.press('.ai-cat', '购物');
+  assert.deepEqual([cats(s), s.tips()], [['购物', '购物'], [EACH]]);
+}, { ai: fakeAi(true, [{ ok: false, reason: 'net' }]) }));
+
+test('撤销又放回去：还是放在「其他」，底下照样说为什么', (t) => page(t, async (s) => {
+  await s.send('wira 6.9');
+  await s.press('.aip-undo');
+  await s.press('.aip-back');
+  assert.deepEqual([cats(s), s.tips()], [['其他'], ['这次没认出来，先放「其他」']]);
+}, { ai: fakeAi(true, [{ ok: false, reason: 'net' }]) }));
 
 test('说明等他按的时候写了认得出的一句：那句照样记好、圆扣照样笑', (t) => page(t, async (s) => {
   await s.send('wira 6.9');
@@ -136,6 +182,11 @@ test('次数用完、没网络、AI 没回、问的时候出错：各自的说�
     }, { ai: fakeAi(true, answers), before: (store) => store.deleteCategory('other') });
   }
 });
+
+test('一个分类都没有了：照样出卡，写「其他」', (t) => page(t, async (s) => {
+  await s.send('wira 6.9');
+  assert.deepEqual([s.tips(), s.logs], [['AI 也认不出，先放「其他」'], []]);
+}, { ai: fakeAi(true), before: async (store) => { for (const c of store.categories('expense')) await store.deleteCategory(c.id); } }));
 
 test('底下一次只写一句：最多 10 笔 → 同样金额（只有一笔） → 先放「其他」 → 平常那句', async (t) => {
   const txs = [old(1, { occurred_on: TODAY })];
@@ -318,6 +369,7 @@ test('等 AI 的时候那笔被改了、被删了：答案不盖上去，卡照�
     s.ai.answer(said1('food'));
     await s.wait();
     assert.deepEqual([s.text('.aip-undone-text'), s.mine().length, s.mood()], [['撤销了，RM 6.90 没有记'], 0, null], '不会一直在想');
+    assert.deepEqual(s.logs, []);
   }, { ai: slowAi() });
 });
 

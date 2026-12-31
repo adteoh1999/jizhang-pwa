@@ -42,7 +42,7 @@ export function answerCard(store, page) {
   const GOOD = [sum, list, h('div', { class: 'aip-foot' }, tip, undoBtn)];
   const GONE = [h('div', { class: 'aip-undone' }, undoneText, backBtn)];
   const WAIT = [h('p', { class: 'aip-wait' }, '在记', h('span', { class: 'aip-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')))];
-  const el = h('div', { class: 'aip-card', role: 'group' });
+  const el = h('div', { class: 'aip-card' });
 
   function put(next) { // 一样的就不动：重新放一次，里面的动画会重播
     if (view === next) return;
@@ -58,7 +58,6 @@ export function answerCard(store, page) {
     for (const i of items) {
       i.live = all.find((t) => t.id === i.id) ?? null;
       if (i.live) i.tx = i.live;
-      else if (i.pick) page.closePick();
     }
     const on = live();
     if (on.length === 0) off = true;
@@ -177,7 +176,7 @@ export function answerCard(store, page) {
       el.append(oops);
       page.reveal(oops);
       announce(NOT_SAVED);
-    });
+    }).catch(warn); // 画的时候出错也不能堵住后面的
   }
   function drop(i) {
     const had = i.pick.contains(document.activeElement);
@@ -219,7 +218,6 @@ export function answerCard(store, page) {
   }
   async function bring(i) {
     await touch(i, () => store.restoreTransaction(i.id));
-    i.miss = null; // 他看过、放回来了：不再说先放哪
   }
 
   const wait = () => put(WAIT);
@@ -242,7 +240,6 @@ export function answerCard(store, page) {
       const was = [i.tx.category_id, tip.textContent];
       i.miss = miss;
       draw();
-      if (off || !i.live) return;
       if (i.tx.category_id !== was[0]) { announce(i.say); page.happy(1); }
       else if (miss && tip.textContent !== was[1]) announce(tip.textContent);
     },

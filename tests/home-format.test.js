@@ -250,7 +250,9 @@ test('一次记了好几笔：飘的是加起来的；一笔照旧，刚好抵�
   const say = (...txs) => { const sum = floatSum(txs); return sum && floatText(sum); };
   assert.deepEqual([say(out(1800)), say(out(8000), out(650), out(1800)), say(inc(300000), out(1200)), say(out(500), inc(500)), say()],
     ['\u2212RM 18.00', '\u2212RM 104.50', '+RM 2,988.00', null, null]);
-  assert.match((await import('node:fs')).readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8'), /if \(anim\) floatUp\(floatSum\(floats\.map\(\(id\) => all\.find\(\(t\) => t\.id === id\)\)\.filter\(\(tx\) => tx && monthOf\(tx\.occurred_on\) === view\.month\)\)\);/);
+  const home = (await import('node:fs')).readFileSync(new URL('../js/ui/home.js', import.meta.url), 'utf8');
+  assert.match(home, /function floatUp\(tx\) \{\s*if \(!tx\) return;/, '没有要飘的就不画');
+  assert.match(home, /if \(anim\) floatUp\(floatSum\(floats\.map\(\(id\) => all\.find\(\(t\) => t\.id === id\)\)\.filter\(\(tx\) => tx && monthOf\(tx\.occurred_on\) === view\.month\)\)\);/);
 });
 
 test('floatText：收入 +RM、支出 U+2212 RM', () => {

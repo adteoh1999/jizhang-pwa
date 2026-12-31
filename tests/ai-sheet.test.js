@@ -7,12 +7,23 @@ import { flush, said } from './helpers/pocket-ui.js';
 import { fire } from './helpers/fake-dom.js';
 import { page, old, fakeAi, memory, NOTED, TODAY } from './helpers/ai-page.js';
 import { takeFloats, takeSavedForList } from '../js/ui/motion.js';
+import { carryBot } from '../js/ui/note-card.js';
 import { depth } from '../js/ui/nav.js';
 
 const ONE = '刚刚打油 RM80，过 Toll RM6.50，去 Mamak 吃了 RM18';
 const EACH = '按一笔就能改分类';
 const SOLO = '分类不对，按一下就能改';
 const has = (el, c) => el.classList.contains(c);
+/** 画面上的位置：讯息区在 100–500，其他照 class 给。回捲了几次、各捲到哪。 */
+const rects = (s, places) => {
+  const went = [];
+  const [log] = s.q('.aip-log');
+  log.scrollTo = (o) => { went.push(o); };
+  log.getBoundingClientRect = () => ({ top: 100, bottom: 500 });
+  const make = document.createElement;
+  document.createElement = (tag) => { const el = make(tag); el.getBoundingClientRect = () => places[Object.keys(places).find((c) => has(el, c))] ?? { left: 0, top: 0, width: 0, height: 0 }; return el; };
+  return went;
+};
 
 // ---------------- 开、关 ----------------
 test('整页：没有把手、没有「完成」；左上是返回钮，读屏念「返回」；按下去首页那颗先压扁 110 毫秒，整页才滑上来', (t) => page(t, (s) => {
@@ -31,6 +42,67 @@ test('整页：没有把手、没有「完成」；左上是返回钮，读屏�
   assert.equal(s.q('.overlay').length, 1, '还在往下滑（0.5 秒）');
   s.tick(60);
   assert.equal(s.q('.overlay').length, 0);
+}));
+
+test('滑到底就收掉，不用等满时间；减少动态不滑：不等那 110 毫秒，淡完就收', async (t) => {
+  await page(t, (s) => {
+    const [overlay] = s.q('.overlay');
+    const [panel] = s.q('.modal-sheet');
+    assert.equal(has(panel, 'is-entering'), false, '不用一般面板的进场曲线');
+    s.back();
+    fire(overlay, 'transitionend');
+    assert.equal(s.q('.overlay').length, 1, '整页还没滑完');
+    fire(panel, 'transitionend');
+    assert.equal(s.q('.overlay').length, 0);
+  });
+  await page(t, (s) => {
+    s.view.close();
+    s.tick(1000);
+    globalThis.requestAnimationFrame = (f) => { f(); return 0; };
+    s.open();
+    const [overlay] = s.q('.overlay');
+    assert.equal(has(overlay, 'is-visible'), true);
+    s.back();
+    fire(s.q('.modal-sheet')[0], 'transitionend');
+    assert.equal(s.q('.overlay').length, 1);
+    fire(overlay, 'transitionend');
+    assert.equal(s.q('.overlay').length, 0);
+  }, { calm: true });
+});
+
+test('很快开关十次：不会多出整页、圆扣；首页那颗最后回来', (t) => page(t, (s) => {
+  s.view.close();
+  for (let i = 0; i < 10; i += 1) { s.tick(i * 30); s.open().close(); }
+  s.tick(5000);
+  assert.deepEqual([s.q('.overlay').length, s.q('.bot').length, s.calls.at(-1)[0], s.calls.filter(([c]) => c === 'hide').length, s.calls.filter(([c]) => c === 'show').length, s.logs, depth()], [0, 0, 'show', 11, 11, [], 0]);
+}));
+
+test('刚打开就按返回：圆扣还没冒出来，就不再冒', (t) => page(t, (s) => {
+  s.tick(100);
+  s.back();
+  s.tick(300); // 本来 380 毫秒那一下会冒出来
+  assert.deepEqual([s.q('.overlay').length, s.q('.aip-seat').filter((e) => has(e, 'is-up')).length], [1, 0]);
+}));
+
+test('刚送出就按返回：圆扣不会在整页往下滑的时候又冒出来', (t) => page(t, (s) => {
+  const up = () => s.q('.aip-seat').filter((e) => has(e, 'is-up')).length;
+  s.tick(1000);
+  assert.equal(up(), 1);
+  s.type(s.input(), 'zus 6.9');
+  s.enter();
+  s.back();
+  s.tick(300);
+  assert.deepEqual([s.q('.overlay').length, up()], [1, 0]);
+}));
+
+test('圆扣正从别的面板飞回首页：打开整页就先收掉，画面上不会有两颗', (t) => page(t, (s) => {
+  s.view.close();
+  s.tick(1000);
+  carryBot(document.createElement('div'), { ...s.homeBot, hide: () => true }, () => s.view).leave();
+  s.tick(0);
+  assert.equal(s.q('.bot-fly').length, 1);
+  s.open();
+  assert.equal(s.q('.bot-fly').length, 0);
 }));
 
 test('一打开键盘不弹：焦点在那一页上、不在输入条；读屏念得到记在哪天', (t) => page(t, (s) => {
@@ -166,6 +238,14 @@ test('打长了输入条自己长高（最多几行交给样式），送出就�
   assert.equal(s.input().style.height, '22px');
 }));
 
+test('输入条长高、下面放不下了：离它不到 16 的那列收起来', (t) => page(t, (s) => {
+  s.geo.text = (v) => (v.length > 20 ? 44 : 22);
+  assert.equal(s.live('.aip-try').length, 3);
+  s.geo.room = 546;
+  s.type(s.input(), ONE);
+  assert.equal(s.live('.aip-try').length, 2);
+}));
+
 test('输入条的灰字：放得下写完整的，放不下一级一级变短', (t) => page(t, async (s) => {
   s.geo.ruler = (text) => text.length * 10;
   const ph = (w) => { s.geo.input = w; s.view.close(); s.tick(1000); s.open(); return s.input().getAttribute('placeholder'); };
@@ -232,6 +312,36 @@ test('写第一句：旧画面收起、换成小标题；圆扣先躲 200 毫秒
   assert.deepEqual([s.q('.aip .bot').length, s.q('.aip-answer .aip-seat .bot').length, s.q('.aip-seat').length, s.q('.aip-hand').length, s.q('.is-up').length], [1, 1, 1, 2, 3]);
 }));
 
+test('减少动态：一送出圆扣就在答案卡上，不躲', (t) => page(t, (s) => {
+  s.type(s.input(), 'zus 6.9');
+  s.enter();
+  assert.deepEqual([s.q('.aip-answer .aip-seat .bot').length, s.q('.is-up').length], [1, 3]);
+}, { calm: true }));
+
+test('别句还在想：前面那张改分类、撤销、放回去、记不成，圆扣都照样在想', async (t) => {
+  await page(t, async (s) => {
+    await s.send('zus 6.9');
+    s.tick(5000);
+    s.type(s.input(), 'grab 12');
+    s.enter();
+    s.row('Zus');
+    for (const [sel, text] of [['.ai-cat', '购物'], ['.aip-undo'], ['.aip-back']]) {
+      await s.press(sel, text);
+      assert.deepEqual([s.mood(), has(s.bot(), 'is-happy')], ['think', false], sel);
+    }
+  });
+  await page(t, async (s) => {
+    s.type(s.input(), 'hello');
+    s.enter();
+    await flush();
+    s.tick(500);
+    s.type(s.input(), 'zus 6.9');
+    s.enter();
+    await s.wait(320);
+    assert.deepEqual([s.text('.aip-fail').length, s.mood()], [1, 'think']);
+  });
+});
+
 test('连写三句：圆扣只在最后那张卡上，前面的卡不动、没有剩下的手；每句各记各的', (t) => page(t, async (s) => {
   await s.send('zus 6.9');
   const [card] = s.q('.aip-card');
@@ -247,6 +357,22 @@ test('连写三句：圆扣只在最后那张卡上，前面的卡不动、没�
   assert.equal(s.q('.aip-card')[0], card);
   assert.deepEqual([s.rows().map((r) => r[1]), s.mine().length], [['Zus · 今天', 'Grab · 今天', 'Lunch · 今天'], 3]);
 }));
+
+test('撤销以后再写一样的，不会说「今天已经有一笔」', (t) => page(t, async (s) => {
+  await s.send('kopi 10');
+  await s.press('.aip-undo');
+  await s.send('kopi 10');
+  assert.deepEqual([s.tips().at(-1), s.mine().length], [SOLO, 1]);
+}));
+
+test('收入：认得的字、以前的账都照分类放；都没有就是「其他收入」', async (t) => {
+  for (const [text, txs, want] of [['工资 3000', [], '工资'], ['退款 shopee 30', [old(1, { kind: 'income', category_id: 'bonus', note: '退款 shopee' })], '奖金'], ['退款 shopee 30', [], '其他收入']]) {
+    await page(t, async (s) => {
+      await s.send(text);
+      assert.deepEqual([s.rows()[0][0], s.mine()[0].kind], [want, 'income'], text);
+    }, { txs });
+  }
+});
 
 test('里面有收入：不写合计；收入是绿的、带加号', (t) => page(t, async (s) => {
   await s.send('工资 3000, lunch 12');
@@ -314,7 +440,40 @@ test('没存成功而剩下的已经放在输入条：换回整句；关了才�
     s.open();
     assert.equal(s.input().value, 'zus 6.9');
   });
+  await page(t, async (s) => {
+    s.type(s.input(), 'hello');
+    s.enter();
+    s.view.close();
+    await s.wait(2000);
+    assert.equal(s.q('.toast').length, 0, '看不懂的不是没存成功：不说，那句留着');
+    s.open();
+    assert.equal(s.input().value, 'hello');
+  });
 });
+
+test('关了才知道没存成、输入条里又有新写的：两句都留着；剩下的那段不会变两份', async (t) => {
+  const many = Array.from({ length: 11 }, (_, i) => `zus ${i + 1}`).join(', ');
+  for (const [text, more, want] of [['zus 6.9', 'grab 1', 'zus 6.9，grab 1'], [many, null, many], [many, 'zus 11, grab 1', `${many}, grab 1`]]) {
+    await page(t, async (s) => {
+      s.store.saveTransactions = async () => { throw new Error('x'); };
+      s.type(s.input(), text);
+      s.enter();
+      if (more) s.type(s.input(), more);
+      s.view.close();
+      await s.wait(2000);
+      s.open();
+      assert.equal(s.input().value, want);
+    });
+  }
+});
+
+test('整理的时候出错：在存以前就停下，不会「其实存好了却说没存成功」、再送一次变两份', (t) => page(t, async (s) => {
+  const { transactions } = s.store;
+  s.store.transactions = () => [...transactions(), { id: 'x', note: '', kind: 'expense', get occurred_on() { throw new Error('x'); } }];
+  await s.send('zus 6.9');
+  s.store.transactions = transactions;
+  assert.deepEqual([s.text('.aip-fail'), s.input().value, s.mine().length], [['没存成功，再试一次'], 'zus 6.9', 0]);
+}));
 
 test('找分类的时候出错：一样说没存成功、那句放回去，不会一直在想', (t) => page(t, async (s) => {
   s.store.keywords = () => { throw new Error('x'); };
@@ -342,9 +501,10 @@ test('同一天已经有一样金额：好几笔写在那列下面，只有一�
   await page(t, async (s) => {
     await s.send('toll 6.9, mamak 18, zus 5, lunch 5');
     assert.deepEqual([s.q('.aip-item').map((e) => e.querySelectorAll('.aip-twin').map(s.dom.textOf)), s.tips()], [[[], ['今天已经有一笔 RM 18.00'], [], []], [EACH]]);
+    assert.doesNotMatch(s.text('.aip-items')[0], /AI/, '自己刚写的，图示上不标「AI」');
     assert.equal(said(), '记好了 4 笔，合计 RM 34.90，Mamak，今天已经有一笔 RM 18.00');
     await s.send('昨天 zus 6.9');
-    assert.deepEqual([s.tips()[1], s.mine().length], ['昨天已经有一笔 RM 6.90，同一笔就按撤销', 5]);
+    assert.deepEqual([s.tips()[1], s.mine().length, s.q('.aip-twin').length], ['昨天已经有一笔 RM 6.90，同一笔就按撤销', 5, 1], '只有一笔：不写两次');
     assert.equal(said(), '记好了，餐饮，Zus，RM 6.90，昨天，昨天已经有一笔 RM 6.90，同一笔就按撤销');
     await s.send('12月8日 zus 6.9');
     assert.equal(s.tips()[2], '12 月 8 日已经有一笔 RM 6.90，同一笔就按撤销');
@@ -352,21 +512,29 @@ test('同一天已经有一样金额：好几笔写在那列下面，只有一�
 });
 
 test('讯息区跟着捲：新的那句整个看得到；比整个讯息区还高时先看到上面，但答案卡至少要看到一半高的地方；减少动态直接到', async (t) => {
-  for (const [calm, h, top, card] of [[false, 100, 368, 450], [false, 900, 286, 584], [false, 900, 462, 760], [true, 100, 368, 450]]) {
+  for (const [calm, h, top, card] of [[false, 100, 368, 450], [false, 900, 286, 450], [false, 900, 462, 760], [true, 100, 368, 450]]) {
     await page(t, async (s) => {
-      const [log] = s.q('.aip-log');
-      const went = [];
-      log.scrollTo = (o) => { went.push(o); };
-      log.getBoundingClientRect = () => ({ top: 100, bottom: 500 });
-      const make = document.createElement;
-      document.createElement = (tag) => { const el = make(tag); el.getBoundingClientRect = () => (has(el, 'aip-turn') ? { top: 400, bottom: 400 + h } : has(el, 'aip-answer') ? { top: card } : { left: 0, top: 0, width: 0, height: 0 }); return el; };
-      log.scrollTop = h === 100 ? 348 : 2;
+      const went = rects(s, { 'aip-turn': { top: 400, bottom: 400 + h }, 'aip-answer': { top: card } });
+      s.q('.aip-log')[0].scrollTop = h === 100 ? 348 : 2;
       s.type(s.input(), 'zus 6.9');
       s.enter();
-      assert.deepEqual(went[0], { top, behavior: calm ? 'auto' : 'smooth' });
+      assert.deepEqual(went, [{ top, behavior: calm ? 'auto' : 'smooth' }]);
+      await s.wait();
+      assert.equal(went.length, 2, '答案出来再捲一次');
     }, { calm });
   }
 });
+
+test('已经整个看得到：不捲（不会往回跳）；打开格子、写「没存成功」会捲到看得到', (t) => page(t, async (s) => {
+  const went = rects(s, { 'aip-turn': { top: 120, bottom: 220 }, 'aip-item': { top: 460, bottom: 560 }, 'aip-oops': { top: 500, bottom: 530 } });
+  await s.send('zus 6.9');
+  assert.deepEqual(went, []);
+  s.row('Zus');
+  assert.deepEqual(went.map((o) => o.top), [80]);
+  s.store.recategorize = async () => null;
+  await s.press('.ai-cat', '购物');
+  assert.deepEqual(went.map((o) => o.top), [80, 50]);
+}));
 
 // ---------------- 试试看、你常记的 ----------------
 const TRIES = ['打油 80，Toll 6.5，Mamak 18', 'lunch 12, parking 3', '昨天 aeon 88.6'];
@@ -382,6 +550,15 @@ test('试试看：按了只把字放进输入条、送出钮亮，不会记、�
   assert.equal(s.mine().length, 2);
 }));
 
+test('试试看的字还没打完就按送出：记整句，不会记到一半', (t) => page(t, async (s) => {
+  s.click(LIST, TRIES[1]);
+  s.tick(60);
+  assert.ok(s.input().value.length < TRIES[1].length, s.input().value);
+  s.enter();
+  await s.wait();
+  assert.deepEqual([s.text('.aip-bubble'), s.mine().length, s.input().value], [[TRIES[1]], 2, '']);
+}));
+
 test('试试看的字正在打：他自己打字就停下来、不盖掉；按第二个就换第二个；减少动态一次放好', async (t) => {
   await page(t, (s) => {
     s.click(LIST, TRIES[0]);
@@ -389,11 +566,16 @@ test('试试看的字正在打：他自己打字就停下来、不盖掉；按�
     s.type(s.input(), 'zus');
     s.tick(1000);
     assert.equal(s.input().value, 'zus');
+    s.enter();
+    assert.deepEqual(s.text('.aip-bubble'), ['zus'], '送出的是他写的');
+  });
+  await page(t, (s) => {
     s.click(LIST, TRIES[0]);
     s.tick(24);
     s.click(LIST, TRIES[2]);
     s.tick(1000);
     assert.equal(s.input().value, TRIES[2]);
+    assert.equal(said(), '写好了，按「记下来」就记', '写完念一次');
   });
   await page(t, (s) => { s.click(LIST, TRIES[0]); assert.equal(s.input().value, TRIES[0]); }, { calm: true });
 });
@@ -434,8 +616,15 @@ test('你常记的：按一下就记，分类照最近那次，不弹键盘；�
   assert.equal(document.activeElement, s.q('.modal-sheet')[0], '那一列收起来了，焦点不会掉到外面');
 }, { storage: memory({ [NOTED]: '3' }), txs: OFTEN }));
 
+test('你常记的：首页亮着别天就记在那天；他后来设的关键词不盖过那一列的分类', (t) => page(t, async (s) => {
+  fire(s.one(LIST), 'click');
+  await s.wait();
+  assert.deepEqual(s.rows(), [['娱乐', 'Kopi O · 12 月 8 日', '−RM 2.20']]);
+}, { day: '2026-12-08', storage: memory({ [NOTED]: '3' }), txs: OFTEN, before: (store) => store.saveKeyword({ keyword: 'kopi', categoryId: 'shopping' }) }));
+
 test('眼睛关着：你常记的金额写「RM ••••」；刚写的那笔照样看得到', (t) => page(t, async (s) => {
-  assert.deepEqual(s.text(LIST), ['Kopi ORM ••••']);
+  assert.deepEqual(s.text(LIST), ['Kopi ORM ••••已隐藏']);
+  assert.deepEqual(s.q('.aip-try-a')[0].children.map((e) => e.getAttribute('aria-hidden')), ['true', null], '圆点不念，念「已隐藏」');
   await s.send('zus 6.9');
   assert.equal(s.rows()[0][2], '−RM 6.90');
 }, { storage: memory({ [NOTED]: '3', 'jizhang.hideAmounts': '1' }), txs: OFTEN }));
@@ -482,10 +671,34 @@ test('改分类：选了就存、格子收起来、那列换字、念那列、�
   s.row('Zus');
   await s.press('.ai-cat', '餐饮');
   assert.deepEqual([s.q('.aip-pick').length, said(), has(s.bot(), 'is-happy')], [0, '', false]);
+  const [card] = s.q('.aip-card');
+  const { replaceChildren } = card;
+  let again = 0;
+  card.replaceChildren = (...a) => { again += 1; replaceChildren.apply(card, a); };
   s.row('Zus');
   await s.press('.ai-cat', '购物');
   assert.deepEqual([s.rows().map((r) => r[0]), s.mine().map((r) => r.category_id).sort(), s.q('.aip-pick').length], [['购物', '交通'], ['shopping', 'transport'], 0]);
+  assert.equal(again, 0, '卡没有重放：里面的动画不会重播');
   assert.deepEqual([said(), has(s.bot(), 'is-happy'), s.text('.aip-total')], ['购物，Zus，RM 6.90，今天', true, ['RM 9.90']]);
+}));
+
+test('连着改两次、第一次还没存好：照后面那次，不会说没存成功', (t) => open(t, 'zus 6.9', async (s) => {
+  for (const name of ['购物', '娱乐']) { s.row('Zus'); s.click('.ai-cat', name); }
+  await flush();
+  assert.deepEqual([s.rows()[0][0], s.q('.aip-oops').length, s.logs], ['娱乐', 0, []]);
+}));
+
+test('画的时候丢了一次错：下一个钮照样有反应', (t) => open(t, 'zus 6.9', async (s) => {
+  const { categoryById } = s.store;
+  s.row('Zus');
+  s.click('.ai-cat', '购物');
+  s.store.categoryById = () => { throw new Error('x'); };
+  await flush();
+  s.store.categoryById = categoryById;
+  assert.deepEqual(s.logs, ['[ai-sheet] 没存成：Error']);
+  s.logs.length = 0;
+  await s.press('.aip-undo');
+  assert.deepEqual([s.text('.aip-undone-text'), s.mine().length], [['撤销了，RM 6.90 没有记'], 0]);
 }));
 
 test('改分类没改成：说没存成功、不笑、分类照旧；再选一次就成、那句收起来', (t) => open(t, 'zus 6.9', async (s) => {
@@ -514,10 +727,32 @@ test('不要这一笔：拿掉那笔，标题、合计马上变，提示条能�
   assert.deepEqual([...takeFloats()].sort(), s.mine().map((r) => r.id).sort(), '首页认得这三笔是刚记的');
 }));
 
+test('列一个接一个出来（差 0.09 秒）；放回来的马上出来', (t) => open(t, ONE, async (s) => {
+  const delays = () => s.q('.aip-item').map((e) => e.style.animationDelay);
+  assert.deepEqual(delays(), ['0.08s', '0.17s', '0.26s']);
+  s.row('Toll');
+  await s.press('.aip-drop');
+  await s.press('.toast-action');
+  assert.deepEqual(delays(), ['0.08s', '0s', '0.26s']);
+  await s.press('.aip-undo');
+  await s.press('.aip-back');
+  assert.deepEqual(delays(), ['0s', '0s', '0s']);
+}));
+
 test('不要的那笔名字很长：提示条只写前 12 个字', (t) => open(t, `${'好'.repeat(30)} 6.9, zus 3`, async (s) => {
   s.row('好好');
   await s.press('.aip-drop');
   assert.deepEqual(s.text('.toast-message'), [`${'好'.repeat(12)}… RM 6.90 没有记`]);
+}));
+
+test('不要的那笔没有名字（在别的手机清掉了）：提示条写分类', (t) => open(t, 'zus 6.9, toll 3', async (s) => {
+  const zus = s.mine().find((r) => r.note === 'Zus');
+  await s.store.saveTransaction({ id: zus.id, kind: 'expense', amountMinor: 690, categoryId: 'food', occurredOn: TODAY, note: '' });
+  s.row('Toll');
+  await s.press('.ai-cat', '购物'); // 动一下，卡才照账现在的样子写
+  s.row('餐饮');
+  await s.press('.aip-drop');
+  assert.deepEqual(s.text('.toast-message'), ['餐饮 RM 6.90 没有记']);
 }));
 
 test('剩一笔就是一笔的样子：没有合计、没有「不要这一笔」；连它也撤销就是撤销了的样子，放回去只回那一笔', (t) => open(t, 'zus 6.9, toll 3', async (s) => {
@@ -535,6 +770,7 @@ test('剩一笔就是一笔的样子：没有合计、没有「不要这一笔�
 test('全部撤销、放回去：几笔都拿掉、都放回来；念一声；首页的「刚存好」标记跟着', (t) => open(t, ONE, async (s) => {
   await s.press('.aip-undo', '全部撤销');
   assert.deepEqual([s.text('.aip-undone-text'), s.q('.aip-item').length, s.mine().length, said(), takeFloats()], [['撤销了，3 笔没有记'], 0, 0, '撤销了，3 笔没有记', []]);
+  assert.deepEqual([s.mood(), has(s.bot(), 'is-happy')], [null, false], '不再笑');
   await s.press('.aip-back', '放回去');
   assert.deepEqual([s.rows().length, s.text('.aip-head'), s.mine().length, said(), takeFloats().length], [3, ['记好了 3 笔'], 3, '记好了 3 笔，合计 RM 104.50', 3]);
 }));
@@ -551,6 +787,17 @@ test('撤销到一半存不进：说一声、还在的照样写；再按一次�
   assert.equal(s.mine().length, 3);
 }));
 
+test('放回去到一半存不进：还是撤销了的样子、写还有几笔；再按一次就都回来', (t) => open(t, ONE, async (s) => {
+  const { restoreTransaction } = s.store;
+  let n = 0;
+  s.store.restoreTransaction = async (id) => { n += 1; if (n === 2) throw new Error('x'); return restoreTransaction(id); };
+  await s.press('.aip-undo');
+  await s.press('.aip-back');
+  assert.deepEqual([s.text('.aip-undone-text'), s.text('.aip-oops'), s.mine().length], [['撤销了，2 笔没有记'], ['没存成功，再试一次'], 1]);
+  await s.press('.aip-back');
+  assert.deepEqual([s.text('.aip-head'), s.rows().length, s.mine().length], [['记好了 3 笔'], 3, 3]);
+}));
+
 test('放回去存不进：说一声、还是撤销了的样子', (t) => open(t, 'zus 6.9', async (s) => {
   await s.press('.aip-undo');
   s.store.restoreTransaction = async () => { throw new Error('x'); };
@@ -564,8 +811,10 @@ test('在别的手机删了、改了：下一次动它，卡写账现在的样�
   s.row('Zus');
   await s.store.deleteTransaction(zus.id);
   await s.store.saveTransaction({ id: toll.id, kind: 'expense', amountMinor: 400, categoryId: 'transport', occurredOn: TODAY, note: 'Toll' });
+  s.tick(5000);
   await s.press('.ai-cat', '购物');
   assert.deepEqual([s.rows(), s.mine().length], [[['交通', 'Toll · 今天', '−RM 4.00']], 1]);
+  assert.deepEqual([said(), s.q('.aip-oops').length, has(s.bot(), 'is-happy')], ['', 0, false], '没改到：不念、不笑，也不是没存成功');
 }));
 
 test('用键盘按的，按的那颗不见了焦点跟着走：选完回那一列、不要这一笔到下一列、撤销到放回去、放回去到撤销', (t) => open(t, ONE, async (s) => {
@@ -606,12 +855,18 @@ test('关掉、全部撤销：提示条跟着收', async (t) => {
   }
 });
 
-test('按了撤销、放回去就马上关：不留下没人取走的「刚存好」、不念、不丢错', (t) => open(t, 'zus 6.9', async (s) => {
-  s.click('.aip-undo');
-  s.back();
-  await s.wait(1000);
-  assert.deepEqual([takeFloats(), s.mine().length, said(), s.logs], [[], 0, '', []]);
-}));
+test('按了撤销、放回去就马上关：不留下没人取走的「刚存好」、不念、不丢错', async (t) => {
+  for (const [sel, n] of [['.aip-undo', 0], ['.aip-back', 1]]) {
+    await open(t, 'zus 6.9', async (s) => {
+      if (n) await s.press('.aip-undo');
+      said();
+      s.click(sel);
+      s.back();
+      await s.wait(1000);
+      assert.deepEqual([takeFloats(), s.mine().length, said(), s.logs], [[], n, '', []], sel);
+    });
+  }
+});
 
 test('还在想就关：账已经在；出卡的那一下没有丢错、不念', (t) => page(t, async (s) => {
   s.type(s.input(), ONE);
@@ -704,6 +959,22 @@ test('键盘开着按卡上的钮、提示条的钮：键盘不收；点空白�
   assert.equal(fire(s.q('.aip-log')[0], 'mousedown').defaultPrevented, false);
   s.input().blur();
   assert.equal(fire(s.q('.aip-row')[1], 'mousedown').defaultPrevented, false);
+}));
+
+test('写了以后键盘进出：小标题留着，最后那句跟着捲上来；键盘一弹出来马上又收，不会还当成开着', (t) => withKeys(t, async (s, vv) => {
+  await s.send('zus 6.9');
+  const went = [];
+  const [log] = s.q('.aip-log');
+  log.scrollTo = (o) => { went.push(o.top); };
+  log.scrollTop = 0;
+  log.getBoundingClientRect = () => ({ top: 100, bottom: 300 });
+  s.q('.aip-turn')[0].getBoundingClientRect = () => ({ top: 200, bottom: 400 });
+  fire(s.input(), 'mousedown');
+  went.length = 0;
+  vv.keyboard(336);
+  assert.deepEqual([went, kb(s)], [[120], true]);
+  vv.keyboard(0);
+  assert.deepEqual([kb(s), has(s.q('.modal-sheet')[0], 'has-title')], [false, true]);
 }));
 
 test('用键盘送出：键盘不收，光标还在，可以接着写', (t) => withKeys(t, async (s) => {

@@ -51,12 +51,18 @@ const DAY_WORDS = new RegExp([
 const BACK = { 今: 0, t: 0, 昨: 1, y: 1, s: 1, 前: 2 }; // 说法的第一个字 → 几天前
 
 const halfWidth = (s) => s.replace(/[０-９．，]/g, (c) => (c === '．' ? '.' : c === '，' ? ',' : String.fromCharCode(c.charCodeAt(0) - 0xff10 + 48)));
+const PAUSE = /[，,、;；。]/;
 const hasName = (s) => /\p{L}|7-11/u.test(s);
-/** 全形逗号夹在两个数字中间：1，200、12，000 是千分位，80，120 是两笔。 */
-const splitComma = (s) => s.replace(/(\d)，(?=\d)/g, (m, d, at) => {
-  const left = s.slice(0, at + 1).match(/[\d.]+$/)[0];
-  const right = s.slice(at + 2).match(/^\d+/)[0];
-  return right.length === 3 && !left.includes('.') && (left.length === 1 || right.endsWith('00')) ? m : `${d}, `;
+/**
+ * 全形逗号夹在两个数字中间：像千分位（12，345）就当千分位；左边有名字、右边有内建认得的字而且只有这个金额（打油 80，120 grab），才是两笔。
+ * 右边的字不认得就不拆（工资 12，345 到手）：并成一笔大的一眼看得出，拆成两笔小的会漏看。
+ */
+const splitComma = (s, today) => s.replace(/(\d)，(?=\d)/g, (m, d, at) => {
+  const before = s.slice(0, at + 1).split(PAUSE).pop();
+  const right = s.slice(at + 2).split(PAUSE)[0];
+  const one = AMOUNT.test(`${before.match(/[\d.]+$/)[0]},${right.match(/^\d+/)[0]}`);
+  const two = look(before, today).name && look(right, today).amounts.length === 1 && BUILT_IN.some((w) => keywordHits(right, w.word));
+  return one && !two ? m : `${d}, `;
 });
 /** 第 i 个字是不是一笔的结束。数字中间的（1,200、12/8）、w/o、mr. 不算。 */
 function isStop(s, i) {
@@ -121,7 +127,7 @@ function findAmounts(s, days) {
     if (days.some((d) => start < d.end && end > d.start)) continue;
     const num = s.slice(start, end);
     if (!AMOUNT.test(num)) continue;
-    const before = s.slice(0, start);
+    const before = s.slice(Math.max(0, start - 20), start); // 只看前面一点点：很长的一串英文，每个数字都从头找会很慢
     const after = s.slice(end);
     const rm = before.match(/(?:^|[^a-z])((?:rm|myr) ?)$/i);
     const word = rm ? null : before.match(/[a-z]+$/i);
@@ -207,7 +213,7 @@ function firstEnd(s, today) {
   else if (!named(amounts[amounts.length - 1].end, end)) { // 开头没有名字、最后也没有
     if (!x.marked && x.minor <= 2000 && !hasName(s.slice(0, x.start))) cut = y.end; // 第一个是几份：2 kopi 4.4 toll 3
     else { // paid 50 for petrol and toll 6.5
-      const and = [...s.slice(x.end, y.start).matchAll(AND)].map((m) => x.end + m.index).filter((at) => named(x.end, at) && named(at, y.start));
+      const and = [...s.slice(x.end, y.start).matchAll(AND)].map((m) => x.end + m.index).filter((at) => named(at, y.start));
       if (and.length) cut = and[and.length - 1];
     }
   }
@@ -220,7 +226,7 @@ function firstEnd(s, today) {
  * 或 { fail: 'amount' | 'foreign' | 'big' }。
  */
 export function parseNote(text, { today, day = null }) {
-  const s = halfWidth(splitComma(String(text))).replace(/\s/g, ' ').replace(/[\p{Cc}\p{Cs}]/gu, '').replace(/ +/g, ' ').trim()
+  const s = halfWidth(splitComma(String(text), today)).replace(/\s/g, ' ').replace(/[\p{Cc}\p{Cs}]/gu, '').replace(/ +/g, ' ').trim()
     .replace(/(\d+) ?[块塊] ?(\d)(?![\d.])/g, '$1.$2'); // 6 块 9
   if (!look(s, today).amounts.length) return { fail: 'amount' };
   if (FOREIGN.test(s)) return { fail: 'foreign' };
