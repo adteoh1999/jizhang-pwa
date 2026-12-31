@@ -2,8 +2,10 @@
 // 入栈（nav.js）：Esc → onDismiss。下拉 / 点背景 / Esc 都走 requestDismiss，
 // 由呼叫者的 onDismissRequest 决定要不要关闭（例如先确认「放弃这次修改？」）。
 import { h } from './dom.js';
+import { icon } from './icons.js';
 import { trapFocus } from './dialogs.js';
 import { pushLayer, trackExit } from './nav.js';
+import { reducedMotion } from './motion.js';
 
 let seq = 0;
 
@@ -12,41 +14,45 @@ const DISMISS_VELOCITY = 0.5; // 或放手时速度 > 0.5 px/ms
 const VELOCITY_WINDOW = 100; // 速度只看放手前 100ms 内的移动
 const VELOCITY_STALE = 50; // 最后一次移动到放手超过 50ms → 视为停住
 const VELOCITY_MIN_DRAG = 10; // 用速度判断关闭时，至少要下拉 10px
+const FULL_WAIT = 110; // 整页：先看到按下去那一下，才滑上来
 
 function headerButton(action, side) {
   if (!action) return h('span', { class: `modal-sheet-${side}` });
   return h('button', {
     type: 'button',
-    class: `modal-sheet-${side} modal-sheet-action${action.bold ? ' is-bold' : ''}`,
+    class: `modal-sheet-${side} modal-sheet-action${action.bold ? ' is-bold' : ''}${action.icon ? ' is-icon' : ''}`,
+    'aria-label': action.icon ? action.label : null,
     on: { click: action.onClick },
-  }, action.label);
+  }, action.icon ? icon(action.icon, 22) : action.label);
 }
 
 /**
- * openSheet({ title, content, leftAction?, rightAction?, onDismissRequest?, onClosed? })
- * action: { label, onClick, bold? }
+ * openSheet({ title, content, leftAction?, rightAction?, full?, onDismissRequest?, onClosed? })
+ * action: { label, onClick, bold?, icon? }；icon＝只画图示，label 给读屏念。
+ * full：满版整页，没有把手（最上面那块照样能往下拉关掉）。
  * onDismissRequest(close)：下拉 / 点背景 / Esc 时呼叫；没给就直接关闭。
  * onClosed()：任何途径关闭后呼叫一次。
- * 回传 { close, requestDismiss, overlay, panel, leftButton, rightButton }。
+ * 回传 { close, requestDismiss, overlay, panel, titleEl, leftButton, rightButton }。
  */
 export function openSheet({
-  title, content, leftAction, rightAction, onDismissRequest, onClosed,
+  title, content, leftAction, rightAction, full = false, onDismissRequest, onClosed,
 }) {
   const opener = document.activeElement;
   const id = `msheet-${++seq}`;
   const leftButton = headerButton(leftAction, 'left');
   const rightButton = headerButton(rightAction, 'right');
+  const titleEl = h('h2', { class: 'modal-sheet-title', id: `${id}-title` }, title);
   const header = h('div', { class: 'modal-sheet-header' },
-    h('div', { class: 'modal-sheet-grabber', 'aria-hidden': 'true' }),
+    full ? null : h('div', { class: 'modal-sheet-grabber', 'aria-hidden': 'true' }),
     h('div', { class: 'modal-sheet-bar' },
       leftButton,
-      h('h2', { class: 'modal-sheet-title', id: `${id}-title` }, title),
+      titleEl,
       rightButton));
   const body = h('div', { class: 'modal-sheet-body' }, content);
   const panel = h('div', {
-    class: 'modal-sheet is-entering', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${id}-title`,
+    class: `modal-sheet${full ? '' : ' is-entering'}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${id}-title`,
   }, header, body);
-  const overlay = h('div', { class: 'overlay overlay-modal' }, panel);
+  const overlay = h('div', { class: `overlay overlay-modal${full ? ' is-full' : ''}` }, panel);
   trapFocus(overlay, panel);
 
   let closed = false;
@@ -131,8 +137,8 @@ export function openSheet({
       panel.classList.remove('is-dragging');
       panel.style.transform = ''; // 从目前（可能已下拉一段）的位置滑下去
       const remove = () => { overlay.remove(); release(); };
-      overlay.addEventListener('transitionend', (e) => { if (e.target === overlay) remove(); });
-      setTimeout(remove, 350); // 后备
+      overlay.addEventListener('transitionend', (e) => { if (e.target === (full && !reducedMotion() ? panel : overlay)) remove(); });
+      setTimeout(remove, full ? 560 : 350); // 后备
       if (opener && typeof opener.focus === 'function' && document.contains(opener)) {
         opener.focus({ preventScroll: true });
       }
@@ -143,6 +149,7 @@ export function openSheet({
 
   document.body.append(overlay);
   onViewport();
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) overlay.classList.add('is-visible'); }));
-  return { close, requestDismiss, overlay, panel, leftButton, rightButton };
+  const show = () => { if (!closed) overlay.classList.add('is-visible'); };
+  if (full && !reducedMotion()) setTimeout(show, FULL_WAIT); else requestAnimationFrame(() => requestAnimationFrame(show));
+  return { close, requestDismiss, overlay, panel, titleEl, leftButton, rightButton };
 }

@@ -11,8 +11,12 @@ export function svg(tag, attrs, ...kids) {
 
 let made = 0; // 渐变的编号：一颗四个、同一页有好几颗，不能重复
 
-/** 只画，不会自己动（首页「2 笔等你决定」的小圆扣也用这个）。回两只眼睛那一层。 */
-export function drawBot(el) {
+const drawCoin = () => h('span', { class: 'bot-coin', 'aria-hidden': 'true' },
+  svg('svg', { viewBox: '0 0 20 20' }, svg('circle', { cx: 10, cy: 10, r: 8.8 }),
+    svg('path', { d: 'M12.6 7.6c-.4-1-1.3-1.6-2.6-1.6-1.5 0-2.6.7-2.6 1.9 0 2.7 5.3 1.2 5.3 4.1 0 1.3-1.1 2.1-2.7 2.1-1.5 0-2.5-.7-2.8-1.9M10 4.6v10.8' })));
+
+/** 只画，不会自己动（首页「2 笔等你决定」的小圆扣也用这个）。coins：身上备几枚硬币。回两只眼睛那一层。 */
+export function drawBot(el, coins = 1) {
   const defs = svg('defs', {});
   /** 加一个渐变，回 url(#…)。stops：[位置, 颜色, 透明度]。 */
   const paint = (tag, at, stops) => {
@@ -39,19 +43,20 @@ export function drawBot(el) {
         svg('circle', { cx: 50, cy: 50, r: 41.5, fill: 'none', stroke: '#fff', 'stroke-opacity': 0.09, 'stroke-width': 1.2 }),
         svg('path', { d: 'M17.5 38a35.5 35.5 0 0 1 60-13.5c-8 5.5-15 8-27 8.5-12 .4-22 1-33 5z', fill: shine, opacity: 0.5 })),
       eyes),
-    h('span', { class: 'bot-coin', 'aria-hidden': 'true' },
-      svg('svg', { viewBox: '0 0 20 20' }, svg('circle', { cx: 10, cy: 10, r: 8.8 }),
-        svg('path', { d: 'M12.6 7.6c-.4-1-1.3-1.6-2.6-1.6-1.5 0-2.6.7-2.6 1.9 0 2.7 5.3 1.2 5.3 4.1 0 1.3-1.1 2.1-2.7 2.1-1.5 0-2.5-.7-2.8-1.9M10 4.6v10.8' }))));
+    ...Array.from({ length: coins }, drawCoin));
   return eyes;
 }
 
 /**
  * el：空的元素，class 要有 bot。start() 才会自己眨眼；不用了要 stop()，不然计时器、监听留着。
  * think() 不会自己停，要叫 idle()、huh()、happy()、smile() 或 wink()。look(x, y)：眼睛平常看哪（占眼睛那一格的百分比），看旁边、做完表情都回到这里。
+ * happy(几笔)：一笔掉一枚硬币（要先说 coins 备几枚）；没给就是平常的一枚。
  * ask(true)：歪着头、往下看着要问他的那张卡（v5.1），照样会眨眼；ask(false) 回正。
  */
-export function createBot(el) {
-  const eyes = drawBot(el);
+export function createBot(el, { coins = 1 } = {}) {
+  const eyes = drawBot(el, coins);
+  const coinEls = el.querySelectorAll('.bot-coin');
+  if (coins > 1) coinEls.forEach((c, i) => { c.style.animationDelay = `${i * 15 / 100}s`; });
   const timers = new Set(); // 正在做的动作；换动作一起清掉，不然上一个的「回平常」会打断下一个
   let life = 0;             // 下一次眨眼
   let on = false;
@@ -115,21 +120,25 @@ export function createBot(el) {
     },
     ask(yes) { el.classList.toggle('is-ask', yes); look(0, yes ? 11 : 0); },
     wink(times) { idle(); if (reducedMotion()) return; blink(); if (times > 1) later(blink, 260); },
-    smile({ stay = false } = {}) { idle(); mood('smile'); if (!stay) later(idle, 1900); }, // stay：一直笑到叫 idle()
+    smile({ stay = false, ms = 1900 } = {}) { idle(); mood('smile'); if (!stay) later(idle, ms); }, // stay：一直笑到叫 idle()
     tap() { el.classList.add('is-press'); later(() => el.classList.remove('is-press'), 130); },
     think() { idle(); mood('think'); },
     huh() { idle(); mood('huh'); later(idle, 1900); },
-    happy() { // 硬币掉进去 → 跳一下 → 微笑
+    happy(count) { // 硬币掉进去 → 跳一下 → 微笑
       const calm = reducedMotion();
+      const n = Math.min(count ?? 1, coins);
+      const more = count ? 150 * n : 0; // 照 sizes.json：每多一枚晚 0.15 秒
       idle();
       aim(0, 0);
+      coinEls.forEach((c, i) => { c.hidden = i >= n; });
+      if (count) el.style.setProperty('--hop', `${100 + 140 * n}ms`); else el.style.removeProperty('--hop');
       if (!calm) {
         void el.offsetWidth; // 连着两次：动画要从头播
         el.classList.add('is-happy');
-        later(() => el.classList.remove('is-happy'), 760);
+        later(() => el.classList.remove('is-happy'), count ? 720 + 140 * n : 760);
       }
-      later(() => mood('smile'), calm ? 0 : 330);
-      later(idle, 2100);
+      later(() => mood('smile'), calm ? 0 : count ? 300 + more : 330);
+      later(idle, count ? 2300 + more : 2100);
     },
   };
 }

@@ -6,7 +6,7 @@ import { css, blockAfter } from './helpers/css-tokens.js';
 import { createBot } from '../js/ui/bot.js';
 
 /** 在假画面里跑：clock.tick(ms) 走时间、clock.live() 还剩几个计时器；结束一律还原。 */
-async function stage(fn, { calm = false, random = 0.5, observer = false } = {}) {
+async function stage(fn, { calm = false, random = 0.5, observer = false, coins } = {}) {
   const names = ['document', 'Node', 'matchMedia', 'IntersectionObserver', 'setTimeout', 'clearTimeout'];
   const keep = names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   const realRandom = Math.random;
@@ -45,7 +45,7 @@ async function stage(fn, { calm = false, random = 0.5, observer = false } = {}) 
     const el = dom.mk('button');
     el.className = 'bot';
     dom.doc.body.append(el);
-    await fn({ el, bot: createBot(el), clock, dom, seen, eyes: el.querySelector('.bot-eyes'), mood: () => el.getAttribute('data-mood'), is: (c) => el.classList.contains(c) });
+    await fn({ el, bot: createBot(el, coins && { coins }), clock, dom, seen, eyes: el.querySelector('.bot-eyes'), mood: () => el.getAttribute('data-mood'), is: (c) => el.classList.contains(c) });
   } finally {
     Math.random = realRandom;
     for (const [k, d] of keep) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
@@ -327,6 +327,39 @@ test('一直笑（钱包全部还完，v5.9）：不会自己回平常，叫 idl
   clock.tick(60_000);
   assert.equal(mood(), 'smile');
   bot.idle();
+  assert.equal(mood(), null);
+}));
+
+test('一次记好几笔（v6.0）：一笔一枚硬币、最多 3 枚，每枚晚 0.15 秒；最后一枚进去才跳；笑到 2.3 秒加 0.15×几枚', async () => {
+  for (const [n, shown, hop, smile, off, idle] of [[1, 1, 240, 450, 860, 2450], [2, 2, 380, 600, 1000, 2600], [3, 3, 520, 750, 1140, 2750], [10, 3, 520, 750, 1140, 2750]]) {
+    await stage(({ el, bot, clock, mood, is }) => {
+      const coins = el.querySelectorAll('.bot-coin');
+      assert.deepEqual(coins.map((c) => c.style.animationDelay ?? ''), ['0s', '0.15s', '0.3s']);
+      bot.happy(n);
+      assert.deepEqual([coins.filter((c) => !c.hidden).length, el.style.getPropertyValue('--hop'), is('is-happy')], [shown, `${hop}ms`, true]);
+      clock.tick(smile - 1);
+      assert.equal(mood(), null);
+      clock.tick(1);
+      assert.equal(mood(), 'smile');
+      clock.tick(off - smile - 1);
+      assert.equal(is('is-happy'), true);
+      clock.tick(1);
+      assert.equal(is('is-happy'), false);
+      clock.tick(idle - off - 1);
+      assert.equal(mood(), 'smile');
+      clock.tick(1);
+      assert.equal(mood(), null);
+      bot.happy();
+      assert.deepEqual([coins.filter((c) => !c.hidden).length, el.style.getPropertyValue('--hop')], [1, ''], '没说几笔：照平常的一枚');
+    }, { coins: 3 });
+  }
+});
+
+test('只笑一下可以说笑多久（v6.0：关掉整页，首页那颗笑 1.5 秒）', () => stage(({ bot, clock, mood }) => {
+  bot.smile({ ms: 1500 });
+  clock.tick(1499);
+  assert.equal(mood(), 'smile');
+  clock.tick(1);
   assert.equal(mood(), null);
 }));
 

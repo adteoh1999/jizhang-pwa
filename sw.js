@@ -79,6 +79,7 @@ const ASSETS = [
   './js/ui/pay-bar.js',
   './js/ui/month-switch.js',
   './js/ui/day-strip.js',
+  './js/ui/ai-answer.js',
   './js/ui/ai-sheet.js',
   './js/ui/bank-pick.js',
   './js/ui/bot.js',

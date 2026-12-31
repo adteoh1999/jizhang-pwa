@@ -12,6 +12,7 @@
 //   （.superpowers/sdd/2026-12-22-pocket/tools/tp_4a_shots.mjs「标题列一行、不叠」；「加入 Pocket」宽 134）。
 //   12-24 加「AI 记账」（10 处、18 种标题）：3.5 字，320 宽、25px 实量标题 120–200、「完成」钮从 240 开始，都一行、不叠。
 //   12-25 加「选银行」（12 处、20 种标题）：3 字，只有左边「取消」；320 宽、25px 实量一行、不叠。
+//   12-31「AI 记账」变成整页：左边是 44 的返回图示、右边没有钮，标题一样 3.5 字；320 宽、25px 实量一行、不叠。
 //   最后一条测试锁「打开后改标题列字的地方」只有上面那两处例外，多出别的地方就红。
 // 依据写在 CSS 注释：本机 HIG 语料 typography.md「Prioritize important content when responding to text-size changes」。
 import test from 'node:test';

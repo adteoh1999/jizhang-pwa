@@ -80,7 +80,8 @@ test('离开超过 10 分钟再回来 → 回今天；记一笔面板开着就�
     'const long = Date.now() - leftAt > AWAY_MS;', 'leftAt = Infinity;', "if (!long || document.querySelector('.modal-sheet .entry, .modal-sheet.is-ai')) return;",
     "viewMonth.toToday('home');", "requestRender('wake');", '});');
   // 上面那个选择器真的对得到「记一笔」面板（改了 class 名，守门会悄悄失效）
-  assert.match(srcOf('sheet.js'), /class: 'modal-sheet[ ']/);
+  assert.match(srcOf('sheet.js'), /class: `modal-sheet\$\{/);
+  assert.match(srcOf('ai-sheet.js'), /panel\.classList\.add\('is-ai'\);/);
   assert.match(srcOf('entry-sheet.js'), /h\('div', \{ class: 'entry' \},/);
 });
 

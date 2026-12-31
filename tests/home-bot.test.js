@@ -8,6 +8,7 @@ import { fire } from './helpers/fake-dom.js';
 import { css, blockAfter, light, mediaDark, attrDark } from './helpers/css-tokens.js';
 import { mountHome } from '../js/ui/home.js';
 import { openAiSheet } from '../js/ui/ai-sheet.js';
+import { carryBot } from '../js/ui/note-card.js';
 import { createViewMonth } from '../js/view-month.js';
 import { markSaved, unmarkSaved, markUndo } from '../js/ui/motion.js';
 import { pushLayer } from '../js/ui/nav.js';
@@ -52,27 +53,46 @@ test('「记一笔」和圆扣同一排：记一笔在左、圆扣在右；圆�
   assert.equal(root.querySelector('.home-body').children[1], row);
 }));
 
-test('接上真的面板：记了一笔按完成 → 圆扣飞回来才笑；记了又撤销 → 不笑', async (t) => {
+test('接上真的整页（v6.0）：按下去它压扁一下、留在原地给整页盖住；关了才笑 1.5 秒（没有硬币、不跳）；记了又撤销不笑', async (t) => {
   for (const undo of [false, true]) {
     await home(t, async ({ bot, opened, store, click, one, type, tick, happy }) => {
-      bot.getBoundingClientRect = () => ({ left: 370, top: 467, width: 54, height: 54 });
       fire(bot, 'click');
       openAiSheet(store, { ai: { consent: async () => false }, ...opened[0] });
+      assert.deepEqual([bot.classList.contains('is-press'), bot.classList.contains('is-away')], [true, false]);
       const wait = async (ms) => { await flush(); tick(ms); await flush(); };
-      type(one('.ai-input'), 'zus 6.9');
-      fire(one('.ai-input'), 'keydown', { key: 'Enter' });
-      await wait(600);
-      if (undo) { click('.ai-btn', '撤销'); await flush(); }
-      assert.deepEqual([bot.classList.contains('is-away'), happy()], [true, false], '面板开着：首页那颗不在');
-      click('.modal-sheet-action', '完成');
-      await wait(400);
-      assert.equal(happy(), false, '还在飞');
-      await wait(1000);
-      assert.deepEqual([bot.classList.contains('is-away'), happy(), store.transactions().length], [false, !undo, undo ? 0 : 1]);
+      type(one('.aip-input'), 'zus 6.9');
+      fire(one('.aip-input'), 'keydown', { key: 'Enter' });
+      await wait(820);
+      if (undo) { click('.aip-undo', '撤销'); await flush(); }
+      assert.deepEqual([happy(), bot.getAttribute('data-mood')], [false, null], '整页开着：盖着的那颗不笑');
+      click('.modal-sheet-left');
+      await wait(500);
+      assert.equal(bot.getAttribute('data-mood'), null, '还在往下滑');
+      await wait(100);
+      assert.deepEqual([bot.getAttribute('data-mood'), happy(), store.transactions().length], [undo ? null : 'smile', false, undo ? 0 : 1]);
+      await wait(1500);
+      assert.equal(bot.getAttribute('data-mood'), null);
       assert.equal(document.querySelectorAll('.bot-fly').length, 0);
     });
   }
 });
+
+test('自动记账面板那颗还在飞回首页就按圆扣：先收掉飞的那颗，整页照样开、关了照样还', (t) => home(t, async ({ view, bot, store, tick }) => {
+  bot.getBoundingClientRect = () => ({ left: 370, top: 467, width: 54, height: 54 });
+  const face = document.createElement('div');
+  face.className = 'bot';
+  document.body.append(face);
+  face.getBoundingClientRect = () => ({ left: 200, top: 300, width: 54, height: 54 });
+  const carry = carryBot(face, view.homeBot, () => null);
+  carry.leave();
+  assert.deepEqual([document.querySelectorAll('.bot-fly').length, bot.classList.contains('is-away')], [1, true]);
+  const page = openAiSheet(store, { ai: { consent: async () => false }, homeBot: view.homeBot });
+  assert.deepEqual([document.querySelectorAll('.bot-fly').length, bot.classList.contains('is-away')], [0, false]);
+  page.close();
+  tick(1000);
+  await flush();
+  assert.notEqual(view.homeBot.hide(), false, '还回来了，可以再借');
+}));
 
 test('圆扣借出去一次就好：已经借走再借回 false（两个面板叠着，不会多出一颗）', (t) => home(t, ({ view, bot }) => {
   assert.notEqual(view.homeBot.hide(), false);

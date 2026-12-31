@@ -1094,9 +1094,9 @@ test('刚关掉、圆扣还在飞回首页，又打开：照样开得出来，�
   assert.deepEqual([s.q('.bot-fly').length, s.q('.pay-bot').at(-1).classList.contains('is-away'), s.calls.includes('show')], [0, false, false]);
 }, { asks: [ask(1)] }));
 
-test('圆扣正飞进「AI 记账」，这时点了通知：不接走它；AI 那颗照样坐好，小面板关掉也不还', (t) => sheet(t, async (s) => {
-  openAiSheet(s.store, { ai: { consent: async () => false }, day: null, homeBot: s.homeBot });
-  assert.equal(s.q('.bot-fly').length, 1);
+test('「AI 记账」整页开着，这时点了通知：不接走首页那颗、不飞；AI 那颗照样坐好，小面板关掉也不还', (t) => sheet(t, async (s) => {
+  const ai = openAiSheet(s.store, { ai: { consent: async () => false }, day: null, homeBot: s.homeBot });
+  assert.equal(s.q('.bot-fly').length, 0);
   s.go({ open: 'ask', id: ID(1) });
   await flush();
   await s.land();
@@ -1104,6 +1104,9 @@ test('圆扣正飞进「AI 记账」，这时点了通知：不接走它；AI �
   s.click('.modal-sheet-action', '完成');
   await s.land();
   assert.deepEqual([depth(), s.calls.includes('show')], [1, false]);
+  ai.close();
+  s.tick(1000);
+  assert.equal(s.calls.includes('show'), true, '整页关了才还');
 }, { asks: [ask(1)], open: false }));
 
 test('「还是要记」不知道结果：不说「没有记」；自己去同步，其实记好了就变记好了', (t) => sheet(t, async (s) => {
@@ -1397,12 +1400,12 @@ test('样式：捲上去的东西在圆扣下面 16 慢慢淡掉（同 AI 记账
 });
 
 test('样式：TNG 图标跟首页一样是圆角方的（别的分类照旧圆的），增加对比度也没有框；改分类那格 28、不撑高；「没有记」不拆开', () => {
-  const RULE = '\n.ai-card .home-row-mark > .is-tng {';
+  const RULE = '\n.ai-card .home-row-mark > .is-tng, .aip-row .home-row-icon.is-tng {';
   assert.match(blockAfter(css, '\n.ai-card .home-row-mark > :first-child {'), /border-radius: 50%;/);
   assert.equal(css.split(RULE).length - 1, 1);
   assert.match(blockAfter(css, RULE), /^\s*border-radius: 12px; background: none; box-shadow: none;\s*$/);
   assert.match(blockAfter(css, '\n.home-row .home-row-icon.is-tng {'), /border-radius: 12px;/, '首页的');
-  assert.ok(css.indexOf(RULE) > css.lastIndexOf('.ai-card .home-row-mark > :first-child'), '同优先度：排在圆的、加框的后面才赢');
+  assert.ok(css.indexOf(RULE) > Math.max(css.lastIndexOf('.ai-card .home-row-mark > :first-child'), css.lastIndexOf('.aip-row .home-row-icon,')), '同优先度：排在圆的、加框的后面才赢');
   assert.match(blockAfter(css, '\n.ai-cat img {'), /^\s*margin: -3px 0; border-radius: 8px; pointer-events: none;\s*$/);
   assert.match(blockAfter(css, '\n.ai-undone-text .nb {'), /^\s*white-space: nowrap;\s*$/);
 });

@@ -104,6 +104,8 @@ test('照画面叠的先后选颜色：开一层变暗一次、两层两次；�
     ['子页面上再开子页面', [page, 'nav-page pk-page is-visible'], SKY],
     ['记一笔 → 分类页', [sheet, page], SKY], ['记一笔 → 分类页 → 面板', [sheet, page, sheet], D1], ['记一笔 → 分类页 → 面板 → 再问一次', [sheet, page, sheet, menu], D2],
     ['记一笔 → 分类页正在收掉', [sheet, 'nav-page'], D1],
+    ['整页的面板（AI 记账 v6.0）', [`${sheet} is-full`], SKY], ['整页的面板正在滑进来、正在收掉', ['overlay overlay-modal is-full'], SKY],
+    ['整页的面板上又开一个面板', [`${sheet} is-full`, sheet], D1], ['子页面上的整页面板', [page, `${sheet} is-full`], SKY], ['整页的面板开着时跳出阻挡画面', [`${sheet} is-full`, block], SKY],
     ['裁照片（全黑）', ['crop-page is-visible'], '#10100E'], ['裁照片正在滑进来、正在收掉', ['crop-page'], SKY], ['裁照片时跳出阻挡画面', ['crop-page is-visible', block], SKY],
     ['阻挡画面', [block], SKY], ['面板开着时跳出阻挡画面', [sheet, block], SKY], ['两层开着时跳出阻挡画面', [page, sheet, menu, block], SKY],
   ]) assert.equal(colorFor(kids), want, name);

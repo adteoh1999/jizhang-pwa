@@ -63,7 +63,7 @@ export async function withDom(t, fn, at) {
   });
   console.warn = (...a) => { logs.push(a.join(' ')); };
   console.error = console.warn;
-  t.mock.timers.enable(at ? { apis: ['setTimeout', 'Date'], now: at } : { apis: ['setTimeout'] });
+  t.mock.timers.enable(at ? { apis: ['setTimeout', 'setInterval', 'Date'], now: at } : { apis: ['setTimeout', 'setInterval'] });
   const live = (sel) => dom.doc.querySelectorAll(sel).filter(dom.reachable);
   const one = (sel, text) => {
     const found = live(sel).filter((e) => text === undefined || plain(dom.textOf(e)) === text);

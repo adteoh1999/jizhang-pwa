@@ -32,6 +32,8 @@ function flyTo(from, to, land, home = false) {
   fly.timer = setTimeout(landFly, 900); // 后备：没收到「飞完了」（分页在背景）
   fly.el.style.transform = goal;
 }
+/** 正飞回首页的那颗先收掉（整页要打开了）：首页那颗马上回来。 */
+export function endFly() { if (fly?.home) landFly(); }
 function landFly() {
   const { el, land, timer } = fly;
   fly = null;

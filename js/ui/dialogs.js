@@ -6,7 +6,7 @@ import { pushLayer } from './nav.js';
 let seq = 0;
 
 // 3f：加 a[href]（自动记账页的「打开快捷指令」是真的链接，Tab 要按得到）
-export const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+export const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 /**
  * 焦点留在 panel 里（Tab / Shift+Tab 循环）。sheet.js 也用。

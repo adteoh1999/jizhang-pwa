@@ -13,12 +13,14 @@ const DELETED_NAME_MAX = 12;
 // 眼睛关着时的金额：跟首页 `RM ${MASK}`、卡包的 HIDDEN_AMOUNT 同值。toast.js 是底层档，不 import home.js、cards-view.js，
 // 自己放一份（tests/delete-toast.test.js 比对它等于首页的 `RM ${MASK}`）
 export const HIDDEN_AMOUNT = 'RM ••••';
-export function deletedToastText(tx, cat, hidden = false) {
+/** 提示条里的「名字 金额」。 */
+export function toastTxText(tx, cat, hidden = false) {
   const note = typeof tx.note === 'string' ? tx.note.trim() : '';
   const chars = Array.from(note || (cat ? cat.name : '未分类'));
   const name = chars.length > DELETED_NAME_MAX ? `${chars.slice(0, DELETED_NAME_MAX).join('').trimEnd()}…` : chars.join('');
-  return `删掉了 ${name} ${hidden ? HIDDEN_AMOUNT : formatRM(tx.amount_minor, { sign: 'none' })}`;
+  return `${name} ${hidden ? HIDDEN_AMOUNT : formatRM(tx.amount_minor, { sign: 'none' })}`;
 }
+export function deletedToastText(tx, cat, hidden = false) { return `删掉了 ${toastTxText(tx, cat, hidden)}`; }
 
 let current = null; // { el, timer }
 const idleQueue = [];

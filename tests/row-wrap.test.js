@@ -81,10 +81,10 @@ test('日期那一行：合计放不下就自己换到下一行、靠右；日�
 
 test('保留宽算式里的数字跟版面对得上：40px＝分类圆标宽，218＝两个间距 12＋名称最小宽 78＋金额保留宽 116', () => {
   // 圆标：一般分类与 TNG 图标都是 .home-row .home-row-icon 的 40×40（TNG 只改圆角）。
-  // 不算：基础 .home-row-icon（36px 方块，分类管理页用；权重比 .home-row .home-row-icon 低）、圆标里的 img、分类管理页 .cat-row 的
+  // 不算：基础 .home-row-icon（36px 方块，分类管理页用；权重比 .home-row .home-row-icon 低）、圆标里的 img、分类管理页 .cat-row 的、AI 记账答案卡 .aip-row 的（不用这个算式）
   const icon = only('.home-row .home-row-icon');
   assert.equal(one(icon, 'width', '.home-row .home-row-icon'), '40px');
-  const skip = (sel) => sel === '.home-row .home-row-icon' || sel === '.home-row-icon' || /\bimg\b/.test(sel) || sel.startsWith('.cat-row ');
+  const skip = (sel) => sel === '.home-row .home-row-icon' || sel === '.home-row-icon' || /\bimg\b/.test(sel) || sel.startsWith('.cat-row ') || sel.startsWith('.aip-row ');
   for (const r of rules().filter((x) => /home-row-icon/.test(x.sel) && !skip(x.sel))) {
     assert.deepEqual(decls(r.body, 'width'), [], `${r.sel} 不能另改圆标宽`);
     assert.deepEqual(decls(r.body, 'margin(?:-left|-right)?'), [], `${r.sel} 不能加左右外距`);

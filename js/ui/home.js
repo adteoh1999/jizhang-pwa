@@ -150,7 +150,7 @@ export function writeHidden(storage, hidden) {
 }
 
 /** 拿到 localStorage；取用本身就可能 throw（Safari 停用网站资料时）。 */
-function defaultStorage() {
+export function defaultStorage() {
   try { return globalThis.localStorage ?? null; } catch { return null; }
 }
 
@@ -527,21 +527,22 @@ export function mountHome(root, store, { viewMonth, storage = defaultStorage(), 
   let owed = false;   // 圆扣不在的时候记了新的：放回来才笑
   const homeBot = {
     rect: () => aiBtn.getBoundingClientRect(),
-    /** 让出来；已经被别的面板借走了就回 false（那个面板会还）。 */
-    hide() {
+    /** 让出来；已经被别的面板借走了就回 false（那个面板会还）。stay：留在原地压扁一下就好，整页会盖住它（v6.0）。 */
+    hide({ stay = false } = {}) {
       if (botAway) return false;
       botAway = true;
-      aiBtn.classList.add('is-away');
       bot.stop();
+      if (stay) bot.tap(); else aiBtn.classList.add('is-away');
       return true;
     },
-    show() {
+    /** smile：有新记的只笑一下，不掉硬币（整页里已经掉过了）。 */
+    show({ smile = false } = {}) {
       botAway = false;
       aiBtn.classList.remove('is-away');
       bot.start();
       bot.look(0, gaze);
       payBar?.sync();
-      if (owed) { owed = false; if (!payBar?.busy()) bot.happy(); }
+      if (owed) { owed = false; if (!payBar?.busy()) { if (smile) bot.smile({ ms: 1500 }); else bot.happy(); } }
     },
   };
   // 笑只有这里决定：updateCard 拿到本机新记的那几笔时叫

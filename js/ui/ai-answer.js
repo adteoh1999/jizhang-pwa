@@ -1,0 +1,248 @@
+// 「AI 记账」的答案卡（v6.0）：一句一张。在记 → 记好了几笔（改分类、不要这一笔、全部撤销、放回去），或没记成、问能不能给 AI 看。
+// 整页在 ai-sheet.js，样式在 css/app.css 的 .aip-。
+import { h } from './dom.js';
+import { icon } from './icons.js';
+import { rowParts, rowAmountView } from './home.js';
+import { catCells } from './note-card.js';
+import { announce } from './announce.js';
+import { showToast, toastTxText } from './toast.js';
+import { markSaved, unmarkSaved } from './motion.js';
+import { formatRM } from '../money.js';
+import { formatDayHeader, todayLocal } from '../dates.js';
+
+export const NOT_SAVED = '没存成功，再试一次';
+const NO_ANSWER = { none: 'AI 也认不出', limit: 'AI 次数用完了', offline: '现在没网络', net: '这次没认出来', slow: '还在问 AI' };
+
+export const rm = (minor) => formatRM(minor, { sign: 'none' });
+export const warn = (e) => console.warn(`[ai-sheet] 没存成：${e?.name || 'Error'}`); // 只记种类，不记写了什么
+const focus = (el) => el.focus({ preventScroll: true });
+
+/**
+ * page：整页给的 { bar, closePick, toast, isClosed(), reveal(el), happy(几笔), idle() }。
+ * 回 { el, wait(), ask(元素), fail(一句话), done(items, 有没有剩下的), late(哪笔, 为什么没认出来) }。
+ * items 每笔 { id, tx, first（一开始放的分类）, twin（同一天已经有一样金额的那句）, miss（NO_ANSWER 的键） }；照写的先后，卡上永远照这个排。
+ */
+export function answerCard(store, page) {
+  let items = [];
+  let undone = []; // 「全部撤销」拿掉的：放回去只放这些，前面一笔一笔不要的不回来
+  let off = false; // 现在是撤销了的样子
+  let more = false;
+  let view = null;
+  let queue = Promise.resolve();
+
+  const oops = h('p', { class: 'aip-oops' }, NOT_SAVED);
+  const sum = h('div', { class: 'aip-sum' });
+  const list = h('div', { class: 'aip-items' });
+  const tip = h('span', { class: 'aip-tip' });
+  const undoBtn = h('button', { type: 'button', class: 'aip-undo pressable', on: { click: undo } });
+  const undoneText = h('span', { class: 'aip-undone-text' });
+  const backBtn = h('button', { type: 'button', class: 'aip-back pressable', on: { click: putBack } }, '放回去');
+  const GOOD = [sum, list, h('div', { class: 'aip-foot' }, tip, undoBtn)];
+  const GONE = [h('div', { class: 'aip-undone' }, undoneText, backBtn)];
+  const WAIT = [h('p', { class: 'aip-wait' }, '在记', h('span', { class: 'aip-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')))];
+  const el = h('div', { class: 'aip-card', role: 'group' });
+
+  function put(next) { // 一样的就不动：重新放一次，里面的动画会重播
+    if (view === next) return;
+    view = next;
+    el.replaceChildren(...next);
+  }
+  const live = () => items.filter((i) => i.live);
+
+  /** 照账现在的样子写。在别的手机删了、改了也一样。 */
+  function draw() {
+    const all = store.transactions();
+    const first = view !== GOOD && view !== GONE;
+    for (const i of items) {
+      i.live = all.find((t) => t.id === i.id) ?? null;
+      if (i.live) i.tx = i.live;
+      else if (i.pick) page.closePick();
+    }
+    const on = live();
+    if (on.length === 0) off = true;
+    else if (undone.length === 0) off = false;
+    if (off) {
+      const gone = undone.length ? undone : items;
+      undoneText.replaceChildren(`撤销了，${gone.length > 1 ? `${gone.length} 笔` : `${rm(gone[0].tx.amount_minor)} `}`, h('span', { class: 'nb' }, '没有记'));
+      put(GONE);
+      return;
+    }
+    const many = on.length > 1;
+    let next = null;
+    for (const i of [...items].reverse()) {
+      if (!i.live) { i.el?.remove(); continue; }
+      drawRow(i, many);
+      if (!list.contains(i.el)) { i.el.style.animationDelay = '0s'; list.insertBefore(i.el, next); }
+      next = i.el;
+    }
+    // 第一次一列一列出来；放回来的马上出来
+    if (view !== GOOD) on.forEach((i, n) => { i.el.style.animationDelay = first ? `${(0.08 + n * 0.09).toFixed(2)}s` : '0s'; });
+    sum.replaceChildren(h('span', { class: 'aip-head' }, many ? `记好了 ${on.length} 笔` : '记好了'));
+    if (many && !hasIncome()) sum.append(h('span', { class: 'aip-total' }, rm(total())));
+    tip.textContent = special() || (many ? '按一笔就能改分类' : '分类不对，按一下就能改');
+    undoBtn.textContent = many ? '全部撤销' : '撤销';
+    put(GOOD);
+  }
+  const hasIncome = () => live().some((i) => i.tx.kind === 'income');
+  const total = () => live().reduce((a, i) => a + i.tx.amount_minor, 0);
+
+  function drawRow(i, many) {
+    if (!i.el) {
+      i.row = h('button', { type: 'button', class: 'aip-row', 'aria-expanded': 'false', on: { click: () => toggle(i) } });
+      i.el = h('div', { class: 'aip-item' }, i.row);
+    }
+    const { tx } = i;
+    const cat = rowParts({ ...tx, via: null, source: null }, store.categoryById(tx.category_id)); // 自己刚写的：图示上不用再标「AI」
+    const when = formatDayHeader(tx.occurred_on, todayLocal());
+    const twin = many && i.twin;
+    i.name = tx.note || cat.name;
+    i.say = [cat.name, tx.note, rm(tx.amount_minor), when].filter(Boolean).join('，');
+    i.row.setAttribute('aria-label', [i.say, twin, '改分类'].filter(Boolean).join('，'));
+    i.row.replaceChildren(cat.mark,
+      h('span', { class: 'aip-text' },
+        h('span', { class: 'aip-name' }, cat.title),
+        h('span', { class: 'aip-sub' }, tx.note ? h('span', { class: 'aip-note' }, tx.note) : null, h('span', { class: 'aip-when' }, tx.note ? ` · ${when}` : when)),
+        twin ? h('span', { class: 'aip-twin' }, twin) : null),
+      h('span', { class: 'aip-end' }, h('span', { class: `aip-amt${tx.kind === 'income' ? ' is-income' : ''}` }, rowAmountView(tx, false).text), icon('chevron-down', 18)));
+    if (!i.pick) return;
+    // 正在选的时候 AI 才回：格子留着，只换亮的那格；收支变了才整排换
+    if (i.pickKind !== tx.kind) fillCats(i);
+    else for (const b of i.cats.children) b.setAttribute('aria-pressed', String(b.getAttribute('data-cat') === tx.category_id));
+  }
+
+  /** 底下那句要特别说的，一次只说一样；没有就回空的（写平常那句）。 */
+  function special() {
+    const on = live();
+    if (more) return '一次最多 10 笔，剩下的按一下就记';
+    if (on.length === 1 && on[0].twin) return `${on[0].twin}，同一笔就按撤销`;
+    const left = on.filter((i) => i.miss && !i.picked && i.tx.category_id === i.first);
+    if (left.length === 0) return '';
+    const kinds = [...new Set(left.map((i) => i.miss))];
+    const why = NO_ANSWER[kinds.includes('slow') ? 'slow' : kinds.length > 1 ? 'net' : kinds[0]];
+    const where = [...new Set(left.map((i) => `「${store.categoryById(i.tx.category_id).name}」`))].join('');
+    return `${on.length > 1 ? `有 ${left.length} 笔${why.startsWith('AI') ? ' ' : ''}` : ''}${why}，先放${where}`;
+  }
+  const line = () => (live().length === 1 ? `记好了，${live()[0].say}` : `记好了 ${live().length} 笔${hasIncome() ? '' : `，合计 ${rm(total())}`}`);
+
+  // ---------- 改分类 ----------
+  const fillCats = (i) => { i.pickKind = i.tx.kind; i.cats.replaceChildren(...catCells(store, i.tx, (id) => choose(i, id))); };
+  function toggle(i) {
+    const open = !!i.pick;
+    page.closePick();
+    if (open) return;
+    i.cats = h('div', { class: 'ai-cats', role: 'group', 'aria-label': '分类' });
+    fillCats(i);
+    i.pick = h('div', { class: 'aip-pick' }, i.cats, live().length > 1 ? h('button', { type: 'button', class: 'aip-drop pressable', on: { click: () => drop(i) } }, '不要这一笔') : null);
+    i.row.setAttribute('aria-expanded', 'true');
+    i.el.append(i.pick);
+    page.closePick = () => {
+      page.closePick = () => {};
+      i.row.setAttribute('aria-expanded', 'false');
+      i.pick.remove();
+      i.pick = null;
+    };
+    page.reveal(i.el);
+  }
+  function choose(i, categoryId) {
+    i.picked = true; // 他自己选过了：AI 不能换
+    const had = i.pick.contains(document.activeElement);
+    page.closePick();
+    if (had) focus(i.row); // 按的那颗不见了，焦点跟着走。光标还在输入条就不搬，键盘才不会收
+    if (categoryId === i.tx.category_id) { draw(); return; }
+    change(() => touch(i, () => store.recategorize(i.id, { kind: i.tx.kind, categoryId, ifUpdatedAt: now(i)?.updated_at })), () => {
+      if (!i.live) return;
+      announce(i.say);
+      page.happy(1);
+    });
+  }
+
+  // ---------- 不要这一笔、全部撤销、放回去 ----------
+  const now = (i) => store.transactions().find((t) => t.id === i.id);
+  /** 动一笔账；首页「刚存好」的标记跟着账走。 */
+  async function touch(i, work) {
+    if (await work() === null && now(i)) throw new Error('Changed'); // 同一下被同步改过
+    if (!now(i)) unmarkSaved(i.id); else if (!page.isClosed()) markSaved(i.id, true);
+  }
+  /** 一件一件来：存不进就说一声，画面照账现在的样子。 */
+  function change(work, after) {
+    queue = queue.then(async () => {
+      oops.remove();
+      let bad = null;
+      try { await work(); } catch (e) { bad = e; warn(e); }
+      if (page.isClosed()) return;
+      draw();
+      if (!bad) { after(); return; }
+      el.append(oops);
+      page.reveal(oops);
+      announce(NOT_SAVED);
+    });
+  }
+  function drop(i) {
+    const had = i.pick.contains(document.activeElement);
+    page.closePick();
+    change(() => touch(i, () => store.deleteTransaction(i.id)), () => {
+      const at = items.indexOf(i);
+      const near = items.slice(at).find((x) => x.live) ?? items.slice(0, at).reverse().find((x) => x.live);
+      if (had) focus(near?.row ?? backBtn);
+      page.toast = showToast(`${toastTxText(i.tx, store.categoryById(i.tx.category_id))} 没有记`, {
+        host: page.bar, actionLabel: '放回去',
+        onAction: () => {
+          const mine = !!document.activeElement?.closest?.('.toast');
+          change(() => bring(i), () => { if (mine) focus(i.row); page.happy(1); announce(line()); });
+        },
+      });
+    });
+  }
+  function undo() {
+    const had = el.contains(document.activeElement);
+    page.closePick();
+    page.toast?.close();
+    change(async () => {
+      for (const i of live()) { await touch(i, () => store.deleteTransaction(i.id)); undone.push(i); }
+    }, () => {
+      if (had) focus(backBtn);
+      page.idle();
+      announce(undoneText.textContent);
+    });
+  }
+  function putBack() {
+    const had = el.contains(document.activeElement);
+    change(async () => {
+      for (const i of undone.length ? [...undone] : items) { await bring(i); undone = undone.filter((x) => x !== i); }
+    }, () => {
+      if (had) focus(undoBtn);
+      page.happy(1);
+      announce(line());
+    });
+  }
+  async function bring(i) {
+    await touch(i, () => store.restoreTransaction(i.id));
+    i.miss = null; // 他看过、放回来了：不再说先放哪
+  }
+
+  const wait = () => put(WAIT);
+  wait();
+  return {
+    el, wait,
+    ask: (what) => put([what]),
+    fail(text) { put([h('p', { class: 'aip-fail' }, text)]); },
+    done(rows, rest) {
+      items = rows;
+      more = rest;
+      draw();
+      if (off) { page.idle(); announce(undoneText.textContent); return; } // 等 AI 的时候在别的手机删了
+      page.happy(live().length);
+      const twins = live().length > 1 ? live().filter((i) => i.twin).map((i) => `${i.name}，${i.twin}`) : [];
+      announce([line(), ...twins, special()].filter(Boolean).join('，')); // 小字只念一次
+    },
+    /** 先出了卡，AI 后来才回。miss：没认出来的原因；认出来了（账已经换好）、不用说的给 null。 */
+    late(i, miss) {
+      const was = [i.tx.category_id, tip.textContent];
+      i.miss = miss;
+      draw();
+      if (off || !i.live) return;
+      if (i.tx.category_id !== was[0]) { announce(i.say); page.happy(1); }
+      else if (miss && tip.textContent !== was[1]) announce(tip.textContent);
+    },
+  };
+}

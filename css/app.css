@@ -63,6 +63,23 @@
   /* 账单列图标上的小标签（小轮 B）：自动＝浅青、AI＝柠檬；字用 --card-ink，三块同值（浅深色一样） */
   --tag-auto: #BFE8EC; --tag-ai: #E7FE54;
   --bot-edge: rgba(231, 254, 84, 0);              /* 圆扣外圈的荧光黄细边：深色才有（v5.0） */
+  /* AI 记账整页（v6.0）：渐层、影子照设计档「圆扣」；字的颜色都压在最暗的那一站上量过 */
+  --aip-bg: radial-gradient(64% 30% at 100% 6%, rgba(231, 254, 84, 0.3), rgba(231, 254, 84, 0) 72%), radial-gradient(76% 34% at 0 15%, rgba(191, 232, 236, 0.42), rgba(191, 232, 236, 0) 74%), linear-gradient(180deg, #F5F7EC, #F1F3E6 46%, #ECEEDF);
+  --aip-ink: #465149; --aip-sub: #676862; --aip-hint: #55584B; --aip-arrow: #6E7063; --aip-chev: #85877A; --aip-red: #A31F33;
+  --aip-back: rgba(251, 252, 246, 0.92); --aip-back-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(40, 40, 40, 0.05), 0 8px 18px -10px rgba(60, 66, 20, 0.4);
+  --aip-hero: radial-gradient(74% 96% at 96% 0, rgba(231, 254, 84, 0.96) 0, rgba(231, 254, 84, 0) 72%), radial-gradient(82% 124% at 0 0, rgba(160, 224, 232, 0.96) 0, rgba(191, 232, 236, 0) 76%), linear-gradient(180deg, #F1F9E6, #F8FBF1);
+  --aip-hero-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 1.5px 0 rgba(255, 255, 255, 0.95), 0 22px 40px -26px rgba(46, 96, 96, 0.5), 0 2px 5px rgba(46, 70, 60, 0.06);
+  --aip-hand: linear-gradient(180deg, #5A5A52, #2E2E2A 38%, #1A1A18); --aip-hand-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 5px 8px -2px rgba(40, 70, 60, 0.42);
+  --aip-try: linear-gradient(180deg, #FCFDF8, #F5F7EC); --aip-try-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(40, 40, 40, 0.04), 0 12px 20px -16px rgba(60, 66, 20, 0.42);
+  --aip-try-ic: #fff; --aip-try-ic-shadow: 0 0 0 1px rgba(40, 40, 40, 0.035), 0 5px 10px -6px rgba(60, 66, 20, 0.4);
+  --aip-bubble: #FBFCF6; --aip-bubble-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(40, 40, 40, 0.045), 0 10px 18px -14px rgba(60, 66, 20, 0.45);
+  --aip-card: radial-gradient(90% 120px at 100% 0, rgba(231, 254, 84, 0.62) 0, rgba(231, 254, 84, 0) 76%), radial-gradient(92% 170px at 0 0, rgba(168, 227, 234, 0.9) 0, rgba(191, 232, 236, 0) 78%), linear-gradient(180deg, #F4FAE8, #FAFBF5 140px);
+  --aip-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.62), inset 0 1.5px 0 rgba(255, 255, 255, 0.95), 0 20px 34px -24px rgba(46, 96, 96, 0.5), 0 2px 5px rgba(46, 70, 60, 0.06);
+  --aip-items: rgba(251, 252, 246, 0.86); --aip-items-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8), 0 0 0 1px rgba(40, 40, 40, 0.035);
+  --aip-line: rgba(40, 40, 40, 0.08); --aip-ic: #EAF1DE; --aip-btn: rgba(40, 40, 40, 0.07); --aip-cat: #EAEEDD;
+  --aip-in: radial-gradient(44% 170% at 54% 50%, rgba(180, 228, 234, 0.66), rgba(191, 232, 236, 0) 76%), radial-gradient(34% 170% at 88% 50%, rgba(231, 254, 84, 0.42), rgba(231, 254, 84, 0) 76%), linear-gradient(#FBFCF6, #FBFCF6);
+  --aip-in-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(40, 40, 40, 0.055), 0 14px 26px -18px rgba(60, 66, 20, 0.6); --aip-in-focus: 0 0 0 2px #282828, 0 14px 26px -18px rgba(60, 66, 20, 0.6); --aip-put-back: #E7FE54;
+  --aip-go: radial-gradient(circle at 36% 24%, #56564E, #2A2A27 46%, #161615); --aip-go-ink: #E7FE54; --aip-go-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 14px 22px -12px rgba(30, 34, 16, 0.7);
   /* 个人页身份卡的状态胶囊（第 6 件 Task 5c，照样图 mock.css .mk-chip）：胶囊底、「已同步」的绿点；
      红点用 --over-text、灰点用 --card-ink-2（都是现有的柠檬卡 token）。三种点压胶囊底（最暗一站）都 ≥ 3（tests/me-page） */
   --card-chip: rgba(40, 40, 40, 0.08);
@@ -167,6 +184,22 @@
     --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #282828; --on-red: #FFFFFF; --red-text: #FF6B6F;
     --income: #C3DD6A; --red: rgb(255, 66, 69);
     --login-error: #FF6B6F;
+    --aip-bg: radial-gradient(64% 30% at 100% 6%, rgba(231, 254, 84, 0.1), rgba(231, 254, 84, 0) 72%), radial-gradient(76% 34% at 0 15%, rgba(110, 180, 188, 0.14), rgba(110, 180, 188, 0) 74%), linear-gradient(180deg, #171814, #131311 60%, #11110F);
+    --aip-ink: #C3CCC2; --aip-sub: #B0B1AC; --aip-hint: #B7BAB0; --aip-arrow: #A9A9A6; --aip-chev: #8E9088; --aip-red: #FF8D99;
+    --aip-back: rgba(255, 255, 255, 0.09); --aip-back-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --aip-hero: radial-gradient(74% 96% at 96% 0, rgba(231, 254, 84, 0.4) 0, rgba(231, 254, 84, 0) 72%), radial-gradient(82% 124% at 0 0, rgba(74, 142, 150, 0.62) 0, rgba(74, 142, 150, 0) 76%), radial-gradient(80% 70% at 66% 116%, rgba(74, 142, 150, 0.26) 0, rgba(74, 142, 150, 0) 74%), linear-gradient(180deg, #22271F, #1C1E19);
+    --aip-hero-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.14), 0 22px 40px -26px #000;
+    --aip-hand: linear-gradient(180deg, #6A6A61, #3A3A35 38%, #232320); --aip-hand-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 5px 8px -2px rgba(0, 0, 0, 0.6);
+    --aip-try: linear-gradient(180deg, #23241F, #1D1E1A); --aip-try-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.045);
+    --aip-try-ic: #2F302A; --aip-try-ic-shadow: none;
+    --aip-bubble: #2A2B25; --aip-bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --aip-card: radial-gradient(90% 120px at 100% 0, rgba(231, 254, 84, 0.26) 0, rgba(231, 254, 84, 0) 76%), radial-gradient(92% 170px at 0 0, rgba(74, 142, 150, 0.55) 0, rgba(74, 142, 150, 0) 78%), linear-gradient(180deg, #20241D, #1C1D18 140px);
+    --aip-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.13), 0 20px 34px -24px #000;
+    --aip-items: rgba(255, 255, 255, 0.055); --aip-items-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --aip-line: rgba(255, 255, 255, 0.08); --aip-ic: rgba(255, 255, 255, 0.09); --aip-btn: rgba(255, 255, 255, 0.09); --aip-cat: rgba(255, 255, 255, 0.09);
+    --aip-in: radial-gradient(42% 150% at 52% 50%, rgba(74, 142, 150, 0.5), rgba(74, 142, 150, 0) 74%), radial-gradient(38% 150% at 84% 50%, rgba(231, 254, 84, 0.2), rgba(231, 254, 84, 0) 74%), linear-gradient(#23241F, #23241F);
+    --aip-in-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.06); --aip-in-focus: 0 0 0 2px #E7FE54; --aip-put-back: #516800;
+    --aip-go: radial-gradient(circle at 36% 24%, #F4FF9A, #E7FE54 46%, #CBE238); --aip-go-ink: #282828; --aip-go-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
     --card-ink: #282828; --card-ink-2: #516800;
     --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54; --bot-edge: rgba(231, 254, 84, 0.5);
     --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
@@ -216,6 +249,22 @@
   --btn-bg: #E7FE54; --btn-fg: #282828; --toast-bg: #F1F3E6; --toast-fg: #282828; --on-red: #FFFFFF; --red-text: #FF6B6F;
   --income: #C3DD6A; --red: rgb(255, 66, 69);
   --login-error: #FF6B6F;
+  --aip-bg: radial-gradient(64% 30% at 100% 6%, rgba(231, 254, 84, 0.1), rgba(231, 254, 84, 0) 72%), radial-gradient(76% 34% at 0 15%, rgba(110, 180, 188, 0.14), rgba(110, 180, 188, 0) 74%), linear-gradient(180deg, #171814, #131311 60%, #11110F);
+  --aip-ink: #C3CCC2; --aip-sub: #B0B1AC; --aip-hint: #B7BAB0; --aip-arrow: #A9A9A6; --aip-chev: #8E9088; --aip-red: #FF8D99;
+  --aip-back: rgba(255, 255, 255, 0.09); --aip-back-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --aip-hero: radial-gradient(74% 96% at 96% 0, rgba(231, 254, 84, 0.4) 0, rgba(231, 254, 84, 0) 72%), radial-gradient(82% 124% at 0 0, rgba(74, 142, 150, 0.62) 0, rgba(74, 142, 150, 0) 76%), radial-gradient(80% 70% at 66% 116%, rgba(74, 142, 150, 0.26) 0, rgba(74, 142, 150, 0) 74%), linear-gradient(180deg, #22271F, #1C1E19);
+  --aip-hero-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.14), 0 22px 40px -26px #000;
+  --aip-hand: linear-gradient(180deg, #6A6A61, #3A3A35 38%, #232320); --aip-hand-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 5px 8px -2px rgba(0, 0, 0, 0.6);
+  --aip-try: linear-gradient(180deg, #23241F, #1D1E1A); --aip-try-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.045);
+  --aip-try-ic: #2F302A; --aip-try-ic-shadow: none;
+  --aip-bubble: #2A2B25; --aip-bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --aip-card: radial-gradient(90% 120px at 100% 0, rgba(231, 254, 84, 0.26) 0, rgba(231, 254, 84, 0) 76%), radial-gradient(92% 170px at 0 0, rgba(74, 142, 150, 0.55) 0, rgba(74, 142, 150, 0) 78%), linear-gradient(180deg, #20241D, #1C1D18 140px);
+  --aip-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.13), 0 20px 34px -24px #000;
+  --aip-items: rgba(255, 255, 255, 0.055); --aip-items-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --aip-line: rgba(255, 255, 255, 0.08); --aip-ic: rgba(255, 255, 255, 0.09); --aip-btn: rgba(255, 255, 255, 0.09); --aip-cat: rgba(255, 255, 255, 0.09);
+  --aip-in: radial-gradient(42% 150% at 52% 50%, rgba(74, 142, 150, 0.5), rgba(74, 142, 150, 0) 74%), radial-gradient(38% 150% at 84% 50%, rgba(231, 254, 84, 0.2), rgba(231, 254, 84, 0) 74%), linear-gradient(#23241F, #23241F);
+  --aip-in-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.06); --aip-in-focus: 0 0 0 2px #E7FE54; --aip-put-back: #516800;
+  --aip-go: radial-gradient(circle at 36% 24%, #F4FF9A, #E7FE54 46%, #CBE238); --aip-go-ink: #282828; --aip-go-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
   --card-ink: #282828; --card-ink-2: #516800;
   --card-line: rgba(40, 40, 40, 0.14); --card-btn-fg: #E7FE54; --tag-auto: #BFE8EC; --tag-ai: #E7FE54; --bot-edge: rgba(231, 254, 84, 0.5);
   --card-chip: rgba(40, 40, 40, 0.08); --card-ok: #2E8B4A;
@@ -299,7 +348,7 @@
 
 /* ---------- 2b. 第二层的字压在哪种底上（v5.4） ----------
    白卡（--drawer，和一样是米白的对话框、底部选单）：换成那种底算出来的实色（青卡写在 .stats-drawer 自己那条）。旧名别名要一起换，不然还是页面那个 */
-.home-row, .inset-group, .info-card, .su-card, .su-faq, .entry-card, .entry-amount-row, .sc-card, .card-type-option, .bank-own, .ai-card, .ai-ask, .ai-say, .ai-bar, .alert, .sheet-group, .wl-tx, .login-input, .login-cell {
+.home-row, .inset-group, .info-card, .su-card, .su-faq, .entry-card, .entry-amount-row, .sc-card, .card-type-option, .bank-own, .ai-card, .aip-hero-card, .aip-try, .aip-bubble, .aip-card, .aip-in, .alert, .sheet-group, .wl-tx, .login-input, .login-cell {
   --ink-2: var(--ink-2-card); --ink-3: var(--ink-3-card);
   --secondary-label: var(--ink-2-card); --tertiary-label: var(--ink-3-card);
 }
@@ -957,6 +1006,8 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible)) .top-strip { background-color: var(--sky-top); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
 :where(body:has(> .overlay.is-visible ~ .nav-page.is-visible ~ .overlay.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-2); }
+:where(body:has(> .overlay.is-full.is-visible)) .top-strip { background-color: var(--sky-top); }   /* AI 记账整页：后面不变暗，最上缘就是页面的颜色 */
+:where(body:has(> .overlay.is-full.is-visible ~ .overlay.is-visible)) .top-strip { background-color: var(--sky-dim-1); }
 :where(body:has(> .crop-page.is-visible)) .top-strip { background-color: #10100E; }   /* 裁照片那一页全黑 */
 :where(body:has(> .overlay-blocking)) .top-strip { background-color: var(--sky-top); }
 
@@ -1776,77 +1827,12 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   .bot.is-ask .bot-body { transform: none; }
 }
 
-/* AI 记账的面板（js/ui/ai-sheet.js）。圆扣空的时候 104、有讯息或放不下 66（用 scale，换大小才顺），位置由 place() 算。
-   面板自己不捲：中间讯息区捲，输入条固定在最下面、键盘上面。内容不裁：圆扣跳起来会高过标题列下缘 */
-.modal-sheet.is-ai .modal-sheet-body {
-  display: flex;
-  flex-direction: column;
-  overflow: visible;
-  padding-bottom: max(calc(max(var(--keyboard, 0px), var(--keyboard-guess, 0px)) + 10px), var(--safe-bottom), 16px);
-}
-.modal-sheet.is-ai .entry-day { margin-bottom: 8px; }
-.ai { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-.ai-stage { flex: 1 1 0; min-height: 0; position: relative; z-index: 0; display: flex; flex-direction: column; }
-.ai-face { flex: none; position: relative; z-index: 1; height: 77px; pointer-events: none; }
-.ai-bot {
-  --s: 104px;
-  position: absolute;
-  top: 0;
-  left: calc(50% - 52px);
-  pointer-events: auto;
-  transform-origin: 50% 0;
-  transform: translateY(var(--bot-y));
-  transition: transform 0.56s cubic-bezier(0.3, 1.2, 0.4, 1);
-}
-.ai.is-small .ai-bot { transform: translateY(var(--bot-y)) scale(0.6346); }
-.ai-bot.is-away { transition: none; }   /* 看不见时直接到位：飞的那颗要量它停在哪 */
-
-.ai-hello {
-  position: absolute;
-  inset: 77px 0 0;
-  overflow-y: auto;
-  scrollbar-width: none;
-  text-align: center;
-  transition: opacity 0.22s, transform 0.36s cubic-bezier(0.23, 1, 0.32, 1);
-}
-.ai-hello.is-off { opacity: 0; transform: translateY(-14px); pointer-events: none; }
-.ai-hello-title { font: 600 min(1.2941rem, 44px)/1.364 var(--font-family); transform: translateY(calc(var(--text-y) - 77px)); }   /* 22/30。在圆扣下面；字放不下照样捲得到 */
-.overlay.is-visible .ai-hello-title { transition: transform 0.56s cubic-bezier(0.3, 1.2, 0.4, 1); }   /* 跟圆扣一起移；刚打开时直接在位置上 */
-
-.ai-log {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  margin: 0 calc(-1 * var(--margin));   /* 卡片的影子不要被裁 */
-  padding: 0 var(--margin) 18px;
-  scroll-padding: 16px 0;
-  /* 上下各 16 慢慢淡掉（同 Pocket 明细）。没滑动时那两截是空的：第一句上面留 16、最后一张卡下面留 18 */
-  -webkit-mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
-  mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
-}
-.ai-log::-webkit-scrollbar, .ai-hello::-webkit-scrollbar { display: none; }
-.ai-me { display: flex; justify-content: flex-end; margin-top: 16px; animation: ai-pop 0.34s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
-.ai-me-text {
-  max-width: 74%;
-  padding: 9px 15px;
-  border-radius: 20px 20px 6px 20px;
-  background: var(--aqua);
-  font: var(--font-body);
-  overflow-wrap: anywhere;
-  -webkit-user-select: text;
-  user-select: text;
-}
-.ai-card, .ai-ask { margin-top: 8px; padding: 12px; border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); animation: ai-pop 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
+/* 答案卡（自动记账的面板 js/ui/pay-sheet.js）；选分类的格子 AI 记账整页也用 */
+.ai-card { margin-top: 8px; padding: 12px; border-radius: 22px; background: var(--drawer); box-shadow: var(--row-shadow); animation: ai-pop 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
 .ai-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: calc(4rem / 17) calc(12rem / 17); padding: 2px 4px 14px; }
 .ai-card .home-row-mark > :first-child { width: 40px; height: 40px; border-radius: 50%; background: var(--icon-bg); color: var(--ink); box-shadow: none; }   /* 同账单列的分类圆标 */
 .ai-card-sub .nb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ai-hint { margin: -2.5px 4px 6.5px; font: var(--font-footnote); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .ai-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.ai-ask-text { padding: 0 4px 14px; font: var(--font-subhead); line-height: 1.467; }
-.ai-ask .ai-two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.6rem), 1fr)); }
 .ai-btn { min-height: var(--hit); border-radius: 11px; background: var(--seg-track); font: var(--font-subhead); font-weight: 600; }
 .ai-btn[aria-expanded="true"], .ai-btn.is-main { background: var(--sel-bg); color: var(--sel-ink); }
 /* 最多 4 栏；字大了放不下就 3 栏、2 栏 */
@@ -1887,63 +1873,230 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
 .ai-undone-text { min-width: 0; overflow-wrap: anywhere; }
 .ai-undone-text .nb { white-space: nowrap; }
 .ai-back { flex: none; min-height: var(--hit); padding: 0 10px; border-radius: 14px; font: var(--font-subhead); font-weight: 600; color: var(--ink); }
-.ai-say {
-  width: fit-content;
-  max-width: 84%;
-  margin-top: 8px;
-  padding: 10px 15px;
-  border-radius: 20px 20px 20px 6px;
-  background: var(--drawer);
-  box-shadow: var(--row-shadow);
-  font: var(--font-subhead);
-  line-height: 1.467;
-  animation: ai-pop 0.34s cubic-bezier(0.2, 0.9, 0.25, 1.1) both;
-}
-
-.ai-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 56px;
-  margin-top: 14px;
-  padding: 0 6px 0 20px;
-  border-radius: 28px;
-  background: var(--drawer);
-  box-shadow: var(--row-shadow);
-}
-.ai-bar:focus-within { box-shadow: 0 0 0 2px var(--ink), var(--row-shadow); }
-.ai-input {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: var(--hit);
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--ink);
-  caret-color: var(--ink);
-  font-family: var(--font-family);
-  font-size: max(16px, 1rem);
-}
-.ai-input::placeholder { color: var(--ink-2); opacity: 1; }
-.ai-hint-width { font-size: max(16px, 1rem); }   /* 同 .ai-input */
-.ai-send {
-  flex: none;
-  width: var(--hit); height: var(--hit);
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--btn-bg);
-  color: var(--sel-ink);
-  transition: opacity 0.2s, transform 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.12);
-}
-.ai-send:disabled { opacity: 0.3; }
-.ai-send:active:not(:disabled) { transform: scale(0.88); }
 @keyframes ai-pop { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .ai-bot, .ai-hello, .overlay.is-visible .ai-hello-title, .ai-send { transition: none; }
-  .ai-me, .ai-card, .ai-ask, .ai-undone, .ai-say, .ai-cat { animation: none; }
+  .ai-card, .ai-undone, .ai-cat { animation: none; }
+}
+
+/* ---------- 整页（openSheet 的 full，v6.0） ----------
+   满版从下面滑上来；后面那页不变暗，所以遮罩自己不画、不淡。没有把手，最上面那块照样能往下拉关掉 */
+.overlay.is-full { background: none; opacity: 1; }
+.overlay-modal.is-full .modal-sheet { height: 100%; max-width: none; border-radius: 0; box-shadow: none; transform: translateY(104%); }
+.overlay-modal.is-full .modal-sheet:not(.is-dragging) { transition: transform 0.5s var(--ease-out); }
+.overlay-modal.is-full.is-visible .modal-sheet { transform: none; }
+.is-full .modal-sheet-header { padding: calc(var(--safe-top) + 4px) calc(16px + var(--safe-right)) 6px calc(16px + var(--safe-left)); }
+.is-full .modal-sheet-bar { min-height: var(--hit); padding: 0; }
+.modal-sheet-action.is-icon {
+  display: grid;
+  place-items: center;
+  width: var(--hit);
+  height: var(--hit);
+  padding: 0;
+  border-radius: 50%;
+  background: var(--aip-back);
+  box-shadow: var(--aip-back-shadow);
+}
+.modal-sheet-action.is-icon svg { margin-left: -2px; }   /* ‹ 看起来才在正中 */
+
+/* ---------- AI 记账整页（v6.0，js/ui/ai-sheet.js、ai-answer.js） ----------
+   尺寸、时间照设计档「圆扣」的 sizes.json。不要卡：只动 transform、opacity，没有模糊，渐层都不动 */
+.modal-sheet.is-ai { outline: none; background: linear-gradient(180deg, var(--sky-top), transparent 40px), var(--aip-bg); }   /* 最上面 40 接状态栏的颜色 */
+.modal-sheet.is-ai .modal-sheet-body { display: flex; flex-direction: column; padding: 0; overflow: visible; }
+.modal-sheet.is-ai .modal-sheet-title { opacity: 0; transform: translateY(8px); transition: opacity 0.24s, transform 0.36s cubic-bezier(0.23, 1, 0.32, 1); }
+.modal-sheet.is-ai.has-title .modal-sheet-title { opacity: 1; transform: none; }
+.aip-title-day { display: block; margin-top: 1px; font: 400 min(0.7647rem, 19px)/1.308 var(--font-family); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.aip {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+  padding-bottom: max(calc(max(var(--keyboard, 0px), var(--keyboard-guess, 0px)) + 8px), var(--safe-bottom), 16px);
+}
+.aip-stage { position: relative; z-index: 0; flex: 1 1 0; min-height: 0; }
+
+/* 还没写之前。放不下（键盘、矮的手机）整块往上移 --up，大标题换成最上面的小标题 */
+.aip-hello { position: absolute; inset: 0; padding: 8px 16px 0; transform: translateY(var(--up, 0px)); transition: opacity 0.16s ease 0.15s, transform 0.34s var(--ease-out) 0.1s; }
+.aip-hello.is-out { opacity: 0; transform: translateY(calc(var(--up, 0px) - 16px)); pointer-events: none; }
+.aip-h1 { padding-left: 4px; font: 700 min(2rem, 12.5vw)/1.206 var(--font-family); letter-spacing: -0.02em; }
+.aip-day { max-width: calc(100% - 158px); min-height: 60px; margin-top: 3px; padding-left: 4px; overflow: hidden; font: 400 min(0.8824rem, 5.5vw)/1.333 var(--font-family); font-variant-numeric: tabular-nums; color: var(--ink-2); }   /* 右边让开圆扣；字大了写成两行，卡不会被推下去 */
+.aip-h1, .aip-day { transition: opacity 0.16s ease; }
+.has-title .aip-h1, .has-title .aip-day { opacity: 0; }
+.aip-hello.is-out > .aip-h1, .aip-hello.is-out > .aip-day { transition-delay: 0.15s; }   /* 写第一句：跟整块一起淡 */
+.aip-hero { position: relative; }
+.aip-hero-card { position: relative; z-index: 2; padding: 26px 24px 24px; border-radius: 30px; background: var(--aip-hero); box-shadow: var(--aip-hero-shadow); }
+.aip-hero-title { font: 650 min(1.5882rem, 44px)/1.259 var(--font-family); letter-spacing: -0.015em; }
+.aip-hero-text { margin-top: 9px; font: 400 min(0.8824rem, 28px)/1.533 var(--font-family); color: var(--aip-ink); }
+.aip-hero-text > span { display: block; }
+.aip-tries-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; margin: 48px 4px 16px; font: 600 min(1.1765rem, 34px)/1.3 var(--font-family); }
+.aip-tries-head > span { font: 400 min(0.8235rem, 24px)/1.429 var(--font-family); color: var(--ink-2); }
+.aip-tries { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.aip-tries-head, .aip-tries { transition: opacity 0.16s ease; }
+.is-kb .aip-tries-head, .is-kb .aip-tries { opacity: 0; pointer-events: none; }
+.aip-try { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 20px 0 8px; border-radius: 30px; background: var(--aip-try); box-shadow: var(--aip-try-shadow); font: 400 min(0.9412rem, 28px)/1.375 var(--font-family); text-align: left; }
+.aip-try > svg { flex: none; color: var(--aip-arrow); stroke-width: 1.9; }
+.aip-try-ic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--aip-try-ic); box-shadow: var(--aip-try-ic-shadow); }
+.aip-try-ic svg { stroke-width: 1.8; }
+.aip-try-t { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aip-try-a { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 圆扣坐在卡的后面，两只手抓着卡的上缘。没有 is-up 就是躲着：小的那颗看不到，才不会从卡下面露出来。
+   --d：这一句的东西几时开始（第一句要等旧画面淡掉） */
+.aip-turn { --d: 0.04s; }
+.aip-turn:first-child { --d: 0.2s; }
+.aip-turn + .aip-turn { margin-top: 26px; }
+.aip-seat {
+  position: absolute;
+  z-index: 1;
+  left: 18px;
+  top: -41px;
+  width: 60px;
+  height: 60px;
+  opacity: 0;
+  transform: translateY(66%);
+  transition: transform 0.19s cubic-bezier(0.5, 0, 0.9, 0.6), opacity 0s linear 0.19s;
+}
+.aip-seat.is-up { opacity: 1; transform: none; transition: transform 0.56s cubic-bezier(0.28, 1.42, 0.42, 1) calc(var(--d) + 80ms), opacity 0s linear calc(var(--d) + 80ms); }
+.aip-seat.is-big { left: auto; right: 26px; top: -90px; width: 124px; height: 124px; opacity: 1; transform: translateY(82%); transition: transform 0.19s cubic-bezier(0.5, 0, 0.9, 0.6); }
+.aip-seat.is-big.is-up { transform: none; transition: transform 0.64s cubic-bezier(0.28, 1.42, 0.42, 1); }
+.aip-seat::after { content: ""; position: absolute; left: 3px; right: 3px; bottom: 9px; height: 16px; border-radius: 50%; background: radial-gradient(closest-side, rgba(10, 14, 8, 0.55), rgba(10, 14, 8, 0)); opacity: 0.7; pointer-events: none; }   /* 靠近卡的地方暗一点 */
+.aip-seat.is-big::after { left: 6px; right: 6px; bottom: 18px; height: 34px; }
+.aip-seat > .bot { --s: 60px; position: absolute; inset: 0; }
+.aip-seat.is-big > .bot { --s: 124px; }
+.aip-seat .bot-shadow { display: none; }
+.aip-seat .bot-eyes { top: 32%; }
+.aip-seat.is-big .bot-open { box-shadow: 0 0 12px rgba(231, 254, 84, 0.5), 0 0 3px rgba(231, 254, 84, 0.7); }
+.aip-hand {
+  position: absolute;
+  z-index: 3;
+  top: -5px;
+  left: 20px;
+  width: 14px;
+  height: 12px;
+  border-radius: 7px 7px 6px 6px;
+  background: var(--aip-hand);
+  box-shadow: var(--aip-hand-shadow);
+  opacity: 0;
+  transform: translateY(-6px) scale(0.3);
+  transition: transform 0.12s ease-in, opacity 0.12s ease-in;
+  pointer-events: none;
+}
+.aip-hand.is-r { left: 61px; }
+.aip-hand.is-up { opacity: 1; transform: none; transition: transform 0.3s cubic-bezier(0.3, 1.7, 0.45, 1) calc(var(--d) + 0.3s), opacity 0.1s linear calc(var(--d) + 0.3s); }
+.aip-hand.is-r.is-up { transition-delay: calc(var(--d) + 0.36s); }
+.aip-hand.is-big { left: auto; right: 117px; top: -10px; width: 26px; height: 21px; border-radius: 12px 12px 10px 10px; transition: transform 0.18s ease-in, opacity 0.12s; }
+.aip-hand.is-big:not(.is-up) { transform: translateY(-13px) scale(0.3); }
+.aip-hand.is-big.is-r { right: 33px; }
+.aip-hand.is-big.is-up { transition: transform 0.42s cubic-bezier(0.3, 1.7, 0.45, 1) 0.22s, opacity 0.1s linear 0.22s; }
+.aip-hand.is-big.is-r.is-up { transition-delay: 0.3s; }
+/* 记好了：一笔掉一枚硬币（每枚晚多少由 bot.js 写），最后一枚进去才跳 */
+.aip-seat .bot-coin { left: 32%; top: -34%; width: 36%; height: 36%; }
+.aip-seat .bot.is-happy .bot-coin { animation: aip-coin 0.46s cubic-bezier(0.5, 0, 0.8, 0.6); }
+.aip-seat .bot.is-happy .bot-body { animation: aip-hop 0.6s cubic-bezier(0.35, 0, 0.35, 1) var(--hop, 0.2s); }
+@keyframes aip-coin {
+  0% { opacity: 0; transform: translateY(-95%) scale(0.8); }
+  22% { opacity: 1; }
+  84% { opacity: 1; transform: translateY(40%) scale(1); }
+  100% { opacity: 0; transform: translateY(90%) scale(0.7); }
+}
+@keyframes aip-hop {
+  0% { transform: none; }
+  22% { transform: scale(1.1, 0.86); }
+  52% { transform: translateY(-20%) scale(0.95, 1.07); }
+  80% { transform: scale(1.05, 0.94); }
+  100% { transform: none; }
+}
+
+/* 一句一句。自己捲，上下各 16 慢慢淡掉 */
+.aip-log {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 14px 16px 20px;
+  scroll-padding: 16px 0 20px;
+  -webkit-mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
+}
+.aip-log::-webkit-scrollbar, .aip-input::-webkit-scrollbar { display: none; }
+.aip-log:empty { pointer-events: none; }
+.aip-me { display: flex; justify-content: flex-end; padding-top: 12px; animation: ai-pop 0.36s cubic-bezier(0.2, 0.9, 0.25, 1.1) var(--d) both; }
+.aip-bubble { max-width: calc(100% - 100px); padding: 11px 16px; border-radius: 22px 22px 7px 22px; background: var(--aip-bubble); box-shadow: var(--aip-bubble-shadow); font: 400 1rem/1.294 var(--font-family); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }   /* 左边 100 留给小圆扣 */
+.aip-answer { position: relative; margin-top: 18px; }
+.aip-card { position: relative; z-index: 2; min-height: 60px; padding: 16px; border-radius: 28px; background: var(--aip-card); box-shadow: var(--aip-card-shadow); animation: ai-pop 0.4s cubic-bezier(0.2, 0.9, 0.25, 1.08) calc(var(--d) + 0.08s) both; }   /* 最矮 60：圆扣还躲着的时候才遮得住 */
+.aip-wait { display: flex; align-items: center; gap: 10px; min-height: 28px; padding-left: 4px; font: 400 0.8824rem/1.333 var(--font-family); color: var(--aip-ink); }
+.aip-dots { display: flex; gap: 5px; }
+.aip-dots > i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.3; animation: aip-dot 1s ease-in-out infinite; }
+.aip-dots > :nth-child(2) { animation-delay: 0.14s; }
+.aip-dots > :nth-child(3) { animation-delay: 0.28s; }
+@keyframes aip-dot { 0%, 60%, 100% { opacity: 0.25; transform: none; } 30% { opacity: 0.95; transform: translateY(-4px); } }
+.aip-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 2px 4px 12px 6px; }
+.aip-head { font: 650 1.1765rem/1.3 var(--font-family); letter-spacing: -0.01em; }
+.aip-total { display: flex; align-items: center; min-height: 32px; padding: 0 13px; border-radius: 16px; background: var(--sel-bg); color: var(--sel-ink); font: 650 min(0.9412rem, 30px)/1.25 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aip-items { border-radius: 20px; background: var(--aip-items); box-shadow: var(--aip-items-shadow); }
+.aip-item { position: relative; animation: ai-pop 0.4s cubic-bezier(0.2, 0.9, 0.25, 1.08) both; }
+.aip-item + .aip-item::before { content: ""; position: absolute; top: 0; left: 64px; right: 0; height: 1px; background: var(--aip-line); }
+.aip-row { width: 100%; min-height: 62px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 11px 10px; text-align: left; }   /* 字很大：金额换到第二行 */
+.aip-row:active { opacity: 0.6; }
+.aip-row .home-row-icon { flex: none; width: 42px; height: 42px; margin: -2px 0; border-radius: 50%; background: var(--aip-ic); color: var(--ink); box-shadow: none; }
+.aip-text { flex: 1 1 4.6rem; min-width: 0; }
+.aip-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 1rem/1.294 var(--font-family); }
+.aip-sub { display: flex; font: 400 0.7941rem/1.333 var(--font-family); color: var(--aip-sub); }
+.aip-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* 名字太长只缩名字，后面的日子不能被切掉 */
+.aip-when { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+.aip-twin { display: block; font: 600 0.7941rem/1.333 var(--font-family); font-variant-numeric: tabular-nums; color: var(--aip-ink); }
+.aip-end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.aip-end > svg { flex: none; color: var(--aip-chev); stroke-width: 2.2; transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1); }
+.aip-row[aria-expanded="true"] .aip-end > svg { transform: rotate(180deg); }
+.aip-amt { font: 600 1rem/1.294 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aip-amt.is-income { color: var(--income); }
+.aip-pick { padding: 2px 10px 12px; animation: ai-pop 0.3s cubic-bezier(0.2, 0.9, 0.25, 1.05) both; }
+.aip-pick .ai-cats { margin-top: 0; }
+.aip-pick .ai-cat { border-radius: 10px; }
+.aip-pick .ai-cat:not([aria-pressed="true"]) { background: var(--aip-cat); }
+.aip-drop { width: 100%; min-height: var(--hit); margin-top: 6px; border-radius: 10px; font: 600 0.8824rem/1.333 var(--font-family); color: var(--aip-red); }
+.aip-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-height: 44px; margin-top: 10px; padding-left: 6px; font: 400 0.7941rem/1.333 var(--font-family); font-variant-numeric: tabular-nums; color: var(--aip-ink); }
+.aip-tip { flex: 1 1 8rem; min-width: 0; }
+.aip-undo { flex: none; min-height: var(--hit); margin-left: auto; padding: 0 18px; border-radius: 22px; background: var(--aip-btn); font: 600 0.8824rem/1.333 var(--font-family); color: var(--ink); }
+.aip-undone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 52px; padding-left: 6px; font: 400 0.8824rem/1.333 var(--font-family); font-variant-numeric: tabular-nums; color: var(--aip-ink); }
+.aip-undone-text { min-width: 0; }
+.aip-back { flex: none; min-height: var(--hit); margin-left: auto; padding: 0 14px; border-radius: 14px; font: 600 0.8824rem/1.333 var(--font-family); color: var(--ink); }
+.aip-fail { padding: 2px 6px; font: 400 0.9412rem/1.4375 var(--font-family); }
+.aip-oops { padding: 10px 6px 2px; font: 600 0.8824rem/1.333 var(--font-family); color: var(--aip-red); }
+.aip-ask { padding: 2px 0 0; }
+.aip-ask-title { padding: 0 6px; font: 650 1rem/1.353 var(--font-family); }
+.aip-ask-text { margin-top: 5px; padding: 0 6px; font: 400 0.8824rem/1.467 var(--font-family); color: var(--aip-ink); }
+.aip-ask-two { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.aip-ask-two button { flex: 1 1 5.6rem; min-height: 46px; padding: 4px 8px; border-radius: 14px; background: var(--aip-btn); font: 600 0.8824rem/1.333 var(--font-family); color: var(--ink); }
+.aip-ask-two button + button { flex: 1.5 1 8.4rem; }
+.aip-ask-two .is-main { background: var(--sel-bg); color: var(--sel-ink); }
+
+/* 输入条：一行 22，最多 3 行，再多自己捲。整格都按得到（按边边也给光标，ai-sheet.js） */
+.aip-bar { position: relative; z-index: 1; flex: none; display: flex; align-items: flex-end; gap: 10px; margin: 10px 16px 0; }
+.aip-in { flex: 1 1 0; min-width: 0; min-height: 56px; padding: 17px 20px; border-radius: 28px; background: var(--aip-in); box-shadow: var(--aip-in-shadow); cursor: text; }
+.aip-in:focus-within { box-shadow: var(--aip-in-focus); }
+.aip-input { display: block; width: 100%; max-height: calc(3 * 1.294em); padding: 0; border: 0; outline: none; resize: none; overflow-y: auto; scrollbar-width: none; background: transparent; color: var(--ink); caret-color: var(--ink); font-family: var(--font-family); font-size: max(16px, 1rem); line-height: 1.294; }
+.aip-input::placeholder { color: var(--aip-hint); opacity: 1; }
+.aip-ruler { font-size: max(16px, 1rem); }   /* 同 .aip-input */
+.aip-go { flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--aip-go); box-shadow: var(--aip-go-shadow); color: var(--aip-go-ink); transition: transform 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.12); }
+.aip-go > svg { transition: opacity 0.2s; }
+.aip-go:disabled > svg { opacity: 0.45; }
+.aip-go:active:not(:disabled) { transform: scale(0.9); }
+/* 提示条「○○ 没有记」：在输入条上面 16，不是满宽 */
+.aip-bar .toast { position: absolute; left: 0; right: 0; bottom: calc(100% + 16px); width: fit-content; max-width: 100%; min-height: 48px; padding: 2px 6px 2px 20px; border-radius: 24px; }
+.aip-bar .toast-action { border-radius: 20px; color: var(--aip-put-back); }
+@media (prefers-reduced-motion: reduce) {
+  .overlay.is-full { opacity: 0; }
+  .overlay.is-full.is-visible { opacity: 1; }
+  .overlay-modal.is-full .modal-sheet, .overlay-modal.is-full .modal-sheet:not(.is-dragging) { transform: none; transition: none; }
+  .modal-sheet.is-ai .modal-sheet-title { transition: none; }
+  .aip, .aip *, .aip *::before, .aip *::after { animation: none !important; transition: none !important; }
 }
 
 /* 付款通知的面板「自动记账」（v5.1，js/ui/pay-sheet.js）。卡片、按钮、格子同上面 AI 记账；高度照内容，字太大放不下才在里面捲，圆扣不跟着捲 */
@@ -1976,7 +2129,7 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   margin: 0 calc(-1 * var(--margin));   /* 卡片的影子不要被裁 */
   padding: 16px var(--margin) max(51px, calc(var(--safe-bottom) + 17px));
   scroll-padding-top: 16px;
-  -webkit-mask-image: linear-gradient(transparent, #000 16px);   /* 捲上去的在圆扣下面慢慢淡掉（同 .ai-log）；没捲时那 16 是空的 */
+  -webkit-mask-image: linear-gradient(transparent, #000 16px);   /* 捲上去的在圆扣下面慢慢淡掉（同 .aip-log）；没捲时那 16 是空的 */
   mask-image: linear-gradient(transparent, #000 16px);
 }
 .pay-scroll::-webkit-scrollbar { display: none; }
@@ -4326,10 +4479,15 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
   .sc-x .bot-edge { stroke: var(--ink-2); }
   .sc-bar.is-next .sc-bar-m { color: var(--ink-2); }
   .bot-edge { stroke: var(--ink-2); }
-  .ai-bar, .ai-card, .ai-ask, .ai-say { box-shadow: 0 0 0 1px var(--ink-2); }
-  .ai-bar:focus-within { box-shadow: 0 0 0 2px var(--ink); }
+  .ai-card { box-shadow: 0 0 0 1px var(--ink-2); }
   .ai-card .home-row-mark > :first-child, .ai-btn, .ai-cat { box-shadow: inset 0 0 0 1px var(--ink-2); }
-  .ai-undone, .ai-me-text { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  .ai-undone { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  /* AI 记账整页：渐层、影子都拿掉，换成一圈实线 */
+  .modal-sheet.is-ai { background: var(--sky-top); }
+  .aip-hero-card, .aip-try, .aip-bubble, .aip-card, .aip-in { background: var(--drawer); box-shadow: 0 0 0 1px var(--ink-2); }
+  .aip-in:focus-within { box-shadow: 0 0 0 2px var(--ink); }
+  .aip-items, .aip-undo, .aip-ask-two button, .modal-sheet-action.is-icon, .aip-row .home-row-icon, .aip-try-ic { box-shadow: inset 0 0 0 1px var(--ink-2); }
+  .aip-item + .aip-item::before { background: var(--ink-2); }
   .pay-amt { box-shadow: inset 0 0 0 1px var(--ink-2); }
   /* 柠檬卡：投影与上缘亮边拿掉，只留一圈实线；右上白光拿掉，背景只留 170deg 三段柠檬（色号同柠檬卡共用规则，测试锁两边一样）；
      按压亮光也关掉（按压下沉照旧） */
@@ -4386,5 +4544,5 @@ button.update-action::after { content: ""; position: absolute; inset: -12px -8px
 /* 增加对比度时 TNG 图标不要框（Task 20-2）：上面那块的分类圆标内框（0,3,0）也套到 TNG 图标，图片盖不住四个圆角的边缘。
    这个类名不能写进 @media（tests/home-tng.test.js），所以写在那块 @media 后面、同优先度的最外层规则，靠顺序赢；一般模式本来就没有框 */
 .home-row-content .home-row-icon.is-tng { box-shadow: none; }
-/* 小面板、AI 记账那张卡：TNG 图标同首页（圆角方、没有底和框）；写在这里才排在圆的、加框的后面 */
-.ai-card .home-row-mark > .is-tng { border-radius: 12px; background: none; box-shadow: none; }
+/* 小面板、AI 记账的列：TNG 图标同首页（圆角方、没有底和框）；写在这里才排在圆的、加框的后面 */
+.ai-card .home-row-mark > .is-tng, .aip-row .home-row-icon.is-tng { border-radius: 12px; background: none; box-shadow: none; }

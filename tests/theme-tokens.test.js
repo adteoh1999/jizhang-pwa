@@ -170,7 +170,7 @@ test('v2.3.1 时长：面板退场 0.25s、遮罩 0.2s、toast 0.2s、action she
   assert.match(css, /\.home-row-delete\.is-animating \{ transition: width 0\.2s var\(--ease-out\); \}/);
   const sheet = readFileSync(new URL('js/ui/sheet.js', root), 'utf8');
   assert.match(sheet, /setTimeout\(endEntering, 450\)/);
-  assert.match(sheet, /setTimeout\(remove, 350\)/);
+  assert.match(sheet, /setTimeout\(remove, full \? 560 : 350\)/);
 });
 
 test('数字滚轮：容器裁切、行高等于格高，非数字段保留空格', () => {
