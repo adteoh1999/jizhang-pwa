@@ -9,12 +9,22 @@ export function svg(tag, attrs, ...kids) {
   return el;
 }
 
-let made = 0; // 渐变的编号：同一页有好几颗，不能重复
+let made = 0; // 渐变的编号：一颗四个、同一页有好几颗，不能重复
 
 /** 只画，不会自己动（首页「2 笔等你决定」的小圆扣也用这个）。回两只眼睛那一层。 */
 export function drawBot(el) {
-  const id = `bot-g${made += 1}`;
-  const stop = (offset, color) => svg('stop', { offset, 'stop-color': color });
+  const defs = svg('defs', {});
+  /** 加一个渐变，回 url(#…)。stops：[位置, 颜色, 透明度]。 */
+  const paint = (tag, at, stops) => {
+    const id = `bot-g${made += 1}`;
+    defs.append(svg(tag, { id, ...at }, ...stops.map(([offset, color, alpha]) => svg('stop', { offset, 'stop-color': color, ...(alpha === undefined ? {} : { 'stop-opacity': alpha }) }))));
+    return `url(#${id})`;
+  };
+  const down = { x1: 0, y1: 0, x2: 0, y2: 1 };
+  const ball = paint('radialGradient', { cx: 0.36, cy: 0.2, r: 0.95 }, [[0, '#5A5A52'], [0.3, '#36362F'], [0.7, '#1F1F1D'], [1, '#121211']]);
+  const rim = paint('linearGradient', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#DFF6F8', 0.75], [0.34, '#fff', 0.06], [0.7, '#fff', 0.04], [1, '#E7FE54', 0.6]]);
+  const face = paint('linearGradient', down, [[0, '#2B2B28'], [1, '#151514']]);
+  const shine = paint('linearGradient', down, [[0, '#fff', 0.34], [1, '#fff', 0]]);
   const eye = () => h('span', { class: 'bot-eye' }, h('span', { class: 'bot-open' }),
     svg('svg', { class: 'bot-smile', viewBox: '0 0 20 13' }, svg('path', { d: 'M2.6 10.2C4.4 5 7 2.8 10 2.8s5.6 2.2 7.4 7.4' })));
   const eyes = h('span', { class: 'bot-eyes' }, h('span', { class: 'bot-scan' }, eye(), eye()));
@@ -22,10 +32,12 @@ export function drawBot(el) {
     h('span', { class: 'bot-shadow', 'aria-hidden': 'true' }),
     h('span', { class: 'bot-body', 'aria-hidden': 'true' },
       svg('svg', { class: 'bot-skin', viewBox: '0 0 100 100' },
-        svg('defs', {}, svg('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, '#43433D'), stop(0.42, '#2A2A28'), stop(1, '#1A1A18'))),
-        svg('circle', { class: 'bot-edge', cx: 50, cy: 50, r: 49, fill: `url(#${id})` }),
-        svg('circle', { cx: 50, cy: 50, r: 42.5, fill: 'none', stroke: '#fff', 'stroke-opacity': 0.12, 'stroke-width': 1.6 }),
-        svg('path', { d: 'M28 13.5a43 43 0 0 1 40-1.6', fill: 'none', stroke: '#fff', 'stroke-opacity': 0.3, 'stroke-width': 2.6, 'stroke-linecap': 'round' })),
+        defs,
+        svg('circle', { class: 'bot-edge', cx: 50, cy: 50, r: 49, fill: ball }),
+        svg('circle', { cx: 50, cy: 50, r: 48, fill: 'none', stroke: rim, 'stroke-width': 1.6 }),
+        svg('circle', { cx: 50, cy: 50, r: 41.5, fill: face }),
+        svg('circle', { cx: 50, cy: 50, r: 41.5, fill: 'none', stroke: '#fff', 'stroke-opacity': 0.09, 'stroke-width': 1.2 }),
+        svg('path', { d: 'M17.5 38a35.5 35.5 0 0 1 60-13.5c-8 5.5-15 8-27 8.5-12 .4-22 1-33 5z', fill: shine, opacity: 0.5 })),
       eyes),
     h('span', { class: 'bot-coin', 'aria-hidden': 'true' },
       svg('svg', { viewBox: '0 0 20 20' }, svg('circle', { cx: 10, cy: 10, r: 8.8 }),

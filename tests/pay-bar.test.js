@@ -225,7 +225,7 @@ test('小圆扣：几笔就几颗，三笔以上都是三颗；跟大圆扣同�
     assert.deepEqual(m.children.map((c) => c.className), q('.home-ai').children.map((c) => c.className));
     assert.equal(m.querySelectorAll('.bot-eye').length, 2);
   }
-  assert.equal(new Set(all('linearGradient').map((g) => g.getAttribute('id'))).size, 4, '渐变编号不重复');
+  assert.equal(new Set(all('linearGradient, radialGradient').map((g) => g.getAttribute('id'))).size, 4 * 4, '四颗，渐变编号不重复');
 }));
 
 const LIST = [ask(2), ask(1)];

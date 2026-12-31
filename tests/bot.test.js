@@ -59,9 +59,24 @@ test('长相：影子、身体、两只眼睛、硬币都在，全部不给读�
   for (const c of el.children) assert.equal(c.getAttribute('aria-hidden'), 'true');
   const other = dom.mk('span');
   createBot(other);
-  const ids = [el, other].map((x) => x.querySelector('linearGradient').getAttribute('id'));
-  assert.notEqual(ids[0], ids[1]);
-  assert.equal(el.querySelector('[class="bot-edge"]').getAttribute('fill'), `url(#${ids[0]})`);
+  const ids = [el, other].map((x) => x.querySelectorAll('radialGradient, linearGradient').map((g) => g.getAttribute('id')));
+  assert.equal(new Set(ids.flat()).size, 8, '一颗四个，两颗都不重复');
+  const skin = el.querySelector('[class="bot-skin"]');
+  const used = skin.children.slice(1).flatMap((c) => ['fill', 'stroke'].map((k) => c.getAttribute(k))).filter((v) => /^url/.test(v ?? ''));
+  assert.deepEqual(used, ids[0].map((id) => `url(#${id})`), '四个渐变都用到了，照先后');
+  assert.equal(el.querySelector('[class="bot-edge"]').getAttribute('fill'), `url(#${el.querySelector('radialGradient').getAttribute('id')})`);
+}));
+
+test('新皮（v6.0，照样稿）：暗色的球、边上一圈青到柠檬的细光、里面的面板、上面一片淡淡的反光', () => stage(({ el }) => {
+  const stops = (g) => g.children.map((s) => [s.getAttribute('offset'), s.getAttribute('stop-color'), s.getAttribute('stop-opacity')].filter((v) => v !== null).join(' '));
+  const g = el.querySelectorAll('radialGradient, linearGradient');
+  assert.deepEqual(g.map(stops), [
+    ['0 #5A5A52', '0.3 #36362F', '0.7 #1F1F1D', '1 #121211'],
+    ['0 #DFF6F8 0.75', '0.34 #fff 0.06', '0.7 #fff 0.04', '1 #E7FE54 0.6'],
+    ['0 #2B2B28', '1 #151514'],
+    ['0 #fff 0.34', '1 #fff 0'],
+  ]);
+  assert.deepEqual(el.querySelector('[class="bot-skin"]').querySelectorAll('circle').map((c) => c.getAttribute('r')), ['49', '48', '41.5', '41.5']);
 }));
 
 test('待机：开始后 2.6–5.8 秒眨一次、眨 125ms，之后一直有', async () => {
