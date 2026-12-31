@@ -14,10 +14,15 @@
 //   avatar { pocket, no }      → 200 { v, jpeg }／200 { v: null }（没有照片、不是成员、已经退出：同一句，不分是哪一种）；都不带＝自己的
 //   avatar_set { jpeg }        → 200 { v }／429 { code: 'limited' }（一天 20 次）。jpeg＝256×256 JPEG 的 base64，附带的资料在这里拿掉才存；只能换自己的
 //   avatar_drop                → 200 { ok: true }
+//   split  { pocket, key, mode, w, was } → 200 { ok: true }／409 { code: 'changed' }：分摊怎么分（只有建的人），从 key 那一期起（all｜2026-12｜2026-12-24）
+//          mode：even｜own｜off；w＝{ 成员编号: 几成 }：own 合计 100、even 每人 1、off 是 {}。was＝App 看到那一期用的那一列 { from, mode, w }，没有＝null
+//   give   { pocket, items }   → 200 { ok: true }／409 { code: 'changed' }：补给了（付的人、收的人都能按），1–100 笔，要就全部成功
+//          一笔＝{ id（App 产生，再送一次不会多）, key, from, to, v（仙）, seen（看到这一期这两个人给过的编号）, split（看到那一期用的那一列） }
+//   ungive { pocket, ids }     → 200 { ok: true }／409 { code: 'changed' }：改回还没给（只有那两个人）
 // 共用：OPTIONS → 204；不是 POST → 405；没 token → 401；动作或参数不对 → 400（一个服务器都不叫）；
 //   查身份 gone／unauthorized → 401、失败 → 503；不是邮箱账号 → 403；没有这个 Pocket、不是成员、不是建的人 → 404 { code: 'gone' }（不分是哪一种）；
 //   资料库失败或回的样子不对 → 503；服务器少了设定 → 500；整个请求大过 PK_BODY_MAX → 400。
-// 谁能看、谁能改、分期怎么算都写在 SQL 里（11-pocket.sql、12-pocket-period.sql、15-pocket-color.sql、17-avatar.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
+// 谁能看、谁能改、分期怎么算都写在 SQL 里（11-pocket.sql、12-pocket-period.sql、15-pocket-color.sql、17-avatar.sql、20-pocket-split.sql）；这里只负责「是谁」和整理参数。p_user 一律用查到的身份，不看 App 送的。
 // 日志只记「哪个动作＋rpc 固定文字」，绝不记名字、金额、备注、邀请码、照片、id、邮箱、token。
 import { json, secretKey, rpc, corsHeaders } from '../_shared/http.ts';
 import { getUser, bearer } from '../_shared/user.ts';
@@ -61,12 +66,14 @@ const pkPocketName = (raw: unknown) => pkName(raw, 20);
 const pkMe = (raw: unknown) => { const s = pkName(raw, 12); return s === null || s.includes('@') ? null : s; };
 const pkCode = (raw: string) => raw.toUpperCase().replace(/[\s\p{Pd}]/gu, '');
 
-// 真的有那一天，2000–2099 年（同 12 的表）
-const pkDate = (x: unknown): x is string => {
-  if (typeof x !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(x)) return false;
+// 真的有那一天
+const pkDay = (x: unknown): x is string => {
+  if (typeof x !== 'string' || !/^[1-9]\d{3}-\d\d-\d\d$/.test(x)) return false;
   const t = Date.parse(`${x}T00:00:00Z`);
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === x;
 };
+// 2000–2099 年（同 12 的表）
+const pkDate = (x: unknown): x is string => pkDay(x) && x.startsWith('20');
 // 多久重新算：什么都没带 → {}；不对 → null
 function pkPeriod(x: PkObj, modes: string[]): PkObj | null {
   const none = x.starts === undefined && x.ends === undefined;
@@ -116,8 +123,24 @@ function pkJpeg(raw: unknown): string | null {
   }
 }
 
+// 分摊
+const pkPeriodKey = (x: unknown): x is string => x === 'all' || (typeof x === 'string' && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(x)) || pkDate(x);
+const pkW = (w: unknown): w is PkObj => pkIsObj(w) && Object.keys(w).length <= 100
+  && Object.entries(w).every(([no, n]) => /^[1-9]\d{0,8}$/.test(no) && Number.isInteger(n) && n >= 0 && n <= 100);
+// App 看到那一期用的那一列：没有 → null；不对 → undefined
+const pkRow = (r: any) => (r === null ? null
+  : pkIsObj(r) && (r.from === null || pkDay(r.from)) && (r.mode === 'even' || r.mode === 'own') && pkW(r.w) ? { from: r.from, mode: r.mode, w: r.w } : undefined);
+const pkIds = (x: unknown): x is string[] => Array.isArray(x) && x.every(pkId) && new Set(x).size === x.length;
+const pkNo = (x: unknown): x is number => pkInt(x, 2147483647);
+function pkGive(i: any): PkObj | null {
+  const split = pkIsObj(i) ? pkRow(i.split) : undefined;
+  return split !== undefined && pkId(i.id) && pkPeriodKey(i.key) && pkNo(i.from) && pkNo(i.to) && i.from !== i.to && pkInt(i.v, 9999999999) && pkIds(i.seen)
+    ? { id: i.id, key: i.key, from: i.from, to: i.to, v: i.v, seen: i.seen, split } : null;
+}
+
 const pkOnlyPocket = (x: PkObj) => (pkId(x.pocket) ? { p_pocket: x.pocket } : null);
 const pkDone = (r: unknown): [number, unknown] | null => (r === true ? [200, { ok: true }] : r === false ? PK_GONE : null);
+const pkChanged = (r: unknown): [number, unknown] | null => (r === 'changed' ? [409, { code: r }] : pkDone(r));
 
 const PK_ACTIONS = new Map<string, PkAction>([
   ['list', {
@@ -160,7 +183,7 @@ const PK_ACTIONS = new Map<string, PkAction>([
       if (x.mode === undefined) return args;
       return x.was === 'none' || x.was === 'month' || pkDate(x.was) ? { ...args, ...period, p_was: x.was } : null;
     },
-    back: (r) => (r === 'overlap' || r === 'changed' ? [409, { code: r }] : pkDone(r)),
+    back: (r) => (r === 'overlap' ? [409, { code: r }] : pkChanged(r)),
   }],
   ['delete', { rpc: 'svc_pocket_delete', args: pkOnlyPocket, back: pkDone }],
   ['invite', {
@@ -216,6 +239,34 @@ const PK_ACTIONS = new Map<string, PkAction>([
     },
   }],
   ['avatar_drop', { rpc: 'svc_avatar_set', args: () => ({ p_jpeg: null }), back: (r) => (pkIsObj(r) && r.r === 'ok' ? [200, { ok: true }] : null) }],
+  ['split', {
+    rpc: 'svc_pocket_split',
+    args: (x) => {
+      const was = pkRow(x.was);
+      if (!pkId(x.pocket) || !pkPeriodKey(x.key) || was === undefined || !pkW(x.w)) return null;
+      const ns: number[] = Object.values(x.w);
+      const fits = x.mode === 'own' ? ns.reduce((a, b) => a + b, 0) === 100 : x.mode === 'even' ? ns.length > 0 && ns.every((n) => n === 1) : x.mode === 'off' && ns.length === 0;
+      return fits ? { p_pocket: x.pocket, p_key: x.key, p_mode: x.mode, p_w: x.w, p_was: was } : null;
+    },
+    back: pkChanged,
+  }],
+  ['give', {
+    rpc: 'svc_pocket_give',
+    args: (x) => {
+      if (!pkId(x.pocket) || !Array.isArray(x.items) || x.items.length < 1 || x.items.length > 100) return null;
+      const items = x.items.map(pkGive);
+      if (!items.every((i): i is PkObj => i !== null)) return null;
+      // 同一期同一对人只能有一笔：不然一次就记了两次
+      const once = (of: (i: PkObj) => string) => new Set(items.map((i) => of(i as PkObj))).size === items.length;
+      return once((i) => i.id) && once((i) => [i.key, Math.min(i.from, i.to), Math.max(i.from, i.to)].join()) ? { p_pocket: x.pocket, p_items: items } : null;
+    },
+    back: pkChanged,
+  }],
+  ['ungive', {
+    rpc: 'svc_pocket_ungive',
+    args: (x) => (pkId(x.pocket) && pkIds(x.ids) && x.ids.length >= 1 && x.ids.length <= 100 ? { p_pocket: x.pocket, p_ids: x.ids } : null),
+    back: pkChanged,
+  }],
 ]);
 
 export async function pkHandle(req: Request, deps: PkDeps): Promise<Response> {

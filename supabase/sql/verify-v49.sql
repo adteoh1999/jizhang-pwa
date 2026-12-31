@@ -49,7 +49,7 @@ begin
     if exists (select 1 from unnest(fns) f(sig), unnest(array['anon', 'authenticated']) r(rl) where has_function_privilege(r.rl, f.sig, 'execute')) then v := v || '外人叫得到函数 '; end if;
     if exists (select 1 from unnest(fns) f(sig) where f.sig like 'svc.%' and not has_function_privilege('service_role', f.sig, 'execute')) then v := v || 'service_role叫不到 '; end if;
     if exists (select 1 from pg_proc r where r.pronamespace = 'svc'::regnamespace and r.proname like 'svc\_%' group by r.proname having count(*) > 1) then v := v || '有同名的两个函数 '; end if;
-    select count(*) into n from pg_proc r where r.pronamespace = 'svc'::regnamespace and r.proname like 'svc\_pocket\_%';
+    select count(*) into n from pg_proc r where r.pronamespace = 'svc'::regnamespace and r.proname like 'svc\_pocket\_%' and r.proname not in ('svc_pocket_split', 'svc_pocket_give', 'svc_pocket_ungive');  -- 后面三个是 20 加的，由 verify-pocket-split 看
     if n <> 11 then v := v || format('svc_pocket_有 %s 个 ', n); end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PP0 结构不对:' || v)); end if;
   exception when others then fails := array_append(fails, ('PP0:' || sqlerrm));

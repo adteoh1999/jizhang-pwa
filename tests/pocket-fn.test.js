@@ -31,6 +31,8 @@ const ROWS = {
 };
 const INVITE = { code: CODE, expires_at: '2026-12-29T04:00:00+00:00' };
 
+const GIVE = { id: PID, key: '2026-12', from: 2, to: 1, v: 25000, seen: [], split: { from: '2026-12-01', mode: 'even', w: { 1: 1, 2: 1 } } };
+
 // 每个动作：[App 送的, rpc 名, rpc 的参数（不含 p_user）, rpc 回的, 回给 App 的状态, 内容]
 const OK = [
   [{ action: 'list' }, 'svc_pocket_list', {}, [POCKET], 200, { pockets: [POCKET] }],
@@ -62,6 +64,13 @@ const OK = [
   [{ action: 'avatar', pocket: PID, no: 2 }, 'svc_avatar_get', { p_pocket: PID, p_no: 2 }, { v: null }, 200, { v: null }],
   [{ action: 'avatar_set', jpeg: J.DIRTY }, 'svc_avatar_set', { p_jpeg: J.CLEAN }, { r: 'ok', v: PID }, 200, { v: PID }],
   [{ action: 'avatar_drop' }, 'svc_avatar_set', { p_jpeg: null }, { r: 'ok', v: null }, 200, { ok: true }],
+  // v6.1 分摊：App 看到的样子（was、split、seen）原样带过去；多塞的栏位不带
+  [{ action: 'split', pocket: PID, key: '2026-12', mode: 'own', w: { 1: 70, 2: 30 }, was: null }, 'svc_pocket_split', { p_pocket: PID, p_key: '2026-12', p_mode: 'own', p_w: { 1: 70, 2: 30 }, p_was: null }, true, 200, { ok: true }],
+  [{ action: 'split', pocket: PID, key: 'all', mode: 'off', w: {}, was: { from: null, mode: 'own', w: { 1: 40, 2: 35 }, x: 1 } }, 'svc_pocket_split', { p_pocket: PID, p_key: 'all', p_mode: 'off', p_w: {}, p_was: { from: null, mode: 'own', w: { 1: 40, 2: 35 } } }, true, 200, { ok: true }],
+  [{ action: 'split', pocket: PID, key: '2026-12-24', mode: 'even', w: { 1: 1, 12: 1 }, was: { from: '1999-12-01', mode: 'even', w: {} } }, 'svc_pocket_split', { p_pocket: PID, p_key: '2026-12-24', p_mode: 'even', p_w: { 1: 1, 12: 1 }, p_was: { from: '1999-12-01', mode: 'even', w: {} } }, true, 200, { ok: true }],
+  [{ action: 'give', pocket: PID, items: [GIVE] }, 'svc_pocket_give', { p_pocket: PID, p_items: [GIVE] }, true, 200, { ok: true }],
+  [{ action: 'give', pocket: PID, items: [{ ...GIVE, x: 1 }, { ...GIVE, id: UID, key: '2026-11', from: 1, to: 2, seen: [PID, UID], split: null }] }, 'svc_pocket_give', { p_pocket: PID, p_items: [GIVE, { ...GIVE, id: UID, key: '2026-11', from: 1, to: 2, seen: [PID, UID], split: null }] }, true, 200, { ok: true }],
+  [{ action: 'ungive', pocket: PID, ids: [PID, UID] }, 'svc_pocket_ungive', { p_pocket: PID, p_ids: [PID, UID] }, true, 200, { ok: true }],
 ];
 const byAction = (a) => OK.find(([b]) => b.action === a);
 
@@ -93,10 +102,10 @@ test('原始码：顶层名字一律 pk／Pk／PK_ 开头；含 _shared 的行�
   assert.deepEqual(lines.map((l) => l.match(/_shared\/([\w.-]+\.ts)/)[1]).sort(), ['http.ts', 'user.ts']);
 });
 
-test('叫的 rpc 名与参数，跟 SQL 的函数签名对得上（11，再盖上 12、15 改过的，加上 17 的；PostgREST 照参数名找函数，差一个就找不到）', () => {
+test('叫的 rpc 名与参数，跟 SQL 的函数签名对得上（11，再盖上 12、15 改过的，加上 17、20 的；PostgREST 照参数名找函数，差一个就找不到）', () => {
   const sigs = new Map();
-  for (const f of ['11-pocket.sql', '12-pocket-period.sql', '15-pocket-color.sql', '17-avatar.sql']) for (const m of readFileSync(new URL(`../supabase/sql/${f}`, import.meta.url), 'utf8').matchAll(/create or replace function svc\.(\w+)\(([^)]*)\)/g)) sigs.set(m[1], m[2].split(',').map((x) => x.trim()));
-  assert.equal(sigs.size, 13);
+  for (const f of ['11-pocket.sql', '12-pocket-period.sql', '15-pocket-color.sql', '17-avatar.sql', '20-pocket-split.sql']) for (const m of readFileSync(new URL(`../supabase/sql/${f}`, import.meta.url), 'utf8').matchAll(/create or replace function svc\.(\w+)\(([^)]*)\)/g)) sigs.set(m[1], m[2].split(',').map((x) => x.trim()));
+  assert.equal(sigs.size, 16);
   assert.deepEqual([...new Set(OK.map(([, name]) => name))].sort(), [...sigs.keys()].sort());
   for (const [name, ps] of sigs) {
     const sent = OK.filter(([, n]) => n === name).map(([, , args]) => ['p_user', ...Object.keys(args)]);
@@ -215,7 +224,7 @@ for (const [label, mod] of await loadBoth('pocket')) {
       const r = await run(byAction(a)[0], routes({ reply: () => jsonRes(200, null) }));
       assert.deepEqual([r.status, r.body], [404, GONE], a);
     }
-    for (const a of ['edit', 'delete', 'revoke', 'leave', 'remove', 'rename']) {
+    for (const a of ['edit', 'delete', 'revoke', 'leave', 'remove', 'rename', 'split', 'give', 'ungive']) {
       const r = await run(byAction(a)[0], routes({ reply: () => jsonRes(200, false) }));
       assert.deepEqual([r.status, r.body], [404, GONE], a);
     }
@@ -231,6 +240,14 @@ for (const [label, mod] of await loadBoth('pocket')) {
         assert.deepEqual(r.logs, [], '不是坏掉，不写日志');
       }
       for (const a of ['delete', 'revoke', 'leave', 'remove', 'rename', 'create']) assert.equal((await run(byAction(a)[0], routes({ reply: () => jsonRes(200, code) }))).status, 503, a);
+    }
+  });
+
+  test(`${label}：分摊三个动作——别人刚改过、刚按过 409 changed，不写日志；回 overlap 算坏掉`, async () => {
+    for (const [b] of OK.filter(([x]) => ['split', 'give', 'ungive'].includes(x.action))) {
+      const r = await run(b, routes({ reply: () => jsonRes(200, 'changed') }));
+      assert.deepEqual([r.status, r.body, r.logs], [409, { code: 'changed' }, []], b.action);
+      assert.equal((await run(b, routes({ reply: () => jsonRes(200, 'overlap') }))).status, 503, b.action);
     }
   });
 
@@ -271,6 +288,8 @@ for (const [label, mod] of await loadBoth('pocket')) {
   test(`${label}：参数不对 → 400，一个服务器都不叫`, async () => {
     const f = routes();
     const with_ = (a, o) => ({ ...byAction(a)[0], ...o });
+    const item = (o) => with_('give', { items: [{ ...GIVE, ...o }] });
+    const many = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
     const cases = [
       ...['rows', 'edit', 'delete', 'invite', 'revoke', 'leave', 'remove', 'rename'].flatMap((a) =>
         [undefined, null, '', 'abc', 5, `${PID}x`, [PID]].map((pocket) => with_(a, { pocket }))),
@@ -293,6 +312,18 @@ for (const [label, mod] of await loadBoth('pocket')) {
       ...[undefined, null, '', 'custom', 'all', 5, '2026-12', '2026-02-30'].map((was) => with_('edit', { mode: 'month', was })), with_('edit', { was: 'month' }),
       ...[null, '', 'All', 'none', 5, '2026', '2026-1', '2026-12-', '2026-12-24 ', "2026-12'--", ['all']].map((key) => with_('rows', { key })),
       ...[null, '', 5, '2026-12', '2026-02-30', ['2026-12-28']].map((after) => with_('rows', { key: '2026-12', after })), with_('rows', { after: '2026-12-28' }),
+      // 分摊
+      ...['split', 'give', 'ungive'].flatMap((a) => [undefined, null, '', 'abc', 5, [PID]].map((pocket) => with_(a, { pocket }))),
+      ...[undefined, null, '', 'next', 'All', 5, '2026', '0999-12', '2026-13', '2026-00', '2026-1', '2026-02-30', '2026-12-24 ', ['all']].flatMap((key) => [with_('split', { key }), item({ key })]),
+      ...[undefined, null, '', 'Even', 'none', 5, ['own']].map((mode) => with_('split', { mode })),
+      ...[undefined, null, [], [70, 30], 'x', {}, { 1: 70, 2: 31 }, { 1: 70, 2: 29 }, { 1: 70.5, 2: 29.5 }, { 1: 110, 2: -10 }, { 1: '70', 2: 30 }, { 1: 70, 2: 30, 3: null }, { 0: 70, 2: 30 }, { '01': 70, 2: 30 }, { '-1': 70, 2: 30 }, { a: 70, 2: 30 }, { 1.5: 70, 2: 30 }, { 9999999999: 70, 2: 30 }, { constructor: 100 },
+        Object.fromEntries(Array.from({ length: 101 }, (_, i) => [i + 1, i ? 0 : 100]))].map((w) => with_('split', { w })),
+      ...[{}, { 1: 70, 2: 30 }, { 1: 1, 2: 0 }, { 1: 2, 2: 1 }].map((w) => with_('split', { mode: 'even', w })), with_('split', { mode: 'off', w: { 1: 100 } }), with_('split', { mode: 'off', w: undefined }),
+      ...[undefined, 'x', 5, [], {}, { ...GIVE.split, from: undefined }, { ...GIVE.split, from: '2026-02-30' }, { ...GIVE.split, from: 'all' }, { ...GIVE.split, mode: 'off' }, { ...GIVE.split, w: null }, { ...GIVE.split, w: { 1: 101 } }, { ...GIVE.split, w: { x: 1 } }].flatMap((was) => [with_('split', { was }), item({ split: was })]),
+      ...[undefined, null, [], {}, 'x', [null], [5], [GIVE, GIVE], [GIVE, { ...GIVE, id: UID }], [GIVE, { ...GIVE, id: UID, from: 1, to: 2 }], [GIVE, { ...GIVE, key: '2026-11' }], Array.from({ length: 101 }, (_, i) => ({ ...GIVE, id: many(i), key: `${2000 + i}-01` }))].map((items) => with_('give', { items })),
+      ...[undefined, null, 'abc', 5].map((id) => item({ id })), ...[undefined, null, 0, -1, 1.5, '2', 1, 2147483648].map((from) => item({ from })), ...[undefined, 0, 2, '1'].map((to) => item({ to })),
+      ...[undefined, null, 0, -1, 0.5, '5', 10000000000].map((v) => item({ v })), ...[undefined, null, 'x', {}, [5], ['x'], [UID, 'x'], [UID, UID]].map((seen) => item({ seen })),
+      ...[undefined, null, [], 'x', {}, [5], ['x'], [PID, PID], Array.from({ length: 101 }, (_, i) => many(i))].map((ids) => with_('ungive', { ids })),
       // 头像：只带一半、号码不对
       { action: 'avatar', pocket: PID }, { action: 'avatar', no: 1 }, { action: 'avatar', pocket: null, no: 1 }, { action: 'avatar', pocket: 'abc', no: 1 }, ...[null, 0, 1.5, '2', 2147483648].map((no) => ({ action: 'avatar', pocket: PID, no })),
     ];
@@ -302,6 +333,15 @@ for (const [label, mod] of await loadBoth('pocket')) {
       assert.deepEqual([r.status, r.body], [400, BAD], JSON.stringify(b));
     }
     assert.equal(f.calls.length, 0);
+  });
+
+  test(`${label}：分摊的边——0 和 100、100 个人、100 笔、最大的金额都收`, async () => {
+    const ok = async (b) => { const f = routes(); const r = await run(b, f); assert.equal(r.status, 200, JSON.stringify(b).slice(0, 90)); return rpcOf(f)[0].body; };
+    const many = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    const w = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [i + 1, i ? 0 : 100]));
+    assert.deepEqual((await ok({ ...byAction('split')[0], w })).p_w, w);
+    assert.equal((await ok({ ...byAction('give')[0], items: Array.from({ length: 100 }, (_, i) => ({ ...GIVE, id: many(i), key: `${2000 + i}-01`, v: 9999999999 })) })).p_items.length, 100);
+    assert.equal((await ok({ ...byAction('ungive')[0], ids: Array.from({ length: 100 }, (_, i) => many(i)) })).p_ids.length, 100);
   });
 
   test(`${label}：名字先整理——拿掉看不见的字、各种空白压成一个、去头尾；照码点数字数；Pocket 名字可以有 @`, async () => {
