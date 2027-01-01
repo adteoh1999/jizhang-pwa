@@ -147,6 +147,22 @@ const PAY_STUB = `(() => {
 })()`;
 const PAY_FUEL_ID = 'aaaaaaaa-0000-4000-9100-000000000003';
 const PAY_FUEL = `(() => { const at = new Date().toISOString(); return window.__store.applyRemote('transactions', [{ id: '${PAY_FUEL_ID}', kind: 'expense', amount_minor: 20000, category_id: window.__store.categories('expense')[0].id, occurred_on: '2026-12-18', note: 'SHELL CONTOH · 示例卡', created_at: at, updated_at: at, deleted: false, source: 'bot', via: 'applepay' }], { owner: '${UID}' }).then(() => 1); })()`;
+// 拍单据、传截图（v6.2）：图是画出来的，答案是假的（页面里换掉 ai-photo 那一个请求）
+const PHOTO_STUB = `(() => {
+  const real = window.fetch;
+  window.fetch = async (u, o) => (String(u).endsWith('/ai-photo') ? new Response(JSON.stringify(window.__photo), { status: 200 }) : real(u, o));
+  return window.__store.setMeta('ai_photo_ok', null).then(() => 1);
+})()`;
+const PHOTO_OK = { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'JUMLAH', clear: true, merchant: '示例杂货', category_id: 'food', date: '' };
+const givePhoto = (answer) => async (S) => {
+  await S.run(`(async () => {
+    window.__photo = ${JSON.stringify(answer)}; window.__photo.amount_minor += 100 * window.__store.transactions().length; // 每次不同：一样的会说「记过了」
+    const c = document.createElement('canvas'); c.width = 600; c.height = 800; const p = c.getContext('2d'); p.fillStyle = '#7FA08C'; p.fillRect(0, 0, 600, 800);
+    const t = new DataTransfer(); t.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/jpeg'))], 'a.jpg', { type: 'image/jpeg' }));
+    const i = document.querySelector('.aip-bar input[type=file]'); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1;
+  })()`);
+  await S.sleep(3800); // 圆扣笑完、停下来才量
+};
 const openPay = (hash) => async (S) => { await S.run(PAY_STUB); await S.run(`(() => { location.hash = ${hash}; return 1; })()`); await S.sleep(1800); };
 
 export const SCENARIOS = [
@@ -287,6 +303,15 @@ export const SCENARIOS = [
       { id: 'undone', apply: async (S) => { await S.run('window.__raToast?.close(), 1'); await S.click('.aip-undo', undefined, 900); } },
       { id: 'fail', apply: aiSay('你好') },
       { id: 'ask', apply: aiSay('示例店 3.30') },
+    ] },
+  { id: 'ai-photo', covers: ['js/ui/photo-view.js#openPhotoView', 'js/ui/photo-view.js#openPhotoView（dialog）'], ready: '.aip-pic', open: async (S) => { await S.click('.home-ai', undefined, 2000); await S.run(PHOTO_STUB); },
+    states: [
+      { id: 'ask', apply: givePhoto(PHOTO_OK) },
+      { id: 'done', apply: async (S) => { await S.click('.aip-ask-two button', '可以', 3800); } },
+      { id: 'pick', apply: async (S) => { await S.click('button.aip-row', undefined, 900); } },
+      { id: 'hold', apply: givePhoto({ ...PHOTO_OK, state: 'unpaid', amount_minor: 13245 }) },
+      { id: 'fail', apply: givePhoto({ r: 'no', why: 'failed-' }) },
+      { id: 'view', apply: async (S) => { await S.click('.aip-photo', undefined, 1200); } },
     ] },
   // 付款通知（v5.1）：点通知进来的小面板（记好的、要记吗），关掉以后首页那条。会真的删一笔，排后面
   { id: 'pay-ask', covers: ['js/ui/pay-sheet.js#openPayLink'], ready: '.pay-more .pay-rest', open: openPay(`'#ask=${PAY_ASK}'`) },
