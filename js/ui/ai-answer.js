@@ -23,11 +23,12 @@ export const warn = (e) => console.warn(`[ai-sheet] 没存成：${e?.name || 'Er
 export const noWeekday = (text) => text.replace(/ 周.$/, '');
 export const dayShort = (date, today) => noWeekday(formatDayHeader(date, today)); // 今天、昨天、12 月 8 日
 const focus = (el) => el.focus({ preventScroll: true });
+const TWICE_MS = 500;
 
 /**
  * page：整页给的 { bar, closePick, toast, isClosed(), reveal(el), happy(几笔), idle(), focus()（焦点先放回整页）, edit(账, 关掉以后), watch(fn)（账变了就叫，关页自己停） }。
  * photo：传图的那种才有 { wait（平常等的时候写什么）, view()（看大图） }。
- * 回 { el, wait(写什么), ask(元素), fail(一句话, 再试一次), hold({ title, tx, when, ghost, foot, button, onPress })（先不记，给他看那一笔）, done(items, 有没有剩下的), late(哪笔, 为什么没认出来) }。
+ * 回 { el, wait(写什么), ask(元素), fail(一句话, 再试一次), hold({ title, tx, when, ghost, foot, button, onPress, main })（不是新记的，给他看那一笔；main：[字, 按下去]，左边多一颗主要的，两颗一样宽）, done(items, 有没有剩下的), late(哪笔, 为什么没认出来) }。
  * items 每笔 { id, tx, first（一开始放的分类）, joined（金额里的全形逗号当成千分位）, twin（同一天已经有一样金额的那句）, miss（NO_ANSWER 的键） }，传图的多 { tip（底下要先说的）, seen（写着 TOTAL 47.30） }；照写的先后，卡上永远照这个排。
  */
 export function answerCard(store, page, photo = null) {
@@ -39,12 +40,14 @@ export function answerCard(store, page, photo = null) {
   let hint = ''; // 底下那行
   let queue = Promise.resolve();
   let moved = false; // 按的那颗会不见，焦点先放在整页上
+  let pressedAt = 0;
+  const twice = () => Date.now() - pressedAt < TWICE_MS; // 刚按过：换好的样子在同一个地方可能是别的钮，半秒里的不算
 
   const oops = h('p', { class: 'aip-oops' }, NOT_SAVED);
   const sum = h('div', { class: 'aip-sum' });
   const list = h('div', { class: 'aip-items' });
   const tip = h('span', { class: 'aip-tip' });
-  const undoBtn = h('button', { type: 'button', class: 'aip-undo pressable', on: { click: undo } });
+  const undoBtn = h('button', { type: 'button', class: 'aip-undo pressable', on: { click: () => { if (!twice()) undo(); } } });
   const undoneText = h('span', { class: 'aip-undone-text' });
   const backBtn = h('button', { type: 'button', class: 'aip-back pressable', on: { click: putBack } }, '放回去');
   const seen = h('span', { class: 'aip-seen' });
@@ -64,16 +67,18 @@ export function answerCard(store, page, photo = null) {
   /** 只算第一下：按了就换样子，连按不能做两次。 */
   const once = (fn) => {
     let used = false;
-    return () => {
-      if (used) return;
+    return (arg) => {
+      if (used || twice()) return;
       used = true;
+      pressedAt = Date.now();
       moved = el.contains(document.activeElement);
       if (moved) page.focus();
-      fn();
+      fn(arg);
     };
   };
   function refocus() { // 他没再动过焦点，才放回这张卡
-    if (moved && document.activeElement?.contains(el)) focus(el.querySelector('button'));
+    const b = el.querySelector('button');
+    if (b && moved && document.activeElement?.contains(el)) focus(b);
     moved = false;
   }
 
@@ -273,15 +278,18 @@ export function answerCard(store, page, photo = null) {
       put([h('p', { class: 'aip-fail' }, photo ? bits(text) : text), ...(again ? [h('button', { type: 'button', class: 'aip-again pressable', on: { click: once(again) } }, '再试一次')] : [])]);
       refocus();
     },
-    hold({ title, tx, when, ghost = false, foot, button, onPress }) {
+    hold({ title, tx, when, ghost = false, foot = '', button, onPress, main = null }) {
       const cat = rowParts(tx, store.categoryById(tx.category_id));
+      const press = once((go) => go()); // 两颗也只算第一下
+      const key = (label, cls, go) => h('button', { type: 'button', class: cls, on: { click: () => press(go) } }, glue(label));
       put([
         h('div', { class: 'aip-sum' }, h('span', { class: 'aip-head' }, bits(title))),
         h('div', { class: `aip-items${ghost ? ' is-ghost' : ''}` }, h('div', { class: 'aip-item' }, h('div', { class: 'aip-row' }, rowBits(tx, cat, when, '', null)))),
-        h('div', { class: 'aip-foot' }, h('span', { class: 'aip-tip' }, bits(foot)), h('button', { type: 'button', class: 'aip-undo pressable', on: { click: once(onPress) } }, button)),
+        main ? h('div', { class: 'aip-ask-two is-even' }, key(main[0], 'pressable is-main', main[1]), key(button, 'pressable', onPress))
+          : h('div', { class: 'aip-foot' }, h('span', { class: 'aip-tip' }, bits(foot)), key(button, 'aip-undo pressable', onPress)),
       ]);
       refocus();
-      announce([title, sayOf(tx, cat.name, when), foot].join('，'));
+      announce([title, sayOf(tx, cat.name, when), foot].filter(Boolean).join('，'));
     },
     done(rows, rest) {
       items = rows;

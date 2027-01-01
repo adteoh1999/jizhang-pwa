@@ -11,10 +11,10 @@ import { announce } from './announce.js';
 import { messageDialog } from './dialogs.js';
 import { showToast, showToastLater, toastTxText } from './toast.js';
 import { markSaved, unmarkSaved, reducedMotion } from './motion.js';
-import { HOLD_MINOR, isStation } from '../fuel.js';
+import { HOLD_MINOR } from '../fuel.js';
 import { todayLocal } from '../dates.js';
 import { localCategory, wordCategory, fallbackCategory, AUTO_CATS, NOTE_TEXT_MAX } from '../note-parse.js';
-import { photoDay, photoPlan, photoTwin } from '../photo-rules.js';
+import { photoDay, photoFuel, photoPlan, photoTwin } from '../photo-rules.js';
 import { uuid } from '../uuid.js';
 
 // 时间照设计档 sizes.json
@@ -41,11 +41,17 @@ const WHY = {
   offline: ['现在没网络，连上再试一次。'],
   net: ['这次没看成。'],
 };
-/** 先不记的：[标题, 钮, 关了这一页才知道写的, 底下那句]。记过了的底下写那一笔在哪天。 */
+const MOVED = '先扣的那笔刚刚改过了，这里没有改';
+/**
+ * 不是新记一笔的：[标题, 钮, 按了那颗做什么（decide 的 by）, 关了这一页才知道写的, 底下那句]。记过了的底下写那一笔在哪天。
+ * fuel：油站先扣了 RM 200，左边多一颗「改成 RM 80.00」；fixed：按了那颗。
+ */
 const HOLD = {
-  dup: ['这笔记过了，没有再记', '还是要记', '刚才那张记过了，没有再记'],
-  pending: ['这笔还在处理，没有记', '先记下来', '刚才那张还在处理，没有记', '付好了再传，或者先记'],
-  unpaid: ['这张还没付，没有记', '先记下来', '刚才那张还没付，没有记', '付了再传，或者先记'],
+  dup: ['这笔记过了，没有再记', '还是要记', 'again', '刚才那张记过了，没有再记'],
+  pending: ['这笔还在处理，没有记', '先记下来', 'early', '刚才那张还在处理，没有记', '付好了再传，或者先记'],
+  unpaid: ['这张还没付，没有记', '先记下来', 'early', '刚才那张还没付，没有记', '付了再传，或者先记'],
+  fuel: [`油站先扣了 ${rm(HOLD_MINOR)}`, '另外记一笔', 'extra', '刚才那张油站先扣过了，没有记'],
+  fixed: ['改好了', '改回去', 'back', '', `原本是 ${rm(HOLD_MINOR)}`],
 };
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -188,7 +194,7 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
     page.huh();
   }
 
-  /** 认好了：记下来，或先不记。by：他按了哪颗（'early' 先记下来、'again' 还是要记），平常空的。 */
+  /** 认好了：记下来，或先不记。by：他按了哪颗（'early' 先记下来、'again' 还是要记、'extra' 另外记一笔、'fix' 改成单据上的、'back' 改回去），平常空的。 */
   async function settle(it, a, by = '') {
     let r;
     try { r = await inLine(() => decide(it, a, by)); } catch (e) {
@@ -197,16 +203,21 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
       await no(it, NOT_SAVED, '', () => settle(it, a, by)); // 不用再问 AI
       return;
     }
+    if (r.moved) { // 再试一次＝从头看：可能变成记过了，也可能就照平常记
+      await (by === 'back' ? no(it, `${MOVED}。`, '油站那笔又改过了') : no(it, `${MOVED}，这张也没有记。`, '', () => settle(it, a)));
+      return;
+    }
     if (!page.isClosed()) await it.soon;
     it.rest();
-    if (page.isClosed()) { tellLater(r); return; }
+    if (page.isClosed()) { tellLater(r, by); return; }
     if (r.hold) {
-      const [title, button, , foot] = HOLD[r.hold];
+      const [title, button, next, , foot] = HOLD[r.hold];
       it.card.hold({
-        title, button, foot: foot ?? r.foot, tx: r.tx, when: photoDay(r.tx.occurred_on, todayLocal()), ghost: r.hold !== 'dup',
-        onPress: () => settle(it, a, r.hold === 'dup' ? 'again' : 'early'),
+        title: by === 'back' ? '改回去了' : title, button, foot: foot ?? r.foot, tx: r.tx, when: photoDay(r.tx.occurred_on, todayLocal()), ghost: next === 'early',
+        onPress: () => settle(it, a, next),
+        main: r.hold === 'fuel' ? [`改成 ${rm(a.amount_minor)}`, () => settle(it, a, 'fix')] : null,
       });
-      page.nod();
+      if (r.hold === 'fixed') page.happy(1); else if (by === 'back') page.idle(); else page.nod();
     } else {
       it.card.done([{ id: it.id, tx: r.tx, first: r.tx.category_id, joined: false, twin: '', miss: null, tip: r.tip, seen: `写着 ${a.label ? rm(a.amount_minor).replace('RM', a.label) : rm(a.amount_minor)}` }], false);
     }
@@ -215,37 +226,54 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
 
   /** 回 { hold, tx, foot }（先不记，给他看那一笔）或 { tx, tip }（存好了）。 */
   async function decide(it, a, by) {
+    if (by === 'fix' || by === 'back') return refill(it, a, by === 'back');
     const today = todayLocal();
     const plan = photoPlan(a, { today, day });
     const txs = store.transactions();
     const cats = page.cats();
-    if (by !== 'again') { // 先看记过了没，再看付了没。按了「先记下来」也再看一次：放着的时候可能自动记了
-      const tx = photoTwin(a, plan, txs);
-      if (tx) return { hold: 'dup', tx, foot: `${photoDay(tx.occurred_on, today)}已经有一笔 ${rm(tx.amount_minor)}` };
-      const gas = fuelHold(a, plan, txs);
-      if (gas) return { hold: 'dup', tx: gas, foot: `${photoDay(gas.occurred_on, today)}油站先扣了 ${rm(gas.amount_minor)}` };
-    }
     const note = [...a.merchant].slice(0, NOTE_TEXT_MAX).join('');
     const guess = { kind: a.kind, text: note, note };
     const his = store.categoryById(a.category_id);
     const fits = his && !his.deleted && his.kind === a.kind;
     const categoryId = localCategory(guess, { keywords: store.keywords(), cats, txs }) ?? wordCategory(guess, cats) ?? (fits ? his.id : fallbackCategory(cats, a.kind));
+    // 先看记过了没、油站先扣了没，再看付了没。按了「先记下来」也再看一次：放着的时候可能自动记了。他说过「另外记一笔」的不再问；「还是要记」只放过那时候已经有的，后来才一样的还要问
+    if (by === 'again') it.known = it.same;
+    if (by === 'extra') it.gasOk = true;
+    const tx = photoTwin(a, plan, txs.filter((t) => !it.known?.has(t.id)));
+    if (tx) {
+      it.same = new Set(txs.filter((t) => t.amount_minor === a.amount_minor).map((t) => t.id));
+      return { hold: 'dup', tx, foot: `${photoDay(tx.occurred_on, today)}已经有一笔 ${rm(tx.amount_minor)}` };
+    }
+    if (!it.gasOk) {
+      const gas = fuel && photoFuel(a, categoryId, { today, day }, txs, fuel.has);
+      if (gas) { it.gas = gas.id; return { hold: 'fuel', tx: gas }; }
+    }
     if (a.state !== 'paid' && by === '') {
       return { hold: a.state, tx: { kind: a.kind, amount_minor: a.amount_minor, category_id: categoryId, occurred_on: plan.occurredOn, note, via: null, source: null } };
     }
     markSaved(it.id, true); // 存之前就标，首页才认得是刚记的（同打字的）
-    const [tx] = await store.saveTransactions([{ id: it.id, kind: a.kind, amountMinor: a.amount_minor, categoryId, occurredOn: plan.occurredOn, note, byAi: true }]);
+    const [saved] = await store.saveTransactions([{ id: it.id, kind: a.kind, amountMinor: a.amount_minor, categoryId, occurredOn: plan.occurredOn, note, byAi: true }]);
     page.countNoted();
-    return { tx, tip: plan.tip };
+    return { tx: saved, tip: plan.tip };
   }
-  /** 油站先扣了 RM 200、还没填实际的那一笔（fuel.js）：单据上是实际的金额，直接记就变两笔。 */
-  const fuelHold = (a, plan, txs) => (fuel && a.kind === 'expense' && a.amount_minor <= HOLD_MINOR && isStation(a.merchant)
-    && txs.find((t) => !t.deleted && fuel.has(t.id) && plan.look.some(([from, to]) => t.occurred_on >= from && t.occurred_on <= to))) || null;
+  /** 油站先扣的那一笔改成单据上的金额；back：改回先扣的。别的都不动。回 { moved } ＝别的手机先改了、删了，这里没有动。 */
+  async function refill(it, a, back) {
+    const [from, to] = back ? [a.amount_minor, HOLD_MINOR] : [HOLD_MINOR, a.amount_minor];
+    const now = store.transactions().find((t) => t.id === it.gas);
+    if (now?.amount_minor !== from) return { moved: true };
+    const tx = await store.setAmount(it.gas, { amountMinor: to, ifUpdatedAt: now.updated_at });
+    if (!tx) throw new Error('Changed'); // 同一下被同步改过：再试一次会重看
+    if (back) unmarkSaved(it.gas); else markSaved(it.gas, true);
+    return { hold: back ? 'fuel' : 'fixed', tx };
+  }
 
   /** 关了这一页才有结果。 */
-  function tellLater({ hold, tx }) {
-    if (hold) { showToastLater(HOLD[hold][2]); return; }
-    showToastLater(toastTxText(tx, store.categoryById(tx.category_id), readHidden(storage), '记好了'), {
+  function tellLater({ hold, tx }, by) {
+    const changed = by === 'back' ? '改回去了' : hold === 'fixed' && '改好了';
+    if (hold && !changed) { showToastLater(HOLD[hold][3]); return; }
+    const text = (done) => toastTxText(tx, store.categoryById(tx.category_id), readHidden(storage), done);
+    if (changed) { showToastLater(text(changed)); return; } // 不放「撤销」：那是删掉整笔
+    showToastLater(text('记好了'), {
       actionLabel: '撤销',
       onAction: () => {
         store.deleteTransaction(tx.id).catch((e) => {

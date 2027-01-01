@@ -2,8 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flush, said } from './helpers/pocket-ui.js';
+import { plain } from './helpers/plain.js';
+import { glue } from '../js/ui/dom.js';
 import { fire } from './helpers/fake-dom.js';
-import { page, old, fakeAi, slowAi, fakeRead, shot, nope, memory, NOTED, TODAY, JPG, PNG } from './helpers/ai-page.js';
+import { page, old, fakeAi, slowAi, fakeRead, shot, nope, memory, NOTED, NOW, TODAY, JPG, PNG } from './helpers/ai-page.js';
+import { createFuel } from '../js/fuel.js';
 import { depth, popLayer, pushLayer } from '../js/ui/nav.js';
 import { peekSaved } from '../js/ui/motion.js';
 import { showToast } from '../js/ui/toast.js';
@@ -356,11 +359,12 @@ test('刚说记过了、他马上写下一句：圆扣在想那句，不眨眼�
   assert.deepEqual([mood, s.mood(), has(s.bot(), 'is-blink')], ['think', 'think', false]);
 }, { ai: slow(), aiPhoto: photo(shot()), txs: [old(1, { amount_minor: 4730, occurred_on: TODAY })] }));
 
-test('记过了的那一笔在别天：写真的日子；图上没日期往回看 3 天；收入不当成支出；不同金额照记', async (t) => {
+test('记过了的那一笔在别天：写真的日子；前后一天只看自动记的；图上没日期往回看 3 天；收入不当成支出；不同金额照记', async (t) => {
   const at = (day, o = {}) => old(1, { amount_minor: 4730, occurred_on: day, ...o });
   for (const [txs, o, want] of [
     [[at('2026-12-21')], { date: '' }, '12 月 21 日已经有一笔 RM 47.30'], [[at('2026-12-20')], { date: '' }, null], [[at('2026-12-23')], { date: '2026-12-23' }, '12 月 23 日已经有一笔 RM 47.30'],
-    [[at('2026-12-23')], { date: TODAY }, null], [[at(TODAY, { kind: 'income', category_id: 'salary' })], {}, null], [[at(TODAY, { amount_minor: 4731 })], {}, null], [[at(TODAY, { deleted: true })], {}, null],
+    [[at('2026-12-23')], { date: TODAY }, null], [[at('2026-12-23', AUTO)], { date: TODAY }, '12 月 23 日已经有一笔 RM 47.30'], [[at(TODAY, AUTO)], { date: '2026-12-23' }, '今天已经有一笔 RM 47.30'],
+    [[at('2026-12-22', AUTO)], { date: TODAY }, null], [[at(TODAY, { kind: 'income', category_id: 'salary' })], {}, null], [[at(TODAY, { amount_minor: 4731 })], {}, null], [[at(TODAY, { deleted: true })], {}, null],
   ]) {
     await page(t, async (s) => { await s.shoot(); assert.deepEqual([s.mine().length, want ? s.tips() : []], want ? [0, [want]] : [1, []]); }, { txs, aiPhoto: photo(shot(o)) });
   }
@@ -392,13 +396,259 @@ test('账单：先看记过了没，再看付了没；放着没按、后来自�
   assert.deepEqual([s.text('.aip-head').at(-1), s.tips().at(-1), s.mine().length], ['这笔记过了，没有再记', '今天已经有一笔 RM 88.00', 0]);
 }, { aiPhoto: photo(shot({ state: 'unpaid', amount_minor: 13245, date: '2026-12-10' }), shot({ state: 'unpaid', amount_minor: 8800, date: '2026-12-20' })), txs: [old(1, { amount_minor: 13245, occurred_on: '2026-12-23' })] }));
 
-test('油站先扣 RM 200 的那笔还没填实际的：传油站单据先不记，给他看那一笔；填好了、不是油站的照记', async (t) => {
-  const held = old(1, { via: 'applepay', amount_minor: 20000, category_id: 'transport', note: 'Petronas · 假卡', occurred_on: TODAY });
-  const fuel = (...ids) => ({ has: (id) => ids.includes(id) });
-  const pump = { merchant: 'Petronas Contoh', amount_minor: 8000, category_id: 'transport' };
-  await page(t, async (s) => { await s.shoot(); assert.deepEqual([s.mine().length, s.text('.aip-head'), s.rows()[0][2], s.tips(), s.text('.aip-foot button')], [0, ['这笔记过了，没有再记'], '−RM 200.00', ['今天油站先扣了 RM 200.00'], ['还是要记']]); }, { txs: [held], fuel: fuel(held.id), aiPhoto: photo(shot(pump)) });
-  for (const [f, o] of [[fuel(), pump], [fuel(held.id), { ...pump, merchant: 'Contoh Parking' }], [fuel(held.id), { ...pump, amount_minor: 20001 }], [fuel(held.id), { ...pump, date: '2026-12-20' }], [fuel(held.id), { ...pump, kind: 'income', category_id: 'salary' }], [null, pump]]) {
-    await page(t, async (s) => { await s.shoot(); assert.equal(s.mine().length, 1, JSON.stringify(o)); }, { txs: [held], fuel: f, aiPhoto: photo(shot(o)) });
+// ---------------- 油站先扣了 RM 200 ----------------
+const HELD = old(1, { via: 'applepay', amount_minor: 20000, category_id: 'transport', note: 'PETRONAS CONTOH · 假卡', occurred_on: '2026-12-23', pocket_id: 'aaaaaaaa-0000-4000-8000-000000000001' });
+const pump = (o = {}) => shot({ merchant: 'Petronas Fake', amount_minor: 8000, category_id: 'transport', ...o });
+const FIX = '改成 RM 80.00';
+const GONE = '先扣的那笔刚刚改过了，这里没有改';
+/** 用真的 js/fuel.js 开整页。s.left()＝首页那条「1 笔等你决定」还剩哪几笔。 */
+const station = (t, fn, { answers = [pump()], txs = [HELD], ...o } = {}) => {
+  let fuel;
+  return page(t, (s) => fn(Object.assign(s, {
+    /** 他看一下才按：半秒里连按两下只算一下。 */
+    press: async (sel, text) => { s.tick(500); s.click(sel, text); await flush(); },
+    left: () => fuel.list().map((x) => x.id), held: () => s.store.transactions().find((x) => x.id === HELD.id), all: () => s.store.transactions().map((x) => x.amount_minor).sort((a, b) => a - b), buttons: () => s.q('.aip-card').at(-1).querySelectorAll('button').map(s.dom.textOf).map(plain),
+    /** 别的手机先动了那一笔，同步拉回来。 */
+    other: async (change) => { const at = new Date(Date.parse(s.held().updated_at) + 60_000).toISOString(); await s.store.applyRemote('transactions', [{ ...s.held(), ...change, updated_at: at, server_updated_at: at }], { owner: await s.store.getMeta('owner_user_id') }); },
+  })), {
+    txs, aiPhoto: photo(...answers), fuel: { has: (id) => fuel.has(id) },
+    before: async (store) => { fuel = createFuel({ store, asks: { list: () => [], subscribe() {} }, now: () => NOW }); await flush(); }, ...o,
+  });
+};
+
+test('油站先扣了 RM 200：不记，给他看那一笔，两颗一样宽的钮；改成单据上的只动金额，首页那条收起来；改回去是改回 200', (t) => station(t, async (s) => {
+  const was = s.held();
+  said();
+  await s.shoot();
+  assert.deepEqual([s.text('.aip-head'), s.rows(), s.buttons(), s.tips(), s.left()], [['油站先扣了 RM 200.00'], [['交通', 'PETRONAS CONTOH · 假卡 · 12 月 23 日', '−RM 200.00']], [FIX, '另外记一笔'], [], [HELD.id]]);
+  const two = s.one('.aip-ask-two');
+  assert.deepEqual([has(two, 'is-even'), two.querySelectorAll('button').map((b) => has(b, 'is-main')), has(s.q('.aip-items')[0], 'is-ghost'), coins(s), s.all()], [true, [true, false], false, false, [20000]]);
+  assert.equal(said(), '油站先扣了 RM 200.00，交通，PETRONAS CONTOH · 假卡，RM 200.00，12 月 23 日');
+  assert.deepEqual(two.querySelectorAll('button').map(s.dom.textOf), [FIX, '另外记一笔'].map(glue), '换两行时不从 RM 后面断');
+
+  const fix = s.one('.aip-ask-two .is-main');
+  fix.focus();
+  await s.press('.aip-ask-two button', FIX);
+  assert.deepEqual(s.held(), { ...was, amount_minor: 8000, updated_at: s.held().updated_at, dirty: 1 }, '日期、分类、备注、Pocket 都不动');
+  assert.deepEqual([s.all(), s.left(), s.text('.aip-head'), s.rows()[0][2], s.tips(), s.buttons(), coins(s)], [[8000], [], ['改好了'], '−RM 80.00', ['原本是 RM 200.00'], ['改回去'], true]);
+  assert.equal(said(), '改好了，交通，PETRONAS CONTOH · 假卡，RM 80.00，12 月 23 日，原本是 RM 200.00');
+  assert.equal(document.activeElement === s.one('.aip-foot button'), true, '键盘：焦点跟着走');
+  assert.deepEqual(peekSaved(), [HELD.id], '回首页看得到是刚改的');
+
+  await s.press('.aip-foot button', '改回去');
+  assert.deepEqual(s.held(), { ...was, updated_at: s.held().updated_at, dirty: 1 }, '改回 200，不是删掉');
+  assert.deepEqual([s.left(), s.text('.aip-head'), s.rows()[0][2], s.buttons(), coins(s), peekSaved()], [[HELD.id], ['改回去了'], '−RM 200.00', [FIX, '另外记一笔'], false, []]);
+
+  await s.press('.aip-ask-two button', '另外记一笔');
+  await s.wait(300);
+  assert.deepEqual([s.all(), s.left(), s.text('.aip-head'), s.rows()[0][1]], [[8000, 20000], [HELD.id], ['记好了'], 'Petronas Fake · 今天']);
+}));
+
+test('油站：两颗钮只算第一下；改回去以后可以再改', async (t) => {
+  for (const [first, then, all] of [[FIX, '另外记一笔', [8000]], ['另外记一笔', FIX, [8000, 20000]], [FIX, FIX, [8000]], ['另外记一笔', '另外记一笔', [8000, 20000]]]) {
+    await station(t, async (s) => {
+      await s.shoot();
+      const at = (text) => s.q('.aip-ask-two button').find((b) => plain(s.dom.textOf(b)) === text);
+      const [a, b] = [at(first), at(then)];
+      fire(a, 'click'); fire(b, 'click');
+      await s.wait(300);
+      assert.deepEqual(s.all(), all, `${first} → ${then}`);
+    });
+  }
+  await station(t, async (s) => {
+    await s.shoot();
+    for (const label of [FIX, '改回去', FIX]) await s.press('.aip-card button', label);
+    assert.deepEqual([s.all(), s.text('.aip-head')], [[8000], ['改好了']]);
+  });
+  await station(t, async (s) => { // 存得很慢、钮还在：过了半秒再按旁边那颗也不算
+    await s.shoot();
+    const real = s.store.setAmount; let go;
+    s.store.setAmount = async (...a) => { await new Promise((r) => { go = r; }); return real(...a); };
+    await s.press('.aip-ask-two button', FIX);
+    await s.press('.aip-ask-two button', '另外记一笔');
+    go(); await s.wait(900);
+    assert.deepEqual([s.all(), s.text('.aip-head')], [[8000], ['改好了']]);
+  });
+});
+
+test('油站：在同一个地方连按两下「改回去」只算一下（下面刚好换成「另外记一笔」）；看清楚再按才记', (t) => station(t, async (s) => {
+  await s.shoot(); await s.press('.aip-ask-two button', FIX);
+  const more = () => s.q('.aip-ask-two button').at(-1);
+  await s.press('.aip-foot button', '改回去');
+  for (const ms of [0, 300]) { s.tick(ms); fire(more(), 'click'); await flush(); assert.deepEqual([s.all(), s.text('.aip-head')], [[20000], ['改回去了']], `隔 ${ms}`); }
+  s.tick(200); fire(more(), 'click'); await s.wait(300);
+  assert.deepEqual([s.all(), s.text('.aip-head')], [[8000, 20000], ['记好了']]);
+}));
+
+test('在同一个地方连按两下「还是要记」只算一下（同一个位置刚好换成「撤销」）；看清楚再按才撤销', (t) => station(t, async (s) => {
+  await s.shoot();
+  await s.press('.aip-foot button', '还是要记');
+  for (const ms of [0, 300]) { s.tick(ms); fire(s.q('.aip-undo')[0], 'click'); await flush(); assert.deepEqual([s.all(), s.text('.aip-head')], [[8000, 8000], ['记好了']], `隔 ${ms}`); }
+  s.tick(200); fire(s.q('.aip-undo')[0], 'click'); await flush();
+  assert.deepEqual([s.all(), s.text('.aip-undone-text')], [[8000], ['撤销了，RM 80.00 没有记']]);
+}, { txs: [old(2, { amount_minor: 8000, occurred_on: TODAY })] }));
+
+test('油站：同一张连传两次，两张卡都指着那一笔；改好一张，另一张不会多记、也改不到', async (t) => {
+  const two = (fn, second = pump()) => station(t, async (s) => {
+    await s.shoot(); await s.shoot();
+    assert.deepEqual(s.text('.aip-head'), ['油站先扣了 RM 200.00', '油站先扣了 RM 200.00']);
+    s.tick(500); fire(s.q('.aip-ask-two .is-main')[0], 'click'); await flush(); // 第一张卡
+    await fn(s);
+  }, { answers: [pump(), second] });
+  await two(async (s) => {
+    await s.press('.aip-ask-two button', '另外记一笔'); await s.wait(300);
+    assert.deepEqual([s.all(), s.text('.aip-head').at(-1), s.tips().at(-1)], [[8000], '这笔记过了，没有再记', '12 月 23 日已经有一笔 RM 80.00']);
+    await s.press('.aip-foot button', '还是要记'); await s.wait(300);
+    assert.deepEqual([s.all(), s.text('.aip-head').at(-1)], [[8000, 8000], '记好了']);
+  });
+  await two(async (s) => {
+    await s.press('.aip-ask-two button', FIX);
+    assert.deepEqual([s.all(), body(s)], [[8000], `${GONE}，这张也没有记。${AGAIN}`]);
+    await s.press('.aip-again');
+    assert.deepEqual([s.all(), s.text('.aip-head').at(-1)], [[8000], '这笔记过了，没有再记']);
+  });
+  await two(async (s) => { // 两次加油、只有一笔先扣的：再试一次就照平常记
+    await s.press('.aip-ask-two button', '改成 RM 60.00'); await s.press('.aip-again'); await s.wait(300);
+    assert.deepEqual([s.all(), s.text('.aip-head').at(-1)], [[6000, 8000], '记好了']);
+  }, pump({ amount_minor: 6000 }));
+});
+
+test('油站：那天刚好也有一笔一样金额的：先说记过了；按「还是要记」再给他看先扣的那笔，「另外记一笔」就记、不绕回去', (t) => station(t, async (s) => {
+  await s.shoot();
+  assert.deepEqual(s.text('.aip-head'), ['这笔记过了，没有再记']);
+  await s.press('.aip-foot button', '还是要记');
+  assert.deepEqual([s.all(), s.text('.aip-head')], [[8000, 20000], ['油站先扣了 RM 200.00']]);
+  await s.press('.aip-ask-two button', '另外记一笔'); await s.wait(300);
+  assert.deepEqual([s.all(), s.text('.aip-head')], [[8000, 8000, 20000], ['记好了']]);
+}, { txs: [HELD, old(2, { amount_minor: 8000, occurred_on: TODAY })] }));
+
+test('油站：按了「还是要记」只放过那时候已经有的；后来才一样的（另一张卡改好的、刚自动记的）还会说一次', async (t) => {
+  const had = [HELD, old(2, { amount_minor: 8000, occurred_on: TODAY }), old(3, { amount_minor: 8000, occurred_on: TODAY })]; // 本来就有两笔 80：按一次就好，不用一笔一笔问
+  await station(t, async (s) => {
+    for (const n of [0, 1]) {
+      await s.shoot(); await s.press('.aip-foot button', '还是要记');
+      assert.equal(s.text('.aip-head')[n], '油站先扣了 RM 200.00');
+    }
+    s.tick(500); fire(s.q('.aip-ask-two .is-main')[0], 'click'); await flush(); // 第一张改好了，那笔变成 80
+    await s.press('.aip-ask-two button', FIX); await s.press('.aip-again'); await s.wait(300);
+    assert.deepEqual([s.all(), s.text('.aip-head').at(-1)], [[8000, 8000, 8000], '这笔记过了，没有再记']);
+  }, { answers: [pump(), pump()], txs: had });
+  await station(t, async (s) => {
+    await s.shoot(); await s.press('.aip-foot button', '还是要记');
+    await s.store.saveTransactions([{ kind: 'expense', amountMinor: 8000, categoryId: 'transport', occurredOn: TODAY, note: 'PETRONAS CONTOH' }]); // 卡还开着，又来了一笔
+    await s.press('.aip-ask-two button', '另外记一笔'); await s.wait(300);
+    assert.deepEqual([s.all().length, s.text('.aip-head')], [4, ['这笔记过了，没有再记']]);
+    await s.press('.aip-foot button', '还是要记'); await s.wait(300);
+    assert.deepEqual([s.all().length, s.text('.aip-head')], [5, ['记好了']]);
+  }, { txs: had });
+});
+
+test('油站：改好以后同一张再传，说记过了；另外记一笔照平常（金额糊的那句、看原图都在）', async (t) => {
+  await station(t, async (s) => {
+    await s.shoot(); await s.press('.aip-ask-two button', FIX); await s.shoot();
+    assert.deepEqual([s.all(), s.text('.aip-head').at(-1), s.tips().at(-1)], [[8000], '这笔记过了，没有再记', '12 月 23 日已经有一笔 RM 80.00']);
+  }, { answers: [pump(), pump()] });
+  await station(t, async (s) => {
+    await s.shoot(); await s.press('.aip-ask-two button', '另外记一笔'); await s.wait(300);
+    assert.deepEqual([s.text('.aip-head'), s.tips(), s.text('.aip-src button'), s.q('.aip-undo').length], [['记好了'], ['金额有点糊，看一下对不对'], ['看原图'], 1]);
+  }, { answers: [pump({ clear: false })] });
+});
+
+test('油站：认不出牌子、分类是交通的也给他选；牌子不同、比 200 多、差两天、填过了的照平常记', async (t) => {
+  for (const o of [{ merchant: 'Stesen Minyak Contoh' }, { date: '2026-12-22' }, { date: '' }, { amount_minor: 19999 }]) await station(t, async (s) => { await s.shoot(); assert.deepEqual([s.all(), s.text('.aip-head')], [[20000], ['油站先扣了 RM 200.00']], JSON.stringify(o)); }, { answers: [pump(o)] });
+  for (const o of [{ merchant: 'Shell Fake' }, { merchant: 'Kedai Contoh', category_id: 'shopping' }, { amount_minor: 20001 }, { date: '2026-12-21' }, { kind: 'income', category_id: 'salary' }]) await station(t, async (s) => { await s.shoot(); assert.deepEqual([s.all().length, s.text('.aip-head')], [2, ['记好了']], JSON.stringify(o)); }, { answers: [pump(o)] });
+  for (const over of [{ fuel: null }, { txs: [{ ...HELD, amount_minor: 15000 }] }]) await station(t, async (s) => { await s.shoot(); assert.equal(s.all().length, 2); }, over);
+  // 分类看 App 会记的那个，不是 AI 说的：以前这家店记在「餐饮」，就不是加油
+  await station(t, async (s) => { await s.shoot(); assert.deepEqual([s.all(), s.text('.aip-head')], [[100, 8000, 20000], ['记好了']]); }, { answers: [pump({ merchant: 'Kedai Wira' })], txs: [HELD, old(2, { note: 'Kedai Wira', category_id: 'food', amount_minor: 100 })] });
+});
+
+test('油站：单据还在处理的也先给他看那一笔；另外记一笔就记', (t) => station(t, async (s) => {
+  await s.shoot();
+  assert.deepEqual(s.text('.aip-head'), ['油站先扣了 RM 200.00']);
+  await s.press('.aip-ask-two button', '另外记一笔'); await s.wait(300);
+  assert.deepEqual([s.all(), s.text('.aip-head')], [[8000, 20000], ['记好了']]);
+}, { answers: [pump({ state: 'pending' })] }));
+
+test('油站：按下去以前、改好以后，别的手机先动了那一笔（改金额、删掉）：不盖掉、不多记，说一声', async (t) => {
+  for (const [change, all] of [[{ amount_minor: 7500 }, [7500]], [{ deleted: true }, []]]) {
+    for (const steps of [[FIX], [FIX, '改回去']]) {
+      await station(t, async (s) => {
+        await s.shoot();
+        for (const label of steps.slice(0, -1)) await s.press('.aip-card button', label);
+        await s.other(change);
+        said();
+        const last = s.q('.aip-card button').find((b) => plain(s.dom.textOf(b)) === steps.at(-1));
+        last.focus(); // 键盘、读屏：焦点在那颗上，那颗不见了也不能丢错
+        await s.press('.aip-card button', steps.at(-1));
+        const line = steps.length === 1 ? `${GONE}，这张也没有记。` : `${GONE}。`;
+        assert.deepEqual([s.all(), body(s), said(), s.text('.aip-again')], [all, line + (steps.length === 1 ? AGAIN : ''), line, steps.length === 1 ? [AGAIN] : []], JSON.stringify([change, steps]));
+        assert.equal(document.activeElement === (s.q('.aip-again')[0] ?? s.one('.modal-sheet')), true, '没有钮就留在整页上');
+      });
+    }
+  }
+  // 只换了分类：金额照改，新的分类留着
+  await station(t, async (s) => {
+    await s.shoot(); await s.other({ category_id: 'food' }); await s.press('.aip-ask-two button', FIX);
+    assert.deepEqual([s.all(), s.held().category_id, s.rows()[0][0]], [[8000], 'food', '餐饮']);
+  });
+});
+
+test('油站：没存进去就说一声，再试一次只改一次；同一下被同步改过也一样', async (t) => {
+  for (const bad of [async () => { throw new Error('QuotaExceededError'); }, async () => null]) {
+    await station(t, async (s) => {
+      const real = s.store.setAmount;
+      s.store.setAmount = bad;
+      await s.shoot();
+      await s.press('.aip-ask-two button', FIX);
+      assert.deepEqual([s.all(), body(s), peekSaved()], [[20000], `没存成功，再试一次${AGAIN}`, []]);
+      s.store.setAmount = real;
+      await s.press('.aip-again');
+      await s.wait(300);
+      assert.deepEqual([s.all(), s.text('.aip-head'), s.aiPhoto.asked.length], [[8000], ['改好了'], 1]);
+    });
+  }
+});
+
+test('油站：按了「改回去」、或那笔刚刚被别的手机改过，马上走开：照真的说', async (t) => {
+  const late = async (s, label, ready) => { // 按了以后卡在存，先关页
+    const real = s.store.setAmount; let go;
+    s.store.setAmount = async (...a) => { await new Promise((r) => { go = r; }); return real(...a); };
+    await s.press('.aip-card button', label); s.back(); await s.wait(1000); await ready?.(); go(); await s.wait(900);
+    return [toast(s), s.all(), s.q('.toast-action').length];
+  };
+  await station(t, async (s) => {
+    await s.shoot(); await s.press('.aip-ask-two button', FIX);
+    assert.deepEqual(await late(s, '改回去'), ['PETRONAS CON… 改回去了 RM 200.00', [20000], 0]);
+  });
+  for (const [steps, want] of [[[FIX], '刚才那张没记成，打开 AI 记账再传一次'], [[FIX, '改回去'], '刚才那张油站那笔又改过了，没有记']]) {
+    await station(t, async (s) => {
+      await s.shoot();
+      for (const label of steps.slice(0, -1)) await s.press('.aip-card button', label);
+      await s.other({ amount_minor: 7500 });
+      const b = s.q('.aip-card button').find((x) => plain(s.dom.textOf(x)) === steps.at(-1));
+      s.tick(500); fire(b, 'click'); s.back(); await s.wait(1900);
+      assert.deepEqual([toast(s), s.all()], [want, [7500]]);
+    });
+  }
+});
+
+test('油站：还在看就走开 → 说一句、没有动；按了「改成」马上走开 → 说改好了，没有「撤销」（那会删掉整笔）', async (t) => {
+  await station(t, async (s) => {
+    await s.pick(); await s.wait(700); s.back(); await s.wait(1000);
+    s.aiPhoto.answer(pump()); await s.wait(900);
+    assert.deepEqual([toast(s), s.all(), s.q('.toast-action').length], ['刚才那张油站先扣过了，没有记', [20000], 0]);
+  }, { aiPhoto: slow() });
+  for (const [hide, want] of [[null, 'PETRONAS CON… 改好了 RM 80.00'], ['1', 'PETRONAS CON… 改好了 RM ••••']]) {
+    await station(t, async (s) => {
+      await s.shoot();
+      const real = s.store.setAmount;
+      let go;
+      s.store.setAmount = async (...a) => { await new Promise((r) => { go = r; }); return real(...a); };
+      await s.press('.aip-ask-two button', FIX);
+      s.back(); await s.wait(1000);
+      go(); await s.wait(900);
+      assert.deepEqual([toast(s), s.all(), s.q('.toast-action').length], [want, [8000], 0]);
+    }, { storage: memory(hide ? { 'jizhang.hideAmounts': hide } : {}) });
   }
 });
 

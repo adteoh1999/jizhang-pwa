@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findTwin, sameDayTwin } from '../js/note-parse.js';
-import { photoDay, photoPlan, photoTwin } from '../js/photo-rules.js';
+import { photoDay, photoFuel, photoPlan, photoTwin } from '../js/photo-rules.js';
 import { photoJudge } from '../supabase/functions/ai-photo/index.ts';
 import { RECEIPTS, RECEIPTS_TODAY } from './helpers/receipts.js';
 
@@ -40,10 +40,11 @@ test('sameDayTwin 照旧只看同一天，回有没有', () => {
   assert.equal(sameDayTwin(me, [me, tx({ occurred_on: '2026-12-30' })]), false);
 });
 
-test('付了的：照图上的日期记，只找那一天', () => {
-  assert.deepEqual(plan({ date: '2026-12-31' }), { occurredOn: '2026-12-31', look: [['2026-12-31', '2026-12-31']], tip: '' });
-  assert.deepEqual(plan({ date: today }, '2026-12-20'), { occurredOn: today, look: [[today, today]], tip: '' });
-  assert.deepEqual(plan({ date: '2026-12-31', state: 'pending' }), { occurredOn: '2026-12-31', look: [['2026-12-31', '2026-12-31']], tip: '' });
+test('付了的：照图上的日期记；那一天全部比，前后各一天只跟自动记的比', () => {
+  const look = [['2026-12-31', '2026-12-31'], ['2026-12-30', '2027-01-01', true]];
+  assert.deepEqual(plan({ date: '2026-12-31' }), { occurredOn: '2026-12-31', look, tip: '' });
+  assert.deepEqual(plan({ date: today }, '2026-12-20'), { occurredOn: today, look: [[today, today], ['2027-01-01', '2027-01-03', true]], tip: '' });
+  assert.deepEqual(plan({ date: '2026-12-31', state: 'pending' }), { occurredOn: '2026-12-31', look, tip: '' });
 });
 
 test('看不到日期、日期比今天晚：记在首页亮着的那天，往回找 3 天', () => {
@@ -57,9 +58,9 @@ test('看不到日期、日期比今天晚：记在首页亮着的那天，往�
 });
 
 test('60 天刚好还算；再早就当成看错，记在亮着的那天、说一声，图上那天也找', () => {
-  assert.deepEqual(plan({ date: '2026-11-03' }), { occurredOn: '2026-11-03', look: [['2026-11-03', '2026-11-03']], tip: '' }); // 刚好 60 天
+  assert.deepEqual(plan({ date: '2026-11-03' }), { occurredOn: '2026-11-03', look: [['2026-11-03', '2026-11-03'], ['2026-11-02', '2026-11-04', true]], tip: '' }); // 刚好 60 天
   assert.deepEqual(plan({ date: '2026-11-02' }), {
-    occurredOn: today, look: [['2026-11-02', '2026-11-02'], ['2026-12-30', today]], tip: '图上写 2026 年 11 月 2 日，太久了，先记在今天',
+    occurredOn: today, look: [['2026-11-02', '2026-11-02'], ['2026-11-01', '2026-11-03', true], ['2026-12-30', today]], tip: '图上写 2026 年 11 月 2 日，太久了，先记在今天',
   });
   assert.equal(photoPlan(ok({ date: '2026-08-03' }), { today: '2026-12-31', day: null }).tip, '图上写 8 月 3 日，太久了，先记在今天');
   assert.equal(photoPlan(ok({ date: '2026-08-03' }), { today: '2026-12-31', day: '2026-12-20' }).tip, '图上写 8 月 3 日，太久了，先记在 12 月 20 日');
@@ -88,6 +89,60 @@ test('photoTwin：那几段日子里有一笔就是记过了，写真的日子',
   const old = ok({ date: '2026-08-03' });
   const then = tx({ occurred_on: '2026-08-03' });
   assert.equal(photoTwin(old, photoPlan(old, { today, day: null }), [tx({ occurred_on: '2026-12-29' }), then]), then);
+});
+
+test('付好了的、前一天后一天：自动记的（TNG、Apple Pay）才算记过，自己写的不算；差两天的不算；同一天的先说', () => {
+  const a = ok({ date: '2026-12-31' });
+  const find = (...txs) => photoTwin(a, photoPlan(a, { today, day: null }), txs);
+  for (const day of ['2026-12-30', '2027-01-01']) {
+    for (const via of ['tng', 'applepay']) { const t = tx({ occurred_on: day, via }); assert.equal(find(t), t, `${day} ${via}`); }
+    for (const own of [{}, { via: null }, { source: 'bot' }]) assert.equal(find(tx({ occurred_on: day, ...own })), null, `${day} ${JSON.stringify(own)}`);
+  }
+  for (const day of ['2026-12-29', '2027-01-02']) assert.equal(find(tx({ occurred_on: day, via: 'tng' })), null, day);
+  const next = tx({ occurred_on: '2027-01-01', via: 'tng' });
+  const same = tx({ occurred_on: '2026-12-31' });
+  assert.equal(find(next, same), same);
+  assert.equal(find(tx({ occurred_on: '2027-01-01', via: 'tng', amount_minor: 1801 }), tx({ occurred_on: '2027-01-01', via: 'tng', kind: 'income' })), null);
+  // 还没付的照旧：单上那天的前一天不看
+  const bill = ok({ state: 'unpaid', date: '2026-12-31' });
+  assert.equal(photoTwin(bill, photoPlan(bill, { today, day: null }), [tx({ occurred_on: '2026-12-30', via: 'tng' })]), null);
+});
+
+// ---------------- 油站先扣了 RM 200，是哪一笔 ----------------
+const hold = (o = {}) => tx({ amount_minor: 20000, category_id: 'transport', note: 'PETRONAS CONTOH · 假卡 · 假地点', via: 'applepay', occurred_on: '2026-12-31', ...o });
+const gas = (o = {}, txs = [hold()], { cat = 'transport', day = null, has = () => true } = {}) => photoFuel(ok({ amount_minor: 8000, merchant: 'Petronas Fake', date: '2026-12-31', ...o }), cat, { today, day }, txs, has);
+
+test('油站：同一天、前后一天的那笔；差两天的不算；同一天的先；单据比 200 少才算', () => {
+  for (const day of ['2026-12-30', '2026-12-31', '2027-01-01']) { const t = hold({ occurred_on: day }); assert.equal(gas({}, [t]), t, day); }
+  for (const day of ['2026-12-29', '2027-01-02']) assert.equal(gas({}, [hold({ occurred_on: day })]), null, day);
+  const [next, same] = [hold({ occurred_on: '2027-01-01' }), hold()];
+  assert.equal(gas({}, [next, same]), same);
+  assert.deepEqual([19999, 20000, 20001].map((n) => gas({ amount_minor: n }) !== null), [true, false, false]);
+  assert.equal(gas({ kind: 'income' }), null);
+  assert.equal(gas({}, [hold()], { has: () => false }), null, '填过了、按过「就是 RM 200.00」的不算');
+  assert.equal(gas({}, [hold({ amount_minor: 7500 })]), null, '别的手机刚填好、清单还没更新');
+  assert.equal(gas({ state: 'unpaid' }, [hold({ occurred_on: '2026-12-30' })])?.occurred_on, '2026-12-30', '看成还没付的，找的日子也一样');
+  assert.equal(gas({ state: 'unpaid' }, [hold({ occurred_on: today })]), null);
+});
+
+test('油站：单据认得出牌子就要同一个牌子；认不出的，分类是交通才算', () => {
+  const at = (note) => [hold({ note: `${note} · 假卡` })];
+  const yes = (merchant, note, cat) => gas({ merchant }, at(note), { cat }) !== null;
+  assert.deepEqual([yes('Shell Fake', 'SHELL FAKE'), yes('BHPetrol Fake', 'BHP FAKE'), yes('B H Petrol', 'FAKE BHP'), yes('petronas', 'PETRONAS FAKE', 'food')], [true, true, true, true]);
+  assert.deepEqual([yes('Shell Fake', 'PETRONAS FAKE'), yes('Petron Fake', 'PETRONAS FAKE'), yes('Petronas Fake', 'PETRON FAKE')], [false, false, false], '牌子不同，分类是交通也不算');
+  assert.deepEqual([yes('Stesen Minyak Contoh', 'PETRONAS FAKE'), yes('', 'PETRONAS FAKE'), yes('Stesen Minyak Contoh', 'PETRONAS FAKE', 'food'), yes('Kedai Contoh', 'PETRONAS FAKE', 'other')], [true, true, false, false]);
+  const [shell, petronas] = [hold({ note: 'SHELL FAKE · 假卡' }), hold()];
+  assert.equal(gas({}, [shell, petronas]), petronas, '同一天两家：拿牌子一样的');
+  assert.equal(gas({}, [hold({ note: 'PETRONAS FAKE · SHELL 假卡' }), shell], {})?.note, 'PETRONAS FAKE · SHELL 假卡');
+  assert.equal(gas({ merchant: 'Shell Fake' }, [hold({ note: 'PETRONAS FAKE · SHELL 假卡' })]), null, '卡名里的字不算牌子');
+});
+
+test('油站：单据看不到日期、日期太久，照平常的找法（亮着的那几天和最近 3 天）', () => {
+  const t = hold({ occurred_on: '2026-12-30' });
+  assert.equal(gas({ date: '' }, [t]), t);
+  assert.equal(gas({ date: '' }, [t], { day: '2026-12-10' }), t);
+  assert.equal(gas({ date: '2026-08-03' }, [t]), t);
+  assert.equal(gas({ date: '' }, [hold({ occurred_on: '2026-12-29' })]), null);
 });
 
 test('photoDay：今天写「今天」，其他写真的日子；太久又不同年才写年份', () => {

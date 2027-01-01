@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFuel, isFuelHold } from '../js/fuel.js';
+import { createFuel, isFuelHold, stationOf } from '../js/fuel.js';
 import { createStore } from '../js/store.js';
 import { createMemoryDb } from './helpers/memory-db.js';
 import { wpFuelHold } from '../supabase/functions/_shared/wallet-parse.ts';
@@ -58,6 +58,11 @@ test('油站名单跟服务器（wallet-parse.ts）一样：同一批店名两�
   assert.equal(mine.filter(([, yes]) => yes).length, 22);
   const words = (f) => { const all = readFileSync(new URL(f, import.meta.url), 'utf8').match(/\['shell'[^\]]*\]/g); assert.equal(all?.length, 1, f); return all[0]; };
   assert.equal(words('../js/fuel.js'), words('../supabase/functions/_shared/wallet-parse.ts'));
+});
+
+test('认得出是哪个牌子：BHPetrol、BHP 是同一家，Petron 跟 Petronas 不是；不是油站就空的', () => {
+  const all = { 'FAKE SHELL': 'shell', 'SH ELL FAKE': 'shell', 'Petronas Fake': 'petronas', 'PETRON FAKE': 'petron', 'Cal Tex': 'caltex', 'BHP FAKE': 'bhp', 'BHPetrol': 'bhp', 'FAKE BH  PETROL STATION': 'bhp', 'FAKE SEASHELL CAFE': '', '': '' };
+  assert.deepEqual(Object.fromEntries(Object.keys(all).map((n) => [n, stationOf(n)])), all);
 });
 
 test('旧的 iPhone 也读得了：不用「前面不是…」那种写法（旧 Safari 整个档会载不进来）', () => {

@@ -146,7 +146,7 @@ const PAY_STUB = `(() => {
   return 1;
 })()`;
 const PAY_FUEL_ID = 'aaaaaaaa-0000-4000-9100-000000000003';
-const PAY_FUEL = `(() => { const at = new Date().toISOString(); return window.__store.applyRemote('transactions', [{ id: '${PAY_FUEL_ID}', kind: 'expense', amount_minor: 20000, category_id: window.__store.categories('expense')[0].id, occurred_on: '2026-12-18', note: 'SHELL CONTOH · 示例卡', created_at: at, updated_at: at, deleted: false, source: 'bot', via: 'applepay' }], { owner: '${UID}' }).then(() => 1); })()`;
+const putFuel = (id, day = '2026-12-18') => `(() => { const at = new Date().toISOString(); return window.__store.applyRemote('transactions', [{ id: '${id}', kind: 'expense', amount_minor: 20000, category_id: window.__store.categories('expense')[0].id, occurred_on: '${day}', note: 'SHELL CONTOH · 示例卡', created_at: at, updated_at: at, deleted: false, source: 'bot', via: 'applepay' }], { owner: '${UID}' }).then(() => 1); })()`;
 // 拍单据、传截图（v6.2）：图是画出来的，答案是假的（页面里换掉 ai-photo 那一个请求）
 const PHOTO_STUB = `(() => {
   const real = window.fetch;
@@ -311,6 +311,8 @@ export const SCENARIOS = [
       { id: 'pick', apply: async (S) => { await S.click('button.aip-row', undefined, 900); } },
       { id: 'hold', apply: givePhoto({ ...PHOTO_OK, state: 'unpaid', amount_minor: 13245 }) },
       { id: 'fail', apply: givePhoto({ r: 'no', why: '不认得的' }) }, // 样子不对的答案 →「这次没看成」＋再试一次
+      { id: 'fuel', apply: async (S) => { await S.run(putFuel('aaaaaaaa-0000-4000-9100-000000000004', '2026-12-17')); await givePhoto({ ...PHOTO_OK, merchant: 'SHELL CONTOH' })(S); } }, // 油站先扣了 RM 200；放前一天，后面的画面拿到的第一笔才不会变
+      { id: 'fixed', apply: async (S) => { await S.click('.aip-ask-two .is-main', undefined, 3800); } },
       { id: 'view', apply: async (S) => { await S.click('.aip-photo', undefined, 1200); } },
     ] },
   // 付款通知（v5.1）：点通知进来的小面板（记好的、要记吗），关掉以后首页那条。会真的删一笔，排后面
@@ -322,7 +324,7 @@ export const SCENARIOS = [
       { id: 'undone', apply: async (S) => { await S.click('.ai-btn', '撤销'); } },
     ] },
   // 油站先扣 RM 200（v5.5）：会多一笔账，排在后面
-  { id: 'pay-fuel', covers: [], ready: '.ai-two.is-fuel', open: async (S) => { await S.run(PAY_FUEL); await openPay(`'#tx=${PAY_FUEL_ID}'`)(S); },
+  { id: 'pay-fuel', covers: [], ready: '.ai-two.is-fuel', open: async (S) => { await S.run(putFuel(PAY_FUEL_ID)); await openPay(`'#tx=${PAY_FUEL_ID}'`)(S); },
     states: [
       { id: 'fill', apply: async (S) => { await S.click('.ai-btn', '填实际金额', 1200); } },
       { id: 'over', apply: async (S) => { await S.run(`(() => { const i = document.querySelector('.pay-amt input'); i.value = '15333'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await S.click('.pay-save', undefined, 700); } },
