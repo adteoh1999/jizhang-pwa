@@ -310,7 +310,7 @@ export const SCENARIOS = [
       { id: 'done', apply: async (S) => { await S.click('.aip-ask-two button', '可以', 3800); } },
       { id: 'pick', apply: async (S) => { await S.click('button.aip-row', undefined, 900); } },
       { id: 'hold', apply: givePhoto({ ...PHOTO_OK, state: 'unpaid', amount_minor: 13245 }) },
-      { id: 'fail', apply: givePhoto({ r: 'no', why: 'failed-' }) },
+      { id: 'fail', apply: givePhoto({ r: 'no', why: '不认得的' }) }, // 样子不对的答案 →「这次没看成」＋再试一次
       { id: 'view', apply: async (S) => { await S.click('.aip-photo', undefined, 1200); } },
     ] },
   // 付款通知（v5.1）：点通知进来的小面板（记好的、要记吗），关掉以后首页那条。会真的删一笔，排后面

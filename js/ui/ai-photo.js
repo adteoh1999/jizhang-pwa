@@ -55,7 +55,7 @@ const warn = (what, e) => console.warn(`[ai-photo] ${what}：${e?.name || 'Error
 let line = Promise.resolve();
 const typed = new Set(); // 打字那边正在存的：等它存好才看
 function inLine(work) {
-  const mine = line.then(async () => { await Promise.allSettled([...typed]); return work(); });
+  const mine = line.then(async () => { while (typed.size) await Promise.allSettled([...typed]); return work(); }); // 等的时候又送出一句，也要等
   line = mine.catch(() => {});
   return mine;
 }
@@ -96,7 +96,7 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
     }
     if (page.isClosed()) { pic.drop(); return; }
 
-    const img = h('img', { src: pic.src, alt: '' });
+    const img = h('img', { src: pic.src, alt: '', decoding: 'async' }); // 原档可能有 4,800 万像素：解开要时间，先画别的
     const thumb = h('button', { type: 'button', class: 'aip-photo', 'aria-label': '你传的图，按一下看大图', on: { click: () => view(it) } }, img, h('span', { class: 'aip-beam', 'aria-hidden': 'true' }));
     [thumb.style.width, thumb.style.height] = thumbSize(pic.w, pic.h).map((n) => `${n}px`);
     const me = h('div', { class: 'aip-me is-photo' }, thumb);
@@ -108,7 +108,7 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
     all.add(it);
     // 缩小、转 JPEG 会占住画面：等小图的动作做完才做
     it.made = wait(reducedMotion() ? 0 : late + GROW_MS).then(() => { if (it.off) throw new Error('closed'); return pic.make(); });
-    it.made.then(async ({ small }) => { await loadImg(small); img.src = small; }).catch(() => {}); // 换成小的，滑动才不卡；没换成就照旧
+    it.made.then(async ({ small }) => { await loadImg(small); img.decoding = 'sync'; img.src = small; }).catch(() => {}); // 换成小的，滑动才不卡；没换成就照旧
 
     if (ok !== true && !await page.askFirst('photo', card, turn)) {
       card.fail(NOT_SENT);
@@ -137,23 +137,30 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
     const stopGaze = page.gaze(it.turn);
     it.soon = wait(SOON_MS);
     const synced = Promise.resolve().then(refresh).catch((e) => warn('同步没跑成', e));
-    const end = Date.now() + QUIT_MS;
     let quit;
     const late = new Promise((r) => { quit = () => r({ ok: false, reason: 'net' }); });
-    const timers = [setTimeout(quit, QUIT_MS), setTimeout(() => { if (!page.isClosed()) { it.card.wait(STILL); announce(STILL); } }, SLOW_MS)];
+    let end;
+    let stop;
+    const clock = () => { clearTimeout(stop); end = Date.now() + QUIT_MS; stop = setTimeout(quit, QUIT_MS); };
+    clock();
+    it.made.then(() => { if (it.busy) clock(); }, () => {}); // 送出去才重新算：函数最久 23 秒，先放弃的话次数白扣
+    const slow = setTimeout(() => { if (!page.isClosed()) { it.card.wait(STILL); announce(STILL); } }, SLOW_MS);
     const back = () => { if (Date.now() >= end) quit(); }; // 手机在背景时计时器会停：回来看一次时钟
     document.addEventListener('visibilitychange', back);
     it.rest = () => { // 有样子要给他看了
       it.rest = () => {};
       it.busy = false;
-      timers.forEach(clearTimeout);
+      clearTimeout(stop);
+      clearTimeout(slow);
       document.removeEventListener('visibilitychange', back);
       it.thumb.classList.remove('is-looking');
       stopGaze();
       if (page.isClosed()) it.pic.drop();
     };
-    const r = await Promise.race([see(it), late]); // 放弃以后才到的答案没有人等，不会记
-    timers.forEach(clearTimeout);
+    const asked = see(it).catch((e) => { warn('没问成', e); return { ok: false, reason: 'net' }; });
+    const r = await Promise.race([asked, late]); // 放弃以后才到的答案没有人等，不会记
+    clearTimeout(stop);
+    clearTimeout(slow);
     if (!r.ok || r.answer.r !== 'ok') {
       const [text, later] = WHY[r.ok ? r.answer.why : r.reason] ?? WHY.net;
       await no(it, text, later, () => look(it));

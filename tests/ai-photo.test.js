@@ -183,13 +183,14 @@ test('先问的时候又传一张：说明搬到最新那张，按一次两张�
 }, { aiPhoto: fakeAi(null, [shot(), shot({ amount_minor: 1800 })]) }));
 
 // ---------------- 慢、没看成、再试一次 ----------------
-test('6 秒换一句；24 秒放弃、可以再试；放弃以后才到的答案不算，再试一次只记一笔，图不用重做', (t) => page(t, async (s) => {
+test('6 秒换一句；送出去以后 24 秒放弃、可以再试；放弃以后才到的答案不算，再试一次只记一笔，图不用重做', (t) => page(t, async (s) => {
   await s.pick();
-  await s.wait(5999);
+  await s.wait(660);
+  await s.wait(5339);
   assert.deepEqual(s.text('.aip-wait'), ['在看单据']);
   await s.wait(1);
   assert.deepEqual(s.text('.aip-wait'), ['还在看，再等一下']);
-  await s.wait(17999);
+  await s.wait(18000 + 659); // 图长好（660）才送出去，从那时候开始算
   assert.equal(s.q('.aip-again').length, 0);
   await s.wait(1);
   assert.deepEqual([body(s), s.mood(), has(s.thumb(), 'is-looking')], [`这次没看成。${AGAIN}`, 'huh', false]);
@@ -202,6 +203,41 @@ test('6 秒换一句；24 秒放弃、可以再试；放弃以后才到的答案
   await s.wait(900);
   assert.deepEqual(s.mine().map((r) => r.amount_minor), [4731]);
 }, { aiPhoto: slow() }));
+
+test('处理图很慢也不会先放弃：从送出去开始等 24 秒，函数最久 23 秒，答案到了照记', (t) => {
+  const read = fakeRead();
+  const slowRead = async (f) => { const p = await read(f); const { make } = p; p.make = async () => { await new Promise((r) => { setTimeout(r, 3000); }); return make(); }; return p; };
+  return page(t, async (s) => {
+    await s.pick();
+    await s.wait(660);
+    await s.wait(3000);
+    assert.equal(s.aiPhoto.asked.length, 1, '3.66 秒才送出去');
+    await s.wait(22800);
+    s.aiPhoto.answer(shot());
+    await s.wait(900);
+    assert.deepEqual([s.mine().length, s.text('.aip-head')], [1, ['记好了']]);
+  }, { aiPhoto: slow(), read: slowRead });
+});
+
+test('问的时候出了没想到的错：说没看成、可以再试，光停下来', (t) => page(t, async (s) => {
+  await s.shoot();
+  assert.deepEqual([body(s), has(s.thumb(), 'is-looking'), s.mine().length], [`这次没看成。${AGAIN}`, false, 0]);
+  await s.press('.aip-again');
+  await s.wait(900);
+  assert.equal(s.mine().length, 1);
+}, { aiPhoto: photo(() => { throw new TypeError('没想到的'); }, shot()) }));
+
+test('小图一开始放的是原档：慢慢解开，不挡动作；换成小的那张才马上画', (t) => page(t, async (s) => {
+  const make = document.createElement; // 给了网址就载好
+  document.createElement = (tag) => { const el = make(tag); if (el.tagName === 'IMG') { let src = ''; Object.assign(el, { naturalWidth: 9, naturalHeight: 9 }); Object.defineProperty(el, 'src', { get: () => src, set: (v) => { src = v; queueMicrotask(() => fire(el, 'load')); } }); } return el; };
+  try {
+    await s.pick();
+    const img = s.thumb().querySelector('img');
+    assert.deepEqual([img.getAttribute('src'), img.getAttribute('decoding')], ['blob:原1', 'async']);
+    await s.wait(900);
+    assert.deepEqual([img.src, img.decoding], ['blob:小1', 'sync']);
+  } finally { document.createElement = make; }
+}, { aiPhoto: photo(shot()) }));
 
 test('切去别的 App 很久才回来：超过 24 秒就当没看成，不用再等计时器', (t) => page(t, async (s) => {
   await s.pick();
@@ -350,6 +386,22 @@ test('打字那笔刚在存、图的答案同时回来：一样金额也挡得�
   assert.equal(s.mine().length, 0);
   go(); await s.wait(2000);
   assert.deepEqual([s.mine().length, s.text('.aip-head').sort()], [1, ['记好了', '这笔记过了，没有再记'].sort()]);
+}, { aiPhoto: slow() }));
+
+test('图的答案在等打字那笔存，又送出第二句：第二句也等它存好才看', (t) => page(t, async (s) => {
+  const real = s.store.saveTransactions;
+  await s.pick();
+  await s.wait(700);
+  const go = [];
+  s.store.saveTransactions = async (...a) => { await new Promise((r) => { go.push(r); }); return real.apply(s.store, a); };
+  s.type(s.input(), 'zus 6.9'); s.enter(); await flush();
+  s.aiPhoto.answer(shot()); await s.wait(900);
+  s.type(s.input(), 'pasar 47.3'); s.enter(); await flush();
+  s.store.saveTransactions = real;
+  assert.equal(go.length, 2, '第二句不用等第一句');
+  go[0](); await s.wait(900);
+  go[1](); await s.wait(2000);
+  assert.deepEqual([s.mine().map((r) => r.amount_minor).sort(), s.text('.aip-head').filter((x) => x.startsWith('这笔记过了')).length], [[4730, 690], 1]);
 }, { aiPhoto: slow() }));
 
 // ---------------- 改、撤销 ----------------

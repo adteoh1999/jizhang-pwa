@@ -69,7 +69,7 @@ test('不是图、坏掉的、没有大小的 → 丢错，网址还掉', async 
   }
 });
 
-test('处理：先涂白再画一次、只缩一次；小图另外做一张（3 倍），直的裁下面', () => stage(async (st) => {
+test('处理：先涂白再画一次、只缩一次；小图另外做一张（3 倍），直的看上面那截', () => stage(async (st) => {
   const p = await readPhoto(JPG);
   const got = await p.make();
   assert.deepEqual(st.drew, [

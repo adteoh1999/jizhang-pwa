@@ -69,11 +69,11 @@ export function openPhotoView({ src, w, h: hgt, thumb }) {
     el.classList.remove('is-on');
     if (document.contains(thumb)) thumb.focus({ preventScroll: true });
     if (!shown || reducedMotion()) { thumb.classList.remove('is-gone'); el.remove(); return; }
+    setTimeout(() => thumb.classList.remove('is-gone'), SWAP_MS);
+    setTimeout(() => el.remove(), CLOSE_MS); // 先排好：下面就算出错，也不会留一层盖着
     const now = opening ? getComputedStyle(pic).transform || 'none' : 'none'; // 还在长大就关：从现在的样子缩回去
     opening?.cancel();
     animate(pic, [{ transform: now }, small()], { duration: CLOSE_MS, easing: EASE, fill: 'both' });
     animate(pic, [{ opacity: 1 }, { opacity: 0 }], { duration: CLOSE_MS - SWAP_MS, delay: SWAP_MS, fill: 'both' });
-    setTimeout(() => thumb.classList.remove('is-gone'), SWAP_MS);
-    setTimeout(() => el.remove(), CLOSE_MS);
   }
 }

@@ -122,6 +122,14 @@ test('大图解得慢：最多等 150 毫秒就开始；还没开始就关，什
   await view(t, async (s) => { await s.open(); assert.equal(s.runs.length, 1, '图坏了也照开'); }, { decode: async () => { throw new Error('EncodingError'); } });
 });
 
+test('关掉的时候出了没想到的错：大图照样拿掉，不会留一层盖着', (t) => view(t, async (s) => {
+  await s.open();
+  s.thumb.getBoundingClientRect = () => { throw new Error('没想到的'); };
+  popLayer();
+  s.tick(300);
+  assert.deepEqual([s.page(), s.gone()], [null, false]);
+}));
+
 test('手机转向（宽度变了）、出现阻挡画面就关；只有高度变不关；阻挡画面已经在就不开', (t) => view(t, async (s) => {
   await s.open();
   window.innerHeight = 600; s.win('resize');
