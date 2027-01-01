@@ -48,14 +48,14 @@ test('讯息区自己捲、上下各 16 慢慢淡掉、内距 14 16 20；输入�
 });
 
 test('输入条：字不小于 16（iPhone 才不会放大整页）、最多 3 行再多自己捲；量灰字的跟它同一种字', () => {
-  assert.match(rule('.aip-input'), /font-size:\s*max\(16px, 1rem\);/);
+  assert.match(rule('.aip-input'), /font-size:\s*max\(16px, min\(1rem, 13vw\)\);/, '最窄＋字最大：旁边多了照片那颗，「zus 6.9」还放得进一行');
   assert.match(rule('.aip-input'), /max-height:\s*calc\(3 \* 1\.294em\);/);
   assert.match(rule('.aip-input'), /line-height:\s*1\.294;/);
-  assert.match(rule('.aip-ruler'), /font-size:\s*max\(16px, 1rem\);/);
+  assert.match(rule('.aip-ruler'), /font-size:\s*max\(16px, min\(1rem, 13vw\)\);/);
 });
 
 test('字最大也放得下：大标题、日期、卡上的字、列、合计各自有上限', () => {
-  for (const [sel, size] of [['.aip-h1', 'min(2rem, 12.5vw)/1.206'], ['.aip-day', 'min(0.8824rem, 5.5vw)/1.333'], ['.aip-hero-title', 'min(1.5882rem, 44px)/1.259'], ['.aip-hero-text', 'min(0.8824rem, 28px)/1.533'], ['.aip-try', 'min(0.9412rem, 28px)/1.375'], ['.aip-total', 'min(0.9412rem, 30px)/1.25']]) assert.ok(rule(sel).includes(size), `${sel} ${size}`);
+  for (const [sel, size] of [['.aip-h1', 'min(2rem, 12.5vw)/1.206'], ['.aip-day', 'min(0.8824rem, 5.5vw)/1.333'], ['.aip-hero-title', 'min(1.5882rem, 44px)/1.259'], ['.aip-hero-text', 'min(0.8824rem, 28px, 6.9vw)/1.533'], ['.aip-try', 'min(0.9412rem, 28px)/1.375'], ['.aip-total', 'min(0.9412rem, 30px)/1.25']]) assert.ok(rule(sel).includes(size), `${sel} ${size}`);
 });
 
 test('前后：圆扣在卡后面、手搭在卡前面；等答案的卡最矮 60', () => {
@@ -65,7 +65,7 @@ test('前后：圆扣在卡后面、手搭在卡前面；等答案的卡最矮 6
 });
 
 test('「想问 AI」那张卡和答案卡底下那行：放不下一行时各行差不多长，最后一行不会只剩一两个字', () => {
-  for (const sel of ['.aip-ask-title', '.aip-ask-text', '.aip-tip']) assert.match(rule(sel), /text-wrap:\s*balance;/, sel);
+  for (const sel of ['.aip-ask-title', '.aip-ask-text', '.aip-tip', '.aip-fail']) assert.match(rule(sel), /text-wrap:\s*balance;/, sel);
   assert.match(rule('.aip-tip'), /font-size:\s*min\(1em, calc\(\(100vw - 72px\) \/ 7\.1\)\);/, '最窄＋字最大：「逗号后面空一格」7 个字放得进一行，不会只剩「一格」');
   assert.match(rule('.aip-bit'), /display:\s*inline-block;/, '一小句是一整块');
 });

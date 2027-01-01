@@ -25,6 +25,7 @@ test('输入条左边的照片钮、试试看第 2、3 列：按下去马上开�
   assert.equal(cam.getAttribute('capture'), 'environment');
   assert.deepEqual(s.text('.aip-try-t'), ['打油 80，Toll 6.5，Mamak 18', '拍一张单据', '选一张付款截图']);
   assert.deepEqual(s.text('.aip-hero-text'), ['中文、英文都行，几笔一起写也可以。单据、截图直接丢给我。']);
+  assert.deepEqual(s.q('.aip-hero-text > span').map((l) => l.querySelectorAll('.aip-bit').length), [2, 1], '放不下时整句换行');
   s.type(s.input(), '写到一半');
   const pic = s.one('.aip-pic');
   assert.deepEqual([pic.getAttribute('aria-label'), pic.parent.children[0]], ['传单据或截图', pic], '在输入条最左边');

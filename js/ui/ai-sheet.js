@@ -70,7 +70,7 @@ export function openAiSheet(store, { ai, aiPhoto, read = readPhoto, refresh, fue
   const dayLine = h('p', { class: 'aip-day', id: `aip-day-${++seq}` });
   const hero = h('div', { class: 'aip-hero' }, h('div', { class: 'aip-hero-card' },
     h('p', { class: 'aip-hero-title' }, day ? '这天花了什么？' : '今天花了什么？'),
-    h('p', { class: 'aip-hero-text' }, h('span', null, '中文、英文都行，几笔一起写也可以。'), h('span', null, '单据、截图直接丢给我。'))));
+    h('p', { class: 'aip-hero-text' }, h('span', null, bits('中文、英文都行，几笔一起写也可以。')), h('span', null, bits('单据、截图直接丢给我。')))));
   const often = noted() >= NOTED_ENOUGH
     ? oftenNoted(store.transactions(), { today: todayLocal(), cats: allCats() }).map((one) => tryRow(
       store.categoryById(one.categoryId)?.icon ?? 'other', one.note,
