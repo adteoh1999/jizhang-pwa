@@ -25,6 +25,13 @@ const INCOME = /工资|薪水|薪资|花红|奖金|佣金|退款|退钱|收入|�
 const SEPARATORS = /^(?:[\s、，,;；。.+＋&/]|和(?![牛平谐諧服]))+/;
 const TIME_OF_DAY = /^(?:早上|上午|中午|下午|晚上|傍晚|半夜)/;
 const LUMP = /^\d+(?: ?(?:块钱|块|塊|元))? ?(?:(?:分(?: ?\d+ ?)?| \d+ ?分?)期|首付|[头頭][期款]|定金|[订訂]金)/; // 逗号右边是这些：一定是一笔大的
+// 分期的说明（v6.1）：总数、分 12 期、每月 200。次序可以换，中间只能有空格、逗号
+const TERM = '(?:分期|(?:分 ?)?\\d{1,3} ?分?期)(?![末中])';
+const EACH = '(?:每[个個]?月|[每一]期|一[个個]月) ?[还還付供]? ?$';
+const TERM_EACH = new RegExp(`^([^、;；。,，]*?)(?:[ ,，]*${TERM})+[ ,，]*${EACH}`); // 2400【手机】分 12 期 每月 200：中间的名字另外看
+const ONLY_EACH = new RegExp(`^[ ,，]*${EACH}`);
+const TERM_NEXT = new RegExp(`^[ ,，]*${TERM}`);
+const TERM_FIRST = new RegExp(`${TERM}[^、;；。,，]*$`);
 const AND = /(?:^| )(?:and|then)(?= )|还有|還有|然后|然後/gi;
 // 名字前后的虚字（v6.0）。拿不准就留着：「去、过、在」后面要是空格或英文（过路费、在家吃饭不动），「我」后面还要接虚字
 const LEAD = [
@@ -60,12 +67,14 @@ const hasName = (s) => /\p{L}|7-11/u.test(s);
  */
 const splitComma = (s, today) => s.replace(/，/g, (m, at) => {
   if (!/\d/.test(s[at - 1]) || !/[\d ]/.test(s[at + 1])) return ',';
-  const before = s.slice(0, at).split(PAUSE).pop();
+  let before = s.slice(0, at).split(PAUSE).pop();
   const after = s.slice(at + 1).split(PAUSE)[0];
   if (after[0] === ' ') return look(`${before}，${after}`, today).amounts.some((x) => x.start === before.length + 2) ? m : ',';
   const num = s.slice(0, at).match(/(?:[1-9]\d{0,2}(?:，\d{3})+|[\d.]+)$/)[0];
   if (!AMOUNT.test(`${num},${after.match(/^\d+/)[0]}`)) return ', ';
   if (num.includes('，')) return m; // 1，000，000 的第二个
+  const total = look(before, today).amounts.pop();
+  if (total && total.end < total.reach) before = before.slice(total.end); // 分 12 期 每月 200，120 停车：这里 200 也当金额看
   const near = look(before, today).amounts.pop();
   if (!near || near.end < before.length) return ', '; // 7-11、ron95、12/8：前面的数字不是钱
   if (after[0] === '0' || LUMP.test(after)) return m;
@@ -138,7 +147,7 @@ function runsOn(before, num, after) {
   return num.includes('.') || BUILT_IN.some((x) => (own ? x.word === own : front.endsWith(x.word)));
 }
 
-/** 句子里像钱的数字：[{ start, end, minor, marked, joined }]。marked＝有小数点，或旁边写着 RM、块；joined＝全形逗号当成千分位。days 里的数字不算。 */
+/** 句子里像钱的数字：[{ start, end, reach, minor, marked, joined }]。reach＝连后面「每月 200」的说明写到哪里（没有就是 end）；marked＝有小数点，或旁边写着 RM、块；joined＝全形逗号当成千分位。days 里的数字不算。 */
 function findAmounts(s, days) {
   const out = [];
   for (const m of s.matchAll(/[0-9.,，]+/g)) {
@@ -181,8 +190,28 @@ function findAmounts(s, days) {
         || (/^9[57]$/.test(num) && /(?:^|[^a-z])ron $/i.test(before)) || (num === '100' && /^ ?plus(?![a-z])/i.test(after))),
     });
   }
-  const strong = out.filter((x) => !x.weak);
-  return strong.length ? strong : out;
+  const own = dropEach(s, out, days);
+  const strong = own.filter((x) => !x.weak);
+  return strong.length ? strong : own;
+}
+
+/** 前面有总数、又写了分期的：后面的「每月 200」只是说明，拿掉。比总数大的不会是说明。 */
+function dropEach(s, all, days) {
+  let total = null;
+  return all.filter((x) => {
+    x.reach = x.end;
+    const gap = total && x.minor < total.minor ? s.slice(total.reach, x.start) : '';
+    const mid = gap.match(TERM_EACH);
+    const next = s.slice(x.end).match(TERM_NEXT);
+    if (mid ? !mid[1].trim() || !hasName(dropFillers(without(s.slice(0, total.start), days.filter((d) => d.end <= total.start)), true))
+      : ONLY_EACH.test(gap) && (total.reach > total.end || next || TERM_FIRST.test(s.slice(0, total.start)))) {
+      total.reach = x.end + (next ? next[0].length : 0);
+      total.weak = false; // 2030 分 12 期：是钱，不是年份
+      return false;
+    }
+    if (!x.weak || /^20[23]\d$/.test(s.slice(x.start, x.end))) total = x;
+    return true;
+  });
 }
 
 /** 拿掉这几段，各换成一个空格。 */
@@ -225,16 +254,17 @@ function firstEnd(s, today) {
   const both = (at, to = s.length) => whole(s.slice(0, at)) && whole(strip(s.slice(at, to)));
   // 先看逗号那些
   let end = all[0].end;
-  while (end < s.length && !(isStop(s, end) && (s[end] === '，' || both(end)))) end += 1;
+  const told = (at) => all.some((x) => at >= x.end && at < x.reach); // 在分期的说明里，不拆
+  while (end < s.length && !(isStop(s, end) && !told(end) && (s[end] === '，' || both(end)))) end += 1;
   // 这一段里还能不能再拆
   const { amounts } = look(s.slice(0, end), today);
   if (amounts.length < 2) return end;
   const [x, y] = amounts;
   const named = (a, b) => look(s.slice(a, b), today).name;
   let cut = y.start; // 金额写在名字前面：6.9 zus 12 grab
-  if (named(0, x.start)) cut = x.end; // 名字在前：zus 6.9 grab 12
-  else if (!named(amounts[amounts.length - 1].end, end)) { // 开头没有名字、最后也没有
-    if (!x.marked && x.minor <= 2000 && !hasName(s.slice(0, x.start))) cut = y.end; // 第一个是几份：2 kopi 4.4 toll 3
+  if (named(0, x.start)) cut = x.reach; // 名字在前：zus 6.9 grab 12
+  else if (!named(amounts[amounts.length - 1].reach, end)) { // 开头没有名字、最后也没有
+    if (!x.marked && x.minor <= 2000 && !hasName(s.slice(0, x.start))) cut = y.reach; // 第一个是几份：2 kopi 4.4 toll 3
     else { // paid 50 for petrol and toll 6.5
       const and = [...s.slice(x.end, y.start).matchAll(AND)].map((m) => x.end + m.index).filter((at) => named(at, y.start));
       if (and.length) cut = and[and.length - 1];
