@@ -70,7 +70,7 @@ test('送出图和分类（只有编号、名字、收支，最多 100 个），
 
 test('回的东西样子不对 → net，不拿去记账', async () => {
   const bad = [
-    null, [], {}, { r: 'x' }, { r: 'no' }, { r: 'no', why: '别的' },
+    null, [], {}, { r: 'x' }, { ...ANSWER, r: 'x' }, { r: 'no' }, { r: 'no', why: '别的' },
     ...[['state', 'failed'], ['state', undefined], ['kind', 'x'], ['amount_minor', 0], ['amount_minor', -5], ['amount_minor', 1.5], ['amount_minor', '47.30'], ['amount_minor', 10000000000],
       ['label', 5], ['clear', 'true'], ['merchant', null], ['category_id', 5], ['category_id', undefined], ['date', null], ['date', '2026-02-30'], ['date', '31/12/2026']].map(([k, v]) => ({ ...ANSWER, [k]: v })),
   ];

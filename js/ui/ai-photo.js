@@ -13,7 +13,7 @@ import { showToast, showToastLater, toastTxText } from './toast.js';
 import { markSaved, unmarkSaved, reducedMotion } from './motion.js';
 import { HOLD_MINOR, isStation } from '../fuel.js';
 import { todayLocal } from '../dates.js';
-import { localCategory, wordCategory, fallbackCategory, AUTO_CATS, NOT_A_CHOICE, NOTE_TEXT_MAX } from '../note-parse.js';
+import { localCategory, wordCategory, fallbackCategory, AUTO_CATS, NOTE_TEXT_MAX } from '../note-parse.js';
 import { photoDay, photoPlan, photoTwin } from '../photo-rules.js';
 import { uuid } from '../uuid.js';
 
@@ -119,13 +119,10 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
     look(it);
   }
 
-  /** 看大图。还没处理好就等它：原图可能有 4,800 万像素，不拿来放大。 */
+  /** 看大图。还没处理好就等它：原图可能有 4,800 万像素，不拿来放大。连按、等的时候开了别的：层数不一样就不开。 */
   async function view(it) {
-    if (it.opening) return;
-    it.opening = true;
     const layers = depth();
     const made = await it.made.catch(() => null);
-    it.opening = false;
     if (made && !page.isClosed() && depth() === layers) openPhotoView({ src: made.big, w: it.pic.w, h: it.pic.h, thumb: it.thumb });
   }
 
@@ -231,7 +228,7 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
     const note = [...a.merchant].slice(0, NOTE_TEXT_MAX).join('');
     const guess = { kind: a.kind, text: note, note };
     const his = store.categoryById(a.category_id);
-    const fits = his && !his.deleted && his.kind === a.kind && !NOT_A_CHOICE.includes(his.id);
+    const fits = his && !his.deleted && his.kind === a.kind;
     const categoryId = localCategory(guess, { keywords: store.keywords(), cats, txs }) ?? wordCategory(guess, cats) ?? (fits ? his.id : fallbackCategory(cats, a.kind));
     if (a.state !== 'paid' && by === '') {
       return { hold: a.state, tx: { kind: a.kind, amount_minor: a.amount_minor, category_id: categoryId, occurred_on: plan.occurredOn, note, via: null, source: null } };

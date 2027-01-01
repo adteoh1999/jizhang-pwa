@@ -189,7 +189,7 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
   test(`${label}：内容不对 → 400，没查登录、没扣次数、没叫 AI`, async () => {
     const f = routes();
     const cat = (o) => ({ image: IMAGE, cats: [{ ...CATS[0], ...o }] });
-    const bad = ['不是 JSON', [], null, {}, { cats: CATS }, { image: 1, cats: CATS }, { image: '', cats: CATS }, { image: '/9j/', cats: CATS }, { image: 'iVBORw0KGgoAAAANS', cats: CATS }, { image: `data:image/jpeg;base64,${IMAGE}`, cats: CATS },
+    const bad = ['不是 JSON', [], null, {}, { cats: CATS }, { image: 1, cats: CATS }, { image: '', cats: CATS }, { image: '/9j/', cats: CATS }, { image: 'iVBORw0KGgoAAAANS', cats: CATS }, { image: `iVBORw0KGgo${IMAGE}`, cats: CATS }, { image: '/9j/4AAQSkZJRg', cats: CATS }, { image: `data:image/jpeg;base64,${IMAGE}`, cats: CATS },
       ...[' ', '\n', '中', '-', '=A'].map((x) => ({ image: `${IMAGE.slice(0, 80)}${x}${IMAGE.slice(80)}`, cats: CATS })), { image: `${IMAGE}===`, cats: CATS }, // 不是 base64：AI 会回错、次数会退，等于白叫
       { image: `/9j/${'A'.repeat(1_999_997)}`, cats: CATS }, { image: IMAGE }, { image: IMAGE, cats: {} }, { image: IMAGE, cats: [] }, { image: IMAGE, cats: Array(101).fill(CATS[0]) }, { image: IMAGE, cats: [null] },
       cat({ id: '' }), cat({ id: 'x'.repeat(65) }), cat({ id: 1 }), cat({ name: '' }), cat({ name: 'x'.repeat(31) }), cat({ kind: 'transfer' }), cat({ kind: undefined })];

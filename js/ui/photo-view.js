@@ -18,7 +18,7 @@ export function placePhoto(w, hgt, { W, H, top }) {
   const tall = (wide * hgt) / w > room * 1.25;
   const width = tall ? wide : Math.min(wide, (room * w) / hgt);
   const height = (width * hgt) / w;
-  return { w: width, h: height, y: tall ? top : Math.max(top, (H - height) / 2), tall };
+  return { w: width, h: height, y: Math.max(top, (H - height) / 2), tall };
 }
 
 /** src、w、h：那张图。thumb：讯息里的小图（大图开着时它藏起来）。 */

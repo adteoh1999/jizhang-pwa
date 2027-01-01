@@ -76,7 +76,7 @@ test('处理：先涂白再画一次、只缩一次；小图另外做一张（3 
     ['底', '#fff', 0, 0, 1176, 1568], ['IMG', 0, 0, 1176, 1568, 'high'],
     ['CANVAS', 0, 0, 1176, 1568, 0, 0, 468, 624, 'high'],
   ]);
-  assert.deepEqual(st.asked.map((a) => a.slice(1)).sort(), [[0.8, 1176, 1568], [0.8, 468, 624]]);
+  assert.deepEqual(st.asked.sort((a, b) => b[2] - a[2]), [['image/jpeg', 0.8, 1176, 1568], ['image/jpeg', 0.8, 468, 624]]);
   assert.equal(got.jpeg, '1176@0.8', '只有 base64，没有前面那一段');
   assert.deepEqual([st.live.get(got.big).tag, st.live.get(got.small).tag], ['1176@0.8', '468@0.8']);
   assert.deepEqual(st.canvases.map((c) => c.width), [0, 0], '画布的记忆体还掉');

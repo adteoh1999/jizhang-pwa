@@ -23,7 +23,7 @@ test('多大、放哪：照宽度放在正中间；会碰到关掉那颗就往�
 
 const SRC = { src: 'blob:大', w: 3000, h: 4000 };
 /** 一颗小图、假的尺寸。runs 记每一段动画。 */
-const view = (t, fn, { calm = false, decode } = {}) => withDom(t, async (x) => {
+const view = (t, fn, { calm = false, decode, photo = SRC } = {}) => withDom(t, async (x) => {
   const media = globalThis.matchMedia;
   globalThis.matchMedia = () => ({ matches: calm });
   const off = [];
@@ -49,7 +49,7 @@ const view = (t, fn, { calm = false, decode } = {}) => withDom(t, async (x) => {
   const s = {
     ...x, runs, root, thumb, off,
     page: () => document.querySelector('.pview'),
-    open: async () => { openPhotoView({ ...SRC, thumb }); await flush(); },
+    open: async () => { openPhotoView({ ...photo, thumb }); await flush(); },
     gone: () => thumb.classList.contains('is-gone'),
   };
   try { await fn(s); } finally { while (depth()) popLayer(); x.tick(1000); thumb.remove(); document.createElement = make; if (media === undefined) delete globalThis.matchMedia; else globalThis.matchMedia = media; }
@@ -58,11 +58,13 @@ const view = (t, fn, { calm = false, decode } = {}) => withDom(t, async (x) => {
 test('打开：从小图长大 360，小图先藏起来；状态栏变黑、焦点在关掉那颗', (t) => view(t, async (s) => {
   await s.open();
   const p = s.page();
+  assert.equal(p.querySelector('.pview-scroll').classList.contains('is-tall'), false);
   assert.deepEqual([depth(), p.getAttribute('role'), p.getAttribute('aria-modal'), p.classList.contains('is-on'), s.gone()], [1, 'dialog', 'true', true, true]);
   const img = p.querySelector('img');
   assert.deepEqual([img.getAttribute('src'), img.getAttribute('alt'), img.style.width, img.style.height], ['blob:大', '你传的图', '408px', '544px']);
   const close = p.querySelector('button');
   assert.deepEqual([close.getAttribute('aria-label'), document.activeElement === close, s.root.classList.contains('crop-bar')], ['关掉大图', true, true]);
+  assert.ok(p.listeners.some((l) => l.type === 'keydown'), 'Tab 不跑到后面那页（trapFocus；假 DOM 跑不动，真浏览器另外按）');
   assert.deepEqual(s.runs.map((a) => [a.frames.map((f) => f.transform), a.duration, a.easing]), [[['translate(248px, 94px) scale(0.38235294117647056)', 'none'], 360, 'cubic-bezier(.32, .72, 0, 1)']]);
 }));
 
@@ -88,6 +90,19 @@ for (const [how, act] of [
     assert.deepEqual(s.off.sort(), ['jizhang:blocked', 'resize']);
   }));
 }
+
+test('很长的单据：可以上下捲', (t) => view(t, async (s) => {
+  await s.open();
+  assert.equal(s.page().querySelector('.pview-scroll').classList.contains('is-tall'), true);
+}, { photo: { ...SRC, h: 20000 } }));
+
+test('还在长大就关：停掉长大那段，从现在的样子缩回去', (t) => view(t, async (s) => {
+  await s.open();
+  const look = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = () => ({ transform: 'matrix(0.7, 0, 0, 0.7, 90, 40)' });
+  try { popLayer(); } finally { globalThis.getComputedStyle = look; }
+  assert.deepEqual([s.runs[0].gone, s.runs[1].frames[0]], [true, { transform: 'matrix(0.7, 0, 0, 0.7, 90, 40)' }]);
+}));
 
 test('还在缩回去又按小图：不会叠两个', (t) => view(t, async (s) => {
   await s.open();

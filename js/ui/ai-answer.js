@@ -178,10 +178,8 @@ export function answerCard(store, page, photo = null) {
     page.reveal(i.el);
   }
   function edit(i) { // 在点击里直接打开：键盘才叫得出来
-    const tx = now(i);
-    if (!tx) { draw(); return; }
     const was = i.say;
-    page.edit(tx, () => {
+    page.edit(now(i), () => {
       page.closePick();
       draw();
       focus(off ? backBtn : i.row);
