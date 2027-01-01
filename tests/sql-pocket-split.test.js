@@ -76,6 +76,12 @@ test('20：跟着成员变的触发器——加入、退出才跟，删成员时
   assert.match(fn(s20, 'private.pocket_fit'), /begin if not exists \(select 1 from private\.pocket_splits x where x\.pocket_id = p_pocket\) then return; end if;/, '没设过分摊的第一行就回去');
 });
 
+test('20：自定义改了日期、搬完以后，再把现在这一期的名单对上现任成员（又变回这个月时，退出的拿掉、新来的加进去）', () => {
+  const b = fn(s20, 'private.pocket_rule_moved');
+  assert.ok(b.endsWith("coalesce(had.w, '{}')); end if; perform private.pocket_fit(old.pocket_id); return null; end; $$;"), b.slice(-160));
+  assert.equal(count(b, 'private.pocket_fit('), 1);
+});
+
 // ---------- verify-pocket-split.sql ----------
 const KEYS = Array.from({ length: 10 }, (_, i) => `PS${i}`);
 test('verify-pocket-split：一个 do 区块、一定用错误结束（全部撤回）；不改结构；每一项自己记失败', () => {

@@ -2,7 +2,7 @@
 --   PS0 表、外键、触发器、函数的设定与权限；PS1 设怎么分：只有建的人、大家看得到、再送一次、刚被改过；PS2 以前的期和现在各是各的；不分摊；
 --   PS3 有人进来、退出、再进来：只改现在这一期，平分的跟着、自己填的不跟；PS4 给了：两个人都能按，别人不能，再送一次不会多，两边同时按只记一次；
 --   PS5 好几期一起：全部记或全部不记，算在哪一天；没有分摊、比例刚改过的不记；PS6 改回；
---   PS7 自定义改日期，分法跟着搬；PS8 没设过分摊的：进出、删都照常，两栏是空的，其他栏位一个不少；
+--   PS7 自定义改日期，分法跟着搬；改完又变回这个月的，名单对上现任成员；PS8 没设过分摊的：进出、删都照常，两栏是空的，其他栏位一个不少；
 --   PS9 删账号、删 Pocket 一起不见；一般登录、没登录都叫不到
 -- 用法：先跑过 20-pocket-split.sql，再 supabase db query --remote -f supabase/sql/verify-pocket-split.sql --yes（或贴到 SQL Editor 按 Run）。
 -- 结果：一定会出现一个「错误」，内容是 VERIFY pocket-split: 通过数 / 总数 PASS。失败: …
@@ -19,6 +19,7 @@ declare
   p1  uuid := '00000000-0000-4000-8000-000000000f11';  -- 按月
   p2  uuid := '00000000-0000-4000-8000-000000000f12';  -- 自定义
   p3  uuid := '00000000-0000-4000-8000-000000000f13';  -- 没设过分摊
+  p4  uuid := '00000000-0000-4000-8000-000000000f14';  -- 自定义里有人进出，再改日期
   g1  uuid := '00000000-0000-4000-8000-000000000f21';
   g2  uuid := '00000000-0000-4000-8000-000000000f22';
   g3  uuid := '00000000-0000-4000-8000-000000000f23';
@@ -27,6 +28,8 @@ declare
   inns text[] := array['private.pocket_now(uuid)', 'private.pocket_span(uuid,text)', 'private.pocket_row(uuid,date)', 'private.pocket_who(uuid,text,jsonb)', 'private.pocket_fit(uuid)',
                        'private.pocket_member_fit()', 'private.pocket_rule_moved()', 'private.pocket_json(uuid,uuid)'];
   today date := private.pocket_day(now());
+  -- 昨天；昨天是 1 号就用前天（1 号开始的那一列本来就留着，试不出来）
+  yday  date := private.pocket_day(now()) - case extract(day from private.pocket_day(now())) when 2 then 2 else 1 end;
   m1    date := date_trunc('month', private.pocket_day(now())::timestamp)::date;  -- 这个月 1 号
   this  text := to_char(private.pocket_day(now())::timestamp, 'YYYY-MM');
   prev  text := to_char(private.pocket_day(now())::timestamp - interval '1 month', 'YYYY-MM');
@@ -211,6 +214,22 @@ begin
     set constraints all deferred;
     if private.pocket_row(p2, m1 + 55) is distinct from jsonb_build_object('from', m1 + 50, 'mode', 'own', 'w', '{"1":100}'::jsonb) then v := v || '没跟着搬 '; end if;
     if private.pocket_row(p2, m1 + 49) -> 'mode' is distinct from '"even"' then v := v || '前面那段变了 '; end if;
+    -- 三个人平分 → 自定义到今天 → 丙退出、丁加入 → 日期改到 40 天后：现在又是这个月，要没有丙、有丁；上个月照旧
+    perform svc.svc_pocket_create(p_user => a, p_id => p4, p_name => '改日期', p_limit => 100000, p_me => '甲', p_mode => 'month');
+    cd := svc.svc_pocket_invite_new(a, p4)->>'code';
+    if svc.svc_pocket_join(b, cd, '乙')->>'r' is distinct from 'ok' or svc.svc_pocket_join(c, cd, '丙')->>'r' is distinct from 'ok' then v := v || '加不进 '; end if;
+    if svc.svc_pocket_split(a, p4, prev, 'even', even3, null) <> yes then v := v || '平分设不了 '; end if;
+    if svc.svc_pocket_edit(p_user => a, p_pocket => p4, p_name => '改日期', p_limit => 100000, p_mode => 'custom', p_starts => yday, p_ends => today, p_was => 'month') <> yes then v := v || '改不成自定义 '; end if;
+    set constraints all immediate;
+    set constraints all deferred;
+    if not svc.svc_pocket_leave(c, p4) or svc.svc_pocket_join(d, cd, '丁')->>'r' is distinct from 'ok' then v := v || '自定义里进出不了 '; end if;
+    if svc.svc_pocket_edit(p_user => a, p_pocket => p4, p_name => '改日期', p_limit => 100000, p_mode => 'custom', p_starts => today + 40, p_ends => today + 45, p_was => to_char(yday::timestamp, 'YYYY-MM-DD')) <> yes then v := v || '改不到以后 '; end if;
+    set constraints all immediate;
+    set constraints all deferred;
+    if private.pocket_now(p4) <> this then v := v || '没变回这个月 '; end if;
+    if private.pocket_row(p4, today) -> 'w' is distinct from '{"1":1,"2":1,"4":1}' then v := v || '变回这个月，名单没对上 '; end if;
+    if private.pocket_row(p4, today + 45) -> 'w' is distinct from '{"1":1,"2":1,"4":1}' then v := v || '以后那一期不对 '; end if;
+    if private.pocket_row(p4, m1 - 1) -> 'w' is distinct from even3 then v := v || '上个月也变了 '; end if;
     if v = '' then pass := pass + 1; else fails := array_append(fails, ('PS7 改日期:' || v)); end if;
   exception when others then fails := array_append(fails, ('PS7:' || sqlerrm));
   end;

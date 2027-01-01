@@ -147,6 +147,7 @@ begin
     delete from private.pocket_splits x where x.pocket_id = old.pocket_id and x.from_on between n.from_on and n.ends_on;
     insert into private.pocket_splits (pocket_id, from_on, mode, w) values (old.pocket_id, n.from_on, coalesce(had.mode, 'off'), coalesce(had.w, '{}'));
   end if;
+  perform private.pocket_fit(old.pocket_id);  -- 现在这一期可能又变回这个月：自定义那几天进出的人也要对上
   return null;
 end;
 $$;
