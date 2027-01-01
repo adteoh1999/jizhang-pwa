@@ -178,8 +178,10 @@ export function answerCard(store, page, photo = null) {
     page.reveal(i.el);
   }
   function edit(i) { // 在点击里直接打开：键盘才叫得出来
+    const tx = now(i);
+    if (!tx) { draw(); return; } // 同步刚拉回「删掉」、整轮还没完：画面还没通知，直接开会变成新的一笔
     const was = i.say;
-    page.edit(now(i), () => {
+    page.edit(tx, () => {
       page.closePick();
       draw();
       focus(off ? backBtn : i.row);

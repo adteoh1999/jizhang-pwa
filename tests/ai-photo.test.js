@@ -491,6 +491,17 @@ test('按那一笔：分类格子下面多一颗「改金额、日期」，开�
   assert.deepEqual([depth(), said()], [1, ''], '没改就不念');
 }, { aiPhoto: photo(shot({ clear: false })) }));
 
+test('别的手机刚删掉、同步还没拉完（画面还没通知）就按「改金额、日期」：不开空白的「记一笔」，卡变成撤销了', (t) => page(t, async (s) => {
+  await s.shoot();
+  s.row('Pasar Mini');
+  const [r] = s.mine();
+  const later = new Date(Date.parse(r.updated_at) + 60_000).toISOString();
+  const took = await s.store.applyRemote('transactions', [{ ...r, deleted: true, updated_at: later, server_updated_at: later }], { owner: await s.store.getMeta('owner_user_id'), silent: true });
+  assert.deepEqual([took, s.mine().length, s.q('.aip-edit').length], [1, 0, 1], '账不在了，卡还是原本的样子');
+  await s.press('.aip-edit');
+  assert.deepEqual([depth(), s.q('.aip-row').length, s.text('.aip-undone-text')], [1, 0, ['撤销了，RM 47.30 没有记']]);
+}, { aiPhoto: photo(shot()) }));
+
 test('「金额有点糊」那句：改了日期也不再说；关了这一页就不再听账的变动', (t) => page(t, async (s) => {
   let live = 0;
   const { subscribe } = s.store;
