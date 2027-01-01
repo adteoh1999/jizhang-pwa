@@ -74,6 +74,7 @@ const ASSETS = [
   './js/ui/face-photo.js',
   './js/ui/me-photo.js',
   './js/ui/avatar-crop.js',
+  './js/ui/photo-file.js',
   './js/ui/card-pay.js',
   './js/ui/keywords-page.js',
   './js/ui/info-page.js',

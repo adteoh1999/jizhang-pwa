@@ -6,6 +6,7 @@ import { trapFocus } from './dialogs.js';
 import { announce } from './announce.js';
 import { reducedMotion } from './motion.js';
 import { failText } from './pocket-sheets.js';
+import { drawPhoto, loadImg, paper } from './photo-file.js';
 import { setCropBar } from '../appearance.js';
 
 const SIZE = 256;             // 服务器只收 256×256、60 KB 以内（supabase/functions/pocket 的 pkJpeg）
@@ -57,31 +58,15 @@ export function workSize(w, hgt) {
   return [w, hgt].map((n) => Math.max(1, Math.round(n * k)));
 }
 
-function paper(w, hgt) {
-  const canvas = h('canvas');
-  canvas.width = w;
-  canvas.height = hgt;
-  const pen = canvas.getContext('2d');
-  pen.imageSmoothingQuality = 'high';
-  return [canvas, pen];
-}
-
 /** 选好的档 → 画布（转好方向、缩小、透明的地方涂白）。不是照片、打不开 → 丢错。 */
 export async function loadPhoto(file) {
   const url = URL.createObjectURL(file);
-  let late = 0;
   try {
-    const img = h('img');
-    await new Promise((ok, no) => { img.addEventListener('load', ok); img.addEventListener('error', no); late = setTimeout(no, 20000); img.src = url; }); // 不用 decode()：大照片会整张解开
-    if (!img.naturalWidth || !img.naturalHeight) throw new Error('empty');
-    const [w, hgt] = workSize(img.naturalWidth, img.naturalHeight);
-    const [canvas, pen] = paper(w, hgt);
-    pen.fillStyle = '#fff';
-    pen.fillRect(0, 0, w, hgt);
-    pen.drawImage(img, 0, 0, w, hgt);
+    const img = await loadImg(url);
+    const [canvas, pen] = drawPhoto(img, workSize(img.naturalWidth, img.naturalHeight));
     pen.getImageData(0, 0, 1, 1); // 有些 SVG 画得上去、读不出来：在这里就知道
     return canvas;
-  } finally { clearTimeout(late); URL.revokeObjectURL(url); }
+  } finally { URL.revokeObjectURL(url); }
 }
 
 /** 裁下那一块 → 256×256 的 JPEG（base64）。一半一半缩才不会有锯齿；太大就降品质。画布重画过，拍照的地点、时间都不在里面。 */
