@@ -270,6 +270,7 @@ export function checkAgainst(res, { baseline: bl, exceptions, inv, NOT_SCREEN, S
   for (const run of res.runs) {
     if (run.error) { fail(`${run.scenario} ${run.combo} 量失败：${run.error}`); continue; }
     const sc0 = SCENARIOS.find((x) => x.id === run.scenario);
+    for (const w of run.wide || []) fail(`${run.scenario} ${run.combo} ${run.state} 左右推得动：${w}`);
     if (run.state === 'base' && !run.rows.length) {
       if (sc0 && sc0.zero && sc0.ready) infos.push(`· ${run.scenario} ${run.combo} 0 处（已确认打开：看得到 ${sc0.ready}；原因：${sc0.zero}）`);
       else fail(`${run.scenario} ${run.combo} 一处都没量到`);

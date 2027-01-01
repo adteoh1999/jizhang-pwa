@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  bump, dueLine, evenStart, giveItems, leaveSay, mineByPeriod, pairName, pcts, periodSplit, pillOf, rawRow, removeSay, splitCards, splitMembers, whenText,
+  bump, dueLine, evenStart, giveItems, leaveSay, mineByPeriod, pairName, pcts, periodSplit, pillOf, rawRow, removeSay, splitCards, splitMembers, stampText, whenText,
 } from '../js/pocket-split.js';
 
 const month = { from: null, mode: 'month', starts: null, ends: null, limit_minor: 200000 };
@@ -280,6 +280,25 @@ test('splitCards：以前那张盖了章：这次打开留着（合成一张）�
   ]);
   assert.deepEqual(at({ ...p, given: [] }, by, { ...o, olds: [[G(1), G(2)]] }).cards.map((c) => c.id), ['p2-1'], '改回了：印章没有，卡回来');
   assert.deepEqual(at(p, by, { ...o, key: DEC }).cards.map((c) => c.text), ['你补给小美了 · 1 月 5 日']);
+});
+
+test('stampText：还没盖章就先知道盖了会写什么（硬币飞的时候照它量位置），跟真的盖了一样', () => {
+  const see = (p, mineBy, o, pick) => {
+    const c = at(p, mineBy, o).cards.find((x) => !x.done && pick(x));
+    const items = giveItems(p, c.parts, () => 'x').map((n, i) => ({ ...given(50 + i, n.from, n.to, n.v, n.key === o.cur ? o.today : `${n.key}-28`), at: `${o.today}T04:00:00+00:00` }));
+    const now = { ...p, given: [...p.given, ...items] };
+    const olds = c.id[0] === 'p' ? [items.map((g) => g.id)] : [];
+    const got = splitCards(now, mineBy, { shown: new Set(), ...o, olds }).cards.find((x) => x.done && x.ids.includes(items[0].id));
+    assert.equal(stampText(p, c, giveItems(p, c.parts, () => 'x')[0].seen.length + 1, o.today), got.text);
+    return got.text;
+  };
+  const now = { key: DEC, cur: DEC, periods: [DEC], today: '2026-12-31' };
+  const first = pocket({ by: { 2: { [DEC]: 35000 } }, splits: [even(null, 1, 2)] });
+  assert.equal(see(first, { [DEC]: 85000 }, now, () => true), '小美补给你了 · 12 月 31 日');
+  assert.equal(see({ ...first, given: [given(1, 2, 1, 25000, '2026-12-30')] }, { [DEC]: 103000 }, now, () => true), '小美补给你了 · 12 月 31 日 · 第 2 次');
+  const late = { key: JAN, cur: JAN, periods: ['2026-11', DEC, JAN], today: TODAY };
+  const old = pocket({ by: { 2: { '2026-11': 1000, [DEC]: 35000 } }, splits: [even(null, 1, 2)], given: [given(1, 2, 1, 100, '2026-11-30')] });
+  assert.equal(see(old, { '2026-11': 9000, [DEC]: 85000 }, late, (x) => x.id[0] === 'p'), '11–12 月，小美补给你了 · 1 月 5 日', '以前的合成一张：没有第几次');
 });
 
 test('随机 400 题：以前没给的，照卡上每一期各记一笔以后，跟我有关的每一期都平了、那张卡不见；全部改回就跟原来一模一样', () => {

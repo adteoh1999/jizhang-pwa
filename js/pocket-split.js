@@ -159,6 +159,10 @@ export function whenText(rules, keys, { periods, cur, today }) {
 /** 是哪一对人（不分谁给谁）。 */
 export const pairOf = ({ from, to }) => (from < to ? `${from}-${to}` : `${to}-${from}`);
 
+const doneText = (pocket, { from, to }, day, nth = 1) => `${pairName(pocket, from, to, true)} · ${day}${nth > 1 ? ` · 第 ${nth} 次` : ''}`;
+/** 还没盖章的那张，今天盖了会写什么（「给了」的硬币照它量位置）。以前没给的合成一张，不写第几次。 */
+export const stampText = (pocket, c, nth, today) => (c.id[0] === 'p' ? `${c.text.split('，')[0]}，${doneText(pocket, c, dayText(today, today))}` : doneText(pocket, c, dayText(today, today), nth));
+
 /**
  * 那一期下面的卡：{ cards（跟我有关的，一笔一张）, between（别人之间的） }，由上到下。
  * 要补的 { id, done: false, from, to, v, text, parts（每一期各多少，给 giveItems） }；给过的 { id, done: true, …, ids（改回要带的编号） }。
@@ -184,7 +188,7 @@ export function splitCards(pocket, mineBy, { key, cur, periods, today, shown, ol
       const { from: a, to: b } = got[0];
       const sum = got.reduce((n, g) => n + (g.from === a ? g.v : -g.v), 0);
       const [from, to] = sum < 0 ? [b, a] : [a, b];
-      cards.push({ id: `o${ids[0]}`, done: true, from, to, v: Math.abs(sum), text: `${when(got.map((g) => periodKey(rules, g.day)))}，${pairName(pocket, from, to, true)} · ${day(got[0])}`, ids: got.map((g) => g.id) });
+      cards.push({ id: `o${ids[0]}`, done: true, from, to, v: Math.abs(sum), text: `${when(got.map((g) => periodKey(rules, g.day)))}，${doneText(pocket, { from, to }, day(got[0]))}`, ids: got.map((g) => g.id) });
     }
   }
   const s = periodSplit(pocket, mineBy, key);
@@ -193,7 +197,7 @@ export function splitCards(pocket, mineBy, { key, cur, periods, today, shown, ol
   const done = s.given.map((g, i) => {
     const nth = s.given.slice(0, i + 1).filter((o) => pairOf(o) === pairOf(g)).length;
     const newest = !s.given.slice(i + 1).some((o) => pairOf(o) === pairOf(g));
-    return { g, keep: newest || shown.has(g.id), card: { id: `d${g.id}`, done: true, from: g.from, to: g.to, v: g.v, text: `${pairName(pocket, g.from, g.to, true)} · ${day(g)}${nth > 1 ? ` · 第 ${nth} 次` : ''}`, ids: [g.id] } };
+    return { g, keep: newest || shown.has(g.id), card: { id: `d${g.id}`, done: true, from: g.from, to: g.to, v: g.v, text: doneText(pocket, g, day(g), nth), ids: [g.id] } };
   });
   cards.push(...open.filter(isMine).map((c) => ({ ...c, parts: [{ key, from: c.from, to: c.to, v: c.v }] })));
   cards.push(...done.filter(({ g, keep }) => keep && isMine(g)).map((d) => d.card).reverse());

@@ -581,6 +581,8 @@ test('样式：面板高照内容、放不下里面自己捲；拉杆不让页�
   assert.match(blockAfter(css, '\n.pks-n {'), /font-size: min\(1rem, 7\.5vw\)/, '字开到最大，名字跟旁边的几 % 一起封顶');
   assert.match(blockAfter(css, '\n.pks-go {'), /transition: transform 0\.34s cubic-bezier\(0\.3, 1\.2, 0\.4, 1\)/);
   assert.match(blockAfter(css, '\n.pks-slide.is-drag .pks-go {'), /transition: none/);
+  assert.match(blockAfter(css, '\n.pks-go {'), /left: calc\(58px - 100%\);\s*right: 100%;/, '放在左边外面再往右推，面板才不会左右推得动');
+  assert.match(blockAfter(css, '\n.pks-knob {'), /left: 100%;/);
   assert.match(blockAfter(css, '\n.pks-knob {'), /pointer-events: none/);
   const at0 = css.indexOf('\n.pks-go {');
   assert.match(css.slice(at0, css.indexOf('\n/* =====', at0)), /@media \(prefers-reduced-motion: reduce\) \{\s*\.pks-go \{ transition: none; \}/);

@@ -2,19 +2,19 @@
 // 怎么算在 ../pocket-split.js，改怎么分的面板在 pocket-split-sheet.js。数字照设计档（2027-01-01-split/design 的 sizes.json），样式在 css 15c。
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { svg } from './bot.js';
+import { coinSvg, svg } from './bot.js';
 import { announce } from './announce.js';
-import { animate, cancelAnims, reducedMotion } from './motion.js';
+import { animate, cancelAnims, fade, reducedMotion } from './motion.js';
 import { makeBar } from './pocket-card.js';
 import { avatar, REASON, sorry } from './pocket-sheets.js';
 import { HIDDEN_AMOUNT, showToast } from './toast.js';
 import { formatRM } from '../money.js';
 import { gap, pocketMembers } from '../pocket.js';
 import { periodKey, rulesOf } from '../pocket-period.js';
-import { giveItems, mineByPeriod, pairName, pairOf, periodSplit, pillOf, splitCards } from '../pocket-split.js';
+import { giveItems, mineByPeriod, pairName, pairOf, periodSplit, pillOf, splitCards, stampText } from '../pocket-split.js';
 import { uuid } from '../uuid.js';
 
-const COIN_MS = 430; // 硬币飞多久（css 的 pk-coin），到了才盖章
+const FLY_MS = 1180; // 硬币飞多久（css 的 pk-coin-…：180 跳出来＋1000 飞过去），到了才盖章
 const SLIDE = { duration: 320, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', id: 'flip' };
 
 /** 横条＋上面那一格（标在「该付 ÷ 一共」）。set 见 makeBar；mark(几成 0–1，null＝没有那一格)。 */
@@ -48,6 +48,22 @@ const stamp = () => svg('svg', { viewBox: '0 0 66 66', 'aria-hidden': 'true' },
   svg('path', { d: 'M21 27.5c1.3-3.6 3.2-5.2 5.4-5.2s4.1 1.6 5.4 5.2M34.3 27.5c1.3-3.6 3.2-5.2 5.4-5.2s4.1 1.6 5.4 5.2', 'stroke-width': 3.2 }),
   svg('text', { x: 33, y: 45 }, '结清'));
 
+/** 硬币落地：从硬币那么大撑成印章，柠檬底、黑字停一下再淡成平常的；卡轻轻一震、上面那行小字淡进来。曲线每一段各走一次，所以写在每一格。 */
+function land(li) {
+  const at = li.querySelector('.pk-stamp');
+  const ink = stamp();
+  const hot = h('i', { class: 'pk-hot' }, ink);
+  at.append(hot);
+  const each = (easing, frames) => frames.map((f) => ({ ...f, easing }));
+  const linear = { easing: 'linear' };
+  animate(at, each('cubic-bezier(0.25, 0.8, 0.3, 1)', [{ transform: 'rotate(-34deg) scale(0.4545)' }, { transform: 'rotate(-10deg) scale(1.1)', offset: 0.45 }, { transform: 'rotate(-12deg)' }]), { duration: 420, ...linear });
+  animate(li.querySelector('.pk-give'), each('cubic-bezier(0.3, 0, 0.3, 1)', [{ transform: 'none' }, { transform: 'scale(0.982) rotate(-0.4deg)', offset: 0.3 }, { transform: 'scale(1.004)', offset: 0.7 }, { transform: 'none' }]), { duration: 420, ...linear });
+  fade(li.querySelector('p > span'), 'in', { duration: 240, ...linear });
+  fade(ink, 'in', { duration: 120, ...linear });
+  const cool = animate(hot, [{ opacity: 1 }, { opacity: 1, offset: 0.58 }, { opacity: 0 }], { duration: 950, ...linear });
+  Promise.resolve(cool?.finished).catch(() => {}).then(() => hot.remove());
+}
+
 /**
  * splitPart({ id, store, page, low, act, unsent, redraw, onOpen }) → { pill, el, paint }
  * page()＝那一整页（提示条放在里面）；low＝卡下面那一段，跟着一起滑；act、unsent 见 pocket-detail.js；redraw()＝整页重画一次；onOpen()＝按了那颗。
@@ -58,14 +74,14 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
   const items = new Map(); // 卡的编号 → { li, sig }；内容变了只换里面，不会重新出来一次
   const shown = new Set(); // 这次打开看过的印章：不会自己不见
   const olds = [];         // 这次打开以后才给的「以前没给的」：一次按的留成一张
-  let last = null;         // 上次画的 { key, cards, hidden }
+  let last = null;         // 上次画的 { key, cards, hidden, today }
   let seen = null;         // 上次看现在这一期时的 { cards, ids（给过的编号） }：翻去别期时才给的，翻回来也留得成一张
   let busy = null;         // 正在给、正在改回：{ id, key, hold（硬币还没到，先不换卡）, all（全部都先不能按） }
 
   function card(c, p) {
     const me = p.members.find((m) => m.me);
     const face = (no) => avatar(p.members.find((m) => m.no === no), me);
-    const flow = () => h('span', { class: 'pk-flow', 'aria-hidden': 'true' }, face(c.from), icon('arrow-right', 17), face(c.to), h('span', { class: 'pk-coin' }));
+    const flow = () => h('span', { class: 'pk-flow', 'aria-hidden': 'true' }, face(c.from), icon('arrow-right', 17), face(c.to));
     return h('div', { class: `pk-give${c.done ? ' is-done' : ''}` }, !c.done && flow(),
       h('p', null, h('span', null, c.text), h('b', null, formatRM(c.v))),
       c.done
@@ -80,13 +96,45 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
       h('span', { class: 'pk-flow', 'aria-hidden': 'true' }, face(c.from), icon('arrow-right', 14), face(c.to)), h('p', null, c.text), h('b', null, formatRM(c.v)))));
   }
 
+  /** 硬币要从哪飞到哪、金额滑到哪：先画一张看不见的「盖了章的样子」量好、拿掉；动作和时间都在 css（pk-coin-…、.is-go）。 */
+  function putCoin(c, p, nth) {
+    const give = items.get(c.id).li.querySelector('.pk-give');
+    const after = card({ ...c, done: true, text: stampText(p, c, nth, last.today) }, p);
+    after.classList.add('is-ghost');
+    give.append(after);
+    const box = give.getBoundingClientRect();
+    const mid = (n) => { const r = n.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const num = (n) => { const r = n.querySelector('b').getBoundingClientRect(); return [r.left, r.top]; };
+    const [x, y] = mid(give.querySelector('.pk-av'));
+    const [x2, y2] = mid(after.querySelector('.pk-stamp'));
+    const [a, b] = num(after);
+    after.remove();
+    const [l, t] = num(give);
+    give.style.setProperty('--dx', `${x2 - x}px`);
+    give.style.setProperty('--dy', `${y2 - y}px`);
+    give.style.setProperty('--tx', `${a - l}px`);
+    give.style.setProperty('--ty', `${b - t}px`);
+    const coin = h('span', { class: 'pk-coin', 'aria-hidden': 'true' }, h('span', null, coinSvg()));
+    coin.style.left = `${x - box.left}px`;
+    coin.style.top = `${y - box.top}px`;
+    give.append(coin);
+  }
+
   /** 按得到、按不到、硬币：照 busy 写。不用 disabled：焦点会掉。 */
   function mark() {
     for (const [key, { li }] of items) {
       const mine = busy?.id === key;
       const btn = li.querySelector('.pk-give-btn') ?? li.querySelector('.pk-stamp');
       if (btn && (mine || busy?.all)) btn.setAttribute('aria-disabled', 'true'); else btn?.removeAttribute('aria-disabled');
-      li.querySelector('.pk-coin')?.classList.toggle('is-go', mine && busy.hold);
+      const coin = li.querySelector('.pk-coin');
+      const give = li.querySelector('.pk-give');
+      if (coin && mine) give.classList.add('is-go');
+      else if (give?.classList.contains('is-go')) { // 没成功：都回到原样
+        give.classList.remove('is-go');
+        for (const n of give.querySelector('.pk-flow').children) fade(n, 'in');
+        fade(coin, 'out');
+        setTimeout(() => coin.remove(), 200);
+      }
     }
   }
 
@@ -157,7 +205,7 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
 
     drawWho(sp);
     draw(hidden ? { cards: [], between: [] } : view, p);
-    last = { key, cards: view.cards, hidden };
+    last = { key, cards: view.cards, hidden, today: s.today };
     if (!move) return;
 
     const news = view.cards.filter((c) => !old.has(c.id));
@@ -172,10 +220,7 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
     for (const c of news) {
       const { li } = items.get(c.id);
       if (from(c)) {
-        animate(li.querySelector('.pk-stamp'), [{ opacity: 0, transform: 'rotate(-4deg) scale(2)' }, { opacity: 1, transform: 'rotate(-13deg) scale(0.93)', offset: 0.6 }, { transform: 'rotate(-12deg)' }],
-          { duration: 340, easing: 'cubic-bezier(0.3, 0.9, 0.3, 1)' });
-        animate(li.querySelector('.pk-give'), [{ transform: 'none' }, { transform: 'scale(0.982) rotate(-0.4deg)', offset: 0.3 }, { transform: 'scale(1.004)', offset: 0.7 }, { transform: 'none' }],
-          { duration: 420, delay: 120, easing: 'cubic-bezier(0.3, 0, 0.3, 1)' });
+        land(li);
       } else {
         animate(li, [{ opacity: 0, transform: 'translateY(-10px) scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 500, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1.1)', id: 'pop' });
       }
@@ -206,7 +251,9 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
     const there = (now) => news.every((n) => (now?.given ?? []).some((g) => g.id === n.id
       || (!n.seen.includes(g.id) && g.from === n.from && g.to === n.to && g.v === n.v && periodKey(rulesOf(now), g.day) === n.key))); // 对方刚好同时按了，也算给了
     const job = { id: c.id, key: last.key, hold: true, all: false };
-    const coin = new Promise((done) => { setTimeout(done, reducedMotion() ? 0 : COIN_MS); }).then(() => { job.all = true; mark(); });
+    const still = reducedMotion();
+    if (!still) putCoin(c, p, news[0].seen.length + 1);
+    const coin = new Promise((done) => { setTimeout(done, still ? 0 : FLY_MS); }).then(() => { job.all = true; mark(); });
     const r = await run(job, async () => {
       await unsent(); // 有还没传的账先传，两边才算得一样；传不上去也照送，对不上服务器会说
       const got = await act('give', { pocket: id, items: news }, there);

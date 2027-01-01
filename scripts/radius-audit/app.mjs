@@ -13,6 +13,18 @@ export const COMBOS = [
 ];
 export const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 export const JS_PRESSED = ['.home-row', '.home-card', '.stats-summary']; // JS 加 .is-pressed 的元件
+/** 左右推得动的盒子：真的往右推一次，说得出是谁撑宽的。页面、面板都只准上下捲。本来就要左右滑的那几排写 ok。 */
+export const WIDE = (ok) => `(() => { const out = [];
+  for (const e of [document.scrollingElement, ...document.querySelectorAll('*')]) {
+    if (!e.getClientRects().length || (e !== document.scrollingElement && !/auto|scroll/.test(getComputedStyle(e).overflowX)) || e.closest(${JSON.stringify(ok)})) continue;
+    const was = e.scrollLeft; e.scrollLeft = 9999; const went = e.scrollLeft; e.scrollLeft = was;
+    if (went <= 0) continue;
+    const edge = e.getBoundingClientRect().left + e.clientWidth;
+    const who = [...e.querySelectorAll('*')].map((x) => [x, x.getBoundingClientRect().right - edge]).sort((a, b) => b[1] - a[1])[0];
+    out.push((e.className || e.tagName) + ' 推得动 ' + Math.round(went) + ' ← ' + (who ? who[0].getAttribute('class') || who[0].tagName : ''));
+  }
+  return out; })()`;
+export const SIDEWAYS = '.day-strip, .sc-roll'; // 本来就要左右滑的
 const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex], [role="switch"], [role="button"]';
 
 /** CSS 里每个带 :active 的选择器 → 要强制 :active 的那个元件（拿掉 :active、截到那一段为止）。 */
@@ -111,7 +123,7 @@ export async function runApp(ctx, { combos = COMBOS, only = null, log = () => {}
         if (sc.ready && !(await b.run(`[...document.querySelectorAll(${J(sc.ready)})].some((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')`))) throw new Error(`没打开：看不到 ${sc.ready}`);
         await b.sleep(300);
         if (shot) await shot(sc, 'base', combo);
-        record('base', await measureState(ctx, { state: 'base' }));
+        record('base', await measureState(ctx, { state: 'base' }), { wide: await b.run(WIDE(SIDEWAYS)) });
         if (sc.press !== false) {
           const ids = await forceAll(b, actives, ['active']);
           await b.run(`(() => { for (const e of document.querySelectorAll(${J(JS_PRESSED.join(','))})) e.classList.add('is-pressed'); return 1; })()`);

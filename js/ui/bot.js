@@ -11,9 +11,10 @@ export function svg(tag, attrs, ...kids) {
 
 let made = 0; // 渐变的编号：一颗四个、同一页有好几颗，不能重复
 
-const drawCoin = () => h('span', { class: 'bot-coin', 'aria-hidden': 'true' },
-  svg('svg', { viewBox: '0 0 20 20' }, svg('circle', { cx: 10, cy: 10, r: 8.8 }),
-    svg('path', { d: 'M12.6 7.6c-.4-1-1.3-1.6-2.6-1.6-1.5 0-2.6.7-2.6 1.9 0 2.7 5.3 1.2 5.3 4.1 0 1.3-1.1 2.1-2.7 2.1-1.5 0-2.5-.7-2.8-1.9M10 4.6v10.8' })));
+/** 那枚硬币的线条（Pocket 分摊「给了」也用）；大小、颜色各自的 css 管。 */
+export const coinSvg = () => svg('svg', { viewBox: '0 0 20 20' }, svg('circle', { cx: 10, cy: 10, r: 8.8 }),
+  svg('path', { d: 'M12.6 7.6c-.4-1-1.3-1.6-2.6-1.6-1.5 0-2.6.7-2.6 1.9 0 2.7 5.3 1.2 5.3 4.1 0 1.3-1.1 2.1-2.7 2.1-1.5 0-2.5-.7-2.8-1.9M10 4.6v10.8' }));
+const drawCoin = () => h('span', { class: 'bot-coin', 'aria-hidden': 'true' }, coinSvg());
 
 /** 只画，不会自己动（首页「2 笔等你决定」的小圆扣也用这个）。coins：身上备几枚硬币。回两只眼睛那一层。 */
 export function drawBot(el, coins = 1) {

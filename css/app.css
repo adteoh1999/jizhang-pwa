@@ -1647,8 +1647,6 @@ body:has(> .overlay-sheet.is-visible) .toast { opacity: 0; }
   .pk-give > .pk-flow { gap: 4px; }
   .pk-give > .pk-flow > .pk-av { width: 30px; height: 30px; font-size: 13px; }
   .pk-give > .pk-flow > svg { width: 14px; height: 14px; }
-  .pk-flow > .pk-coin { left: 8px; top: 8px; }
-  .pk-flow > .pk-coin.is-go { animation-name: pk-coin-s; }
   .pk-owe .pk-give > p > b { font-size: min(calc(18rem / 17), 8.5vw); }
   .pk-give > .pk-give-btn { padding: 0 15px; }
   .pks .pks-nums > div { gap: 8px; }
@@ -3576,8 +3574,8 @@ button.pkl-in:active { opacity: 0.5; }
 .pkw-due { display: block; font: 400 calc(13em / 17)/1.3077 var(--font-family); color: var(--ink-2); }
 .pkw-due.is-clear { font-weight: 600; color: var(--owe-ok); }
 .pkw-track { position: relative; display: block; }
-.pkw-tick { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
-.pkw-tick > i { position: absolute; left: -2px; top: -4px; width: 4px; height: 16px; border-radius: 2px; background: var(--sel-bg); box-shadow: 0 0 0 2px var(--sky-mid); }
+.pkw-tick { position: absolute; top: 0; left: -100%; right: 100%; pointer-events: none; }   /* 放在左边外面再往右推：放右边会把整页撑宽，左右推得动 */
+.pkw-tick > i { position: absolute; right: -2px; top: -4px; width: 4px; height: 16px; border-radius: 2px; background: var(--sel-bg); box-shadow: 0 0 0 2px var(--sky-mid); }
 .pk-side { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 /* 看起来 36 高，按得到的有 44 */
 .pk-split { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: -5px 0; padding: 0 14px 0 11px; border-radius: 18px; background: var(--pk-btn); box-shadow: var(--row-shadow); color: var(--ink); font: 500 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -3586,8 +3584,8 @@ button.pkl-in:active { opacity: 0.5; }
 .pk-split.is-new { background: #E7FE54; color: #282828; font-weight: 600; }
 /* 谁补给谁：一张一笔；字大到放不下，「给了」换到下一行 */
 .pk-owe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0 39px; padding: 0; list-style: none; }
-.pk-give { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 13px; min-height: 74px; padding: 12px 13px 12px 14px; border-radius: 26px; background: var(--owe-bg); box-shadow: var(--owe-sh); }
-.pk-give > p { flex: 1 1 0; min-width: min-content; margin: 0; }
+.pk-give { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 13px; min-height: 74px; padding: 12px 13px 12px 14px; border-radius: 26px; background: var(--owe-bg); box-shadow: var(--owe-sh); }
+.pk-give > p { flex: 1 1 0; min-width: min-content; margin: 0; transition: transform 0.32s var(--ease-out); }
 .pk-give.is-done > p { padding-left: 6px; }
 .pk-give > p > span { display: block; font: 400 min(calc(14rem / 17), 7.5vw)/1.2857 var(--font-family); color: var(--owe-ink); font-variant-numeric: tabular-nums; text-wrap: balance; }
 .pk-give > p > b { display: block; margin-top: 2px; font: 650 min(calc(20rem / 17), 8.5vw)/1.25 var(--font-family); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -3595,18 +3593,33 @@ button.pkl-in:active { opacity: 0.5; }
 .pk-flow > svg { stroke-width: 2.2; }
 .pk-flow > .pk-av { width: 38px; height: 38px; font: 650 15px/1 var(--font-family); }
 .pk-flow > .pk-av.is-me:not(.has-photo) { box-shadow: inset 0 0 0 2px var(--sel-bg); }
-/* 硬币：从付的人飞到收的人，430ms 到（js 的 COIN_MS）才盖章 */
-.pk-coin { position: absolute; left: 12px; top: 12px; width: 14px; height: 14px; border-radius: 50%; background: #E7FE54; box-shadow: inset 0 0 0 1.5px rgba(90, 104, 0, 0.55), 0 1px 4px rgba(40, 44, 10, 0.4); opacity: 0; pointer-events: none; }
-.pk-coin.is-go { animation: pk-coin 0.43s cubic-bezier(0.45, 0.05, 0.4, 1) both; }
-@keyframes pk-coin { 0% { opacity: 0; transform: translate(0, 0) scale(0.5); } 18% { opacity: 1; } 50% { transform: translate(32px, -15px) scale(1.12); } 86% { opacity: 1; } 100% { opacity: 0; transform: translate(65px, 0) scale(0.7); } }
-@keyframes pk-coin-s { 0% { opacity: 0; transform: translate(0, 0) scale(0.5); } 18% { opacity: 1; } 50% { transform: translate(26px, -13px) scale(1.12); } 86% { opacity: 1; } 100% { opacity: 0; transform: translate(52px, 0) scale(0.7); } }
-@media (prefers-reduced-motion: reduce) {
-  .pk-coin.is-go { animation: none; }
+/* 「给了」：硬币从付的人飞过整张卡，落在右边变成印章（1180 到，js 的 FLY_MS）。三层各管一样：左右、高低和大小、转；距离 js 按下去时量好。
+   到了服务器还没说好，就停在那里慢慢转 */
+.pk-coin { position: absolute; margin: -15px; pointer-events: none; animation: pk-coin-go 1s cubic-bezier(0.4, 0, 0.45, 1) 0.18s both; }
+.pk-coin > span { display: block; animation: pk-coin-up 1.18s linear both; }
+.pk-coin svg { display: block; width: 30px; height: 30px; overflow: visible; fill: #E7FE54; stroke: #9FB51C; stroke-width: 1.3; stroke-linecap: round; filter: drop-shadow(0 4px 6px rgba(40, 44, 10, 0.28)); animation: pk-coin-turn 1s ease-in-out 0.18s both, pk-coin-turn-slow 1.8s ease-in-out 1.18s infinite; }
+.pk-coin path { fill: none; stroke: #5A6800; stroke-width: 1.7; }
+@keyframes pk-coin-go { to { transform: translate(var(--dx), var(--dy)); } }
+@keyframes pk-coin-up {
+  0% { opacity: 0; transform: translateY(0) scale(0.3); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+  15.25% { opacity: 1; transform: translateY(-5px) scale(1); animation-timing-function: cubic-bezier(0.3, 0, 0.5, 1); }
+  55% { transform: translateY(-16px) scale(1.2); animation-timing-function: cubic-bezier(0.5, 0, 0.7, 1); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
+@keyframes pk-coin-turn { 0%, 50%, 100% { transform: scaleX(1); } 25%, 75% { transform: scaleX(0.32); } }   /* 最扁也看得到 */
+@keyframes pk-coin-turn-slow { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(0.32); } }
+/* 硬币飞过的东西跟着淡掉；金额不淡，滑到盖章以后的位置 */
+.pk-give.is-go > .pk-flow > * { opacity: 0; transition: opacity 0.22s linear 0.56s; }
+.pk-give.is-go > .pk-flow > :first-child { transition-delay: 0.44s; }
+.pk-give.is-go > .pk-flow > svg { transition-delay: 0.5s; }
+.pk-give.is-go > .pk-give-btn { opacity: 0; transition: transform 0.12s ease, opacity 0.22s linear 0.84s; }
+.pk-give.is-go > p { transform: translate(var(--tx), var(--ty)); transition: transform 0.52s cubic-bezier(0.45, 0, 0.2, 1) 0.64s; }
+.pk-give.is-ghost { position: absolute; inset: 0 0 auto; visibility: hidden; }   /* 只用来量位置，量完就拿掉 */
+.pk-hot { position: absolute; inset: 0; border-radius: 50%; background: #E7FE54; color: #282828; }   /* 刚落地那一下，深色也一样 */
 .pk-give-btn { flex: none; min-height: 44px; margin-left: auto; padding: 0 19px; border-radius: 22px; background: var(--owe-btn); color: var(--ink); font: 600 min(calc(15rem / 17), 7.5vw)/1.3333 var(--font-family); }
-.pk-stamp { flex: none; width: 66px; height: 66px; margin: -8px 0 -8px auto; color: var(--owe-stamp); transform: rotate(-12deg); }
+.pk-stamp { position: relative; flex: none; width: 66px; height: 66px; margin: -8px 0 -8px auto; color: var(--owe-stamp); transform: rotate(-12deg); }
 .pk-stamp:active { opacity: 0.6; }
-.pk-stamp > svg { display: block; width: 66px; height: 66px; fill: none; stroke: currentColor; stroke-linecap: round; }
+.pk-stamp svg { display: block; width: 66px; height: 66px; fill: none; stroke: currentColor; stroke-linecap: round; }
 .pk-stamp text { fill: currentColor; stroke: none; font: 800 14.5px var(--font-family); letter-spacing: 1px; text-anchor: middle; }
 .pk-give-btn, .pk-stamp { transition: transform 0.12s ease, opacity 0.15s ease; }
 .pk-give-btn[aria-disabled], .pk-stamp[aria-disabled] { opacity: 0.45; pointer-events: none; }   /* 正在送：浅着等 */
@@ -3632,14 +3645,14 @@ button.pkl-in:active { opacity: 0.5; }
 .pks-num > span { margin-right: 2px; letter-spacing: -0.045em; }
 .pks-num > i { font-style: normal; font-weight: 600; font-size: calc(21em / 38); line-height: 1; }
 .pks-num.is-still { padding: 0 2px; background: none; cursor: default; }
-/* 拉杆：.pks-go＝满宽减掉圆扣的一层，推几 % 就是几成 */
+/* 拉杆：.pks-go＝满宽减掉圆扣的一层，推几 % 就是几成；同上，放在左边外面 */
 .pks-slide { position: relative; height: 58px; margin-top: 20px; border-radius: 29px; touch-action: none; cursor: grab; }
 .pks-slide.is-drag { cursor: grabbing; }
 .pks-rail { position: absolute; left: 0; right: 0; top: 12px; height: 34px; border-radius: 17px; overflow: hidden; background: var(--owe-them); }
-.pks-go { position: absolute; top: 0; bottom: 0; left: 0; right: 58px; transition: transform 0.34s cubic-bezier(0.3, 1.2, 0.4, 1); }
+.pks-go { position: absolute; top: 0; bottom: 0; left: calc(58px - 100%); right: 100%; transition: transform 0.34s cubic-bezier(0.3, 1.2, 0.4, 1); }
 .pks-slide.is-drag .pks-go { transition: none; }
-.pks-go > i { position: absolute; top: 0; bottom: 0; right: calc(100% - 29px); width: calc(100% + 58px); background: var(--sel-bg); }
-.pks-knob { --s: 58px; position: absolute; top: 0; left: 0; border-radius: 50%; box-shadow: var(--owe-knob); pointer-events: none; }
+.pks-go > i { position: absolute; inset: 0 -29px; background: var(--sel-bg); }
+.pks-knob { --s: 58px; position: absolute; top: 0; left: 100%; border-radius: 50%; box-shadow: var(--owe-knob); pointer-events: none; }
 .pks-knob > .bot-shadow { display: none; }
 .pks-knob .bot-edge { stroke: none; }
 .pks-knob .bot-eyes { transition-duration: 0.22s; }

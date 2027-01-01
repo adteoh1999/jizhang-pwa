@@ -115,6 +115,14 @@ test('嵌套圆角检查：baseline 没有的新配对只印出来、不算失�
   assert.ok(infoLines(out).some((l) => l.includes(keyOf(p2))), `要印出新增的配对 ${keyOf(p2)}：\n${out.lines.join('\n')}`);
 });
 
+test('嵌套圆角检查：有东西把页面或面板撑宽、左右推得动 → 算失败，说得出是哪一个', () => {
+  const p1 = row('div.c1', 'div.p', 'tl', 'ok');
+  const base = { base: [keyOf(p1)] };
+  const out = checkWith({ runs: [{ ...runOf([p1]), wide: ['nav-page-body 推得动 17 ← pkw-tick'] }], base });
+  assert.deepEqual([out.ok, failLines(out).slice(0, -1)], [false, ['✗ a 390-浅 base 左右推得动：nav-page-body 推得动 17 ← pkw-tick']]);
+  assert.equal(checkWith({ runs: [{ ...runOf([p1]), wide: [] }], base }).ok, true);
+});
+
 test('嵌套圆角检查：baseline 有、这次少了的配对照旧算失败', () => {
   const p1 = row('div.c1', 'div.p', 'tl', 'ok');
   const p2 = row('div.c2', 'div.p', 'tl', 'ok');
