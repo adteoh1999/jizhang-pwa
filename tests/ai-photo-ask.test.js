@@ -9,7 +9,7 @@ import { createMemoryDb } from './helpers/memory-db.js';
 const A = 'u-A';
 const CATS = [{ id: 'food', name: '假餐饮', kind: 'expense', icon: 'food', dirty: 1 }];
 const ASK = { image: '/9j/4AAQ', cats: CATS };
-const ANSWER = { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'TOTAL', clear: true, merchant: '假店', category_id: 'food', date: '2026-12-31' };
+const ANSWER = { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'TOTAL', clear: true, merchant: '假店', fuel: true, category_id: 'food', date: '2026-12-31' };
 const res = (status, obj) => new Response(JSON.stringify(obj), { status });
 
 async function setup(answers = [], { online = true, agreed = true } = {}) {
@@ -72,13 +72,13 @@ test('回的东西样子不对 → net，不拿去记账', async () => {
   const bad = [
     null, [], {}, { r: 'x' }, { ...ANSWER, r: 'x' }, { r: 'no' }, { r: 'no', why: '别的' },
     ...[['state', 'failed'], ['state', undefined], ['kind', 'x'], ['amount_minor', 0], ['amount_minor', -5], ['amount_minor', 1.5], ['amount_minor', '47.30'], ['amount_minor', 10000000000],
-      ['label', 5], ['clear', 'true'], ['merchant', null], ['category_id', 5], ['category_id', undefined], ['date', null], ['date', '2026-02-30'], ['date', '31/12/2026']].map(([k, v]) => ({ ...ANSWER, [k]: v })),
+      ['label', 5], ['clear', 'true'], ['fuel', 'true'], ['fuel', undefined], ['merchant', null], ['category_id', 5], ['category_id', undefined], ['date', null], ['date', '2026-02-30'], ['date', '31/12/2026']].map(([k, v]) => ({ ...ANSWER, [k]: v })),
   ];
   for (const body of bad) {
     const { ai } = await setup([() => res(200, body)]);
     assert.deepEqual((await quiet(() => ai.ask(ASK))).r, { ok: false, reason: 'net' }, JSON.stringify(body));
   }
-  for (const good of [{ ...ANSWER, state: 'pending', category_id: null, date: '' }, { ...ANSWER, state: 'unpaid', kind: 'income', label: '', merchant: '', clear: false, amount_minor: 1 }]) {
+  for (const good of [{ ...ANSWER, state: 'pending', category_id: null, date: '' }, { ...ANSWER, state: 'unpaid', kind: 'income', label: '', merchant: '', clear: false, fuel: false, amount_minor: 1 }]) {
     const { ai } = await setup([() => res(200, good)]);
     assert.deepEqual(await ai.ask(ASK), { ok: true, answer: good });
   }

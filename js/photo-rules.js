@@ -43,11 +43,11 @@ export function photoTwin(a, plan, txs) {
 
 /**
  * 油站先扣了 RM 200、还没填实际的那一笔（has：js/fuel.js 的）：单据上的才是实际金额。没有回 null。
- * 要同一个牌子；单据认不出牌子的，分类是交通就算。单上那天的先，再来前后各一天。txs：新的在前（store.transactions()）。
+ * AI 说这张是加油才找；两边都认得出牌子的，要同一个。单上那天的先，再来前后各一天。txs：新的在前（store.transactions()）。
  */
-export function photoFuel(a, categoryId, { today, day }, txs, has) {
+export function photoFuel(a, { today, day }, txs, has) {
+  if (!a.fuel || a.kind !== 'expense' || a.amount_minor >= HOLD_MINOR) return null;
   const brand = stationOf(a.merchant);
-  if (a.kind !== 'expense' || a.amount_minor >= HOLD_MINOR || (!brand && categoryId !== 'transport')) return null;
   // 店名整段拿去认：has 已经认过是油站（切到「 · 」），牌子从前面找起，不会认到后面的卡名
   const mine = txs.filter((t) => has(t.id) && t.amount_minor === HOLD_MINOR && (!brand || stationOf(t.note) === brand));
   for (const [from, to] of photoPlan({ ...a, state: 'paid' }, { today, day }).look) { // 看成还没付的，也照单上那天找

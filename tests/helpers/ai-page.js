@@ -31,7 +31,7 @@ export const slowAi = (on = true) => {
   return ai;
 };
 /** 看单据的 AI 回的那包（js/ai-note.js 的 createAiPhoto）。 */
-export const shot = (o = {}) => ({ ok: true, answer: { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'TOTAL', clear: true, merchant: 'Pasar Mini Contoh', category_id: 'shopping', date: TODAY, ...o } });
+export const shot = (o = {}) => ({ ok: true, answer: { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'TOTAL', clear: true, merchant: 'Pasar Mini Contoh', fuel: false, category_id: 'shopping', date: TODAY, ...o } });
 export const nope = (why) => ({ ok: true, answer: { r: 'no', why } });
 /** 假的「打开照片」（js/ui/photo-file.js 的 readPhoto）：不画、不压。pics 记下每一张做了几次、丢掉没。 */
 export const fakeRead = ({ bad = false, unmade = false } = {}) => {

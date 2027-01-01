@@ -209,11 +209,12 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
     }
     if (!page.isClosed()) await it.soon;
     it.rest();
-    if (page.isClosed()) { tellLater(r, by); return; }
+    const tx = r.tx.via ? { ...r.tx, note: r.tx.note.split(' · ')[0] } : r.tx; // 自动记的备注是「店名 · 卡名 · 地点」（auto-notify）：只写店名
+    if (page.isClosed()) { tellLater({ ...r, tx }, by); return; }
     if (r.hold) {
       const [title, button, next, , foot] = HOLD[r.hold];
       it.card.hold({
-        title: by === 'back' ? '改回去了' : title, button, foot: foot ?? r.foot, tx: r.tx, when: photoDay(r.tx.occurred_on, todayLocal()), ghost: next === 'early',
+        title: by === 'back' ? '改回去了' : title, button, foot: foot ?? r.foot, tx, when: photoDay(tx.occurred_on, todayLocal()), ghost: next === 'early',
         onPress: () => settle(it, a, next),
         main: r.hold === 'fuel' ? [`改成 ${rm(a.amount_minor)}`, () => settle(it, a, 'fix')] : null,
       });
@@ -245,7 +246,7 @@ export function createPhotos(store, page, { ai, read, refresh, fuel, day, storag
       return { hold: 'dup', tx, foot: `${photoDay(tx.occurred_on, today)}已经有一笔 ${rm(tx.amount_minor)}` };
     }
     if (!it.gasOk) {
-      const gas = fuel && photoFuel(a, categoryId, { today, day }, txs, fuel.has);
+      const gas = fuel && photoFuel(a, { today, day }, txs, fuel.has);
       if (gas) { it.gas = gas.id; return { hold: 'fuel', tx: gas }; }
     }
     if (a.state !== 'paid' && by === '') {

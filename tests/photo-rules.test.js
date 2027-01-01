@@ -110,7 +110,7 @@ test('付好了的、前一天后一天：自动记的（TNG、Apple Pay）才�
 
 // ---------------- 油站先扣了 RM 200，是哪一笔 ----------------
 const hold = (o = {}) => tx({ amount_minor: 20000, category_id: 'transport', note: 'PETRONAS CONTOH · 假卡 · 假地点', via: 'applepay', occurred_on: '2026-12-31', ...o });
-const gas = (o = {}, txs = [hold()], { cat = 'transport', day = null, has = () => true } = {}) => photoFuel(ok({ amount_minor: 8000, merchant: 'Petronas Fake', date: '2026-12-31', ...o }), cat, { today, day }, txs, has);
+const gas = (o = {}, txs = [hold()], { day = null, has = () => true } = {}) => photoFuel(ok({ amount_minor: 8000, merchant: 'Petronas Fake', fuel: true, date: '2026-12-31', ...o }), { today, day }, txs, has);
 
 test('油站：同一天、前后一天的那笔；差两天的不算；同一天的先；单据比 200 少才算', () => {
   for (const day of ['2026-12-30', '2026-12-31', '2027-01-01']) { const t = hold({ occurred_on: day }); assert.equal(gas({}, [t]), t, day); }
@@ -125,12 +125,13 @@ test('油站：同一天、前后一天的那笔；差两天的不算；同一�
   assert.equal(gas({ state: 'unpaid' }, [hold({ occurred_on: today })]), null);
 });
 
-test('油站：单据认得出牌子就要同一个牌子；认不出的，分类是交通才算', () => {
+test('油站：AI 说是加油才找；两边都认得出牌子的要同一个牌子，认不出的不管', () => {
   const at = (note) => [hold({ note: `${note} · 假卡` })];
-  const yes = (merchant, note, cat) => gas({ merchant }, at(note), { cat }) !== null;
-  assert.deepEqual([yes('Shell Fake', 'SHELL FAKE'), yes('BHPetrol Fake', 'BHP FAKE'), yes('B H Petrol', 'FAKE BHP'), yes('petronas', 'PETRONAS FAKE', 'food')], [true, true, true, true]);
-  assert.deepEqual([yes('Shell Fake', 'PETRONAS FAKE'), yes('Petron Fake', 'PETRONAS FAKE'), yes('Petronas Fake', 'PETRON FAKE')], [false, false, false], '牌子不同，分类是交通也不算');
-  assert.deepEqual([yes('Stesen Minyak Contoh', 'PETRONAS FAKE'), yes('', 'PETRONAS FAKE'), yes('Stesen Minyak Contoh', 'PETRONAS FAKE', 'food'), yes('Kedai Contoh', 'PETRONAS FAKE', 'other')], [true, true, false, false]);
+  const yes = (merchant, note, fuel = true) => gas({ merchant, fuel }, at(note)) !== null;
+  assert.deepEqual([yes('Shell Fake', 'SHELL FAKE'), yes('BHPetrol Fake', 'BHP FAKE'), yes('B H Petrol', 'FAKE BHP'), yes('petronas', 'PETRONAS FAKE')], [true, true, true, true]);
+  assert.deepEqual([yes('Shell Fake', 'PETRONAS FAKE'), yes('Petron Fake', 'PETRONAS FAKE'), yes('Petronas Fake', 'PETRON FAKE')], [false, false, false], '牌子不同');
+  assert.deepEqual(['Stesen Minyak Contoh', '', 'Kedai Contoh'].map((m) => yes(m, 'PETRONAS FAKE')), [true, true, true]);
+  assert.deepEqual(['Petronas Fake', 'Stesen Minyak Contoh', 'Toll Fake', ''].map((m) => yes(m, 'PETRONAS FAKE', false)), [false, false, false, false], '在油站买水、Toll、停车');
   const [shell, petronas] = [hold({ note: 'SHELL FAKE · 假卡' }), hold()];
   assert.equal(gas({}, [shell, petronas]), petronas, '同一天两家：拿牌子一样的');
   assert.equal(gas({}, [hold({ note: 'PETRONAS FAKE · SHELL 假卡' }), shell], {})?.note, 'PETRONAS FAKE · SHELL 假卡');
@@ -153,9 +154,10 @@ test('photoDay：今天写「今天」，其他写真的日子；太久又不同
   assert.equal(photoDay('2026-08-03', '2026-12-31'), '8 月 3 日');
 });
 
-test('28 张：记的日期、金额、收支都照那张写的；同一笔再传，17 张都说记过了', () => {
+test('31 张：记的日期、金额、收支都照那张写的；同一笔再传，20 张都说记过了；那天油站先扣了 RM 200 的，只有加油的两张会问', () => {
   const cats = [['food', 'expense'], ['shopping', 'expense'], ['transport', 'expense'], ['bills', 'expense'], ['other', 'expense'], ['other_income', 'income']].map(([id, kind]) => ({ id, name: id, kind }));
   const seen = { ok: 0, hold: 0, no: 0 };
+  const asks = [];
   for (const [name, raw, want] of RECEIPTS) {
     const a = photoJudge(raw, cats);
     seen[want.r] += 1;
@@ -163,10 +165,11 @@ test('28 张：记的日期、金额、收支都照那张写的；同一笔再�
     const p = photoPlan(a, { today, day: null });
     assert.equal(a.amount_minor, want.minor, name);
     assert.equal(photoTwin(a, p, [tx()]), null, name);
+    if (photoFuel(a, { today, day: null }, [hold({ occurred_on: a.date || today })], () => true)) asks.push(name);
     if (want.r === 'hold') { assert.equal(a.state, want.hold, name); continue; }
     assert.deepEqual([a.state, a.kind, p.occurredOn, p.tip], ['paid', want.kind ?? 'expense', want.date, ''], name);
     const saved = tx({ kind: a.kind, amount_minor: a.amount_minor, occurred_on: p.occurredOn });
     assert.equal(photoTwin(a, p, [saved]), saved, name);
   }
-  assert.deepEqual(seen, { ok: 17, hold: 3, no: 8 });
+  assert.deepEqual([seen, asks], [{ ok: 20, hold: 3, no: 8 }, ['06 油站.jpg', '31 油站 付款截图.png']]);
 });

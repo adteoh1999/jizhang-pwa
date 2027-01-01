@@ -370,6 +370,21 @@ test('记过了的那一笔在别天：写真的日子；前后一天只看自�
   }
 });
 
+test('已经有的那一笔：自动记的只写店名，不写卡名和地点；自己写的整句照放', async (t) => {
+  const at = (o) => ({ aiPhoto: photo(shot()), txs: [old(1, { amount_minor: 4730, category_id: 'shopping', occurred_on: TODAY, ...o })] });
+  for (const [o, want] of [
+    [{ via: 'applepay', source: 'auto', note: 'PASAR MINI · 假卡 · 假地点' }, 'PASAR MINI'], [{ ...AUTO, note: 'PASAR MINI' }, 'PASAR MINI'], [{ ...AUTO, note: '' }, ''],
+    [{ note: '晚餐 · 跟朋友' }, '晚餐 · 跟朋友'],
+  ]) {
+    await page(t, async (s) => {
+      said();
+      await s.shoot();
+      assert.deepEqual([s.rows()[0][1], said().split('，').slice(3, -2)], [want ? `${want} · 今天` : '今天', [want, 'RM 47.30'].filter(Boolean)], o.note);
+      assert.equal(s.store.transactions()[0].note, o.note, '账上的备注不动');
+    }, at(o));
+  }
+});
+
 test('还在处理、还没付：先不记，淡淡的给他看；按［先记下来］才记，还没付的记在亮着的那天', async (t) => {
   for (const [state, head, foot, on] of [['pending', '这笔还在处理，没有记', '付好了再传，或者先记', '2026-12-22'], ['unpaid', '这张还没付，没有记', '付了再传，或者先记', TODAY]]) {
     await page(t, async (s) => {
@@ -397,8 +412,8 @@ test('账单：先看记过了没，再看付了没；放着没按、后来自�
 }, { aiPhoto: photo(shot({ state: 'unpaid', amount_minor: 13245, date: '2026-12-10' }), shot({ state: 'unpaid', amount_minor: 8800, date: '2026-12-20' })), txs: [old(1, { amount_minor: 13245, occurred_on: '2026-12-23' })] }));
 
 // ---------------- 油站先扣了 RM 200 ----------------
-const HELD = old(1, { via: 'applepay', amount_minor: 20000, category_id: 'transport', note: 'PETRONAS CONTOH · 假卡', occurred_on: '2026-12-23', pocket_id: 'aaaaaaaa-0000-4000-8000-000000000001' });
-const pump = (o = {}) => shot({ merchant: 'Petronas Fake', amount_minor: 8000, category_id: 'transport', ...o });
+const HELD = old(1, { via: 'applepay', amount_minor: 20000, category_id: 'transport', note: 'PETRONAS CONTOH · 假卡 · 假地点', occurred_on: '2026-12-23', pocket_id: 'aaaaaaaa-0000-4000-8000-000000000001' });
+const pump = (o = {}) => shot({ merchant: 'Petronas Fake', fuel: true, amount_minor: 8000, category_id: 'transport', ...o });
 const FIX = '改成 RM 80.00';
 const GONE = '先扣的那笔刚刚改过了，这里没有改';
 /** 用真的 js/fuel.js 开整页。s.left()＝首页那条「1 笔等你决定」还剩哪几笔。 */
@@ -420,10 +435,10 @@ test('油站先扣了 RM 200：不记，给他看那一笔，两颗一样宽的�
   const was = s.held();
   said();
   await s.shoot();
-  assert.deepEqual([s.text('.aip-head'), s.rows(), s.buttons(), s.tips(), s.left()], [['油站先扣了 RM 200.00'], [['交通', 'PETRONAS CONTOH · 假卡 · 12 月 23 日', '−RM 200.00']], [FIX, '另外记一笔'], [], [HELD.id]]);
+  assert.deepEqual([s.text('.aip-head'), s.rows(), s.buttons(), s.tips(), s.left()], [['油站先扣了 RM 200.00'], [['交通', 'PETRONAS CONTOH · 12 月 23 日', '−RM 200.00']], [FIX, '另外记一笔'], [], [HELD.id]]);
   const two = s.one('.aip-ask-two');
   assert.deepEqual([has(two, 'is-even'), two.querySelectorAll('button').map((b) => has(b, 'is-main')), has(s.q('.aip-items')[0], 'is-ghost'), coins(s), s.all()], [true, [true, false], false, false, [20000]]);
-  assert.equal(said(), '油站先扣了 RM 200.00，交通，PETRONAS CONTOH · 假卡，RM 200.00，12 月 23 日');
+  assert.equal(said(), '油站先扣了 RM 200.00，交通，PETRONAS CONTOH，RM 200.00，12 月 23 日');
   assert.deepEqual(two.querySelectorAll('button').map(s.dom.textOf), [FIX, '另外记一笔'].map(glue), '换两行时不从 RM 后面断');
 
   const fix = s.one('.aip-ask-two .is-main');
@@ -431,7 +446,7 @@ test('油站先扣了 RM 200：不记，给他看那一笔，两颗一样宽的�
   await s.press('.aip-ask-two button', FIX);
   assert.deepEqual(s.held(), { ...was, amount_minor: 8000, updated_at: s.held().updated_at, dirty: 1 }, '日期、分类、备注、Pocket 都不动');
   assert.deepEqual([s.all(), s.left(), s.text('.aip-head'), s.rows()[0][2], s.tips(), s.buttons(), coins(s)], [[8000], [], ['改好了'], '−RM 80.00', ['原本是 RM 200.00'], ['改回去'], true]);
-  assert.equal(said(), '改好了，交通，PETRONAS CONTOH · 假卡，RM 80.00，12 月 23 日，原本是 RM 200.00');
+  assert.equal(said(), '改好了，交通，PETRONAS CONTOH，RM 80.00，12 月 23 日，原本是 RM 200.00');
   assert.equal(document.activeElement === s.one('.aip-foot button'), true, '键盘：焦点跟着走');
   assert.deepEqual(peekSaved(), [HELD.id], '回首页看得到是刚改的');
 
@@ -554,12 +569,12 @@ test('油站：改好以后同一张再传，说记过了；另外记一笔照�
   }, { answers: [pump({ clear: false })] });
 });
 
-test('油站：认不出牌子、分类是交通的也给他选；牌子不同、比 200 多、差两天、填过了的照平常记', async (t) => {
-  for (const o of [{ merchant: 'Stesen Minyak Contoh' }, { date: '2026-12-22' }, { date: '' }, { amount_minor: 19999 }]) await station(t, async (s) => { await s.shoot(); assert.deepEqual([s.all(), s.text('.aip-head')], [[20000], ['油站先扣了 RM 200.00']], JSON.stringify(o)); }, { answers: [pump(o)] });
-  for (const o of [{ merchant: 'Shell Fake' }, { merchant: 'Kedai Contoh', category_id: 'shopping' }, { amount_minor: 20001 }, { date: '2026-12-21' }, { kind: 'income', category_id: 'salary' }]) await station(t, async (s) => { await s.shoot(); assert.deepEqual([s.all().length, s.text('.aip-head')], [2, ['记好了']], JSON.stringify(o)); }, { answers: [pump(o)] });
+test('油站：AI 说是加油就给他选，认不出牌子、分类不是交通的也一样；在油站买水、牌子不同、比 200 多、差两天、填过了的照平常记', async (t) => {
+  for (const o of [{ merchant: 'Stesen Minyak Contoh' }, { merchant: '' }, { category_id: 'food' }, { date: '2026-12-22' }, { date: '' }, { amount_minor: 19999 }]) await station(t, async (s) => { await s.shoot(); assert.deepEqual([s.all(), s.text('.aip-head')], [[20000], ['油站先扣了 RM 200.00']], JSON.stringify(o)); }, { answers: [pump(o)] });
+  for (const o of [{ fuel: false }, { fuel: false, merchant: 'Toll Fake' }, { merchant: 'Shell Fake' }, { amount_minor: 20001 }, { date: '2026-12-21' }, { kind: 'income', category_id: 'salary' }]) await station(t, async (s) => { await s.shoot(); assert.deepEqual([s.all().length, s.text('.aip-head')], [2, ['记好了']], JSON.stringify(o)); }, { answers: [pump(o)] });
+  // 单据看不到日期、首页停在 15 号：那几天先扣的也找得到
+  await station(t, async (s) => { await s.shoot(); assert.deepEqual(s.text('.aip-head'), ['油站先扣了 RM 200.00']); }, { day: '2026-12-15', txs: [{ ...HELD, occurred_on: '2026-12-14' }], answers: [pump({ date: '' })] });
   for (const over of [{ fuel: null }, { txs: [{ ...HELD, amount_minor: 15000 }] }]) await station(t, async (s) => { await s.shoot(); assert.equal(s.all().length, 2); }, over);
-  // 分类看 App 会记的那个，不是 AI 说的：以前这家店记在「餐饮」，就不是加油
-  await station(t, async (s) => { await s.shoot(); assert.deepEqual([s.all(), s.text('.aip-head')], [[100, 8000, 20000], ['记好了']]); }, { answers: [pump({ merchant: 'Kedai Wira' })], txs: [HELD, old(2, { note: 'Kedai Wira', category_id: 'food', amount_minor: 100 })] });
 });
 
 test('油站：单据还在处理的也先给他看那一笔；另外记一笔就记', (t) => station(t, async (s) => {
@@ -638,7 +653,7 @@ test('油站：还在看就走开 → 说一句、没有动；按了「改成」
     s.aiPhoto.answer(pump()); await s.wait(900);
     assert.deepEqual([toast(s), s.all(), s.q('.toast-action').length], ['刚才那张油站先扣过了，没有记', [20000], 0]);
   }, { aiPhoto: slow() });
-  for (const [hide, want] of [[null, 'PETRONAS CON… 改好了 RM 80.00'], ['1', 'PETRONAS CON… 改好了 RM ••••']]) {
+  for (const [hide, want, note = HELD.note] of [[null, 'PETRONAS CON… 改好了 RM 80.00'], ['1', 'PETRONAS CON… 改好了 RM ••••'], [null, 'SHELL 改好了 RM 80.00', 'SHELL · 假卡 · 假地点']]) { // 店名短的，也不带出卡名
     await station(t, async (s) => {
       await s.shoot();
       const real = s.store.setAmount;
@@ -648,7 +663,7 @@ test('油站：还在看就走开 → 说一句、没有动；按了「改成」
       s.back(); await s.wait(1000);
       go(); await s.wait(900);
       assert.deepEqual([toast(s), s.all(), s.q('.toast-action').length], [want, [8000], 0]);
-    }, { storage: memory(hide ? { 'jizhang.hideAmounts': hide } : {}) });
+    }, { storage: memory(hide ? { 'jizhang.hideAmounts': hide } : {}), txs: [{ ...HELD, note }], answers: [pump({ merchant: '' })] });
   }
 });
 

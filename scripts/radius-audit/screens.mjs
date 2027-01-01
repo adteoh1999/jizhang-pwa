@@ -153,7 +153,7 @@ const PHOTO_STUB = `(() => {
   window.fetch = async (u, o) => (String(u).endsWith('/ai-photo') ? new Response(JSON.stringify(window.__photo), { status: 200 }) : real(u, o));
   return window.__store.setMeta('ai_photo_ok', null).then(() => 1);
 })()`;
-const PHOTO_OK = { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'JUMLAH', clear: true, merchant: '示例杂货', category_id: 'food', date: '' };
+const PHOTO_OK = { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'JUMLAH', clear: true, merchant: '示例杂货', fuel: false, category_id: 'food', date: '' };
 const givePhoto = (answer) => async (S) => {
   await S.run(`(async () => {
     window.__photo = ${JSON.stringify(answer)}; window.__photo.amount_minor += 100 * window.__store.transactions().length; // 每次不同：一样的会说「记过了」
@@ -311,7 +311,7 @@ export const SCENARIOS = [
       { id: 'pick', apply: async (S) => { await S.click('button.aip-row', undefined, 900); } },
       { id: 'hold', apply: givePhoto({ ...PHOTO_OK, state: 'unpaid', amount_minor: 13245 }) },
       { id: 'fail', apply: givePhoto({ r: 'no', why: '不认得的' }) }, // 样子不对的答案 →「这次没看成」＋再试一次
-      { id: 'fuel', apply: async (S) => { await S.run(putFuel('aaaaaaaa-0000-4000-9100-000000000004', '2026-12-17')); await givePhoto({ ...PHOTO_OK, merchant: 'SHELL CONTOH' })(S); } }, // 油站先扣了 RM 200；放前一天，后面的画面拿到的第一笔才不会变
+      { id: 'fuel', apply: async (S) => { await S.run(putFuel('aaaaaaaa-0000-4000-9100-000000000004', '2026-12-17')); await givePhoto({ ...PHOTO_OK, merchant: 'SHELL CONTOH', fuel: true })(S); } }, // 油站先扣了 RM 200；放前一天，后面的画面拿到的第一笔才不会变
       { id: 'fixed', apply: async (S) => { await S.click('.aip-ask-two .is-main', undefined, 3800); } },
       { id: 'view', apply: async (S) => { await S.click('.aip-photo', undefined, 1200); } },
     ] },

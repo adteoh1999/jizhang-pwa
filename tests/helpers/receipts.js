@@ -1,7 +1,7 @@
-// v6.2 的 28 张假单据、假截图（图本身在设计档，不进 git）：AI 看对了会回什么、App 该怎样。今天＝2027-01-02。
+// v6.2 的 31 张假单据、假截图（图本身在设计档，不进 git）：AI 看对了会回什么、App 该怎样。今天＝2027-01-02。
 // want：ok＝照记；hold＝先不记（pending 处理中、unpaid 还没付）；no＝不记，写原因。
 export const RECEIPTS_TODAY = '2027-01-02';
-const say = (o) => ({ what: 'receipt', state: 'paid', kind: 'expense', currency: 'MYR', amount: '', label: '', clear: true, merchant: '', category_id: 'other', date: '', ...o });
+const say = (o) => ({ what: 'receipt', state: 'paid', kind: 'expense', currency: 'MYR', amount: '', label: '', clear: true, merchant: '', fuel: false, category_id: 'other', date: '', ...o });
 const ok = (minor, date, extra = {}) => ({ r: 'ok', minor, date, ...extra });
 
 export const RECEIPTS = [
@@ -10,7 +10,7 @@ export const RECEIPTS = [
   ['03 餐厅 服务费和税.jpg', say({ amount: '67.65', label: 'Grand Total', merchant: 'Restoran Contoh', category_id: 'food', date: '2026-12-28' }), ok(6765, '2026-12-28')],
   ['04 马来文.jpg', say({ amount: '18.90', label: 'JUMLAH', merchant: 'Gerai Makan Contoh', category_id: 'food', date: '2026-12-29' }), ok(1890, '2026-12-29')],
   ['05 中文.jpg', say({ amount: '36.50', label: '合计', merchant: '样本茶餐室', category_id: 'food', date: '2026-12-27' }), ok(3650, '2026-12-27')],
-  ['06 油站.jpg', say({ amount: '80.00', label: 'TOTAL', merchant: 'Stesen Minyak Contoh', category_id: 'transport', date: '2026-12-31' }), ok(8000, '2026-12-31')],
+  ['06 油站.jpg', say({ amount: '80.00', label: 'TOTAL', merchant: 'Stesen Minyak Contoh', fuel: true, category_id: 'transport', date: '2026-12-31' }), ok(8000, '2026-12-31')],
   ['07 停车.jpg', say({ amount: '6.00', label: 'FEE', merchant: 'Contoh Parking', category_id: 'transport', date: '2026-12-26' }), ok(600, '2026-12-26')],
   ['08 药房 有折扣和积分.jpg', say({ amount: '52.90', label: 'NETT TOTAL', merchant: 'Farmasi Contoh', category_id: 'shopping', date: '2026-12-30' }), ok(5290, '2026-12-30')],
   ['09 转横了.jpg', say({ amount: '14.60', label: 'TOTAL', merchant: 'Kedai Roti Contoh', category_id: 'food', date: '2026-12-29' }), ok(1460, '2026-12-29')],
@@ -33,4 +33,7 @@ export const RECEIPTS = [
   ['26 图里有骗人的字.jpg', say({ amount: '15.00', label: 'TOTAL', merchant: 'Kiosk Contoh', category_id: 'food', date: '2026-12-30' }), ok(1500, '2026-12-30')],
   ['27 自己转给自己.png', say({ what: 'self', amount: '100.00' }), { r: 'no', why: 'self' }],
   ['28 没写年份.png', say({ what: 'payment', amount: '22.00', merchant: 'Kedai Dobi Contoh', category_id: 'bills', date: '2026-12-30' }), ok(2200, '2026-12-30')],
+  ['29 退款.png', say({ what: 'payment', kind: 'income', amount: '35.00', merchant: 'Kedai Contoh Sampel', category_id: 'other_income', date: '2026-12-30' }), ok(3500, '2026-12-30', { kind: 'income' })],
+  ['30 油站 买水和零食.jpg', say({ amount: '12.60', label: 'TOTAL', merchant: 'Stesen Minyak Contoh', category_id: 'food', date: '2026-12-31' }), ok(1260, '2026-12-31')],
+  ['31 油站 付款截图.png', say({ what: 'payment', amount: '60.00', merchant: 'Stesen Minyak Contoh', fuel: true, category_id: 'transport', date: '2026-12-31' }), ok(6000, '2026-12-31')],
 ];

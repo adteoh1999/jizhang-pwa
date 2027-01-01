@@ -1,5 +1,5 @@
 // 拍单据、传截图（v6.2）：要用户 token（邮箱登录）。App 送 { image: JPEG 的 base64, cats: [{ id, name, kind }] }：
-//   → 200 { r: 'ok', state: paid｜pending｜unpaid, kind, amount_minor, label, clear, merchant, category_id（可能 null）, date（可能 ''） }
+//   → 200 { r: 'ok', state: paid｜pending｜unpaid, kind, amount_minor, label, clear, merchant, fuel（是不是加油）, category_id（可能 null）, date（可能 ''） }
 //   → 200 { r: 'no', why: many｜other｜failed｜self｜foreign｜amount }（为什么不记；字由 App 写）
 //   → 429 { code: 'user' }（自己的次数用完）｜429 { code: 'site' }（全部人的用完）
 //   → 没 token、登录过期 401；内容不对、太大 400（一个服务器都不叫）；不是邮箱账号 403；不是 POST 405；少了设定 500；其他失败 503
@@ -14,7 +14,7 @@ type PhotoDeps = { env: (k: string) => string | undefined; fetch: typeof fetch; 
 type PhotoCat = { id: string; name: string; kind: 'expense' | 'income' };
 type PhotoAnswer =
   | { r: 'no'; why: 'many' | 'other' | 'failed' | 'self' | 'foreign' | 'amount' }
-  | { r: 'ok'; state: string; kind: string; amount_minor: number; label: string; clear: boolean; merchant: string; category_id: string | null; date: string };
+  | { r: 'ok'; state: string; kind: string; amount_minor: number; label: string; clear: boolean; merchant: string; fuel: boolean; category_id: string | null; date: string };
 
 // 每人、全部人 24 小时的次数：同 ai-note 的 NOTE_USER_MAX、NOTE_SITE_MAX（测试比对）
 const PHOTO_USER_MAX = 30;
@@ -56,6 +56,7 @@ clear：amount 的每一个数字都看得清楚才是 true。
 currency：RM、MYR 是 MYR；看得出是别的钱（S$、USD、¥、฿…）是 other；没写是 unknown。
 kind：付出去是 expense；收到钱、退款是 income。
 merchant：店名，或对方的名字。全大写的改成每个字第一个字母大写，缩写照旧（KFC、TNB）；拿掉 SDN BHD、分店编号、地址、电话。看不出填空字串。
+fuel：是不是加油。买了汽油、柴油的（单上有 RON95、RON97、diesel、公升、pump）填 true；店名是油站、但看不出买了什么的（例如付款截图）也填 true。在油站只买水、零食的，和其他的，都填 false。
 category_id：只能从清单里选一个 id。都不合适选「其他」那个。
 date：那一笔的日期，YYYY-MM-DD。马来西亚写 日/月/年（03/12/2026 是 12 月 3 日）；两位数的年是 20xx。没写年的，用离今天最近、又不比今天晚的那一年。只写「今天、Yesterday」的，照今天算。账单写开单的日期，不是到期日。看不到填空字串。`;
 
@@ -66,7 +67,8 @@ const PHOTO_ENUMS: Record<string, string[]> = {
   currency: ['MYR', 'other', 'unknown'],
 };
 const PHOTO_TEXTS = ['amount', 'label', 'merchant', 'category_id', 'date'];
-const PHOTO_KEYS = [...Object.keys(PHOTO_ENUMS), ...PHOTO_TEXTS, 'clear'];
+const PHOTO_BOOLS = ['clear', 'fuel'];
+const PHOTO_KEYS = [...Object.keys(PHOTO_ENUMS), ...PHOTO_TEXTS, ...PHOTO_BOOLS];
 const PHOTO_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -74,7 +76,7 @@ const PHOTO_SCHEMA = {
   properties: {
     ...Object.fromEntries(Object.entries(PHOTO_ENUMS).map(([k, list]) => [k, { type: 'string', enum: list }])),
     ...Object.fromEntries(PHOTO_TEXTS.map((k) => [k, { type: 'string' }])),
-    clear: { type: 'boolean' },
+    ...Object.fromEntries(PHOTO_BOOLS.map((k) => [k, { type: 'boolean' }])),
   },
 };
 
@@ -142,7 +144,7 @@ function photoDay(s: string): string {
 export function photoJudge(raw: unknown, cats: PhotoCat[]): PhotoAnswer | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const a = raw as Record<string, any>;
-  if (Object.keys(a).length !== PHOTO_KEYS.length || typeof a.clear !== 'boolean') return null;
+  if (Object.keys(a).length !== PHOTO_KEYS.length || !PHOTO_BOOLS.every((k) => typeof a[k] === 'boolean')) return null;
   if (!PHOTO_TEXTS.every((k) => typeof a[k] === 'string')) return null;
   if (!Object.entries(PHOTO_ENUMS).every(([k, list]) => list.includes(a[k]))) return null;
 
@@ -164,6 +166,7 @@ export function photoJudge(raw: unknown, cats: PhotoCat[]): PhotoAnswer | null {
     label: photoLabel(a.label),
     clear: a.clear,
     merchant: botCleanMerchant(a.merchant),
+    fuel: a.fuel,
     category_id: cat ? cat.id : null,
     date: photoDay(a.date),
   };

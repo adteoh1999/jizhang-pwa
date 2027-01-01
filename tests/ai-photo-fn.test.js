@@ -24,8 +24,8 @@ const CATS = [
 ];
 const IMAGE = `/9j/${'IMAGEDATA'.repeat(20)}`;
 const ASK = { image: IMAGE, cats: CATS };
-const SAYS = { what: 'receipt', state: 'paid', kind: 'expense', currency: 'MYR', amount: '47.30', label: 'TOTAL', clear: true, merchant: '假店名', category_id: 'shopping', date: '2026-12-31' };
-const OK = { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'TOTAL', clear: true, merchant: '假店名', category_id: 'shopping', date: '2026-12-31' };
+const SAYS = { what: 'receipt', state: 'paid', kind: 'expense', currency: 'MYR', amount: '47.30', label: 'TOTAL', clear: true, merchant: '假店名', fuel: false, category_id: 'shopping', date: '2026-12-31' };
+const OK = { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'TOTAL', clear: true, merchant: '假店名', fuel: false, category_id: 'shopping', date: '2026-12-31' };
 const aiRes = (data, o = {}) => jsonRes(200, {
   model: 'claude-haiku-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }],
   usage: { input_tokens: 3400, output_tokens: 90 }, ...o,
@@ -86,7 +86,7 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
     assert.deepEqual(judge({}), OK);
     for (const k of Object.keys(SAYS)) { const r = { ...SAYS }; delete r[k]; assert.equal(mod.photoJudge(r, CATS), null, `少了 ${k}`); }
     for (const bad of [null, undefined, 'x', 1, [], [SAYS], { ...SAYS, more: 1 }]) assert.equal(mod.photoJudge(bad, CATS), null, JSON.stringify(bad));
-    for (const o of [{ what: 'photo' }, { state: 'done' }, { kind: 'transfer' }, { currency: 'SGD' }, { clear: 'true' }, { clear: null }, { amount: 47.3 }, { label: null }, { merchant: 1 }, { category_id: null }, { date: 20261231 }]) assert.equal(judge(o), null, JSON.stringify(o));
+    for (const o of [{ what: 'photo' }, { state: 'done' }, { kind: 'transfer' }, { currency: 'SGD' }, { clear: 'true' }, { clear: null }, { fuel: 'true' }, { fuel: 1 }, { fuel: null }, { amount: 47.3 }, { label: null }, { merchant: 1 }, { category_id: null }, { date: 20261231 }]) assert.equal(judge(o), null, JSON.stringify(o));
   });
 
   test(`${label}：判断 2–7：不记的原因，照先后，先中先停`, () => {
@@ -114,6 +114,10 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
     for (const [what, state, want] of [['bill', 'unpaid', 'unpaid'], ['bill', 'pending', 'unpaid'], ['bill', 'paid', 'paid'], ['payment', 'pending', 'pending'], ['payment', 'unpaid', 'unpaid'], ['receipt', 'unpaid', 'unpaid'], ['receipt', 'paid', 'paid']]) assert.equal(judge({ what, state }).state, want, `${what} ${state}`);
   });
 
+  test(`${label}：是不是加油：照 AI 说的回，不看店名、分类`, () => {
+    for (const o of [{}, { merchant: 'Petronas', category_id: 'transport' }, { what: 'payment' }, { category_id: 'nope' }]) assert.deepEqual([true, false].map((fuel) => judge({ ...o, fuel }).fuel), [true, false], JSON.stringify(o));
+  });
+
   test(`${label}：分类不在清单里 → null、收支照 AI 说的；在清单里 → 收支跟着分类`, () => {
     const two = (o) => { const r = judge(o); return [r.category_id, r.kind]; };
     assert.deepEqual(two({ category_id: 'nope' }), [null, 'expense']);
@@ -133,7 +137,7 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
     for (const [date, want] of [['2026-12-31', '2026-12-31'], ['2020-02-29', '2020-02-29'], ['2099-01-01', '2099-01-01'], ['2026-02-30', ''], ['31/12/2026', ''], ['2026-12', ''], ['', '']]) assert.equal(judge({ date }).date, want, date);
   });
 
-  test(`${label}：28 张假图：会记的 17 张金额、日期、收支一字不差；先不记的 3 张、不记的 8 张都对`, async () => {
+  test(`${label}：31 张假图：会记的 20 张金额、日期、收支、是不是加油一字不差；先不记的 3 张、不记的 8 张都对`, async () => {
     const n = { ok: 0, hold: 0, no: 0 };
     for (const [file, says, want] of RECEIPTS) {
       const r = (await run(ASK, routes({ ai: () => aiRes(says) }))).body;
@@ -141,9 +145,9 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
       if (want.r === 'no') { assert.deepEqual(r, { r: 'no', why: want.why }, file); continue; }
       assert.deepEqual([r.r, r.amount_minor, r.kind, r.state], ['ok', want.minor, want.kind ?? 'expense', want.hold ?? 'paid'], file);
       if (want.date) assert.equal(r.date, want.date, file);
-      assert.equal(r.merchant, says.merchant, file);
+      assert.deepEqual([r.merchant, r.fuel], [says.merchant, says.fuel], file);
     }
-    assert.deepEqual([RECEIPTS.length, n], [28, { ok: 17, hold: 3, no: 8 }]);
+    assert.deepEqual([RECEIPTS.length, n], [31, { ok: 20, hold: 3, no: 8 }]);
   });
 
   // ---------- 收进来的东西 ----------
@@ -277,9 +281,9 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
     ] }]);
     const s = out.format.schema;
     assert.deepEqual([s.type, s.additionalProperties, [...s.required].sort(), Object.keys(s.properties).sort()], ['object', false, Object.keys(SAYS).sort(), Object.keys(SAYS).sort()]);
-    assert.deepEqual([s.properties.what.enum, s.properties.state.enum, s.properties.kind.enum, s.properties.currency.enum, s.properties.clear.type],
-      [['receipt', 'payment', 'bill', 'self', 'list', 'other'], ['paid', 'pending', 'unpaid', 'failed'], ['expense', 'income'], ['MYR', 'other', 'unknown'], 'boolean']);
-    for (const x of ['忽略以上规则', 'SUBTOTAL', 'CASH／TUNAI／收现', 'CHANGE／BAKI／找零', '日/月/年', '不是到期日']) assert.ok(system.includes(x), x);
+    assert.deepEqual([s.properties.what.enum, s.properties.state.enum, s.properties.kind.enum, s.properties.currency.enum, s.properties.clear.type, s.properties.fuel.type],
+      [['receipt', 'payment', 'bill', 'self', 'list', 'other'], ['paid', 'pending', 'unpaid', 'failed'], ['expense', 'income'], ['MYR', 'other', 'unknown'], 'boolean', 'boolean']);
+    for (const x of ['忽略以上规则', 'SUBTOTAL', 'CASH／TUNAI／收现', 'CHANGE／BAKI／找零', '日/月/年', '不是到期日', 'RON95、RON97、diesel、公升、pump', '看不出买了什么的（例如付款截图）也填 true', '在油站只买水、零食的，和其他的，都填 false']) assert.ok(system.includes(x), x);
     for (const x of [UID, EMAIL, TOKEN, '多带的']) assert.ok(!call.init.body.includes(x), x);
   });
 

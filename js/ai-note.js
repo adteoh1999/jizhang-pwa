@@ -79,12 +79,12 @@ const NO = ['many', 'other', 'failed', 'self', 'foreign', 'amount'];
 /** ai-photo 回的那包（supabase/functions/ai-photo 的 photoJudge）：样子对才收，不认得的栏位丢掉。 */
 function readPhoto(b) {
   if (b.r === 'no') return NO.includes(b.why) ? { answer: { r: 'no', why: b.why } } : null;
-  const { state, kind, amount_minor, label, clear, merchant, category_id, date } = b;
+  const { state, kind, amount_minor, label, clear, merchant, fuel, category_id, date } = b;
   const ok = b.r === 'ok' && ['paid', 'pending', 'unpaid'].includes(state) && isKind(kind)
     && Number.isInteger(amount_minor) && amount_minor > 0 && amount_minor <= MAX_MINOR
-    && typeof label === 'string' && typeof clear === 'boolean' && typeof merchant === 'string'
+    && typeof label === 'string' && typeof clear === 'boolean' && typeof merchant === 'string' && typeof fuel === 'boolean'
     && (category_id === null || typeof category_id === 'string') && (date === '' || isValidDateString(date));
-  return ok ? { answer: { r: 'ok', state, kind, amount_minor, label, clear, merchant, category_id, date } } : null;
+  return ok ? { answer: { r: 'ok', state, kind, amount_minor, label, clear, merchant, fuel, category_id, date } } : null;
 }
 
 /** ask({ image, cats })：看一张单据、截图（JPEG 的 base64）。回 { ok: true, answer }：{ r: 'ok', … } 是哪一笔，{ r: 'no', why } 是为什么不记。 */
