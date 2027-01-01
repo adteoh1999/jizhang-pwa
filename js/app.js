@@ -8,7 +8,7 @@ import { onDepthChange, depth } from './ui/nav.js';
 import { maybeShowInstallHint } from './ui/install-hint.js';
 import { mountHome, playStackIn } from './ui/home.js';
 import { openAiSheet } from './ui/ai-sheet.js';
-import { createAiNote } from './ai-note.js';
+import { createAiNote, createAiPhoto } from './ai-note.js';
 import { openPayLink, openPaySheet } from './ui/pay-sheet.js';
 import { createAutoAsks, followSync } from './auto-asks.js';
 import { createFuel } from './fuel.js';
@@ -168,6 +168,7 @@ function mountShell(root, store, session) {
   // 月份变了：不在画面上的那页下次切回来从顶端开始（审核 Minor 8）
   viewMonth.subscribe(() => { for (const id of ['home', 'stats']) if (id !== active) scrollPos.delete(id); });
   const aiNote = createAiNote({ store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id });
+  const aiPhoto = createAiPhoto({ store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id });
   const openAi = (o) => openAiSheet(store, { ai: aiNote, ...o });   // AI 记账（v5.0）：首页的圆扣在点击里同步呼叫
   // 自动记账要先问他的那几笔（v5.1）。没用自动记账的人不问服务器；从通知点进来的一定是在用
   let fromPush = false;
@@ -203,7 +204,7 @@ function mountShell(root, store, session) {
   const pockets = createPockets({ store, fetchFn, userId: session.user_id, onPhoto: photoArrived });
   // 设置页与个人页（第 6 件 Task 5）由同一个 mountSettings 画：设置页画进 settings 分页，身份卡、账号等画进 meRoot
   const settings = mountSettings(screens.get('settings').querySelector('.screen-content'), store, {
-    session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), aiNote, pockets,
+    session, sync, realtime, onStartSync: (opts) => runClaim(true, opts), aiNote, aiPhoto, pockets,
     meRoot: screens.get('me').querySelector('.screen-content'),
     openAi: () => { tabbar.select('home'); openAi({ homeBot: homeView.homeBot }); }, // 自动记账「用机器人写一句」：切到首页打开 AI 记账
   });

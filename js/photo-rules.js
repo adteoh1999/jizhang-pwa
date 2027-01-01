@@ -19,15 +19,15 @@ export function photoDay(date, today) {
 export function photoPlan(a, { today, day }) {
   const lit = day ?? today;
   const date = a.date && a.date <= today ? a.date : ''; // 比今天晚：可能把到期日看成开单日
-  const back = [shiftDay(lit, -LOOK_BACK), lit];
+  const back = [...new Set([lit, today])].map((d) => [shiftDay(d, -LOOK_BACK), d]); // 看不到日期：亮着的那几天，和刚付、刚自动记的
   const oldest = shiftDay(today, -DAYS_BACK);
   const blur = a.clear ? '' : '金额有点糊，看一下对不对';
   if (a.state === 'unpaid') { // 单上写的是开单那天，不是付钱那天
-    return { occurredOn: lit, look: [date ? [date > oldest ? date : oldest, today] : back], tip: blur };
+    return { occurredOn: lit, look: date ? [[date > oldest ? date : oldest, today]] : back, tip: blur };
   }
-  if (!date) return { occurredOn: lit, look: [back], tip: blur };
+  if (!date) return { occurredOn: lit, look: back, tip: blur };
   if (date >= oldest) return { occurredOn: date, look: [[date, date]], tip: blur };
-  return { occurredOn: lit, look: [[date, date], back], tip: blur || `图上写 ${photoDay(date, today)}，太久了，先记在${lit === today ? '' : ' '}${photoDay(lit, today)}` };
+  return { occurredOn: lit, look: [[date, date], ...back], tip: blur || `图上写 ${photoDay(date, today)}，太久了，先记在${lit === today ? '' : ' '}${photoDay(lit, today)}` };
 }
 
 /** 已经有的那一笔；没有回 null。 */

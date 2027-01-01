@@ -83,8 +83,8 @@ const photoLog = (step: string, detail: string) => console.error(`[ai-photo] ${s
 const photoErr = (e: unknown) => (e instanceof Error && e.message.startsWith('rpc ') ? e.message : '失败');
 const photoStr = (x: unknown, max: number): x is string => typeof x === 'string' && x.trim() !== '' && [...x].length <= max;
 
-/** 收完内容。太大、断线 → null。一看长度就太大的不收；没写长度的边收边数，到上限就停。 */
-async function photoBody(req: Request): Promise<string | null> {
+/** 收完内容。太大、断线 → null。一看长度就太大的不收；没写长度的边收边数，到上限就停。keep 是 false：收完就好，不留（没登录的）。 */
+async function photoBody(req: Request, keep: boolean): Promise<string | null> {
   if (Number(req.headers.get('Content-Length')) > PHOTO_BODY_MAX) return null;
   const reader = req.body?.getReader();
   if (!reader) return '';
@@ -96,7 +96,7 @@ async function photoBody(req: Request): Promise<string | null> {
       if (done) break;
       size += value.byteLength;
       if (size > PHOTO_BODY_MAX) { await reader.cancel(); return null; }
-      parts.push(value);
+      if (keep) parts.push(value);
     }
   } catch { return null; }
   return await new Blob(parts as BlobPart[]).text();
@@ -108,7 +108,7 @@ function photoInput(text: string | null): { image: string; cats: PhotoCat[] } | 
   try { raw = JSON.parse(text ?? ''); } catch { return null; }
   const image = raw?.image;
   const cats = raw?.cats;
-  if (typeof image !== 'string' || image.length < 100 || image.length > PHOTO_IMAGE_MAX || !image.startsWith('/9j/')) return null;
+  if (typeof image !== 'string' || image.length < 100 || image.length > PHOTO_IMAGE_MAX || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(image)) return null;
   if (!Array.isArray(cats) || cats.length < 1 || cats.length > 100) return null;
   if (!cats.every((c) => photoStr(c?.id, 64) && photoStr(c.name, 30) && (c.kind === 'expense' || c.kind === 'income'))) return null;
   return { image, cats: cats.map(({ id, name, kind }) => ({ id, name, kind })) };
@@ -180,8 +180,8 @@ export async function photoHandle(req: Request, deps: PhotoDeps): Promise<Respon
   if (req.method !== 'POST') return reply(405, { error: '只接受 POST' });
 
   // 先收完再回答，连没登录的也一样：没收完就回，大的请求 App 常常收不到回应（supabase/supabase #53601、edge-runtime #737）
-  const text = await photoBody(req);
   const token = bearer(req);
+  const text = await photoBody(req, token !== null);
   if (!token) return reply(401, { error: PHOTO_LOGIN_MSG });
   const input = photoInput(text);
   if (!input) return reply(400, { error: '看不懂这个请求' });

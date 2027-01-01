@@ -180,7 +180,7 @@ export const envText = ({ standalone = false } = {}) => (standalone ? 'PWA' : '�
  * opts.pockets：createPockets 的那一份（身份卡的头像用）。
  * opts.sync：同步引擎（status / subscribe / stop）；opts.onStartSync()：同步列按「开始」（认领，回 promise）。
  */
-export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, meRoot, aiNote = null, pockets = null, openAi = null, link = AUTO_SHORTCUT_URL } = {}) {
+export function mountSettings(root, store, { session = null, sync = null, onStartSync = () => {}, realtime = null, meRoot, aiNote = null, aiPhoto = null, pockets = null, openAi = null, link = AUTO_SHORTCUT_URL } = {}) {
   if (!meRoot) throw new Error('mountSettings：缺 meRoot（个人页的内容区）');
   const fetchFn = (url, init) => fetch(url, init);
   let seq = 0;
@@ -506,24 +506,29 @@ export function mountSettings(root, store, { session = null, sync = null, onStar
     buttonRow(REMIND_TEXT.row, () => openRemindPage(store, session, { hasPay, fetchFn }), { chevron: true }),
   ]) : null;
 
-  // ---------- AI 记账（v5.0）：有登录才有。开关＝「可以问 AI」，跟面板里的［可以］是同一个；面板可能改过，每次进设置都重读 ----------
-  const aiSwitch = h('button', {
-    type: 'button', class: 'inset-row tng-switch-row', role: 'switch', 'aria-checked': 'false', 'aria-describedby': 'settings-ai-note',
-    on: {
-      click: async () => {
-        const on = aiSwitch.getAttribute('aria-checked') !== 'true';
-        aiSwitch.setAttribute('aria-checked', String(on));
-        try { await aiNote.setConsent(on); } catch (e) {
-          console.warn(`[settings] AI 记账的开关没存成：${e?.name || 'Error'}`);
-        }
-        readAi(); // 成不成都重读：没存成弹回去；进设置时读到一半的旧答案也不会留着
+  // ---------- AI 记账（v5.0；看单据 v6.2）：有登录才有。开关＝「可以问 AI」，跟面板里的［可以］是同一个；面板可能改过，每次进设置都重读 ----------
+  function aiSwitch(label, ai) {
+    const el = h('button', {
+      type: 'button', class: 'inset-row tng-switch-row', role: 'switch', 'aria-checked': 'false', 'aria-describedby': 'settings-ai-note',
+      on: {
+        click: async () => {
+          const on = el.getAttribute('aria-checked') !== 'true';
+          el.setAttribute('aria-checked', String(on));
+          try { await ai.setConsent(on); } catch (e) {
+            console.warn(`[settings] AI 记账的开关没存成：${e?.name || 'Error'}`);
+          }
+          read(); // 成不成都重读：没存成弹回去；进设置时读到一半的旧答案也不会留着
+        },
       },
-    },
-  }, h('span', { class: 'inset-row-label' }, glue('认不出时问 AI')), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
-  async function readAi() { aiSwitch.setAttribute('aria-checked', String(await aiNote.consent() === true)); }
-  const aiSection = session && aiNote ? section('AI 记账', [aiSwitch]) : null;
+    }, h('span', { class: 'inset-row-label' }, glue(label)), h('span', { class: 'tng-switch', 'aria-hidden': 'true' }));
+    const read = async () => { el.setAttribute('aria-checked', String(await ai.consent() === true)); };
+    return { el, read };
+  }
+  const aiSwitches = session && aiNote ? [aiSwitch('认不出时问 AI', aiNote), aiSwitch('让 AI 看单据、截图', aiPhoto)] : [];
+  const readAi = () => { for (const one of aiSwitches) one.read(); };
+  const aiSection = aiSwitches.length ? section('AI 记账', aiSwitches.map((one) => one.el)) : null;
   if (aiSection) {
-    aiSection.append(h('p', { class: 'settings-footer', id: 'settings-ai-note' }, glue('AI 记账认不出分类时，把你写的字和分类名称交给 AI 服务商，一般最多留 30 天。关掉就先放「其他」。')));
+    aiSection.append(h('p', { class: 'settings-footer', id: 'settings-ai-note' }, glue('你写的字、分类名称、你传的图，会交给 AI 服务商，一般最多留 30 天，我们不存图。关掉第一个，认不出就先放「其他」；关掉第二个，下次传图会先问你。')));
     readAi();
   }
 

@@ -593,11 +593,12 @@ test('个人页：管理区标题「管理」、小字「只有管理的人看�
 test('设置页：字很大时照词换行，不剩一个字（用户 12-28 第 5 样）：每一列的名字、底下的小字、关键词个数', async (t) => {
   await withPages(t, { mount: false }, async ({ root, mount, store }) => {
     store.keywords = () => Array(8).fill({});
-    mount({ aiNote: { consent: async () => true, setConsent: async () => {} } }); await flush();
+    const ai = { consent: async () => true, setConsent: async () => {} };
+    mount({ aiNote: ai, aiPhoto: ai }); await flush();
     const raw = (el) => el.children.flatMap((c) => (typeof c === 'string' ? [c] : raw(c)));
     const texts = ['.inset-row-label', '.settings-footer', '.inset-row-detail'].flatMap((s) => root.querySelectorAll(s).flatMap(raw));
-    for (const want of ['卡包到期提醒', '认不出时问 AI', '外观', '环境', '8 个']) assert.ok(texts.map(plain).includes(want), want);
-    assert.ok(texts.some((x) => plain(x).startsWith('账本先存在')) && texts.some((x) => plain(x).startsWith('AI 记账认不出')));
+    for (const want of ['卡包到期提醒', '认不出时问 AI', '让 AI 看单据、截图', '外观', '环境', '8 个']) assert.ok(texts.map(plain).includes(want), want);
+    assert.ok(texts.some((x) => plain(x).startsWith('账本先存在')) && texts.some((x) => plain(x).startsWith('你写的字、分类名称')));
     assert.deepEqual(texts.filter((x) => x !== glue(plain(x))).map(plain), []);
     const drop = root.querySelectorAll('.inset-row').filter((r) => r.className === 'inset-row has-long-detail is-drop' && r.querySelectorAll('.is-end .inset-row-chevron').length === 1);
     assert.deepEqual(drop.map((r) => one(r, '.inset-row-label').textContent), ['外观', '自动记账', '关键词'], '右边有字的列：放不下就整块换到下一行');

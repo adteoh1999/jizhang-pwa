@@ -51,7 +51,9 @@ test('看不到日期、日期比今天晚：记在首页亮着的那天，往�
   assert.deepEqual(plan({}), none);
   assert.deepEqual(plan({ date: '2027-01-03' }), none);
   assert.deepEqual(plan({ date: '2027-02-28' }), none);
-  assert.deepEqual(plan({}, '2026-12-20'), { occurredOn: '2026-12-20', look: [['2026-12-17', '2026-12-20']], tip: '' });
+  // 亮着的不是今天：那几天和最近 3 天都找（刚付、刚自动记的那笔在今天）
+  assert.deepEqual(plan({}, '2026-12-20'), { occurredOn: '2026-12-20', look: [['2026-12-17', '2026-12-20'], ['2026-12-30', today]], tip: '' });
+  assert.deepEqual(plan({ state: 'unpaid' }, '2026-12-20').look, [['2026-12-17', '2026-12-20'], ['2026-12-30', today]]);
 });
 
 test('60 天刚好还算；再早就当成看错，记在亮着的那天、说一声，图上那天也找', () => {
