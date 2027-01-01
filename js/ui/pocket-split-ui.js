@@ -79,11 +79,12 @@ export function splitPart({ id, store, page, low, act, unsent, redraw, onOpen })
   let busy = null;         // 正在给、正在改回：{ id, key, hold（硬币还没到，先不换卡）, all（全部都先不能按） }
 
   function card(c, p) {
+    const cut = 'po'.includes(c.id[0]) ? c.text.indexOf('，') + 1 : 0; // 以前的：「12 月，」和后面那句各一块，放不下先断在逗号后面。只切第一个：名字里也可能有逗号
     const me = p.members.find((m) => m.me);
     const face = (no) => avatar(p.members.find((m) => m.no === no), me);
     const flow = () => h('span', { class: 'pk-flow', 'aria-hidden': 'true' }, face(c.from), icon('arrow-right', 17), face(c.to));
     return h('div', { class: `pk-give${c.done ? ' is-done' : ''}` }, !c.done && flow(),
-      h('p', null, h('span', null, c.text), h('b', null, formatRM(c.v))),
+      h('p', null, h('span', null, cut ? [h('span', null, c.text.slice(0, cut)), h('span', null, c.text.slice(cut))] : c.text), h('b', null, formatRM(c.v))),
       c.done
         ? h('button', { type: 'button', class: 'pk-stamp', 'aria-label': `结清了，${c.text}，按一下改回还没给`, on: { click: () => { undo(c); } } }, stamp())
         : h('button', { type: 'button', class: 'pk-give-btn pressable', 'aria-label': `给了，${c.text} ${formatRM(c.v)}`, on: { click: () => { give(c); } } }, '给了'));

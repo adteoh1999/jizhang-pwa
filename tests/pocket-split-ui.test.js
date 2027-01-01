@@ -306,6 +306,34 @@ test('以前没给的：现在这一期最上面一张；按了每一期各记�
   await page(t, show(done), async (p) => { await flush(); assert.deepEqual(cards(p), ['你要补给小明|RM 11.25'], '下次进来就没有'); });
 });
 
+test('以前没给的、给过的：「11 月，」和后面那句各一块，放不下先断在逗号后面；名字里的逗号不切；这一期的没有前面那段，不包', async (t) => {
+  const named = (first) => ({ ...first, members: first.members.map((m) => (m.no === 2 ? { ...m, name: '小，明' } : m)) });
+  const first = named(monthly());
+  const done = named(monthly({ given: [given(1, 1, 2, 2000, '2026-11-30', '2026-12-22T09:00:00+00:00'), given(2, 1, 2, 1125)] }));
+  const bits = (give) => give.querySelectorAll('p > span > span').map((e) => e.textContent);
+  const ghosts = [];
+  const stage = (dom) => {
+    const mk = dom.doc.createElement;
+    dom.doc.createElement = (tag) => {
+      const e = mk(tag);
+      e.getBoundingClientRect = () => { if (e.classList.contains('pk-stamp') && e.closest('.is-ghost')) ghosts.push(bits(e.closest('.pk-give'))); return { left: 0, top: 0, width: 0, height: 0 }; };
+      return e;
+    };
+  };
+  await page(t, show(first, { stage, rows: [got({ pocket: first, rows: [] }), got({ pocket: done, rows: [] })], acts: [OK] }), async (p) => {
+    await flush();
+    const all = () => p.el().querySelectorAll('.pk-give').map(bits);
+    assert.deepEqual(all(), [['11 月，', '你要补给小，明'], []]);
+    const btn = p.el().querySelectorAll('.pk-give-btn')[0];
+    assert.equal(btn.getAttribute('aria-label'), '给了，11 月，你要补给小，明 RM 20.00', '念的还是整句');
+    fire(btn, 'click'); await flush(); p.tick(1180); await flush();
+    assert.deepEqual(ghosts, [['11 月，', '你补给小，明了 · 12 月 22 日']], '量位置的那张看不见的，断法要一样');
+    assert.deepEqual(all(), [['11 月，', '你补给小，明了 · 12 月 22 日'], []]);
+    assert.equal(p.el().querySelectorAll('.pk-stamp')[0].getAttribute('aria-label'), '结清了，11 月，你补给小，明了 · 12 月 22 日，按一下改回还没给');
+  });
+  assert.match(blockAfter(css, '\n.pk-give > p > span > span {'), /display: inline-block;/);
+});
+
 test('退出了的人，名单里还有他：以前那一期他没花过也列出来，看得到他该付多少', async (t) => {
   const first = monthly({
     splits: [row(E(1, 2, 3)), row(E(1, 2), { from: '2026-12-01' })],
@@ -856,6 +884,7 @@ test('样式：只动 transform、opacity；硬币、印章的数字照设计；
   assert.match(at('.pk-give.is-go > p'), /transform: translate\(var\(--tx\), var\(--ty\)\);\s*transition: transform 0\.52s cubic-bezier\(0\.45, 0, 0\.2, 1\) 0\.64s;/);
   assert.match(at('.pk-give.is-ghost'), /position: absolute;\s*inset: 0 0 auto;\s*visibility: hidden;/, '照自己的高度排：字大时旧卡比较高，拉成一样高就量歪了');
   assert.match(at('.pk-hot'), /background: #E7FE54;\s*color: #282828;/, '落地那一下深色也一样');
+  assert.match(at('.pk-hot'), /pointer-events: none;/, '亮的那层 1 秒后就拿掉：按着的时候被拿掉，那一下「改回」会没反应，所以不接手指');
   for (const name of ['pk-coin-go', 'pk-coin-up', 'pk-coin-turn', 'pk-coin-turn-slow']) {
     const k = blockAfter(css, `@keyframes ${name} {`);
     assert.ok(k.length > 40, name);
