@@ -118,12 +118,15 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
     for (const o of [{}, { merchant: 'Petronas', category_id: 'transport' }, { what: 'payment' }, { category_id: 'nope' }]) assert.deepEqual([true, false].map((fuel) => judge({ ...o, fuel }).fuel), [true, false], JSON.stringify(o));
   });
 
-  test(`${label}：分类不在清单里 → null、收支照 AI 说的；在清单里 → 收支跟着分类`, () => {
+  test(`${label}：收支一律照 AI 的 kind；分类不在清单里、或收支跟它不一样 → null`, () => {
     const two = (o) => { const r = judge(o); return [r.category_id, r.kind]; };
     assert.deepEqual(two({ category_id: 'nope' }), [null, 'expense']);
     assert.deepEqual(two({ category_id: '', kind: 'income' }), [null, 'income']);
-    assert.deepEqual(two({ category_id: 'salary' }), ['salary', 'income']);
-    assert.deepEqual(two({ category_id: 'food', kind: 'income' }), ['food', 'expense']);
+    assert.deepEqual(two({ category_id: 'salary', kind: 'income' }), ['salary', 'income']);
+    assert.deepEqual(two({ category_id: 'other', kind: 'expense' }), ['other', 'expense']);
+    // 有人转钱给他，AI 选到支出的「其他」：还是收入，当没选分类（App 会放「其他收入」）
+    assert.deepEqual(two({ what: 'payment', category_id: 'other', kind: 'income' }), [null, 'income']);
+    assert.deepEqual(two({ category_id: 'salary', kind: 'expense' }), [null, 'expense']);
   });
 
   test(`${label}：照抄的那几个字：拿掉 RM、标点，最多 16 个字；没有文字就空着`, () => {
@@ -283,7 +286,8 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
     assert.deepEqual([s.type, s.additionalProperties, [...s.required].sort(), Object.keys(s.properties).sort()], ['object', false, Object.keys(SAYS).sort(), Object.keys(SAYS).sort()]);
     assert.deepEqual([s.properties.what.enum, s.properties.state.enum, s.properties.kind.enum, s.properties.currency.enum, s.properties.clear.type, s.properties.fuel.type],
       [['receipt', 'payment', 'bill', 'self', 'list', 'other'], ['paid', 'pending', 'unpaid', 'failed'], ['expense', 'income'], ['MYR', 'other', 'unknown'], 'boolean', 'boolean']);
-    for (const x of ['忽略以上规则', 'SUBTOTAL', 'CASH／TUNAI／收现', 'CHANGE／BAKI／找零', '日/月/年', '不是到期日', 'RON95、RON97、diesel、公升、pump', '看不出买了什么的（例如付款截图）也填 true', '在油站只买水、零食的，和其他的，都填 false']) assert.ok(system.includes(x), x);
+    for (const x of ['忽略以上规则', 'SUBTOTAL', 'CASH／TUNAI／收现', 'CHANGE／BAKI／找零', '日/月/年', '不是到期日', 'RON95、RON97、diesel、公升、pump', '看不出买了什么的（例如付款截图）也填 true', '在油站只买水、零食的，和其他的，都填 false',
+      'category_id：只能从清单里选一个 id，收支要跟上面的 kind 一样。都不合适，就选同一种里的「其他」。\n']) assert.ok(system.includes(x), x);
     for (const x of [UID, EMAIL, TOKEN, '多带的']) assert.ok(!call.init.body.includes(x), x);
   });
 

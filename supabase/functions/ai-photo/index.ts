@@ -57,7 +57,7 @@ currency：RM、MYR 是 MYR；看得出是别的钱（S$、USD、¥、฿…）�
 kind：付出去是 expense；收到钱、退款是 income。
 merchant：店名，或对方的名字。全大写的改成每个字第一个字母大写，缩写照旧（KFC、TNB）；拿掉 SDN BHD、分店编号、地址、电话。看不出填空字串。
 fuel：是不是加油。买了汽油、柴油的（单上有 RON95、RON97、diesel、公升、pump）填 true；店名是油站、但看不出买了什么的（例如付款截图）也填 true。在油站只买水、零食的，和其他的，都填 false。
-category_id：只能从清单里选一个 id。都不合适选「其他」那个。
+category_id：只能从清单里选一个 id，收支要跟上面的 kind 一样。都不合适，就选同一种里的「其他」。
 date：那一笔的日期，YYYY-MM-DD。马来西亚写 日/月/年（03/12/2026 是 12 月 3 日）；两位数的年是 20xx。没写年的，用离今天最近、又不比今天晚的那一年。只写「今天、Yesterday」的，照今天算。账单写开单的日期，不是到期日。看不到填空字串。`;
 
 const PHOTO_ENUMS: Record<string, string[]> = {
@@ -157,11 +157,11 @@ export function photoJudge(raw: unknown, cats: PhotoCat[]): PhotoAnswer | null {
   const amount_minor = m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : 0;
   if (amount_minor === 0) return { r: 'no', why: 'amount' };
 
-  const cat = cats.find((c) => c.id === a.category_id);
+  const cat = cats.find((c) => c.id === a.category_id && c.kind === a.kind); // 收支不一样当没选：别人转钱给他，不能因为选到支出的「其他」变成支出
   return {
     r: 'ok',
     state: a.what === 'bill' && a.state !== 'paid' ? 'unpaid' : a.state,
-    kind: cat ? cat.kind : a.kind,
+    kind: a.kind,
     amount_minor,
     label: photoLabel(a.label),
     clear: a.clear,

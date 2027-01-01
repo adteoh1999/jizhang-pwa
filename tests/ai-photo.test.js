@@ -157,6 +157,7 @@ test('分类：他的关键词 → 以前的账 → 内建的字 → AI 选的 �
     [{ merchant: 'Wira' }, 'shopping', { txs: [was], before: key }], [{ merchant: 'Wira' }, 'fun', { txs: [was] }], [{ merchant: 'Zus Coffee' }, 'food', {}],
     [{ merchant: 'Wira', category_id: 'transport' }, 'transport', {}], [{ merchant: 'Wira', category_id: null }, 'other', {}], [{ merchant: 'Wira', category_id: '没有的' }, 'other', {}],
     [{ merchant: 'Wira', category_id: 'salary' }, 'other', {}], [{ merchant: 'Xiao Mei', kind: 'income', category_id: 'salary' }, 'salary', {}], [{ merchant: 'Xiao Mei', kind: 'income', category_id: null }, 'other_income', {}],
+    [{ merchant: 'Petronas', kind: 'income', category_id: null }, 'other_income', {}], // 退钱：店名的字是支出那边的，不跟
   ]) {
     await page(t, async (s) => { await s.shoot(); assert.equal(s.mine()[0].category_id, want, JSON.stringify(o)); }, { ...opts, aiPhoto: photo(shot({ amount_minor: 1234, ...o })) });
   }
