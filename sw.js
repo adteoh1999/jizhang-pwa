@@ -43,6 +43,7 @@ const ASSETS = [
   './js/model.js',
   './js/money.js',
   './js/note-parse.js',
+  './js/photo-rules.js',
   './js/note-words.js',
   './js/pay-link.js',
   './js/push.js',

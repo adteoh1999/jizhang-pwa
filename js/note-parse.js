@@ -428,8 +428,11 @@ export function fallbackCategory(cats, kind) {
   return mine.length === 0 || mine.some((c) => c.id === other) ? other : mine[0].id;
 }
 
-/** 同一天、同收支、同金额已经有别的一笔。 */
-export function sameDayTwin(tx, txs) {
-  return txs.some((t) => t.id !== tx.id && !t.deleted && t.kind === tx.kind
-    && t.occurred_on === tx.occurred_on && t.amount_minor === tx.amount_minor);
+/** 从 from 到那天，同收支、同金额已经有的别的一笔：日期最近的，同一天拿最后记的。没有回 null。 */
+export function findTwin(tx, txs, from = tx.occurred_on) {
+  return txs.filter((t) => t.id !== tx.id && !t.deleted && t.kind === tx.kind && t.amount_minor === tx.amount_minor
+    && t.occurred_on >= from && t.occurred_on <= tx.occurred_on).sort(compareTx)[0] ?? null;
 }
+
+/** 同一天、同收支、同金额已经有别的一笔。 */
+export const sameDayTwin = (tx, txs) => findTwin(tx, txs) !== null;
