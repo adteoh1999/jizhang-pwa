@@ -1,4 +1,5 @@
 // 「AI 记账」的答案卡（v6.0）：一句一张。在记 → 记好了几笔（改分类、不要这一笔、全部撤销、放回去），或没记成、问能不能给 AI 看。
+// 传图的（v6.2）也是这张：多了先不记的样子、[再试一次]、[看原图]、[改金额、日期]。
 // 整页在 ai-sheet.js，样式在 css/app.css 的 .aip-。
 import { h, glue } from './dom.js';
 import { icon } from './icons.js';
@@ -24,11 +25,12 @@ export const dayShort = (date, today) => noWeekday(formatDayHeader(date, today))
 const focus = (el) => el.focus({ preventScroll: true });
 
 /**
- * page：整页给的 { bar, closePick, toast, isClosed(), reveal(el), happy(几笔), idle() }。
- * 回 { el, wait(), ask(元素), fail(一句话), done(items, 有没有剩下的), late(哪笔, 为什么没认出来) }。
- * items 每笔 { id, tx, first（一开始放的分类）, joined（金额里的全形逗号当成千分位）, twin（同一天已经有一样金额的那句）, miss（NO_ANSWER 的键） }；照写的先后，卡上永远照这个排。
+ * page：整页给的 { bar, closePick, toast, isClosed(), reveal(el), happy(几笔), idle(), focus()（焦点先放回整页）, edit(账, 关掉以后), watch(fn)（账变了就叫，关页自己停） }。
+ * photo：传图的那种才有 { wait（平常等的时候写什么）, view()（看大图） }。
+ * 回 { el, wait(写什么), ask(元素), fail(一句话, 再试一次), hold({ title, tx, when, ghost, foot, button, onPress })（先不记，给他看那一笔）, done(items, 有没有剩下的), late(哪笔, 为什么没认出来) }。
+ * items 每笔 { id, tx, first（一开始放的分类）, joined（金额里的全形逗号当成千分位）, twin（同一天已经有一样金额的那句）, miss（NO_ANSWER 的键） }，传图的多 { tip（底下要先说的）, seen（写着 TOTAL 47.30） }；照写的先后，卡上永远照这个排。
  */
-export function answerCard(store, page) {
+export function answerCard(store, page, photo = null) {
   let items = [];
   let undone = []; // 「全部撤销」拿掉的：放回去只放这些，前面一笔一笔不要的不回来
   let off = false; // 现在是撤销了的样子
@@ -36,6 +38,7 @@ export function answerCard(store, page) {
   let view = null;
   let hint = ''; // 底下那行
   let queue = Promise.resolve();
+  let moved = false; // 按的那颗会不见，焦点先放在整页上
 
   const oops = h('p', { class: 'aip-oops' }, NOT_SAVED);
   const sum = h('div', { class: 'aip-sum' });
@@ -44,9 +47,12 @@ export function answerCard(store, page) {
   const undoBtn = h('button', { type: 'button', class: 'aip-undo pressable', on: { click: undo } });
   const undoneText = h('span', { class: 'aip-undone-text' });
   const backBtn = h('button', { type: 'button', class: 'aip-back pressable', on: { click: putBack } }, '放回去');
-  const GOOD = [sum, list, h('div', { class: 'aip-foot' }, tip, undoBtn)];
+  const seen = h('span', { class: 'aip-seen' });
+  const src = photo ? h('div', { class: 'aip-src' }, h('button', { type: 'button', class: 'pressable', on: { click: photo.view } }, icon('slip', 18), '看原图'), seen) : null;
+  const GOOD = [sum, list, src, h('div', { class: 'aip-foot' }, tip, undoBtn)].filter(Boolean);
   const GONE = [h('div', { class: 'aip-undone' }, undoneText, backBtn)];
-  const WAIT = [h('p', { class: 'aip-wait' }, '在记', h('span', { class: 'aip-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')))];
+  const doing = h('span');
+  const WAIT = [h('p', { class: 'aip-wait' }, doing, h('span', { class: 'aip-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')))];
   const el = h('div', { class: 'aip-card' });
 
   function put(next) { // 一样的就不动：重新放一次，里面的动画会重播
@@ -55,6 +61,21 @@ export function answerCard(store, page) {
     el.replaceChildren(...next);
   }
   const live = () => items.filter((i) => i.live);
+  /** 只算第一下：按了就换样子，连按不能做两次。 */
+  const once = (fn) => {
+    let used = false;
+    return () => {
+      if (used) return;
+      used = true;
+      moved = el.contains(document.activeElement);
+      if (moved) page.focus();
+      fn();
+    };
+  };
+  function refocus() { // 他没再动过焦点，才放回这张卡
+    if (moved && document.activeElement?.contains(el)) focus(el.querySelector('button'));
+    moved = false;
+  }
 
   /** 照账现在的样子写。在别的手机删了、改了也一样。 */
   function draw() {
@@ -85,7 +106,7 @@ export function answerCard(store, page) {
     if (view !== GOOD) on.forEach((i, n) => { i.el.style.animationDelay = first ? `${(0.08 + n * 0.09).toFixed(2)}s` : '0s'; });
     sum.replaceChildren(h('span', { class: 'aip-head' }, many ? `记好了 ${on.length} 笔` : '记好了'));
     if (many && !hasIncome()) sum.append(h('span', { class: 'aip-total' }, rm(total())));
-    hint = special() || (many ? '按一笔就能改分类' : '分类不对，按一下就能改');
+    hint = special() || (photo ? '哪里不对，按一下就能改' : many ? '按一笔就能改分类' : '分类不对，按一下就能改');
     tip.replaceChildren(...bits(hint));
     undoBtn.textContent = many ? '全部撤销' : '撤销';
     put(GOOD);
@@ -93,6 +114,13 @@ export function answerCard(store, page) {
   const hasIncome = () => live().some((i) => i.tx.kind === 'income');
   const total = () => live().reduce((a, i) => a + i.tx.amount_minor, 0);
 
+  const rowBits = (tx, cat, when, twin, arrow) => [cat.mark,
+    h('span', { class: 'aip-text' },
+      h('span', { class: 'aip-name' }, cat.title),
+      h('span', { class: 'aip-sub' }, tx.note ? h('span', { class: 'aip-note' }, tx.note) : null, h('span', { class: 'aip-when' }, tx.note ? ` · ${when}` : when)),
+      twin ? h('span', { class: 'aip-twin' }, twin) : null),
+    h('span', { class: 'aip-end' }, h('span', { class: `aip-amt${tx.kind === 'income' ? ' is-income' : ''}` }, rowAmountView(tx, false).text), arrow)];
+  const sayOf = (tx, name, when) => [name, tx.note, rm(tx.amount_minor), when].filter(Boolean).join('，');
   const twinOf = (i) => (live().length > 1 || i.joined) && i.twin; // 只有一笔时写在底下；底下要说逗号，就写在那列
   function drawRow(i) {
     if (!i.el) {
@@ -104,14 +132,9 @@ export function answerCard(store, page) {
     const when = dayShort(tx.occurred_on, todayLocal());
     const twin = twinOf(i);
     i.name = tx.note || cat.name;
-    i.say = [cat.name, tx.note, rm(tx.amount_minor), when].filter(Boolean).join('，');
+    i.say = sayOf(tx, cat.name, when);
     i.row.setAttribute('aria-label', [i.say, twin, '改分类'].filter(Boolean).join('，'));
-    i.row.replaceChildren(cat.mark,
-      h('span', { class: 'aip-text' },
-        h('span', { class: 'aip-name' }, cat.title),
-        h('span', { class: 'aip-sub' }, tx.note ? h('span', { class: 'aip-note' }, tx.note) : null, h('span', { class: 'aip-when' }, tx.note ? ` · ${when}` : when)),
-        twin ? h('span', { class: 'aip-twin' }, twin) : null),
-      h('span', { class: 'aip-end' }, h('span', { class: `aip-amt${tx.kind === 'income' ? ' is-income' : ''}` }, rowAmountView(tx, false).text), icon('chevron-down', 18)));
+    i.row.replaceChildren(...rowBits(tx, cat, when, twin, icon('chevron-down', 18)));
     if (!i.pick) return;
     // 正在选的时候 AI 才回：格子留着，只换亮的那格；收支变了才整排换
     if (i.pickKind !== tx.kind) fillCats(i);
@@ -121,6 +144,7 @@ export function answerCard(store, page) {
   /** 底下那句要特别说的，一次只说一样；没有就回空的（写平常那句）。 */
   function special() {
     const on = live();
+    if (photo) return on[0].tip && on[0].tx.amount_minor === on[0].was.amount_minor && on[0].tx.occurred_on === on[0].was.occurred_on ? on[0].tip : ''; // 改过金额或日期就不用再说
     if (on.some((i) => i.joined)) return JOINED; // 最要紧：金额可能差很多
     if (more) return '一次最多 10 笔，剩下的按一下就记';
     if (on.length === 1 && on[0].twin) return `${on[0].twin}，同一笔就按撤销`;
@@ -141,7 +165,8 @@ export function answerCard(store, page) {
     if (open) return;
     i.cats = h('div', { class: 'ai-cats', role: 'group', 'aria-label': '分类' });
     fillCats(i);
-    i.pick = h('div', { class: 'aip-pick' }, i.cats, live().length > 1 ? h('button', { type: 'button', class: 'aip-drop pressable', on: { click: () => drop(i) } }, '不要这一笔') : null);
+    i.pick = h('div', { class: 'aip-pick' }, i.cats, live().length > 1 ? h('button', { type: 'button', class: 'aip-drop pressable', on: { click: () => drop(i) } }, '不要这一笔') : null,
+      photo ? h('button', { type: 'button', class: 'aip-edit pressable', on: { click: () => edit(i) } }, '改金额、日期') : null);
     i.row.setAttribute('aria-expanded', 'true');
     i.el.append(i.pick);
     page.closePick = () => {
@@ -151,6 +176,17 @@ export function answerCard(store, page) {
       i.pick = null;
     };
     page.reveal(i.el);
+  }
+  function edit(i) { // 在点击里直接打开：键盘才叫得出来
+    const tx = now(i);
+    if (!tx) { draw(); return; }
+    const was = i.say;
+    page.edit(tx, () => {
+      page.closePick();
+      draw();
+      focus(off ? backBtn : i.row);
+      if (!off && i.say !== was) announce(i.say);
+    });
   }
   function choose(i, categoryId) {
     i.picked = true; // 他自己选过了：AI 不能换
@@ -228,16 +264,32 @@ export function answerCard(store, page) {
     await touch(i, () => store.restoreTransaction(i.id));
   }
 
-  const wait = () => put(WAIT);
+  const wait = (text = photo ? photo.wait : '在记') => { doing.textContent = text; put(WAIT); };
   wait();
   return {
     el, wait,
     ask: (what) => put([what]),
-    fail(text) { put([h('p', { class: 'aip-fail' }, text)]); },
+    fail(text, again = null) {
+      put([h('p', { class: 'aip-fail' }, photo ? bits(text) : text), ...(again ? [h('button', { type: 'button', class: 'aip-again pressable', on: { click: once(again) } }, '再试一次')] : [])]);
+      refocus();
+    },
+    hold({ title, tx, when, ghost = false, foot, button, onPress }) {
+      const cat = rowParts(tx, store.categoryById(tx.category_id));
+      put([
+        h('div', { class: 'aip-sum' }, h('span', { class: 'aip-head' }, bits(title))),
+        h('div', { class: `aip-items${ghost ? ' is-ghost' : ''}` }, h('div', { class: 'aip-item' }, h('div', { class: 'aip-row' }, rowBits(tx, cat, when, '', null)))),
+        h('div', { class: 'aip-foot' }, h('span', { class: 'aip-tip' }, bits(foot)), h('button', { type: 'button', class: 'aip-undo pressable', on: { click: once(onPress) } }, button)),
+      ]);
+      refocus();
+      announce([title, sayOf(tx, cat.name, when), foot].join('，'));
+    },
     done(rows, rest) {
       items = rows;
       more = rest;
+      for (const i of items) i.was = i.tx;
+      if (photo) { seen.textContent = items[0].seen; page.watch(draw); } // 在「编辑」里删了、又按提示条放回来
       draw();
+      refocus();
       if (off) { page.idle(); announce(undoneText.textContent); return; } // 等 AI 的时候在别的手机删了
       page.happy(live().length);
       const twins = live().filter(twinOf).map((i) => `${i.name}，${i.twin}`);

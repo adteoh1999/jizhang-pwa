@@ -169,7 +169,7 @@ function mountShell(root, store, session) {
   viewMonth.subscribe(() => { for (const id of ['home', 'stats']) if (id !== active) scrollPos.delete(id); });
   const aiNote = createAiNote({ store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id });
   const aiPhoto = createAiPhoto({ store, fetchFn: (url, init) => fetch(url, init), userId: session.user_id });
-  const openAi = (o) => openAiSheet(store, { ai: aiNote, ...o });   // AI 记账（v5.0）：首页的圆扣在点击里同步呼叫
+  const openAi = (o) => openAiSheet(store, { ai: aiNote, aiPhoto, refresh: sync.syncNow, fuel, onAddCategory, ...o });   // AI 记账（v5.0）：首页的圆扣在点击里同步呼叫
   // 自动记账要先问他的那几笔（v5.1）。没用自动记账的人不问服务器；从通知点进来的一定是在用
   let fromPush = false;
   const asks = createAutoAsks({

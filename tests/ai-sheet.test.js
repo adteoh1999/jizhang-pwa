@@ -124,7 +124,7 @@ test('首页亮着 12 月 8 日：写那天、卡上问「这天」、小标题�
 }, { day: '2026-12-08' }));
 
 test('今天：问「今天花了什么？」，小标题只有一行', (t) => page(t, (s) => {
-  assert.deepEqual([s.text('.aip-hero-title'), s.text('.aip-hero-text'), s.q('.modal-sheet-title')[0].querySelectorAll('small').length], [['今天花了什么？'], ['中文、英文都行。几笔一起写也可以。'], 0]);
+  assert.deepEqual([s.text('.aip-hero-title'), s.text('.aip-hero-text'), s.q('.modal-sheet-title')[0].querySelectorAll('small').length], [['今天花了什么？'], ['中文、英文都行，几笔一起写也可以。单据、截图直接丢给我。'], 0]);
 }));
 
 test('开着过了半夜：回到 App 那行日期跟着换；写的记在新的今天', (t) => page(t, async (s) => {
@@ -566,29 +566,29 @@ test('已经整个看得到：不捲（不会往回跳）；打开格子、写�
 }));
 
 // ---------------- 试试看、你常记的 ----------------
-const TRIES = ['打油 80，Toll 6.5，Mamak 18', 'lunch 12, parking 3', '昨天 aeon 88.6'];
+const TRIES = ['打油 80，Toll 6.5，Mamak 18', '拍一张单据', '选一张付款截图']; // 后两列开选照片（ai-photo.test.js）
 const LIST = '.aip-try';
 
 test('试试看：按了只把字放进输入条、送出钮亮，不会记、键盘不弹；自己按送出才记', (t) => page(t, async (s) => {
   assert.deepEqual([s.text('.aip-tries-head'), s.text(LIST)], [['试试看'], TRIES]);
-  s.click(LIST, TRIES[1]);
-  s.tick(12 * TRIES[1].length);
-  assert.deepEqual([s.input().value, s.go().disabled, s.mine().length, document.activeElement === s.input()], [TRIES[1], false, 0, false]);
+  s.click(LIST, TRIES[0]);
+  s.tick(12 * TRIES[0].length);
+  assert.deepEqual([s.input().value, s.go().disabled, s.mine().length, document.activeElement === s.input()], [TRIES[0], false, 0, false]);
   fire(s.go(), 'click');
   await s.wait();
-  assert.equal(s.mine().length, 2);
+  assert.equal(s.mine().length, 3);
 }));
 
 test('试试看的字还没打完就按送出：记整句，不会记到一半', (t) => page(t, async (s) => {
-  s.click(LIST, TRIES[1]);
+  s.click(LIST, TRIES[0]);
   s.tick(60);
-  assert.ok(s.input().value.length < TRIES[1].length, s.input().value);
+  assert.ok(s.input().value.length < TRIES[0].length, s.input().value);
   s.enter();
   await s.wait();
-  assert.deepEqual([s.text('.aip-bubble'), s.mine().length, s.input().value], [[TRIES[1]], 2, '']);
+  assert.deepEqual([s.text('.aip-bubble'), s.mine().length, s.input().value], [[TRIES[0]], 3, '']);
 }));
 
-test('试试看的字正在打：他自己打字就停下来、不盖掉；按第二个就换第二个；减少动态一次放好', async (t) => {
+test('试试看的字正在打：他自己打字就停下来、不盖掉；再按一次从头放；减少动态一次放好', async (t) => {
   await page(t, (s) => {
     s.click(LIST, TRIES[0]);
     s.tick(24);
@@ -601,9 +601,10 @@ test('试试看的字正在打：他自己打字就停下来、不盖掉；按�
   await page(t, (s) => {
     s.click(LIST, TRIES[0]);
     s.tick(24);
-    s.click(LIST, TRIES[2]);
+    s.click(LIST, TRIES[0]);
+    assert.equal(s.input().value, '打');
     s.tick(1000);
-    assert.equal(s.input().value, TRIES[2]);
+    assert.equal(s.input().value, TRIES[0]);
     assert.equal(said(), '写好了，按「记下来」就记', '写完念一次');
   });
   await page(t, (s) => { s.click(LIST, TRIES[0]); assert.equal(s.input().value, TRIES[0]); }, { calm: true });
@@ -1015,12 +1016,12 @@ test('用键盘送出：键盘不收，光标还在，可以接着写', (t) => w
 // ---------------- 接线 ----------------
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('接线：app.js 接到首页的圆扣；新档在离线清单；离开 10 分钟回来，这页开着就不跳回今天；没有单据、截图、照片', () => {
+test('接线：app.js 接到首页的圆扣；新档在离线清单；离开 10 分钟回来，这页开着就不跳回今天', () => {
   assert.match(src('js/app.js'), /import \{ openAiSheet \} from '\.\/ui\/ai-sheet\.js';/);
-  assert.match(src('js/app.js'), /const openAi = \(o\) => openAiSheet\(store, \{ ai: aiNote, \.\.\.o \}\);/);
-  for (const f of ['ai-sheet', 'ai-answer']) {
+  assert.match(src('js/app.js'), /const openAi = \(o\) => openAiSheet\(store, \{ ai: aiNote, aiPhoto, refresh: sync\.syncNow, fuel, onAddCategory, \.\.\.o \}\);/);
+  for (const f of ['ai-sheet', 'ai-answer', 'ai-photo']) {
     assert.ok(src('sw.js').includes(`'./js/ui/${f}.js',`), f);
-    assert.doesNotMatch(src(`js/ui/${f}.js`), /innerHTML|单据|截图|相册|拍照/);
+    assert.doesNotMatch(src(`js/ui/${f}.js`), /innerHTML/);
   }
   assert.match(src('js/ui/home.js'), /document\.querySelector\('\.modal-sheet \.entry, \.modal-sheet\.is-ai'\)/);
 });

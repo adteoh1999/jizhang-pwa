@@ -30,6 +30,24 @@ export const slowAi = (on = true) => {
   ai.answer = (a, i = 0) => wait.splice(i, 1)[0](a);
   return ai;
 };
+/** 看单据的 AI 回的那包（js/ai-note.js 的 createAiPhoto）。 */
+export const shot = (o = {}) => ({ ok: true, answer: { r: 'ok', state: 'paid', kind: 'expense', amount_minor: 4730, label: 'TOTAL', clear: true, merchant: 'Pasar Mini Contoh', category_id: 'shopping', date: TODAY, ...o } });
+export const nope = (why) => ({ ok: true, answer: { r: 'no', why } });
+/** 假的「打开照片」（js/ui/photo-file.js 的 readPhoto）：不画、不压。pics 记下每一张做了几次、丢掉没。 */
+export const fakeRead = ({ bad = false, unmade = false } = {}) => {
+  const pics = [];
+  const read = async (file) => {
+    if (bad) throw new Error('empty');
+    const pic = { file, png: file.type === 'image/png', w: 3000, h: 4000, src: `blob:原${pics.length + 1}`, n: pics.length + 1, made: 0, gone: 0 };
+    pic.make = async () => { pic.made += 1; if (unmade) throw new Error('too big'); return { jpeg: `图${pic.n}`, big: `blob:大${pic.n}`, small: `blob:小${pic.n}` }; };
+    pic.drop = () => { pic.gone += 1; };
+    pics.push(pic);
+    return pic;
+  };
+  return Object.assign(read, { pics });
+};
+export const JPG = { type: 'image/jpeg' };
+export const PNG = { type: 'image/png' };
 export const memory = (init = {}) => {
   const m = new Map(Object.entries(init));
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } };
@@ -37,7 +55,7 @@ export const memory = (init = {}) => {
 export const NOTED = 'jizhang.aiNoted';
 
 /** 开整页。s.send(字)＝打字、按 Enter、等到有结果。calm：减少动态；touch：触控手机。 */
-export const page = (t, fn, { day = null, txs = [], ai = fakeAi(false), before, storage = memory(), calm = false, touch = false } = {}) => withDom(t, async (x) => {
+export const page = (t, fn, { day = null, txs = [], ai = fakeAi(false), before, storage = memory(), calm = false, touch = false, aiPhoto = fakeAi(true), read = fakeRead(), refresh = async () => 'ok', fuel = null } = {}) => withDom(t, async (x) => {
   takeSavedForList();
   said();
   const make = document.createElement;
@@ -71,8 +89,8 @@ export const page = (t, fn, { day = null, txs = [], ai = fakeAi(false), before, 
   const homeBot = { rect: () => ({ left: 370, top: 467, width: 54, height: 54 }), hide: (o) => { calls.push(['hide', o]); return true; }, show: (o) => { calls.push(['show', o]); } };
   const q = (sel) => document.querySelectorAll(sel);
   const s = {
-    ...x, store, calls, q, ai, geo, storage, homeBot,
-    open: (o = {}) => { s.view = openAiSheet(store, { ai, day, homeBot, storage, ...o }); return s.view; },
+    ...x, store, calls, q, ai, geo, storage, homeBot, aiPhoto, read,
+    open: (o = {}) => { s.view = openAiSheet(store, { ai, aiPhoto, read, refresh, fuel, day, homeBot, storage, ...o }); return s.view; },
     input: () => x.one('.aip-input'),
     go: () => q('.aip-go')[0],
     bot: () => q('.aip .bot')[0],
@@ -89,6 +107,16 @@ export const page = (t, fn, { day = null, txs = [], ai = fakeAi(false), before, 
     async wait(ms = 820) { await flush(); x.tick(ms); await flush(); },
     async send(v) { x.type(s.input(), v); s.enter(); await s.wait(); },
     async press(sel, text) { x.click(sel, text); await flush(); },
+    /** 选好一张（还没等答案）。camera：从「拍一张单据」那个选的。 */
+    async pick(file = JPG, camera = false) {
+      const el = q('.aip input').find((i) => i.hasAttribute('capture') === camera);
+      el.files = [file];
+      fire(el, 'change');
+      await flush();
+    },
+    /** 选好一张，等到答案出来。 */
+    async shoot(file) { await s.pick(file); await s.wait(900); },
+    thumb: () => q('.aip-photo').at(-1),
   };
   s.open();
   try { await fn(s); } finally { // 没送出的字不留给下一条

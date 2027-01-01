@@ -1,0 +1,446 @@
+// 「AI 记账」整页：拍单据、传截图（v6.2）。整页真的开在假 DOM 上、用真的 store；AI、打开照片是假的。今天＝2026-12-24。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { flush, said } from './helpers/pocket-ui.js';
+import { fire } from './helpers/fake-dom.js';
+import { page, old, fakeAi, slowAi, fakeRead, shot, nope, memory, NOTED, TODAY, JPG, PNG } from './helpers/ai-page.js';
+import { depth } from '../js/ui/nav.js';
+
+const has = (el, c) => el.classList.contains(c);
+const TIP = '哪里不对，按一下就能改';
+const AGAIN = '再试一次';
+const AUTO = { via: 'tng', source: 'auto' };
+const photo = (...answers) => fakeAi(true, answers);
+const slow = (on) => slowAi(on); // 慢慢回：x.answer(答案, 第几个)
+const body = (s) => s.text('.aip-card').at(-1);
+const coins = (s) => has(s.bot(), 'is-happy');
+const toast = (s) => s.text('.toast-message').at(-1);
+
+// ---------------- 从哪里传 ----------------
+test('输入条左边的照片钮、试试看第 2、3 列：按下去马上开选照片，「拍一张单据」直接开相机；写到一半的字不动', (t) => page(t, (s) => {
+  const went = [];
+  for (const i of s.q('.aip input')) i.click = () => went.push(i.hasAttribute('capture') ? '相机' : '照片');
+  const [shots, cam] = [false, true].map((c) => s.q('.aip input').find((i) => i.hasAttribute('capture') === c));
+  for (const i of [shots, cam]) assert.deepEqual(['type', 'accept', 'tabindex', 'aria-hidden'].map((k) => i.getAttribute(k)), ['file', 'image/*', '-1', 'true']);
+  assert.equal(cam.getAttribute('capture'), 'environment');
+  assert.deepEqual(s.text('.aip-try-t'), ['打油 80，Toll 6.5，Mamak 18', '拍一张单据', '选一张付款截图']);
+  assert.deepEqual(s.text('.aip-hero-text'), ['中文、英文都行，几笔一起写也可以。单据、截图直接丢给我。']);
+  s.type(s.input(), '写到一半');
+  const pic = s.one('.aip-pic');
+  assert.deepEqual([pic.getAttribute('aria-label'), pic.parent.children[0]], ['传单据或截图', pic], '在输入条最左边');
+  fire(pic, 'click');
+  s.q('.aip-try').slice(1).forEach((b) => fire(b, 'click'));
+  assert.deepEqual([went, s.input().value], [['照片', '相机', '照片'], '写到一半']);
+}));
+
+test('按照片钮不会把光标抢进输入条、不会先弹键盘；选了又取消什么都不变', (t) => page(t, async (s) => {
+  const [box] = s.q('.aip-in');
+  let stopped = 0;
+  fire(box, 'mousedown', { target: s.one('.aip-pic'), preventDefault: () => { stopped += 1; } });
+  assert.notEqual(document.activeElement, s.input());
+  assert.deepEqual([s.q('.modal-sheet')[0].style.getPropertyValue('--keyboard-guess'), stopped], ['', 0]);
+  const el = s.q('.aip input')[0];
+  el.files = [];
+  fire(el, 'change');
+  await s.wait();
+  assert.deepEqual([s.q('.aip-turn').length, s.read.pics.length, has(s.q('.aip-hello')[0], 'is-out')], [0, 0, false]);
+}, { touch: true }));
+
+test('用熟了的「你常记的」不变；传图也算进那 3 次', async (t) => {
+  const txs = [1, 2, 3].map((n) => old(n, { note: 'Kopi O', amount_minor: 220, occurred_on: '2026-12-2' + n, source: 'bot' }));
+  await page(t, (s) => assert.deepEqual([s.text('.aip-try-t'), !!s.one('.aip-pic')], [['Kopi O'], true]), { txs, storage: memory({ [NOTED]: 3 }) });
+  const storage = memory({ [NOTED]: 1 });
+  await page(t, async (s) => { await s.shoot(); assert.equal(storage.getItem(NOTED), '2'); }, { storage, aiPhoto: photo(shot()) });
+});
+
+// ---------------- 看、记好了 ----------------
+test('选好马上开始：小图先出来、动作做完才处理图；送出图和分类（没有自动记的那两类），记成一笔，写着 TOTAL', (t) => page(t, async (s) => {
+  s.type(s.input(), 'zus');
+  said();
+  await s.pick();
+  const th = s.thumb();
+  assert.deepEqual([th.tagName, th.getAttribute('aria-label'), th.style.width, th.style.height, th.querySelector('img').getAttribute('src')], ['BUTTON', '你传的图，按一下看大图', '156px', '208px', 'blob:原1']);
+  assert.deepEqual([s.text('.aip-wait'), has(th, 'is-looking'), s.mood(), s.read.pics[0].made, s.aiPhoto.asked.length], [['在看单据'], true, null, 0, 0]);
+  s.tick(659); await flush();
+  assert.equal(s.read.pics[0].made, 0, '小图还在长出来：不能卡');
+  s.tick(1); await flush();
+  assert.equal(s.read.pics[0].made, 1);
+  const [q] = s.aiPhoto.asked;
+  assert.equal(q.image, '图1');
+  assert.deepEqual([q.cats.some((c) => c.id.startsWith('auto_')), q.cats.some((c) => c.id === 'food'), q.cats.some((c) => c.kind === 'income')], [false, true, true]);
+  assert.deepEqual([s.q('.aip-head').length, s.text('.aip-wait')], [0, ['在看单据']], '最早 0.9 秒才出答案');
+  await s.wait(240);
+  assert.deepEqual(s.mine().map((r) => [r.kind, r.amount_minor, r.category_id, r.note, r.occurred_on]), [['expense', 4730, 'shopping', 'Pasar Mini Contoh', TODAY]]);
+  assert.deepEqual([s.text('.aip-head'), s.rows(), s.text('.aip-seen'), s.tips(), s.text('.aip-src button')], [['记好了'], [['购物', 'Pasar Mini Contoh · 今天', '−RM 47.30']], ['写着 TOTAL 47.30'], [TIP], ['看原图']]);
+  assert.deepEqual([coins(s), has(th, 'is-looking'), s.input().value], [true, false, 'zus']);
+  assert.equal(said(), '记好了，购物，Pasar Mini Contoh，RM 47.30，今天');
+}, { aiPhoto: photo(shot()) }));
+
+test('看大图：按小图、按「看原图」都开同一张；还没处理好就等它，连按不会开两个；压不出来的不开', async (t) => {
+  await page(t, async (s) => {
+    await s.pick();
+    fire(s.thumb(), 'click'); fire(s.thumb(), 'click');
+    await flush();
+    assert.equal(depth(), 1, '还在长出来：等一下才开');
+    s.tick(660); await flush();
+    assert.deepEqual([depth(), s.q('.pview').length, s.q('.pview-pic')[0].getAttribute('src')], [2, 1, 'blob:大1']);
+    s.click('.pview-close');
+    await s.wait(900);
+    assert.equal(depth(), 1);
+    await s.press('.aip-src button');
+    assert.equal(depth(), 2);
+    s.click('.pview');
+    await s.wait(900);
+    assert.deepEqual([depth(), s.mine().length, has(s.thumb(), 'is-gone')], [1, 1, false]);
+  }, { aiPhoto: photo(shot()) });
+  await page(t, async (s) => { await s.shoot(); fire(s.thumb(), 'click'); await flush(); assert.equal(depth(), 1); }, { read: fakeRead({ unmade: true }) });
+  await page(t, async (s) => { await s.pick(); fire(s.thumb(), 'click'); s.back(); await s.wait(900); assert.equal(s.q('.pview').length, 0, '还没开就关页'); }, { aiPhoto: slow() });
+});
+
+test('截图（PNG）写「在看截图」；没抄到字就写「写着 RM 1,234.50」；没店名就空着', (t) => page(t, async (s) => {
+  await s.pick(PNG);
+  assert.deepEqual(s.text('.aip-wait'), ['在看截图']);
+  await s.wait(900);
+  assert.deepEqual([s.text('.aip-seen'), s.rows()[0], s.mine()[0].note], [['写着 RM 1,234.50'], ['其他', '今天', '−RM 1,234.50'], '']);
+}, { aiPhoto: photo(shot({ label: '', merchant: '', amount_minor: 123450, category_id: null })) }));
+
+test('圆扣看图：右上、右边，每 520 毫秒换一下；有答案就看回前面。减少动态：一直看着图、没有光', async (t) => {
+  const gaze = (s) => s.q('.aip .bot-eyes')[0].style.transform;
+  t.mock.method(Math, 'random', () => 0.5); // 自己只眨眼、不看旁边
+  await page(t, async (s) => {
+    await s.pick();
+    const went = [];
+    for (let i = 0; i < 4; i += 1) { s.tick(i ? 520 : 260); went.push(gaze(s)); }
+    assert.deepEqual(went, ['translate(13%, -19%)', 'translate(13%, 1%)', 'translate(13%, -19%)', 'translate(13%, 1%)']);
+    await flush();
+    s.aiPhoto.answer(nope('many')); await flush();
+    s.tick(520);
+    assert.equal(s.mood(), 'huh');
+    s.tick(3000);
+    assert.equal(gaze(s), 'translate(0%, 0%)');
+  }, { aiPhoto: slow() });
+  await page(t, async (s) => { await s.pick(); assert.equal(gaze(s), 'translate(13%, -19%)'); s.tick(5000); assert.equal(gaze(s), 'translate(13%, -19%)'); }, { aiPhoto: slow(), calm: true });
+});
+
+test('分类：他的关键词 → 以前的账 → 内建的字 → AI 选的 → 其他；AI 选的不在清单、收支不对、是「其他」都不用', async (t) => {
+  const was = old(1, { note: 'Wira', category_id: 'fun' });
+  const key = async (store) => { await store.saveKeyword({ keyword: 'wira', categoryId: 'shopping' }); };
+  for (const [o, want, opts] of [
+    [{ merchant: 'Wira' }, 'shopping', { txs: [was], before: key }], [{ merchant: 'Wira' }, 'fun', { txs: [was] }], [{ merchant: 'Zus Coffee' }, 'food', {}],
+    [{ merchant: 'Wira', category_id: 'transport' }, 'transport', {}], [{ merchant: 'Wira', category_id: null }, 'other', {}], [{ merchant: 'Wira', category_id: '没有的' }, 'other', {}],
+    [{ merchant: 'Wira', category_id: 'salary' }, 'other', {}], [{ merchant: 'Xiao Mei', kind: 'income', category_id: 'salary' }, 'salary', {}], [{ merchant: 'Xiao Mei', kind: 'income', category_id: null }, 'other_income', {}],
+  ]) {
+    await page(t, async (s) => { await s.shoot(); assert.equal(s.mine()[0].category_id, want, JSON.stringify(o)); }, { ...opts, aiPhoto: photo(shot({ amount_minor: 1234, ...o })) });
+  }
+});
+
+test('日期照图上的；看不到就记在首页亮着的那天；太久的记在今天、底下说一声；金额有点糊先说那句', async (t) => {
+  for (const [o, day, on, tip] of [
+    [{ date: '2026-12-21' }, null, '2026-12-21', TIP], [{ date: '' }, '2026-12-08', '2026-12-08', TIP], [{ date: '2026-12-21' }, '2026-12-08', '2026-12-21', TIP],
+    [{ date: '2026-08-03' }, null, TODAY, '图上写 8 月 3 日，太久了，先记在今天'], [{ date: '2026-08-03', clear: false }, null, TODAY, '金额有点糊，看一下对不对'],
+  ]) {
+    await page(t, async (s) => { said(); await s.shoot(); assert.deepEqual([s.mine()[0].occurred_on, s.tips()], [on, [tip]]); assert.equal(said().includes(tip), tip !== TIP, '要他看一眼的才念'); }, { day, aiPhoto: photo(shot(o)) });
+  }
+});
+
+// ---------------- 第一次先问 ----------------
+test('第一次先问：图先出来、什么都没送；按［可以］记住、才送；下一张直接看', (t) => page(t, async (s) => {
+  said();
+  await s.pick();
+  assert.deepEqual([s.text('.aip-ask-title'), s.text('.aip-ask-text'), s.text('.aip-ask-two button')], [['看图要问 AI。'], ['你传的图会交给 AI 服务商，认金额、店名和日期。一般最多留 30 天，我们不存。'], ['可以', '不用']]);
+  assert.deepEqual([s.q('.aip-photo').length, has(s.thumb(), 'is-looking'), s.mood(), has(s.q('.aip-ask-two')[0], 'is-even')], [1, false, null, true]);
+  assert.equal(said(), '看图要问 AI。你传的图会交给 AI 服务商，认金额、店名和日期。一般最多留 30 天，我们不存。');
+  await s.wait(5000);
+  assert.deepEqual([s.aiPhoto.asked.length, s.aiPhoto.saved], [0, []]);
+  await s.press('.aip-ask-two button', '可以');
+  assert.deepEqual([s.text('.aip-wait'), has(s.thumb(), 'is-looking'), s.aiPhoto.saved, s.ai.saved], [['在看单据'], true, [true], []], '跟文字的同意分开');
+  await s.wait(900);
+  assert.equal(s.mine().length, 1);
+  await s.shoot();
+  assert.deepEqual([s.q('.aip-ask').length, s.aiPhoto.asked.length], [0, 2]);
+}, { aiPhoto: fakeAi(null, [shot(), shot({ amount_minor: 5 })]) }));
+
+test('按［不用］：图没有传出去、不记住；下一张再问。关掉过开关（false）的也要问', async (t) => {
+  for (const on of [null, false]) {
+    await page(t, async (s) => {
+      await s.pick();
+      await s.press('.aip-ask-two button', '不用');
+      assert.deepEqual([body(s), s.aiPhoto.asked, s.aiPhoto.saved, s.q('.aip-again').length], ['好，图没有传出去。写一句也能记，例如 zus 6.9。', [], [], 0]);
+      await s.pick();
+      assert.equal(s.q('.aip-ask').length, 1);
+    }, { aiPhoto: fakeAi(on) });
+  }
+});
+
+test('先问的时候又传一张：说明搬到最新那张，按一次两张都看', (t) => page(t, async (s) => {
+  await s.pick();
+  await s.pick(PNG);
+  assert.deepEqual([s.q('.aip-ask').length, s.q('.aip-card')[1].contains(s.q('.aip-ask')[0]), s.q('.aip-photo').map((e) => has(e, 'is-looking'))], [1, true, [false, false]]);
+  await s.press('.aip-ask-two button', '可以');
+  await s.wait(900);
+  assert.deepEqual([s.aiPhoto.asked.length, s.mine().length], [2, 2]);
+}, { aiPhoto: fakeAi(null, [shot(), shot({ amount_minor: 1800 })]) }));
+
+// ---------------- 慢、没看成、再试一次 ----------------
+test('6 秒换一句；24 秒放弃、可以再试；放弃以后才到的答案不算，再试一次只记一笔，图不用重做', (t) => page(t, async (s) => {
+  await s.pick();
+  await s.wait(5999);
+  assert.deepEqual(s.text('.aip-wait'), ['在看单据']);
+  await s.wait(1);
+  assert.deepEqual(s.text('.aip-wait'), ['还在看，再等一下']);
+  await s.wait(17999);
+  assert.equal(s.q('.aip-again').length, 0);
+  await s.wait(1);
+  assert.deepEqual([body(s), s.mood(), has(s.thumb(), 'is-looking')], [`这次没看成。${AGAIN}`, 'huh', false]);
+  s.aiPhoto.answer(shot()); // 晚到的
+  await s.wait(3000);
+  assert.deepEqual([s.mine().length, body(s)], [0, `这次没看成。${AGAIN}`]);
+  await s.press('.aip-again');
+  assert.deepEqual([s.text('.aip-wait'), s.aiPhoto.asked.length, s.read.pics[0].made, has(s.thumb(), 'is-looking')], [['在看单据'], 2, 1, true]);
+  s.aiPhoto.answer(shot({ amount_minor: 4731 }));
+  await s.wait(900);
+  assert.deepEqual(s.mine().map((r) => r.amount_minor), [4731]);
+}, { aiPhoto: slow() }));
+
+test('切去别的 App 很久才回来：超过 24 秒就当没看成，不用再等计时器', (t) => page(t, async (s) => {
+  await s.pick();
+  await s.wait(900);
+  const now = Date.now;
+  Date.now = () => now() + 24000; // 手机在背景时计时器会停，时钟照走
+  try { document.fire('visibilitychange'); await flush(); } finally { Date.now = now; }
+  assert.equal(body(s), `这次没看成。${AGAIN}`);
+}, { aiPhoto: slow() }));
+
+test('没网络、服务器没回 → 再试一次；次数用完 → 没有再试；都没记', async (t) => {
+  for (const [reason, line] of [['offline', `现在没网络，连上再试一次。${AGAIN}`], ['net', `这次没看成。${AGAIN}`], ['off', `这次没看成。${AGAIN}`], ['limit', '今天的 AI 次数用完了。写一句也能记，例如 zus 6.9。']]) {
+    await page(t, async (s) => { said(); await s.shoot(); assert.deepEqual([body(s), s.mine().length, s.mood(), coins(s)], [line, 0, 'huh', false]); assert.equal(said(), line.endsWith(AGAIN) ? line.slice(0, -AGAIN.length) : line); }, { aiPhoto: photo({ ok: false, reason }) });
+  }
+});
+
+test('打不开的：不出小图，提示条说一声；压不出来的：卡上说，没送出去', async (t) => {
+  await page(t, async (s) => { await s.shoot(); assert.deepEqual([toast(s), s.q('.aip-turn').length, s.aiPhoto.asked.length], ['这张打不开，换一张试试', 0, 0]); }, { read: fakeRead({ bad: true }) });
+  await page(t, async (s) => { await s.shoot(); assert.deepEqual([body(s), s.aiPhoto.asked.length], ['这张打不开，换一张试试。', 0]); }, { read: fakeRead({ unmade: true }) });
+});
+
+test('认好了、存不进去：再试一次不再问 AI，也只记一笔', (t) => page(t, async (s) => {
+  const real = s.store.saveTransactions;
+  s.store.saveTransactions = async () => { throw new Error('QuotaExceededError'); };
+  await s.shoot();
+  assert.deepEqual([body(s), s.mine().length], [`没存成功，再试一次${AGAIN}`, 0]);
+  s.store.saveTransactions = real;
+  await s.press('.aip-again');
+  await s.wait(900);
+  assert.deepEqual([s.mine().length, s.aiPhoto.asked.length, s.text('.aip-head')], [1, 1, ['记好了']]);
+}, { aiPhoto: photo(shot()) }));
+
+// ---------------- 没有记的 ----------------
+test('不记的都说为什么：没有硬币、歪头、没有再试一次', async (t) => {
+  for (const [why, line] of [
+    ['failed', '这笔付款没成功，没有记。'], ['self', '这笔是自己转给自己，不算花钱，没有记。'], ['many', '这张有好几笔，一次只能认一笔。点开其中一笔再截图。'],
+    ['foreign', '这张不是 RM，没有记。换成 RM 写一句就好。'], ['amount', '金额看不清楚。拍近一点、亮一点，再传一次。'], ['other', '这张看不出花了什么钱。传单据、付款截图，或者写一句。'],
+  ]) {
+    await page(t, async (s) => { said(); await s.shoot(); assert.deepEqual([body(s), s.mine().length, s.mood(), coins(s)], [line, 0, 'huh', false]); assert.equal(said(), line); }, { aiPhoto: photo(nope(why)) });
+  }
+});
+
+test('记过了：自动记的那笔照原本的图示给他看，没有再记、没有硬币；［还是要记］才记，连按两下也只有一笔', (t) => page(t, async (s) => {
+  said();
+  await s.shoot();
+  assert.deepEqual([s.text('.aip-head'), s.rows(), s.tips(), s.text('.aip-foot button')], [['这笔记过了，没有再记'], [['购物', 'PASAR MINI · 今天', '−RM 47.30']], ['今天已经有一笔 RM 47.30'], ['还是要记']]);
+  assert.deepEqual([s.q('.aip-item .is-tng').length, s.q('.aip-item button').length, has(s.q('.aip-items')[0], 'is-ghost'), s.mine().length, coins(s)], [1, 0, false, 0, false]);
+  assert.match(said(), /^这笔记过了，没有再记，.*今天已经有一笔 RM 47\.30$/);
+  const b = s.one('.aip-foot button');
+  fire(b, 'click'); fire(b, 'click');
+  await s.wait(300); // 「没有记」的眨两下不能把硬币打断
+  assert.deepEqual([s.mine().length, s.text('.aip-head'), s.rows()[0][1], coins(s)], [1, ['记好了'], 'Pasar Mini Contoh · 今天', true]);
+}, { aiPhoto: photo(shot()), txs: [old(1, { ...AUTO, amount_minor: 4730, category_id: 'shopping', note: 'PASAR MINI', occurred_on: TODAY })] }));
+
+test('记过了的那一笔在别天：写真的日子；图上没日期往回看 3 天；收入不当成支出；不同金额照记', async (t) => {
+  const at = (day, o = {}) => old(1, { amount_minor: 4730, occurred_on: day, ...o });
+  for (const [txs, o, want] of [
+    [[at('2026-12-21')], { date: '' }, '12 月 21 日已经有一笔 RM 47.30'], [[at('2026-12-20')], { date: '' }, null], [[at('2026-12-23')], { date: '2026-12-23' }, '12 月 23 日已经有一笔 RM 47.30'],
+    [[at('2026-12-23')], { date: TODAY }, null], [[at(TODAY, { kind: 'income', category_id: 'salary' })], {}, null], [[at(TODAY, { amount_minor: 4731 })], {}, null], [[at(TODAY, { deleted: true })], {}, null],
+  ]) {
+    await page(t, async (s) => { await s.shoot(); assert.deepEqual([s.mine().length, want ? s.tips() : []], want ? [0, [want]] : [1, []]); }, { txs, aiPhoto: photo(shot(o)) });
+  }
+});
+
+test('还在处理、还没付：先不记，淡淡的给他看；按［先记下来］才记，还没付的记在亮着的那天', async (t) => {
+  for (const [state, head, foot, on] of [['pending', '这笔还在处理，没有记', '付好了再传，或者先记', '2026-12-22'], ['unpaid', '这张还没付，没有记', '付了再传，或者先记', TODAY]]) {
+    await page(t, async (s) => {
+      said();
+      await s.shoot();
+      assert.deepEqual([s.text('.aip-head'), s.rows()[0].slice(0, 1), s.tips(), s.text('.aip-foot button'), s.mine().length, coins(s), has(s.q('.aip-items')[0], 'is-ghost')], [[head], ['购物'], [foot], ['先记下来'], 0, false, true]);
+      assert.ok(said().startsWith(`${head}，`));
+      const b = s.one('.aip-foot button');
+      fire(b, 'click'); fire(b, 'click');
+      await s.wait(300);
+      assert.deepEqual([s.mine().map((r) => r.occurred_on), s.text('.aip-head'), s.q('.is-ghost').length, coins(s)], [[on], ['记好了'], 0, true]);
+    }, { aiPhoto: photo(shot({ state, date: '2026-12-22' })) });
+  }
+});
+
+test('账单：先看记过了没，再看付了没；放着没按、后来自动记了，再按［先记下来］也挡得住', (t) => page(t, async (s) => {
+  await s.shoot();
+  assert.deepEqual([s.text('.aip-head'), s.tips()], [['这笔记过了，没有再记'], ['12 月 23 日已经有一笔 RM 132.45']]);
+  await s.shoot();
+  assert.deepEqual(s.text('.aip-head').at(-1), '这张还没付，没有记');
+  await s.store.saveTransaction({ id: old(9).id, kind: 'expense', amountMinor: 8800, categoryId: 'shopping', occurredOn: TODAY, note: '' });
+  await s.press('.aip-foot button', '先记下来');
+  await s.wait(900);
+  assert.deepEqual([s.text('.aip-head').at(-1), s.tips().at(-1), s.mine().length], ['这笔记过了，没有再记', '今天已经有一笔 RM 88.00', 0]);
+}, { aiPhoto: photo(shot({ state: 'unpaid', amount_minor: 13245, date: '2026-12-10' }), shot({ state: 'unpaid', amount_minor: 8800, date: '2026-12-20' })), txs: [old(1, { amount_minor: 13245, occurred_on: '2026-12-23' })] }));
+
+test('油站先扣 RM 200 的那笔还没填实际的：传油站单据先不记，给他看那一笔；填好了、不是油站的照记', async (t) => {
+  const held = old(1, { via: 'applepay', amount_minor: 20000, category_id: 'transport', note: 'Petronas · 假卡', occurred_on: TODAY });
+  const fuel = (...ids) => ({ has: (id) => ids.includes(id) });
+  const pump = { merchant: 'Petronas Contoh', amount_minor: 8000, category_id: 'transport' };
+  await page(t, async (s) => { await s.shoot(); assert.deepEqual([s.mine().length, s.text('.aip-head'), s.rows()[0][2], s.tips(), s.text('.aip-foot button')], [0, ['这笔记过了，没有再记'], '−RM 200.00', ['今天油站先扣了 RM 200.00'], ['还是要记']]); }, { txs: [held], fuel: fuel(held.id), aiPhoto: photo(shot(pump)) });
+  for (const [f, o] of [[fuel(), pump], [fuel(held.id), { ...pump, merchant: 'Contoh Parking' }], [fuel(held.id), { ...pump, date: '2026-12-20' }], [fuel(held.id), { ...pump, kind: 'income', category_id: 'salary' }], [null, pump]]) {
+    await page(t, async (s) => { await s.shoot(); assert.equal(s.mine().length, 1, JSON.stringify(o)); }, { txs: [held], fuel: f, aiPhoto: photo(shot(o)) });
+  }
+});
+
+test('同一张连传两次：只记一笔；两张同时看也挡得到', async (t) => {
+  await page(t, async (s) => { await s.shoot(); await s.shoot(); assert.deepEqual([s.mine().length, s.text('.aip-head')], [1, ['记好了', '这笔记过了，没有再记']]); }, { aiPhoto: photo(shot(), shot()) });
+  await page(t, async (s) => {
+    await s.pick(); await s.pick(); await s.wait(700);
+    s.aiPhoto.answer(shot()); s.aiPhoto.answer(shot());
+    await s.wait(900);
+    assert.deepEqual([s.mine().length, s.text('.aip-head').sort()], [1, ['记好了', '这笔记过了，没有再记'].sort()]);
+  }, { aiPhoto: slow() });
+});
+
+test('选好图就先同步一次：刚付完、自动记的那笔晚一点才到，也看得到；同步一直没好，最多多等 2 秒', async (t) => {
+  let arrive;
+  await page(t, async (s) => {
+    await s.shoot();
+    assert.deepEqual([s.mine().length, s.text('.aip-wait')], [0, ['在看单据']], '答案到了，等同步');
+    await s.store.saveTransaction({ id: old(9).id, kind: 'expense', amountMinor: 4730, categoryId: 'food', occurredOn: TODAY, note: 'TNG' });
+    arrive('ok');
+    await s.wait(900);
+    assert.deepEqual([s.mine().length, s.text('.aip-head')], [0, ['这笔记过了，没有再记']]);
+  }, { aiPhoto: photo(shot()), refresh: () => new Promise((r) => { arrive = r; }) });
+  for (const refresh of [() => new Promise(() => {}), async () => { throw new Error('断线'); }]) {
+    await page(t, async (s) => { await s.shoot(); await s.wait(2000); assert.equal(s.mine().length, 1); }, { aiPhoto: photo(shot()), refresh });
+  }
+});
+
+// ---------------- 不挡住打字记账 ----------------
+test('还在看图就打字：那句马上记好、有硬币，不用等图；图的答案回来照样记、按原本那张卡', (t) => page(t, async (s) => {
+  await s.pick();
+  await s.wait(700);
+  await s.send('zus 6.9');
+  assert.deepEqual([s.mine().map((r) => r.amount_minor), coins(s), s.text('.aip-wait')], [[690], true, ['在看单据']]);
+  s.aiPhoto.answer(shot());
+  await s.wait(900);
+  assert.deepEqual([s.mine().length, s.q('.aip-card').map((c) => s.dom.textOf(c).includes('47.30'))], [2, [true, false]]);
+}, { aiPhoto: slow() }));
+
+test('打字那笔刚在存、图的答案同时回来：一样金额也挡得到', (t) => page(t, async (s) => {
+  const real = s.store.saveTransactions;
+  await s.pick();
+  await s.wait(700);
+  let go;
+  s.store.saveTransactions = async (...a) => { await new Promise((r) => { go = r; }); return real.apply(s.store, a); };
+  s.type(s.input(), 'zus 47.3'); s.enter(); await flush();
+  s.store.saveTransactions = real;
+  s.aiPhoto.answer(shot()); await s.wait(900);
+  assert.equal(s.mine().length, 0);
+  go(); await s.wait(2000);
+  assert.deepEqual([s.mine().length, s.text('.aip-head').sort()], [1, ['记好了', '这笔记过了，没有再记'].sort()]);
+}, { aiPhoto: slow() }));
+
+// ---------------- 改、撤销 ----------------
+test('按那一笔：分类格子下面多一颗「改金额、日期」，开「编辑」；存好卡上照新的写、不再说金额糊', (t) => page(t, async (s) => {
+  await s.shoot();
+  s.row('Pasar Mini');
+  assert.deepEqual(s.text('.aip-pick > button'), ['改金额、日期']);
+  await s.press('.aip-edit');
+  assert.equal(depth(), 2);
+  const amount = s.live('input').find((i) => i.value === '47.30');
+  s.type(amount, '45');
+  await s.press('.modal-sheet-action', '储存');
+  await s.wait(900);
+  assert.deepEqual([s.mine()[0].amount_minor, s.rows()[0][2], s.tips(), depth()], [4500, '−RM 45.00', [TIP], 1]);
+}, { aiPhoto: photo(shot({ clear: false })) }));
+
+test('在「编辑」里删掉：卡变成撤销了；按提示条的「撤销」，卡也回来', (t) => page(t, async (s) => {
+  await s.shoot();
+  s.row('Pasar Mini');
+  await s.press('.aip-edit');
+  await s.press('.entry-delete');
+  await s.press('.is-destructive');
+  await s.wait(900);
+  assert.deepEqual([s.mine().filter((r) => !r.deleted).length, s.text('.aip-undone-text')], [0, ['撤销了，RM 47.30 没有记']]);
+  const undo = s.q('.toast-action').at(-1);
+  assert.ok(s.q('.aip-bar')[0].contains(undo), '提示条在这一页里面，按得到');
+  fire(undo, 'click');
+  await flush();
+  assert.deepEqual([s.text('.aip-head'), s.q('.aip-undone').length], [['记好了'], 0]);
+}, { aiPhoto: photo(shot()) }));
+
+test('撤销、放回去照旧；打字记的那种卡没有看原图、改金额、写着', (t) => page(t, async (s) => {
+  await s.shoot();
+  await s.press('.aip-undo', '撤销');
+  assert.deepEqual([s.text('.aip-undone-text'), s.mine().filter((r) => !r.deleted).length], [['撤销了，RM 47.30 没有记'], 0]);
+  await s.press('.aip-back');
+  assert.equal(s.mine().filter((r) => !r.deleted).length, 1);
+  await s.send('zus 6.9');
+  s.row('Zus');
+  const card = s.q('.aip-card').at(-1);
+  assert.deepEqual([card.querySelectorAll('.aip-src').length, card.querySelectorAll('.aip-edit').length, s.tips().at(-1)], [0, 0, '分类不对，按一下就能改']);
+}, { aiPhoto: photo(shot()) }));
+
+// ---------------- 中途走开 ----------------
+test('还在看就按返回：认好照样记，提示条说一声、可以撤销；眼睛关着遮金额', async (t) => {
+  for (const [hide, want] of [[null, 'Pasar Mini C… 记好了 RM 47.30'], ['1', 'Pasar Mini C… 记好了 RM ••••']]) {
+    await page(t, async (s) => {
+      await s.pick();
+      await s.wait(700);
+      s.back();
+      await s.wait(1000);
+      s.aiPhoto.answer(shot());
+      await s.wait(900);
+      assert.deepEqual([s.mine().length, toast(s), s.text('.toast-action').at(-1), s.read.pics[0].gone], [1, want, '撤销', 1]);
+      fire(s.q('.toast-action').at(-1), 'click');
+      await flush();
+      assert.equal(s.mine().filter((r) => !r.deleted).length, 0);
+    }, { aiPhoto: slow(), storage: memory(hide ? { 'jizhang.hideAmounts': hide } : {}) });
+  }
+});
+
+test('走开以后没有记的：照原因说；真的没看成才叫他再传一次', async (t) => {
+  const twin = [old(1, { amount_minor: 4730, occurred_on: TODAY })];
+  for (const [answer, line, txs] of [
+    [shot(), '刚才那张记过了，没有再记', twin], [shot({ state: 'pending' }), '刚才那张还在处理，没有记'], [shot({ state: 'unpaid' }), '刚才那张还没付，没有记'],
+    [nope('failed'), '刚才那张付款没成功，没有记'], [nope('self'), '刚才那张是自己转给自己，没有记'], [nope('many'), '刚才那张有好几笔，没有记'], [nope('foreign'), '刚才那张不是 RM，没有记'],
+    [nope('amount'), '刚才那张金额看不清楚，没有记'], [nope('other'), '刚才那张看不出花了什么钱，没有记'], [{ ok: false, reason: 'limit' }, '刚才那张 AI 次数用完了，没有记'],
+    [{ ok: false, reason: 'net' }, '刚才那张没记成，打开 AI 记账再传一次'], [{ ok: false, reason: 'offline' }, '刚才那张没记成，打开 AI 记账再传一次'],
+  ]) {
+    await page(t, async (s) => { await s.pick(); await s.wait(700); s.back(); await s.wait(1000); s.aiPhoto.answer(answer); await s.wait(900); assert.deepEqual([toast(s), s.mine().length, s.read.pics[0].gone], [line, 0, 1]); }, { aiPhoto: slow(), txs });
+  }
+});
+
+test('走开以后存不进：说没记成；还没按［可以］就关：图丢掉，什么都没送、没有提示条', async (t) => {
+  await page(t, async (s) => {
+    await s.pick(); await s.wait(700); s.back(); await s.wait(1000);
+    s.store.saveTransactions = async () => { throw new Error('QuotaExceededError'); };
+    s.aiPhoto.answer(shot()); await s.wait(900);
+    assert.equal(toast(s), '刚才那张没记成，打开 AI 记账再传一次');
+  }, { aiPhoto: slow() });
+  await page(t, async (s) => {
+    await s.pick(); s.back(); await s.wait(30000);
+    assert.deepEqual([s.read.pics[0].gone, s.aiPhoto.asked.length, s.q('.toast').length], [1, 0, 0]);
+  }, { aiPhoto: fakeAi(null) });
+});
+
+test('关掉这一页：看完的图都丢掉（网址还掉）；没看完的等答案回来才丢', (t) => page(t, async (s) => {
+  await s.shoot();
+  await s.pick();
+  await s.wait(700);
+  s.back();
+  assert.deepEqual(s.read.pics.map((p) => p.gone), [1, 0]);
+  s.tick(24000); await flush();
+  assert.deepEqual(s.read.pics.map((p) => p.gone), [1, 1]);
+}, { aiPhoto: fakeAi(true, [shot(), () => new Promise(() => {})]) }));

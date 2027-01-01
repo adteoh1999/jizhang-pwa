@@ -7,9 +7,10 @@ export const HOLD_MINOR = 20000;
 const FOR_MS = 14 * 86400000; // 14 天后不再提醒
 const OK_KEY = 'fuelOk';      // 按过「就是 RM 200.00」的那几笔；只记在这台手机
 
+export const isStation = (name) => STATION.test(name);
 /** 备注是「店名 · 卡名 · 地点」（auto-notify），只看店名。只改过分类、放进 Pocket 的照样算。 */
 export const isFuelHold = (tx, now) => tx.via === 'applepay' && tx.kind === 'expense' && tx.amount_minor === HOLD_MINOR
-  && STATION.test(tx.note.split(' · ')[0]) && now - Date.parse(tx.created_at) < FOR_MS;
+  && isStation(tx.note.split(' · ')[0]) && now - Date.parse(tx.created_at) < FOR_MS;
 
 /**
  * 首页「1 笔等你决定」看的清单：问句（js/auto-asks.js）在前、油站那几笔（账本身）在后，都是新的先。油站那几笔没有 ask 这一栏。

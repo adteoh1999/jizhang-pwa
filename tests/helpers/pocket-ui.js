@@ -57,7 +57,7 @@ export async function withDom(t, fn, at) {
   const logs = [];
   Object.assign(globalThis, {
     document: dom.doc, Node: FakeNode, Element: FakeNode,
-    window: { innerHeight: 844, scrollTo: (...a) => scrolls.push(a), addEventListener: (type, f) => winListeners.push({ type, f }) },
+    window: { innerHeight: 844, scrollTo: (...a) => scrolls.push(a), addEventListener: (type, f) => winListeners.push({ type, f }), removeEventListener: (type, f) => { const i = winListeners.findIndex((l) => l.type === type && l.f === f); if (i >= 0) winListeners.splice(i, 1); } },
     requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
     getComputedStyle: (el) => ({ opacity: el.style.opacity ?? '1' }),
   });
