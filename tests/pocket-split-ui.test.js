@@ -253,6 +253,8 @@ test('给了：服务器记下了、却拿不到新的样子 → 说一声连上
     await flush();
     p.click('.pk-give-btn'); await flush(); p.tick(1180); await flush();
     assert.deepEqual([p.alert(), p.text('.toast-message')], ['', '记下了，连上网络就看得到']);
+    assert.equal(p.el().querySelectorAll('.pk-give.is-go').length, 0, '还没看到印章：头像、按钮先回来');
+    p.tick(200); assert.equal(p.el().querySelectorAll('.pk-coin').length, 0, '硬币收掉');
   });
 });
 

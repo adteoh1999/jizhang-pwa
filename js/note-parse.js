@@ -25,12 +25,12 @@ const INCOME = /工资|薪水|薪资|花红|奖金|佣金|退款|退钱|收入|�
 const SEPARATORS = /^(?:[\s、，,;；。.+＋&/]|和(?![牛平谐諧服]))+/;
 const TIME_OF_DAY = /^(?:早上|上午|中午|下午|晚上|傍晚|半夜)/;
 const LUMP = /^\d+(?: ?(?:块钱|块|塊|元))? ?(?:(?:分(?: ?\d+ ?)?| \d+ ?分?)期|首付|[头頭][期款]|定金|[订訂]金)/; // 逗号右边是这些：一定是一笔大的
-// 分期的说明（v6.1）：总数、分 12 期、每月 200。次序可以换，中间只能有空格、逗号
+// 分期的说明（v6.1）：总数、分 12 期、每月 200。次序可以换，中间只能有空格、标点
 const TERM = '(?:分期|(?:分 ?)?\\d{1,3} ?分?期)(?![末中])';
 const EACH = '(?:每[个個]?月|[每一]期|一[个個]月) ?[还還付供]? ?$';
-const TERM_EACH = new RegExp(`^([^、;；。,，]*?)(?:[ ,，]*${TERM})+[ ,，]*${EACH}`); // 2400【手机】分 12 期 每月 200：中间的名字另外看
-const ONLY_EACH = new RegExp(`^[ ,，]*${EACH}`);
-const TERM_NEXT = new RegExp(`^[ ,，]*${TERM}`);
+const TERM_EACH = new RegExp(`^([^、;；。,，]*?)(?:[ ,，、;；。]*${TERM})+[ ,，、;；。]*${EACH}`); // 2400【手机】分 12 期 每月 200：中间的名字另外看
+const ONLY_EACH = new RegExp(`^[ ,，、;；。]*${EACH}`);
+const TERM_NEXT = new RegExp(`^[ ,，、;；。]*${TERM}`);
 const TERM_FIRST = new RegExp(`${TERM}[^、;；。,，]*$`);
 const AND = /(?:^| )(?:and|then)(?= )|还有|還有|然后|然後/gi;
 // 名字前后的虚字（v6.0）。拿不准就留着：「去、过、在」后面要是空格或英文（过路费、在家吃饭不动），「我」后面还要接虚字
@@ -195,7 +195,7 @@ function findAmounts(s, days) {
   return strong.length ? strong : own;
 }
 
-/** 前面有总数、又写了分期的：后面的「每月 200」只是说明，拿掉。比总数大的不会是说明。 */
+/** 前面有总数、又写了分期的：后面的「每月 200」只是说明，拿掉。比总数大的不会是说明。总数像年份（2026 车险 分 12 期 每月 150）：几期乘起来差不多就是它才算。 */
 function dropEach(s, all, days) {
   let total = null;
   return all.filter((x) => {
@@ -203,8 +203,11 @@ function dropEach(s, all, days) {
     const gap = total && x.minor < total.minor ? s.slice(total.reach, x.start) : '';
     const mid = gap.match(TERM_EACH);
     const next = s.slice(x.end).match(TERM_NEXT);
-    if (mid ? !mid[1].trim() || !hasName(dropFillers(without(s.slice(0, total.start), days.filter((d) => d.end <= total.start)), true))
-      : ONLY_EACH.test(gap) && (total.reach > total.end || next || TERM_FIRST.test(s.slice(0, total.start)))) {
+    const first = total && s.slice(0, total.start).match(TERM_FIRST);
+    const times = total?.weak ? `${gap}${next?.[0] ?? ''} ${first?.[0] ?? ''}`.match(/\d+(?= ?分?期)/)?.[0] : null;
+    if (total?.weak && !(Math.abs(times * x.minor - total.minor) < total.minor * 0.05)) total = null;
+    else if (mid ? !mid[1].trim() || !hasName(dropFillers(without(s.slice(0, total.start), days.filter((d) => d.end <= total.start)), true))
+      : ONLY_EACH.test(gap) && (total.reach > total.end || next || first)) {
       total.reach = x.end + (next ? next[0].length : 0);
       total.weak = false; // 2030 分 12 期：是钱，不是年份
       return false;

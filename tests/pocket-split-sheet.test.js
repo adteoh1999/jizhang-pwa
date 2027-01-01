@@ -582,6 +582,7 @@ test('样式：面板高照内容、放不下里面自己捲；拉杆不让页�
   assert.match(blockAfter(css, '\n.pks-go {'), /transition: transform 0\.34s cubic-bezier\(0\.3, 1\.2, 0\.4, 1\)/);
   assert.match(blockAfter(css, '\n.pks-slide.is-drag .pks-go {'), /transition: none/);
   assert.match(blockAfter(css, '\n.pks-go {'), /left: calc\(58px - 100%\);\s*right: 100%;/, '放在左边外面再往右推，面板才不会左右推得动');
+  assert.match(blockAfter(css, '\n.pks-go {'), /pointer-events: none;/, '伸到拉杆左边外面的那段按不到：不会点空白就跳到 0');
   assert.match(blockAfter(css, '\n.pks-knob {'), /left: 100%;/);
   assert.match(blockAfter(css, '\n.pks-knob {'), /pointer-events: none/);
   const at0 = css.indexOf('\n.pks-go {');
