@@ -20,7 +20,9 @@ type PhotoAnswer =
 const PHOTO_USER_MAX = 30;
 const PHOTO_SITE_MAX = 200;
 const PHOTO_IMAGE_MAX = 2_000_000; // base64 最多几个字
-const PHOTO_BODY_MAX = 2_100_000;  // 整个内容最多几个 byte：图＋最多的分类
+const PHOTO_BODY_MAX = 2_100_000;  // 整个内容最多几个 byte：图＋最多的分类。再多也收完，只是不看
+const PHOTO_DRAIN_MAX = 10_000_000; // 太大的最多陪它收几个 byte
+const PHOTO_BODY_MS = 20_000;       // 收内容最多等多久
 const PHOTO_RPC_MS = 4000;    // 比 SQL 的 lock_timeout 3 秒长
 const PHOTO_AI_MS = 15_000;
 const PHOTO_ALL_MS = 23_000;  // 从收图开始算，整个最多这么久；App 等 24 秒
@@ -85,22 +87,30 @@ const photoLog = (step: string, detail: string) => console.error(`[ai-photo] ${s
 const photoErr = (e: unknown) => (e instanceof Error && e.message.startsWith('rpc ') ? e.message : '失败');
 const photoStr = (x: unknown, max: number): x is string => typeof x === 'string' && x.trim() !== '' && [...x].length <= max;
 
-/** 收完内容。太大、断线 → null。一看长度就太大的不收；没写长度的边收边数，到上限就停。keep 是 false：收完就好，不留（没登录的）。 */
+/**
+ * 收完内容。太大的也收完（边收边丢，回空的）：没收完就回，平台不会把回答送出去，对方会一直等。keep 是 false：收完就好，不留（没登录的）。
+ * 有个底：写着或收到超过 PHOTO_DRAIN_MAX、收了 PHOTO_BODY_MS 还没完 → 停，回 null（这种对方多半收不到回答）。断线也是 null。
+ */
 async function photoBody(req: Request, keep: boolean): Promise<string | null> {
-  if (Number(req.headers.get('Content-Length')) > PHOTO_BODY_MAX) return null;
+  if (Number(req.headers.get('Content-Length')) > PHOTO_DRAIN_MAX) return null;
   const reader = req.body?.getReader();
   if (!reader) return '';
   const parts: Uint8Array[] = [];
   let size = 0;
+  let late = false;
+  const stop = () => { reader.cancel().catch(() => {}); }; // 正在等的 read 会马上回 done；cancel 自己不等：对方没动静时可能等不完
+  const timer = setTimeout(() => { late = true; stop(); }, PHOTO_BODY_MS);
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      if (late) return null;
       if (done) break;
       size += value.byteLength;
-      if (size > PHOTO_BODY_MAX) { await reader.cancel(); return null; }
-      if (keep) parts.push(value);
+      if (size > PHOTO_DRAIN_MAX) { stop(); return null; }
+      if (size > PHOTO_BODY_MAX) parts.length = 0;
+      else if (keep) parts.push(value);
     }
-  } catch { return null; }
+  } catch { return null; } finally { clearTimeout(timer); }
   return await new Blob(parts as BlobPart[]).text();
 }
 

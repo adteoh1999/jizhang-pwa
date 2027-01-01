@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { loadBoth, fakeFetch, jsonRes, envOf } from './helpers/edge-fn.js';
 import { RECEIPTS, RECEIPTS_TODAY } from './helpers/receipts.js';
@@ -66,7 +68,7 @@ test('原始码：顶层名字一律 photo／Photo／PHOTO_ 开头；共用档�
 
 test('原始码：次数、时间、大小', () => {
   const num = (name) => Number(SRC.match(new RegExp(`^const ${name} = ([\\d_]+);`, 'm'))?.[1].replaceAll('_', ''));
-  assert.deepEqual(['PHOTO_USER_MAX', 'PHOTO_SITE_MAX', 'PHOTO_IMAGE_MAX', 'PHOTO_AI_MS', 'PHOTO_ALL_MS'].map(num), [30, 200, 2000000, 15000, 23000]);
+  assert.deepEqual(['PHOTO_USER_MAX', 'PHOTO_SITE_MAX', 'PHOTO_IMAGE_MAX', 'PHOTO_DRAIN_MAX', 'PHOTO_BODY_MS', 'PHOTO_AI_MS', 'PHOTO_ALL_MS'].map(num), [30, 200, 2000000, 10000000, 20000, 15000, 23000]);
   assert.ok(num('PHOTO_BODY_MAX') > 2000000 + 100 * (64 * 4 + 30 * 4 + 40), '图最大、分类也最多最长时还收得下');
 });
 
@@ -176,15 +178,124 @@ for (const [label, mod] of await loadBoth('ai-photo')) {
     assert.equal(f.calls.length, 0);
   });
 
-  test(`${label}：Content-Length 一看就太大 → 400，一个字都不收；没写长度、越收越多的 → 收到上限就停`, async () => {
+  // 一边收一边给 total 个 byte（Infinity＝没完没了）；how 记给了多少、给完没有、有没有被叫停
+  const flow = (total, how) => new ReadableStream({
+    pull(c) {
+      if (how.given >= total) { how.ended = true; c.close(); return; }
+      const n = Math.min(100_000, total - how.given);
+      how.given += n;
+      c.enqueue(new Uint8Array(n));
+    },
+    cancel() { how.stopped = true; },
+  }, { highWaterMark: 0 });
+
+  test(`${label}：太大的也收完才回答：有登录 400、没登录 401，写没写长度都一样`, async () => {
     const f = routes();
-    let pulled = 0;
-    const endless = () => new ReadableStream({ pull(c) { pulled += 1; c.enqueue(new Uint8Array(100_000)); } }, { highWaterMark: 0 });
-    const told = await run(endless(), f, { headers: { 'Content-Length': '2100001' } });
-    assert.deepEqual([told.status, pulled], [400, 0]);
-    assert.equal((await run(endless(), f)).status, 400);
-    assert.ok(pulled >= 21 && pulled <= 23, String(pulled));
+    for (const total of [2_100_001, 2_200_000, 10_000_000]) for (const headers of [{}, { 'Content-Length': String(total) }]) for (const [token, status] of [[TOKEN, 400], [null, 401]]) {
+      const how = { given: 0 };
+      const r = await run(flow(total, how), f, { token, headers });
+      assert.deepEqual([r.status, how], [status, { given: total, ended: true }], `${total} ${JSON.stringify(headers)}`);
+    }
     assert.equal(f.calls.length, 0);
+  });
+
+  test(`${label}：整包刚好 2,100,000 个 byte 还看；多 1 个就不看`, async () => {
+    const text = JSON.stringify(ASK);
+    const fill = (n) => text + ' '.repeat(n - Buffer.byteLength(text)); // 后面补空格还是看得懂的内容
+    for (const headers of [() => ({}), (n) => ({ 'Content-Length': String(n) })]) for (const [n, status, calls] of [[2_100_000, 200, 3], [2_100_001, 400, 0]]) {
+      const f = routes();
+      const bytes = Buffer.from(fill(n));
+      let at = 0;
+      const parts = new ReadableStream({ pull(c) { if (at >= n) { c.close(); return; } c.enqueue(new Uint8Array(bytes.subarray(at, at + 100_000))); at += 100_000; } }, { highWaterMark: 0 }); // 网络是一块一块来的
+      assert.deepEqual([(await run(parts, f, { headers: headers(n) })).status, f.calls.length], [status, calls], String(n));
+    }
+  });
+
+  test(`${label}：没登录的收完就好，内容一个字都不留`, async () => {
+    const Real = globalThis.Blob;
+    let kept = 0;
+    globalThis.Blob = class extends Real { constructor(parts, o) { super(parts, o); kept += this.size; } };
+    try {
+      assert.equal((await run(ASK, routes(), { token: null })).status, 401);
+      assert.equal(kept, 0);
+      assert.equal((await run(ASK)).status, 200);
+      assert.ok(kept > 0, '有登录的才留');
+    } finally { globalThis.Blob = Real; }
+  });
+
+  test(`${label}：太大的、没登录的，收的时候就放掉，不是收完才放`, async () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc');
+    for (const [token, status] of [[TOKEN, 400], [null, 401]]) {
+      const seen = [];
+      let alive = null;
+      const body = new ReadableStream({
+        async pull(c) {
+          if (seen.length === 60) { // 收了 600 万
+            await new Promise((ok) => { setImmediate(ok); });
+            gc();
+            alive = seen.filter((x) => x.deref()).length;
+            c.close();
+            return;
+          }
+          const bytes = new Uint8Array(100_000);
+          seen.push(new WeakRef(bytes));
+          c.enqueue(bytes);
+        },
+      }, { highWaterMark: 0 });
+      assert.equal((await run(body, routes(), { token })).status, status);
+      assert.ok(alive <= 2, `${status}：60 块还留着 ${alive} 块`);
+    }
+  });
+
+  test(`${label}：有个底：写着超过 1,000 万 → 一个字都不收；收到超过 1,000 万 → 停`, async () => {
+    const f = routes();
+    for (const [token, status] of [[TOKEN, 400], [null, 401]]) {
+      const told = { given: 0 };
+      assert.equal((await run(flow(Infinity, told), f, { token, headers: { 'Content-Length': '10000001' } })).status, status);
+      assert.deepEqual(told, { given: 0 });
+      for (const headers of [{}, { 'Content-Length': '500' }]) { // 没写、乱写
+        const how = { given: 0 };
+        assert.equal((await run(flow(Infinity, how), f, { token, headers })).status, status);
+        assert.deepEqual(how, { given: 10_100_000, stopped: true });
+      }
+    }
+    assert.equal(f.calls.length, 0);
+  });
+
+  test(`${label}：有个底：收了 20 秒还没完 → 停；完全没动静、一直一点点来的都一样`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const turn = () => new Promise((ok) => { setImmediate(ok); });
+    const f = routes();
+    for (const [token, status] of [[TOKEN, 400], [null, 401]]) for (const drip of [false, true]) {
+      let give;
+      let got = null;
+      let stopped = false;
+      run(new ReadableStream({ start(c) { c.enqueue(Buffer.from(JSON.stringify(ASK))); give = () => c.enqueue(Buffer.from(' ')); }, cancel() { stopped = true; } }), f, { token }).then((r) => { got = r.status; });
+      for (let i = 0; i < 19; i += 1) { await turn(); if (drip) give(); t.mock.timers.tick(1000); }
+      t.mock.timers.tick(999);
+      await turn();
+      assert.deepEqual([got, stopped], [null, false], '还差 1 毫秒');
+      t.mock.timers.tick(1);
+      await turn();
+      assert.deepEqual([got, stopped], [status, true], `${status} ${drip}`);
+    }
+    assert.equal(f.calls.length, 0);
+  });
+
+  test(`${label}：收完、收到一半断线、太大叫停，都把 20 秒的计时拿掉`, async () => {
+    const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+    const on = new Set();
+    let set = 0;
+    globalThis.setTimeout = (fn, ms, ...a) => { const id = real.setTimeout(fn, ms, ...a); if (ms === 20_000) { on.add(id); set += 1; } return id; };
+    globalThis.clearTimeout = (id) => { on.delete(id); real.clearTimeout(id); };
+    try {
+      for (const b of [ASK, flow(Infinity, { given: 0 }), new ReadableStream({ pull(c) { c.error(new Error('断线')); } }, { highWaterMark: 0 })]) {
+        await run(b);
+        assert.equal(on.size, 0);
+      }
+      assert.equal(set, 3);
+    } finally { Object.assign(globalThis, real); }
   });
 
   test(`${label}：收到一半断线 → 400，不会当掉`, async () => {
