@@ -6,10 +6,10 @@ import { HOLD_MINOR, stationOf } from './fuel.js';
 const DAYS_BACK = 60; // 比这更早的当成看错了
 const LOOK_BACK = 3;  // 图上看不到日期，往回看几天
 
-/** 今天写「今天」，其他写真的日子（12 月 30 日）。60 天内不会看错年，才不写年份。 */
+/** 今天写「今天」，其他写真的日子（12 月 30 日）。前后 60 天内不会看错年，才不写年份。 */
 export function photoDay(date, today) {
   if (date === today) return '今天';
-  const near = dayNumber(today) - dayNumber(date) <= DAYS_BACK;
+  const near = Math.abs(dayNumber(today) - dayNumber(date)) <= DAYS_BACK;
   return formatDay(date, near ? date : today).replace(/ 周.$/, '');
 }
 

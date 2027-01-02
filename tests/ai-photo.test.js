@@ -10,6 +10,7 @@ import { createFuel } from '../js/fuel.js';
 import { depth, popLayer, pushLayer } from '../js/ui/nav.js';
 import { peekSaved } from '../js/ui/motion.js';
 import { showToast } from '../js/ui/toast.js';
+import { dayShort } from '../js/ui/ai-answer.js';
 
 const has = (el, c) => el.classList.contains(c);
 const TIP = '哪里不对，按一下就能改';
@@ -882,3 +883,23 @@ test('关掉这一页：看完的图都丢掉（网址还掉）；没看完的�
   s.tick(24000); await flush();
   assert.deepEqual(s.read.pics.map((p) => p.gone), [1, 1]);
 }, { aiPhoto: fakeAi(true, [shot(), () => new Promise(() => {})]) }));
+
+// ---------------- 跨年（一月份传十二月的单据） ----------------
+test('卡上的日子：前后 60 天内不写年份，店名才不会被挤掉；今天、昨天照旧；更久又不同年才写年份', () => {
+  const on = (date) => dayShort(date, '2027-01-02');
+  assert.deepEqual(['2027-01-02', '2027-01-01', '2026-12-31', '2026-11-03'].map(on), ['今天', '昨天', '12 月 31 日', '11 月 3 日']);
+  assert.deepEqual(['2026-11-02', '2026-01-02'].map(on), ['2026 年 11 月 2 日', '2026 年 1 月 2 日']);
+  assert.equal(dayShort('2026-12-31', '2027-01-01'), '昨天', '元旦那天的昨天');
+  assert.deepEqual(['2027-02-22', '2027-02-23', '2027-12-24'].map((d) => dayShort(d, TODAY)), ['2 月 22 日', '2027 年 2 月 23 日', '2027 年 12 月 24 日'], '改到以后的日子：远的要写年份');
+  assert.equal(dayShort('2026-08-03', '2026-12-31'), '8 月 3 日', '同一年不写');
+});
+
+test('记好了那张卡、读屏都不写近的年份：改到下个月（隔年）的日子，写「1 月 5 日」', (t) => page(t, async (s) => {
+  await s.shoot();
+  const [r] = s.mine();
+  said();
+  await s.store.saveTransaction({ id: r.id, kind: r.kind, amountMinor: r.amount_minor, categoryId: r.category_id, occurredOn: '2027-01-05', note: r.note });
+  await flush();
+  assert.deepEqual(s.rows(), [['购物', 'Pasar Mini Contoh · 1 月 5 日', '−RM 47.30']]);
+  assert.match(s.one('.aip-row').getAttribute('aria-label'), /，1 月 5 日，改分类$/);
+}, { aiPhoto: photo(shot()) }));

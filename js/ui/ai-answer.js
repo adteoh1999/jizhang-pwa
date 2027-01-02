@@ -9,7 +9,8 @@ import { announce } from './announce.js';
 import { showToast, toastTxText } from './toast.js';
 import { markSaved, unmarkSaved } from './motion.js';
 import { formatRM } from '../money.js';
-import { formatDayHeader, todayLocal } from '../dates.js';
+import { shiftDay, todayLocal } from '../dates.js';
+import { photoDay } from '../photo-rules.js';
 
 export const NOT_SAVED = '没存成功，再试一次';
 const JOINED = '当成一笔了。要分两笔，逗号后面空一格';
@@ -21,7 +22,7 @@ export const bits = (text) => text.match(/[^，。]+[，。]?/g).map((t) => h('s
 export const rm = (minor) => formatRM(minor, { sign: 'none' });
 export const warn = (e) => console.warn(`[ai-sheet] 没存成：${e?.name || 'Error'}`); // 只记种类，不记写了什么
 export const noWeekday = (text) => text.replace(/ 周.$/, '');
-export const dayShort = (date, today) => noWeekday(formatDayHeader(date, today)); // 今天、昨天、12 月 8 日
+export const dayShort = (date, today) => (date === shiftDay(today, -1) ? '昨天' : photoDay(date, today)); // 今天、昨天、12 月 8 日；年份会把店名挤掉，近的不写
 const focus = (el) => el.focus({ preventScroll: true });
 const TWICE_MS = 500;
 
